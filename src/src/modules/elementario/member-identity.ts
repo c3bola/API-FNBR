@@ -59,8 +59,11 @@ async function link(userId: string, provider: Provider, providerUserId: string, 
 
 /** Provedores disponíveis. O ID do bot é a parte pública do token. */
 export function loginSettings() {
+  const telegramBotId = [process.env.ELEMENTARIO_BOT_TOKEN, process.env.TELEGRAM_BOT_TOKEN]
+    .map((token) => /^\d+(?=:)/.exec((token ?? '').trim())?.[0])
+    .find(Boolean) ?? null;
   return {
-    telegramBotId: /^\d+(?=:)/.exec(process.env.ELEMENTARIO_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || '')?.[0] ?? null,
-    googleClientId: process.env.GOOGLE_CLIENT_ID || null,
+    telegramBotId,
+    googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || null,
   };
 }

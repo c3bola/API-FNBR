@@ -27,7 +27,7 @@ async function publicKey(keyId: string): Promise<crypto.KeyObject | undefined> {
 
 /** https://developers.google.com/identity/gsi/web/guides/verify-google-id-token */
 export async function verifyGoogleCredential(credential: unknown): Promise<{ id: string; name?: string; photoUrl?: string }> {
-  const audience = process.env.GOOGLE_CLIENT_ID;
+  const audience = process.env.GOOGLE_CLIENT_ID?.trim();
   if (!audience) throw new HttpError(503, 'O login pelo Google não está configurado.');
   const invalid = () => new HttpError(401, 'O login do Google é inválido ou expirou.');
   const keyId = typeof credential === 'string' ? jwt.decode(credential, { complete: true })?.header.kid : undefined;
