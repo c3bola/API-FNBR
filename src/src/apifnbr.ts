@@ -39,7 +39,13 @@ export const SITE_PREFIX = '/elementario';
 app.use(helmet({
   crossOriginResourcePolicy: false, 
 }));
-app.use(cors({ origin: process.env.CORS_ORIGIN || '*' }));
+const corsOrigins = (process.env.CORS_ORIGIN || '*')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+app.use(cors({
+  origin: corsOrigins.includes('*') ? '*' : corsOrigins.length === 1 ? corsOrigins[0] : corsOrigins,
+}));
 
 app.use('/api/v1/replay-files', authMiddleware);
 app.use('/api/v1/matches/:match_id/processing-attempts', authMiddleware);
