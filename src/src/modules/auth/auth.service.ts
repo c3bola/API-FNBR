@@ -4,6 +4,7 @@ import { HttpError } from '../../shared/http';
 import { getJwtSecret } from '../../shared/jwt-secret';
 import { AuthRepository, AuthUser } from './auth.repository';
 import { verifyGoogleCredential } from './google-identity';
+import { VerifiedTelegramUser, verifyTelegramIdToken } from './telegram-identity';
 
 const MAX_LOGIN_AGE_SECONDS = 24 * 60 * 60;
 const DEV_TELEGRAM_ID = '121823278'; // Conta SuperAdmin criada por iam.sql
@@ -18,6 +19,8 @@ export interface TelegramAuthData {
   hash: string;
 }
 
+export type TelegramLoginInput = TelegramAuthData | { id_token?: string };
+
 interface SessionPermission { code: string; label: string; section: string; route: string; icon: string }
 
 export class AuthService {
@@ -25,24 +28,34 @@ export class AuthService {
 
   constructor(private readonly authRepository = new AuthRepository()) {}
 
-  async authenticate(data: TelegramAuthData) {
-    this.assertTelegramLogin(data);
-    const account = await this.authRepository.ensureTelegramUser({
-      id: data.id,
-      firstName: data.first_name,
-      lastName: data.last_name,
-      username: data.username,
-      photoUrl: data.photo_url,
-    });
+  async authenticate(data: TelegramLoginInput) {
+    const verified = await this.resolveTelegramLogin(data);
+    const account = await this.authRepository.ensureTelegramUser(verified);
     return {
       token: this.issueToken({ id_user: account.userId, role_name: account.roleName, status: account.status }, 'telegram'),
       user: {
         id: account.userId,
-        name: data.first_name,
-        username: data.username || '',
-        avatar_url: data.photo_url || '',
+        name: verified.firstName,
+        username: verified.username || '',
+        avatar_url: verified.photoUrl || '',
         role: account.roleName,
       },
+    };
+  }
+
+  /** Aceita o novo OpenID Connect (id_token) e mantém compatibilidade com o widget clássico (HMAC). */
+  async resolveTelegramLogin(data: TelegramLoginInput): Promise<VerifiedTelegramUser> {
+    if (data && typeof (data as { id_token?: unknown }).id_token === 'string') {
+      return verifyTelegramIdToken((data as { id_token: string }).id_token);
+    }
+    const legacy = data as TelegramAuthData;
+    this.assertTelegramLogin(legacy);
+    return {
+      id: legacy.id,
+      firstName: legacy.first_name,
+      lastName: legacy.last_name,
+      username: legacy.username,
+      photoUrl: legacy.photo_url,
     };
   }
 

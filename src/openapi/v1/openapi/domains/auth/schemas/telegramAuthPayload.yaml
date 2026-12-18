@@ -1,12 +1,9 @@
-# Telegram Login Widget payload used to authenticate an administrator.
+# Telegram Login payload: supports OpenID Connect (id_token) and legacy widget fields.
 TelegramAuthPayload:
   type: object
-  required:
-  - id
-  - first_name
-  - auth_date
-  - hash
   properties:
+    id_token:
+      type: string
     id:
       type: integer
     first_name:

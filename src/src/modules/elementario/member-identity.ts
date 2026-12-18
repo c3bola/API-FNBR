@@ -1,8 +1,9 @@
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { authService } from '../auth/auth.routes';
-import { TelegramAuthData } from '../auth/auth.service';
+import { TelegramLoginInput } from '../auth/auth.service';
 import { verifyGoogleCredential } from '../auth/google-identity';
+import { configuredTelegramClientIds } from '../auth/telegram-identity';
 import { removeAvatar } from './avatar-store';
 import { mergeMembers } from './elementario.members';
 
@@ -11,10 +12,10 @@ interface Account { id_user: string; status: string; role_name: string; is_admin
 
 const PROVIDER_NAMES: Record<Provider, string> = { telegram: 'Telegram', google: 'Google' };
 
-export async function linkTelegram(userId: string, data: TelegramAuthData) {
-  authService.assertTelegramLogin(data);
-  const profile = { first_name: data.first_name, last_name: data.last_name, username: data.username, photo_url: data.photo_url };
-  return link(userId, 'telegram', String(data.id), profile);
+export async function linkTelegram(userId: string, data: TelegramLoginInput) {
+  const verified = await authService.resolveTelegramLogin(data);
+  const profile = { first_name: verified.firstName, last_name: verified.lastName, username: verified.username, photo_url: verified.photoUrl };
+  return link(userId, 'telegram', String(verified.id), profile);
 }
 
 export async function linkGoogle(userId: string, credential: string) {
@@ -57,13 +58,10 @@ async function link(userId: string, provider: Provider, providerUserId: string, 
   return { token: authService.issueToken(account, provider) };
 }
 
-/** Provedores disponíveis. O ID do bot é a parte pública do token. */
+/** Provedores disponíveis. O Client ID do Telegram vem do ambiente ou do prefixo numérico do token do bot. */
 export function loginSettings() {
-  const telegramBotId = [process.env.ELEMENTARIO_BOT_TOKEN, process.env.TELEGRAM_BOT_TOKEN]
-    .map((token) => /^\d+(?=:)/.exec((token ?? '').trim())?.[0])
-    .find(Boolean) ?? null;
   return {
-    telegramBotId,
+    telegramBotId: configuredTelegramClientIds()[0] ?? null,
     googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || null,
   };
 }
