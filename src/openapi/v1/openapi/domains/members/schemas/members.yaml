@@ -1,0 +1,333 @@
+# Schemas of the members domain.
+MemberRegistration:
+  type: object
+  required:
+  - name
+  - type
+  properties:
+    name:
+      type: string
+    type:
+      type: string
+      enum:
+      - group
+      - channel
+      - bot
+Member:
+  type: object
+  required:
+  - id
+  - telegramId
+  - name
+  - username
+  - avatar
+  - role
+  - status
+  - warns
+  - joinDate
+  - lastInteractionAt
+  - registrations
+  properties:
+    id:
+      type: string
+      format: uuid
+    telegramId:
+      type: integer
+      format: int64
+      nullable: true
+    name:
+      type: string
+    username:
+      type: string
+      nullable: true
+    avatar:
+      type: string
+      nullable: true
+    role:
+      type: string
+      enum:
+      - Admin
+      - VIP
+      - Membro
+    status:
+      type: string
+      enum:
+      - Ativo
+      - Suspenso
+      - Banido
+    warns:
+      type: integer
+      description: Active warnings.
+    joinDate:
+      type: string
+      format: date-time
+    lastInteractionAt:
+      type: string
+      format: date-time
+      nullable: true
+    registrations:
+      type: array
+      items:
+        $ref: '#/MemberRegistration'
+MemberStats:
+  type: object
+  required:
+  - total
+  - activeToday
+  - vip
+  - banned
+  properties:
+    total:
+      type: integer
+    activeToday:
+      type: integer
+    vip:
+      type: integer
+    banned:
+      type: integer
+MemberPage:
+  type: object
+  required:
+  - data
+  - stats
+  - pagination
+  properties:
+    data:
+      type: array
+      items:
+        $ref: '#/Member'
+    stats:
+      $ref: '#/MemberStats'
+    pagination:
+      $ref: ../../common/schemas/common.yaml#/PageInfo
+MemberUpdate:
+  type: object
+  additionalProperties: false
+  properties:
+    roleId:
+      type: integer
+    status:
+      type: string
+      enum:
+      - active
+      - suspended
+      - banned
+ModerationRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - actionType
+  - reason
+  properties:
+    actionType:
+      type: string
+      enum:
+      - warn
+      - mute
+      - ban
+    reason:
+      type: string
+      minLength: 1
+      maxLength: 500
+    durationHours:
+      type: integer
+      minimum: 1
+      maximum: 8784
+      nullable: true
+      description: Null or absent means permanent.
+    groupId:
+      type: string
+      format: uuid
+      nullable: true
+      description: Null or absent applies to every community where the moderation bot is active. Required for warnings.
+ModerationRecord:
+  type: object
+  required:
+  - id
+  - type
+  - source
+  - reason
+  - status
+  - groupId
+  - groupName
+  - moderator
+  - expiresAt
+  - createdAt
+  properties:
+    id:
+      type: string
+      format: uuid
+    type:
+      type: string
+      enum:
+      - warn
+      - mute
+      - ban
+    source:
+      type: string
+    reason:
+      type: string
+      nullable: true
+    status:
+      type: string
+      enum:
+      - active
+      - revoked
+      - expired
+    groupId:
+      type: string
+      format: uuid
+      nullable: true
+    groupName:
+      type: string
+      nullable: true
+    moderator:
+      type: string
+      nullable: true
+    expiresAt:
+      type: string
+      format: date-time
+      nullable: true
+    createdAt:
+      type: string
+      format: date-time
+ModerationResult:
+  type: object
+  required:
+  - action
+  - warnCount
+  - warnLimit
+  - escalation
+  - failedGroups
+  properties:
+    action:
+      $ref: '#/ModerationRecord'
+    warnCount:
+      type: integer
+    warnLimit:
+      type: integer
+    escalation:
+      type: object
+      required:
+      - id
+      - type
+      - source
+      - reason
+      - status
+      - groupId
+      - groupName
+      - moderator
+      - expiresAt
+      - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+          - warn
+          - mute
+          - ban
+        source:
+          type: string
+        reason:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+          - active
+          - revoked
+          - expired
+        groupId:
+          type: string
+          format: uuid
+          nullable: true
+        groupName:
+          type: string
+          nullable: true
+        moderator:
+          type: string
+          nullable: true
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      nullable: true
+    failedGroups:
+      type: array
+      items:
+        type: string
+      description: Communities where Telegram refused the operation.
+StaffNote:
+  type: object
+  required:
+  - id
+  - author
+  - text
+  - date
+  properties:
+    id:
+      type: integer
+    author:
+      type: string
+    text:
+      type: string
+    date:
+      type: string
+      format: date-time
+NewStaffNote:
+  type: object
+  additionalProperties: false
+  required:
+  - text
+  properties:
+    text:
+      type: string
+      minLength: 1
+      maxLength: 4000
+TimelineEvent:
+  type: object
+  required:
+  - id
+  - type
+  - title
+  - description
+  - date
+  properties:
+    id:
+      type: string
+    type:
+      type: string
+      enum:
+      - warn
+      - mute
+      - ban
+      - command
+      - group
+      - subscription
+      - giveaway
+    title:
+      type: string
+    description:
+      type: string
+    date:
+      type: string
+      format: date-time
+Role:
+  type: object
+  required:
+  - id
+  - name
+  - isAdmin
+  properties:
+    id:
+      type: integer
+    name:
+      type: string
+    isAdmin:
+      type: boolean

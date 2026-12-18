@@ -1,0 +1,30 @@
+# support domain aggregator.
+paths:
+  /tickets:
+    $ref: ./paths/support.yaml#/~1tickets
+  /tickets/{ticketId}:
+    $ref: ./paths/support.yaml#/~1tickets~1{ticketId}
+  /tickets/{ticketId}/close:
+    $ref: ./paths/support.yaml#/~1tickets~1{ticketId}~1close
+  /partners:
+    $ref: ./paths/support.yaml#/~1partners
+  /partners/{partnerId}:
+    $ref: ./paths/support.yaml#/~1partners~1{partnerId}
+  /extras:
+    $ref: ./paths/support.yaml#/~1extras
+  /extras/{keyword}:
+    $ref: ./paths/support.yaml#/~1extras~1{keyword}
+components:
+  schemas:
+    TicketMessage:
+      $ref: ./schemas/support.yaml#/TicketMessage
+    Ticket:
+      $ref: ./schemas/support.yaml#/Ticket
+    TicketDetail:
+      $ref: ./schemas/support.yaml#/TicketDetail
+    Partner:
+      $ref: ./schemas/support.yaml#/Partner
+    MessageExtra:
+      $ref: ./schemas/support.yaml#/MessageExtra
+    NewMessageExtra:
+      $ref: ./schemas/support.yaml#/NewMessageExtra

@@ -1,0 +1,168 @@
+FortmeTelegramContext:
+  type: object
+  required: [botId, telegramUserId, telegramChatId, chatType, correlationId]
+  properties:
+    botId: { type: string }
+    telegramUserId: { type: integer, format: int64 }
+    telegramChatId: { type: integer, format: int64 }
+    chatType: { type: string, enum: [private, group, supergroup, channel] }
+    telegramMessageId: { type: integer, format: int64 }
+    chatTitle: { type: string, nullable: true }
+    chatUsername: { type: string, nullable: true }
+    chatIsForum: { type: boolean }
+    username: { type: string, nullable: true }
+    displayName: { type: string, nullable: true }
+    repliedMessageId: { type: integer, format: int64 }
+    repliedUserId:
+      type: integer
+      format: int64
+      description: Author of the replied message. In callbacks, the person whose command opened the menu.
+    repliedUserIsBot: { type: boolean }
+    repliedUsername: { type: string, nullable: true }
+    repliedDisplayName: { type: string, nullable: true }
+    repliedText: { type: string, nullable: true }
+    telegramPhotoFileId: { type: string, maxLength: 1024 }
+    repliedAssetUrl:
+      type: string
+      nullable: true
+      description: Replied image already stored through /bot-runtime/{botId}/assets. Only sent for commands that need the file itself.
+    telegramMediaType: { type: string, enum: [photo, video, animation] }
+    arguments: { type: string, nullable: true }
+    callbackData: { type: string, nullable: true }
+    correlationId: { type: string, format: uuid }
+
+FortmeTelegramResponse:
+  type: object
+  required: [type]
+  properties:
+    type:
+      type: string
+      enum: [text, photo, video, animation, document, temporary_message, none]
+    action:
+      type: string
+      description: What a callback does with the message that holds the button. `replace` deletes it and sends a new one. Defaults to edit.
+      enum: [edit, replace, delete]
+    text: { type: string }
+    caption: { type: string }
+    fileId: { type: string }
+    fileUrl: { type: string, description: Absolute HTTPS URL or a path on the API host. }
+    fileName: { type: string }
+    replyToMessageId: { type: integer, format: int64 }
+    ephemeral: { type: boolean, description: 'In groups, only the person who asked should see the message.' }
+    parseMode:
+      type: string
+      enum: [HTML, Markdown]
+    replyMarkup:
+      $ref: '#/FortmeReplyMarkup'
+    callbackAnswer:
+      type: object
+      description: Notification shown to the user who pressed the button.
+      required: [text]
+      properties:
+        text: { type: string, maxLength: 200 }
+        showAlert: { type: boolean }
+    directMessages:
+      type: array
+      description: Additional messages for other chats. Failures must not affect the main response.
+      items:
+        $ref: '#/FortmeDirectMessage'
+
+FortmeReplyMarkup:
+  type: object
+  required: [inline_keyboard]
+  properties:
+    inline_keyboard:
+      type: array
+      items:
+        type: array
+        items:
+          $ref: '#/FortmeButton'
+
+FortmeButton:
+  type: object
+  required: [text]
+  properties:
+    text: { type: string }
+    callback_data: { type: string, maxLength: 64 }
+    url: { type: string }
+
+FortmeDirectMessage:
+  type: object
+  required: [chatId, type, text]
+  properties:
+    chatId: { type: integer, format: int64 }
+    threadId: { type: integer, format: int64 }
+    type: { type: string, enum: [text, photo, video, animation] }
+    text: { type: string, description: 'Message text, or the caption when there is media.' }
+    fileId: { type: string }
+    fileUrl: { type: string, description: Absolute HTTPS URL or a path on the API host. }
+    parseMode: { type: string, enum: [HTML, Markdown] }
+    replyMarkup:
+      $ref: '#/FortmeReplyMarkup'
+
+FortmeExpiredDuelsRequest:
+  type: object
+  required: [botId]
+  properties:
+    botId: { type: string }
+
+FortmeExpiredDuel:
+  type: object
+  required: [chatId, text]
+  properties:
+    chatId: { type: integer, format: int64 }
+    messageId: { type: integer, format: int64, description: Duel message whose buttons must be removed. }
+    text: { type: string, description: HTML message for the group. }
+
+FortmeExpiredDuels:
+  type: object
+  required: [duels]
+  properties:
+    duels:
+      type: array
+      items:
+        $ref: '#/FortmeExpiredDuel'
+
+FortmeApiResponse:
+  type: object
+  required: [status]
+  properties:
+    status:
+      type: string
+      enum: [ok, processing, not_found, error]
+    jobId: { type: string, format: uuid }
+    response:
+      $ref: '#/FortmeTelegramResponse'
+    error: { type: string }
+    correlationId: { type: string, format: uuid }
+
+FortmeTemporaryMessage:
+  type: object
+  required: [jobId, botId, chatId, userId, temporaryMessageId]
+  properties:
+    jobId: { type: string, format: uuid }
+    botId: { type: string }
+    chatId: { type: integer, format: int64 }
+    userId: { type: integer, format: int64 }
+    commandMessageId: { type: integer, format: int64 }
+    temporaryMessageId: { type: integer, format: int64 }
+
+FortmeTemporaryMessageResult:
+  type: object
+  required: [discard]
+  properties:
+    discard:
+      type: boolean
+      description: True when the job already finished, so the gateway must delete the temporary message itself.
+
+FortmeDeliveryResult:
+  type: object
+  required: [jobId, botId, status]
+  properties:
+    jobId: { type: string, format: uuid }
+    botId: { type: string }
+    status:
+      type: string
+      enum: [delivered, failed]
+    telegramFileId: { type: string, maxLength: 1024, description: Reused by later requests for the same image. }
+    telegramMessageId: { type: integer, format: int64 }

@@ -1,0 +1,40 @@
+# resources domain aggregator.
+paths:
+  /modules:
+    $ref: ./paths/resources.yaml#/~1modules
+  /modules/{moduleId}:
+    $ref: ./paths/resources.yaml#/~1modules~1{moduleId}
+  /modules/{moduleId}/status:
+    $ref: ./paths/resources.yaml#/~1modules~1{moduleId}~1status
+  /modules/{moduleId}/commands:
+    $ref: ./paths/resources.yaml#/~1modules~1{moduleId}~1commands
+  /commands/{commandId}:
+    $ref: ./paths/resources.yaml#/~1commands~1{commandId}
+  /commands/{commandId}/permissions:
+    $ref: ./paths/resources.yaml#/~1commands~1{commandId}~1permissions
+  /dynamic-variables:
+    $ref: ./paths/resources.yaml#/~1dynamic-variables
+components:
+  schemas:
+    Module:
+      $ref: ./schemas/resources.yaml#/Module
+    NewModule:
+      $ref: ./schemas/resources.yaml#/NewModule
+    ModuleStatusUpdate:
+      $ref: ./schemas/resources.yaml#/ModuleStatusUpdate
+    CommandResponseConfig:
+      $ref: ./schemas/resources.yaml#/CommandResponseConfig
+    Command:
+      $ref: ./schemas/resources.yaml#/Command
+    NewCommand:
+      $ref: ./schemas/resources.yaml#/NewCommand
+    NewModuleRequest:
+      $ref: ./schemas/resources.yaml#/NewModuleRequest
+    NewModuleResult:
+      $ref: ./schemas/resources.yaml#/NewModuleResult
+    CommandUpdate:
+      $ref: ./schemas/resources.yaml#/CommandUpdate
+    CommandPermissionsUpdate:
+      $ref: ./schemas/resources.yaml#/CommandPermissionsUpdate
+    DynamicVariable:
+      $ref: ./schemas/resources.yaml#/DynamicVariable

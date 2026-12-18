@@ -1,0 +1,17 @@
+# common domain aggregator.
+components:
+  schemas:
+    ApiError:
+      $ref: ./schemas/common.yaml#/ApiError
+    PageInfo:
+      $ref: ./schemas/common.yaml#/PageInfo
+    PersonSummary:
+      $ref: ./schemas/common.yaml#/PersonSummary
+    DailyCount:
+      $ref: ./schemas/common.yaml#/DailyCount
+    TelegramUserInput:
+      $ref: ./schemas/common.yaml#/TelegramUserInput
+    TelegramChatInput:
+      $ref: ./schemas/common.yaml#/TelegramChatInput
+    MessageButton:
+      $ref: ./schemas/common.yaml#/MessageButton

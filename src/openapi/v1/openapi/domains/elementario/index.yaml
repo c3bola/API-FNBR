@@ -1,0 +1,74 @@
+# elementario domain aggregator.
+paths:
+  /elementario/settings:
+    $ref: ./paths/elementario.yaml#/~1elementario~1settings
+  /elementario/seasons:
+    $ref: ./paths/elementario.yaml#/~1elementario~1seasons
+  /elementario/seasons/{seasonId}/elementals:
+    $ref: ./paths/elementario.yaml#/~1elementario~1seasons~1{seasonId}~1elementals
+  /elementario/ranking:
+    $ref: ./paths/elementario.yaml#/~1elementario~1ranking
+  /elementario/events:
+    $ref: ./paths/elementario.yaml#/~1elementario~1events
+  /elementario/news:
+    $ref: ./paths/elementario.yaml#/~1elementario~1news
+  /elementario/news/{slug}:
+    $ref: ./paths/elementario.yaml#/~1elementario~1news~1{slug}
+  /elementario/collectors/{handle}:
+    $ref: ./paths/elementario.yaml#/~1elementario~1collectors~1{handle}
+  /elementario/collectors/{handle}/collection:
+    $ref: ./paths/elementario.yaml#/~1elementario~1collectors~1{handle}~1collection
+  /elementario/me:
+    $ref: ./paths/elementario.yaml#/~1elementario~1me
+  /elementario/me/collection:
+    $ref: ./paths/elementario.yaml#/~1elementario~1me~1collection
+  /elementario/me/collection/{seasonId}/{variantId}:
+    $ref: ./paths/elementario.yaml#/~1elementario~1me~1collection~1{seasonId}~1{variantId}
+  /elementario/me/notifications:
+    $ref: ./paths/elementario.yaml#/~1elementario~1me~1notifications
+  /elementario/me/notifications/read:
+    $ref: ./paths/elementario.yaml#/~1elementario~1me~1notifications~1read
+  /elementario/me/identities/telegram:
+    $ref: ./paths/elementario.yaml#/~1elementario~1me~1identities~1telegram
+  /elementario/me/identities/google:
+    $ref: ./paths/elementario.yaml#/~1elementario~1me~1identities~1google
+components:
+  schemas:
+    SiteSettings:
+      $ref: ./schemas/elementario.yaml#/SiteSettings
+    SiteSeason:
+      $ref: ./schemas/elementario.yaml#/SiteSeason
+    SiteVariant:
+      $ref: ./schemas/elementario.yaml#/SiteVariant
+    SiteElemental:
+      $ref: ./schemas/elementario.yaml#/SiteElemental
+    SiteRankingEntry:
+      $ref: ./schemas/elementario.yaml#/SiteRankingEntry
+    SiteRanking:
+      $ref: ./schemas/elementario.yaml#/SiteRanking
+    SiteEventElemental:
+      $ref: ./schemas/elementario.yaml#/SiteEventElemental
+    SiteEvent:
+      $ref: ./schemas/elementario.yaml#/SiteEvent
+    SiteNewsSummary:
+      $ref: ./schemas/elementario.yaml#/SiteNewsSummary
+    SiteNews:
+      $ref: ./schemas/elementario.yaml#/SiteNews
+    SiteNewsPage:
+      $ref: ./schemas/elementario.yaml#/SiteNewsPage
+    SiteCollectionItem:
+      $ref: ./schemas/elementario.yaml#/SiteCollectionItem
+    SiteCollector:
+      $ref: ./schemas/elementario.yaml#/SiteCollector
+    SiteMember:
+      $ref: ./schemas/elementario.yaml#/SiteMember
+    SiteMemberUpdate:
+      $ref: ./schemas/elementario.yaml#/SiteMemberUpdate
+    SiteCollectionMark:
+      $ref: ./schemas/elementario.yaml#/SiteCollectionMark
+    SiteNotification:
+      $ref: ./schemas/elementario.yaml#/SiteNotification
+    SiteGoogleLogin:
+      $ref: ./schemas/elementario.yaml#/SiteGoogleLogin
+    SiteSession:
+      $ref: ./schemas/elementario.yaml#/SiteSession

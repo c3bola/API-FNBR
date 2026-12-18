@@ -1,0 +1,468 @@
+# Technical schemas aggregator used by the root OpenAPI document.
+schemas:
+  TelegramAuthPayload:
+    $ref: ./auth/schemas/telegramAuthPayload.yaml#/TelegramAuthPayload
+  ProviderAuthPayload:
+    $ref: ./auth/schemas/providerAuthPayload.yaml#/ProviderAuthPayload
+  SessionContext:
+    $ref: ./auth/schemas/sessionContext.yaml#/SessionContext
+  UserContext:
+    $ref: ./auth/schemas/userContext.yaml#/UserContext
+  BotAccess:
+    $ref: ./auth/schemas/botAccess.yaml#/BotAccess
+  NavSection:
+    $ref: ./auth/schemas/navSection.yaml#/NavSection
+  NavItem:
+    $ref: ./auth/schemas/navItem.yaml#/NavItem
+  ReplayFile:
+    $ref: ./replay/schemas/replayFile.yaml#/ReplayFile
+  ReplayError:
+    $ref: ./replay/schemas/replayError.yaml#/ReplayError
+  ReplayErrorResponse:
+    $ref: ./replay/schemas/responses.yaml#/ReplayErrorResponse
+  Pagination:
+    $ref: ./replay/schemas/responses.yaml#/Pagination
+  ReplayPage:
+    $ref: ./replay/schemas/responses.yaml#/ReplayPage
+  ReplayObject:
+    $ref: ./replay/schemas/responses.yaml#/ReplayObject
+  ReplayEnvelope:
+    $ref: ./replay/schemas/responses.yaml#/ReplayEnvelope
+  ReplayProcessingAttempt:
+    $ref: ./replay/schemas/replayProcessingAttempt.yaml#/ReplayProcessingAttempt
+  ReplayIngestionRequest:
+    $ref: ./replay/schemas/ingestion.yaml#/ReplayIngestionRequest
+  ReplayAnalyzerVersionInput:
+    $ref: ./replay/schemas/ingestion.yaml#/ReplayAnalyzerVersionInput
+  ReplayData:
+    $ref: ./replay/schemas/snapshot.yaml#/ParserReplayData
+  Match:
+    $ref: ./replay/schemas/match.yaml#/Match
+  MatchStats:
+    $ref: ./replay/schemas/match.yaml#/MatchStats
+  MatchPlayer:
+    $ref: ./replay/schemas/matchPlayer.yaml#/MatchPlayer
+  Player:
+    $ref: ./replay/schemas/matchPlayer.yaml#/Player
+  PlayerMatchStats:
+    $ref: ./replay/schemas/matchPlayer.yaml#/PlayerMatchStats
+  ContainerInteraction:
+    $ref: ./replay/schemas/observations.yaml#/ContainerInteraction
+  ReplayDiagnosticAttemptSummary:
+    $ref: ./replay/schemas/diagnostics.yaml#/ReplayDiagnosticAttemptSummary
+  ReplayDiagnosticAttemptPage:
+    $ref: ./replay/schemas/diagnostics.yaml#/ReplayDiagnosticAttemptPage
+  ReplayDiagnosticAttemptDetail:
+    $ref: ./replay/schemas/diagnostics.yaml#/ReplayDiagnosticAttemptDetail
+  ReplayDiagnosticsHealth:
+    $ref: ./replay/schemas/diagnostics.yaml#/ReplayDiagnosticsHealth
+  ReplayDiagnosticsMetrics:
+    $ref: ./replay/schemas/diagnostics.yaml#/ReplayDiagnosticsMetrics
+  ReplayContainerDiagnostics:
+    $ref: ./replay/schemas/diagnostics.yaml#/ReplayContainerDiagnostics
+  MatchTeam:
+    $ref: ./replay/schemas/team.yaml#/MatchTeam
+  EventElimination:
+    $ref: ./replay/schemas/elimination.yaml#/EventElimination
+  KillFeedEntry:
+    $ref: ./replay/schemas/elimination.yaml#/KillFeedEntry
+  MapSnapshot:
+    $ref: ./replay/schemas/map.yaml#/MapSnapshot
+  MovementSample:
+    $ref: ./replay/schemas/observations.yaml#/MovementSample
+  MovementSamplePage:
+    $ref: ./replay/schemas/observations.yaml#/MovementSamplePage
+  WeaponObservation:
+    $ref: ./replay/schemas/observations.yaml#/WeaponObservation
+  EquippedItemObservation:
+    $ref: ./replay/schemas/observations.yaml#/EquippedItemObservation
+  DroppedItemObservation:
+    $ref: ./replay/schemas/observations.yaml#/DroppedItemObservation
+  TreasureEvent:
+    $ref: ./replay/schemas/observations.yaml#/TreasureEvent
+  PrizeHandlerGrant:
+    $ref: ./replay/schemas/observations.yaml#/PrizeHandlerGrant
+  AnalyticsOverview:
+    $ref: ./analytics/schemas/analytics.yaml#/AnalyticsOverview
+  AnalyticsOverviewMetric:
+    $ref: ./analytics/schemas/analytics.yaml#/AnalyticsOverviewMetric
+  AnalyticsActivityItem:
+    $ref: ./analytics/schemas/analytics.yaml#/AnalyticsActivityItem
+  AnalyticsRankingItem:
+    $ref: ./analytics/schemas/analytics.yaml#/AnalyticsRankingItem
+  PlayerAnalyticsSummary:
+    $ref: ./analytics/schemas/analytics.yaml#/PlayerAnalyticsSummary
+  PlayerAnalyticsHistoryItem:
+    $ref: ./analytics/schemas/analytics.yaml#/PlayerAnalyticsHistoryItem
+  PlayerTeammate:
+    $ref: ./analytics/schemas/analytics.yaml#/PlayerTeammate
+  PlayerTreasureEvent:
+    $ref: ./analytics/schemas/analytics.yaml#/PlayerTreasureEvent
+  PlayerComparison:
+    $ref: ./analytics/schemas/analytics.yaml#/PlayerComparison
+  ContainerAnalytics:
+    $ref: ./analytics/schemas/analytics.yaml#/ContainerAnalytics
+  TreasureEventAnalytics:
+    $ref: ./analytics/schemas/analytics.yaml#/TreasureEventAnalytics
+  PrizeHandlerGrantAnalytics:
+    $ref: ./analytics/schemas/analytics.yaml#/PrizeHandlerGrantAnalytics
+  VehicleObservationAnalytics:
+    $ref: ./analytics/schemas/analytics.yaml#/VehicleObservationAnalytics
+  SafeZoneAnalytics:
+    $ref: ./analytics/schemas/analytics.yaml#/SafeZoneAnalytics
+  FortmeTelegramContext:
+    $ref: ./fortme/index.yaml#/schemas/FortmeTelegramContext
+  FortmeTelegramResponse:
+    $ref: ./fortme/index.yaml#/schemas/FortmeTelegramResponse
+  FortmeApiResponse:
+    $ref: ./fortme/index.yaml#/schemas/FortmeApiResponse
+  FortmeTemporaryMessage:
+    $ref: ./fortme/index.yaml#/schemas/FortmeTemporaryMessage
+  FortmeDirectMessage:
+    $ref: ./fortme/index.yaml#/schemas/FortmeDirectMessage
+  FortmeTemporaryMessageResult:
+    $ref: ./fortme/index.yaml#/schemas/FortmeTemporaryMessageResult
+  FortmeDeliveryResult:
+    $ref: ./fortme/index.yaml#/schemas/FortmeDeliveryResult
+  FortmeReplyMarkup:
+    $ref: ./fortme/index.yaml#/schemas/FortmeReplyMarkup
+  FortmeButton:
+    $ref: ./fortme/index.yaml#/schemas/FortmeButton
+  FortmeExpiredDuelsRequest:
+    $ref: ./fortme/index.yaml#/schemas/FortmeExpiredDuelsRequest
+  FortmeExpiredDuel:
+    $ref: ./fortme/index.yaml#/schemas/FortmeExpiredDuel
+  FortmeExpiredDuels:
+    $ref: ./fortme/index.yaml#/schemas/FortmeExpiredDuels
+  ApiError:
+    $ref: ./common/schemas/common.yaml#/ApiError
+  PageInfo:
+    $ref: ./common/schemas/common.yaml#/PageInfo
+  PersonSummary:
+    $ref: ./common/schemas/common.yaml#/PersonSummary
+  DailyCount:
+    $ref: ./common/schemas/common.yaml#/DailyCount
+  TelegramUserInput:
+    $ref: ./common/schemas/common.yaml#/TelegramUserInput
+  TelegramChatInput:
+    $ref: ./common/schemas/common.yaml#/TelegramChatInput
+  MessageButton:
+    $ref: ./common/schemas/common.yaml#/MessageButton
+  BotSummary:
+    $ref: ./bots/schemas/bots.yaml#/BotSummary
+  BotUpdate:
+    $ref: ./bots/schemas/bots.yaml#/BotUpdate
+  BotDetail:
+    $ref: ./bots/schemas/bots.yaml#/BotDetail
+  BotAdmin:
+    $ref: ./bots/schemas/bots.yaml#/BotAdmin
+  NewBotAdmin:
+    $ref: ./bots/schemas/bots.yaml#/NewBotAdmin
+  CommandUsage:
+    $ref: ./bots/schemas/bots.yaml#/CommandUsage
+  BotUserUsage:
+    $ref: ./bots/schemas/bots.yaml#/BotUserUsage
+  BotDashboard:
+    $ref: ./bots/schemas/bots.yaml#/BotDashboard
+  GrowthPoint:
+    $ref: ./bots/schemas/bots.yaml#/GrowthPoint
+  RecentActivity:
+    $ref: ./bots/schemas/bots.yaml#/RecentActivity
+  BotUsage:
+    $ref: ./bots/schemas/bots.yaml#/BotUsage
+  Dashboard:
+    $ref: ./bots/schemas/bots.yaml#/Dashboard
+  Module:
+    $ref: ./resources/schemas/resources.yaml#/Module
+  NewModule:
+    $ref: ./resources/schemas/resources.yaml#/NewModule
+  ModuleStatusUpdate:
+    $ref: ./resources/schemas/resources.yaml#/ModuleStatusUpdate
+  CommandResponseConfig:
+    $ref: ./resources/schemas/resources.yaml#/CommandResponseConfig
+  Command:
+    $ref: ./resources/schemas/resources.yaml#/Command
+  NewCommand:
+    $ref: ./resources/schemas/resources.yaml#/NewCommand
+  NewModuleRequest:
+    $ref: ./resources/schemas/resources.yaml#/NewModuleRequest
+  NewModuleResult:
+    $ref: ./resources/schemas/resources.yaml#/NewModuleResult
+  CommandUpdate:
+    $ref: ./resources/schemas/resources.yaml#/CommandUpdate
+  CommandPermissionsUpdate:
+    $ref: ./resources/schemas/resources.yaml#/CommandPermissionsUpdate
+  DynamicVariable:
+    $ref: ./resources/schemas/resources.yaml#/DynamicVariable
+  ModeratorBot:
+    $ref: ./groups/schemas/groups.yaml#/ModeratorBot
+  GroupSummary:
+    $ref: ./groups/schemas/groups.yaml#/GroupSummary
+  GroupDetail:
+    $ref: ./groups/schemas/groups.yaml#/GroupDetail
+  CreateGroupRequest:
+    $ref: ./groups/schemas/groups.yaml#/CreateGroupRequest
+  UpdateGroupRequest:
+    $ref: ./groups/schemas/groups.yaml#/UpdateGroupRequest
+  AvailableChannel:
+    $ref: ./groups/schemas/groups.yaml#/AvailableChannel
+  GroupMode:
+    $ref: ./groups/schemas/groups.yaml#/GroupMode
+  BlacklistItem:
+    $ref: ./groups/schemas/groups.yaml#/BlacklistItem
+  NewBlacklistItem:
+    $ref: ./groups/schemas/groups.yaml#/NewBlacklistItem
+  ModerationBotStatus:
+    $ref: ./groups/schemas/groups.yaml#/ModerationBotStatus
+  ModerationBotToggle:
+    $ref: ./groups/schemas/groups.yaml#/ModerationBotToggle
+  MemberPermissions:
+    $ref: ./groups/schemas/groups.yaml#/MemberPermissions
+  DetectionFilter:
+    $ref: ./groups/schemas/groups.yaml#/DetectionFilter
+  ForumTopic:
+    $ref: ./groups/schemas/groups.yaml#/ForumTopic
+  ModerationConfig:
+    $ref: ./groups/schemas/groups.yaml#/ModerationConfig
+  MemberRegistration:
+    $ref: ./members/schemas/members.yaml#/MemberRegistration
+  Member:
+    $ref: ./members/schemas/members.yaml#/Member
+  MemberStats:
+    $ref: ./members/schemas/members.yaml#/MemberStats
+  MemberPage:
+    $ref: ./members/schemas/members.yaml#/MemberPage
+  MemberUpdate:
+    $ref: ./members/schemas/members.yaml#/MemberUpdate
+  ModerationRequest:
+    $ref: ./members/schemas/members.yaml#/ModerationRequest
+  ModerationRecord:
+    $ref: ./members/schemas/members.yaml#/ModerationRecord
+  ModerationResult:
+    $ref: ./members/schemas/members.yaml#/ModerationResult
+  StaffNote:
+    $ref: ./members/schemas/members.yaml#/StaffNote
+  NewStaffNote:
+    $ref: ./members/schemas/members.yaml#/NewStaffNote
+  TimelineEvent:
+    $ref: ./members/schemas/members.yaml#/TimelineEvent
+  Role:
+    $ref: ./members/schemas/members.yaml#/Role
+  VipBenefits:
+    $ref: ./vips/schemas/vips.yaml#/VipBenefits
+  VipMember:
+    $ref: ./vips/schemas/vips.yaml#/VipMember
+  VipStats:
+    $ref: ./vips/schemas/vips.yaml#/VipStats
+  VipList:
+    $ref: ./vips/schemas/vips.yaml#/VipList
+  VipUpdate:
+    $ref: ./vips/schemas/vips.yaml#/VipUpdate
+  VipBenefitPatch:
+    $ref: ./vips/schemas/vips.yaml#/VipBenefitPatch
+  NewVipPayment:
+    $ref: ./vips/schemas/vips.yaml#/NewVipPayment
+  VipPayment:
+    $ref: ./vips/schemas/vips.yaml#/VipPayment
+  VipCancellation:
+    $ref: ./vips/schemas/vips.yaml#/VipCancellation
+  CashConfig:
+    $ref: ./vips/schemas/vips.yaml#/CashConfig
+  CashMonth:
+    $ref: ./vips/schemas/vips.yaml#/CashMonth
+  CashReport:
+    $ref: ./vips/schemas/vips.yaml#/CashReport
+  Announcement:
+    $ref: ./announcements/schemas/announcements.yaml#/Announcement
+  AnnouncementStats:
+    $ref: ./announcements/schemas/announcements.yaml#/AnnouncementStats
+  AnnouncementList:
+    $ref: ./announcements/schemas/announcements.yaml#/AnnouncementList
+  NewAnnouncement:
+    $ref: ./announcements/schemas/announcements.yaml#/NewAnnouncement
+  GiveawayParticipant:
+    $ref: ./giveaways/schemas/giveaways.yaml#/GiveawayParticipant
+  Giveaway:
+    $ref: ./giveaways/schemas/giveaways.yaml#/Giveaway
+  NewGiveaway:
+    $ref: ./giveaways/schemas/giveaways.yaml#/NewGiveaway
+  GiveawayUpdate:
+    $ref: ./giveaways/schemas/giveaways.yaml#/GiveawayUpdate
+  DrawRequest:
+    $ref: ./giveaways/schemas/giveaways.yaml#/DrawRequest
+  RenderAsset:
+    $ref: ./render/schemas/render.yaml#/RenderAsset
+  RenderTemplateVersion:
+    $ref: ./render/schemas/render.yaml#/RenderTemplateVersion
+  RenderTemplateVersionSummary:
+    $ref: ./render/schemas/render.yaml#/RenderTemplateVersionSummary
+  RenderTemplate:
+    $ref: ./render/schemas/render.yaml#/RenderTemplate
+  RenderTemplateDetail:
+    $ref: ./render/schemas/render.yaml#/RenderTemplateDetail
+  NewRenderTemplate:
+    $ref: ./render/schemas/render.yaml#/NewRenderTemplate
+  NewRenderTemplateVersion:
+    $ref: ./render/schemas/render.yaml#/NewRenderTemplateVersion
+  PublishRenderTemplate:
+    $ref: ./render/schemas/render.yaml#/PublishRenderTemplate
+  TicketMessage:
+    $ref: ./support/schemas/support.yaml#/TicketMessage
+  Ticket:
+    $ref: ./support/schemas/support.yaml#/Ticket
+  TicketDetail:
+    $ref: ./support/schemas/support.yaml#/TicketDetail
+  Partner:
+    $ref: ./support/schemas/support.yaml#/Partner
+  MessageExtra:
+    $ref: ./support/schemas/support.yaml#/MessageExtra
+  NewMessageExtra:
+    $ref: ./support/schemas/support.yaml#/NewMessageExtra
+  RuntimeContextRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeContextRequest
+  RuntimeCommand:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeCommand
+  RuntimeContext:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeContext
+  RuntimeCommunity:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeCommunity
+  RuntimeCommunityUpdate:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeCommunityUpdate
+  RuntimeAdminRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeAdminRequest
+  RuntimeChannel:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeChannel
+  RuntimeChannelUpdate:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeChannelUpdate
+  RuntimeModerationRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeModerationRequest
+  RuntimeModerationResult:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeModerationResult
+  RuntimeRevokeRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeRevokeRequest
+  RuntimeRevokeResult:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeRevokeResult
+  RuntimeModerationUpdate:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeModerationUpdate
+  RuntimeLoggedAction:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeLoggedAction
+  RuntimeModerationStatus:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeModerationStatus
+  RuntimeExpiredAction:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeExpiredAction
+  RuntimeMemberUpdate:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeMemberUpdate
+  RuntimeMember:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeMember
+  RuntimeCleanupRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeCleanupRequest
+  RuntimeCleanupResult:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeCleanupResult
+  RuntimeCleanupItem:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeCleanupItem
+  RuntimeBlacklistRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeBlacklistRequest
+  RuntimePartnerRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimePartnerRequest
+  RuntimePartnerPost:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimePartnerPost
+  RuntimePartnerPostResult:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimePartnerPostResult
+  RuntimeTicketRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeTicketRequest
+  RuntimeTicketResult:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeTicketResult
+  RuntimeTicketMessage:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeTicketMessage
+  RuntimeTicketUpdate:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeTicketUpdate
+  RuntimeDelivery:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeDelivery
+  RuntimeDeliveryResult:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeDeliveryResult
+  RuntimeBroadcastRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeBroadcastRequest
+  RuntimeBroadcastResult:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeBroadcastResult
+  RuntimeGiveawayRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeGiveawayRequest
+  RuntimeGiveawayImport:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeGiveawayImport
+  RuntimeEntryRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeEntryRequest
+  RuntimeEntryResult:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeEntryResult
+  RuntimePaymentRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimePaymentRequest
+  RuntimeCancelRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeCancelRequest
+  RuntimeDailySubscriptions:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeDailySubscriptions
+  RuntimeSubscriptionAck:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeSubscriptionAck
+  RuntimeTagRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeTagRequest
+  RuntimeCashUpdate:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeCashUpdate
+  RuntimeBotDelivery:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeBotDelivery
+  ContentSummary:
+    $ref: ./contents/schemas/contents.yaml#/ContentSummary
+  ElementalVariant:
+    $ref: ./contents/schemas/contents.yaml#/ElementalVariant
+  Elemental:
+    $ref: ./contents/schemas/contents.yaml#/Elemental
+  Skin:
+    $ref: ./contents/schemas/contents.yaml#/Skin
+  ElementalCategory:
+    $ref: ./contents/schemas/contents.yaml#/ElementalCategory
+  ElementalSeason:
+    $ref: ./contents/schemas/contents.yaml#/ElementalSeason
+  NewElementalSeason:
+    $ref: ./contents/schemas/contents.yaml#/NewElementalSeason
+  ElementalSeasonUpdate:
+    $ref: ./contents/schemas/contents.yaml#/ElementalSeasonUpdate
+  ElementalNews:
+    $ref: ./contents/schemas/contents.yaml#/ElementalNews
+  ElementalEvent:
+    $ref: ./contents/schemas/contents.yaml#/ElementalEvent
+  SeasonVariantAvailability:
+    $ref: ./contents/schemas/contents.yaml#/SeasonVariantAvailability
+  SiteSettings:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteSettings
+  SiteSeason:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteSeason
+  SiteVariant:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteVariant
+  SiteElemental:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteElemental
+  SiteRankingEntry:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteRankingEntry
+  SiteRanking:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteRanking
+  SiteEventElemental:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteEventElemental
+  SiteEvent:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteEvent
+  SiteNewsSummary:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteNewsSummary
+  SiteNews:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteNews
+  SiteNewsPage:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteNewsPage
+  SiteCollectionItem:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteCollectionItem
+  SiteCollector:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteCollector
+  SiteMember:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteMember
+  SiteMemberUpdate:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteMemberUpdate
+  SiteCollectionMark:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteCollectionMark
+  SiteNotification:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteNotification
+  SiteGoogleLogin:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteGoogleLogin
+  SiteSession:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteSession

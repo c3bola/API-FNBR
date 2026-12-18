@@ -1,0 +1,380 @@
+# Operations of the members domain.
+/members:
+  get:
+    summary: Searches the community members.
+    operationId: membersGet
+    tags:
+    - Members
+    parameters:
+    - in: query
+      name: search
+      schema:
+        type: string
+        maxLength: 100
+    - in: query
+      name: role
+      schema:
+        type: string
+        enum:
+        - Admin
+        - VIP
+        - Membro
+    - in: query
+      name: status
+      schema:
+        type: string
+        enum:
+        - Ativo
+        - Suspenso
+        - Banido
+    - in: query
+      name: groupId
+      schema:
+        type: string
+        format: uuid
+    - in: query
+      name: page
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100000
+    - in: query
+      name: pageSize
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/members.yaml#/MemberPage
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/members/roles:
+  get:
+    summary: Lists the account roles.
+    operationId: membersRolesGet
+    tags:
+    - Members
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/members.yaml#/Role
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/members/{memberId}:
+  get:
+    summary: Gets a member.
+    operationId: membersMemberIdGet
+    tags:
+    - Members
+    parameters:
+    - in: path
+      name: memberId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/members.yaml#/Member
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  patch:
+    summary: Changes the account role or status. Only the owner may change roles.
+    operationId: membersMemberIdPatch
+    tags:
+    - Members
+    parameters:
+    - in: path
+      name: memberId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/members.yaml#/MemberUpdate
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/members.yaml#/Member
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/members/{memberId}/timeline:
+  get:
+    summary: Lists the latest events of a member.
+    operationId: membersMemberIdTimelineGet
+    tags:
+    - Members
+    parameters:
+    - in: path
+      name: memberId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/members.yaml#/TimelineEvent
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/members/{memberId}/actions:
+  get:
+    summary: Lists the punishments of a member.
+    operationId: membersMemberIdActionsGet
+    tags:
+    - Members
+    parameters:
+    - in: path
+      name: memberId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/members.yaml#/ModerationRecord
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  post:
+    summary: Punishes a member and applies it on Telegram.
+    operationId: membersMemberIdActionsPost
+    tags:
+    - Members
+    parameters:
+    - in: path
+      name: memberId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/members.yaml#/ModerationRequest
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/members.yaml#/ModerationResult
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/members/{memberId}/actions/{actionId}:
+  delete:
+    summary: Revokes a punishment, also on Telegram. The record is kept.
+    operationId: membersMemberIdActionsActionIdDelete
+    tags:
+    - Members
+    parameters:
+    - in: path
+      name: memberId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    - in: path
+      name: actionId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/members.yaml#/ModerationRecord
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/members/{memberId}/notes:
+  get:
+    summary: Lists the staff notes.
+    operationId: membersMemberIdNotesGet
+    tags:
+    - Members
+    parameters:
+    - in: path
+      name: memberId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/members.yaml#/StaffNote
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  post:
+    summary: Adds a staff note.
+    operationId: membersMemberIdNotesPost
+    tags:
+    - Members
+    parameters:
+    - in: path
+      name: memberId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/members.yaml#/NewStaffNote
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/members.yaml#/StaffNote
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/members/{memberId}/notes/{noteId}:
+  delete:
+    summary: Deletes a staff note.
+    operationId: membersMemberIdNotesNoteIdDelete
+    tags:
+    - Members
+    parameters:
+    - in: path
+      name: memberId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    - in: path
+      name: noteId
+      required: true
+      schema:
+        type: integer
+    responses:
+      '204':
+        description: Done.
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError

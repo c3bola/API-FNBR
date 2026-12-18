@@ -1,0 +1,2096 @@
+# Operations of the bot-runtime domain.
+/bot-runtime/{botId}/context:
+  post:
+    summary: Registers the user and chat on first contact and evaluates command access.
+    operationId: runtimeContext
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeContextRequest
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeContext
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/communities:
+  get:
+    summary: Lists the active communities of the bot.
+    operationId: runtimeCommunities
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/bot-runtime.yaml#/RuntimeCommunity
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/communities/{chatId}:
+  put:
+    summary: Registers a chat and enables the bot in it.
+    operationId: runtimeCommunityRegister
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: chatId
+      required: true
+      schema:
+        type: integer
+        format: int64
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../../common/schemas/common.yaml#/TelegramChatInput
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeCommunity
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  patch:
+    summary: Updates configuration, state or status of the bot in a chat.
+    operationId: runtimeCommunityUpdate
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: chatId
+      required: true
+      schema:
+        type: integer
+        format: int64
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeCommunityUpdate
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeCommunity
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/admins:
+  get:
+    summary: Lists the bot administrators.
+    operationId: runtimeAdmins
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../../bots/schemas/bots.yaml#/BotAdmin
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  post:
+    summary: Grants administration. Only administrators may request it.
+    operationId: runtimeAdminAdd
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeAdminRequest
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../../bots/schemas/bots.yaml#/BotAdmin
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/admins/{telegramUserId}:
+  delete:
+    summary: Revokes administration. Owners cannot be removed.
+    operationId: runtimeAdminRemove
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: telegramUserId
+      required: true
+      schema:
+        type: integer
+        format: int64
+    - in: query
+      name: requestedBy
+      required: true
+      schema:
+        type: integer
+        format: int64
+    responses:
+      '204':
+        description: Done.
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/commands:
+  get:
+    summary: Lists the commands of the bot, for help and configuration.
+    operationId: runtimeCommands
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../../resources/schemas/resources.yaml#/Command
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/commands/{commandId}:
+  patch:
+    summary: Enables or disables a command.
+    operationId: runtimeCommandUpdate
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: commandId
+      required: true
+      schema:
+        type: integer
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../../resources/schemas/resources.yaml#/CommandUpdate
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../../resources/schemas/resources.yaml#/Command
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/channels:
+  get:
+    summary: Lists where the bot sends logs and tickets.
+    operationId: runtimeChannels
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/bot-runtime.yaml#/RuntimeChannel
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/channels/{purpose}:
+  put:
+    summary: Chooses the chat and topic for one purpose.
+    operationId: runtimeChannelSave
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: purpose
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeChannelUpdate
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeChannel
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/moderation:
+  post:
+    summary: Records a punishment. Reaching the warning limit escalates to a ban.
+    operationId: runtimeModerate
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeModerationRequest
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeModerationResult
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/moderation/revoke:
+  post:
+    summary: Revokes the active punishments of one type.
+    operationId: runtimeModerationRevoke
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeRevokeRequest
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeRevokeResult
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/moderation/expired:
+  post:
+    summary: Ends and returns the punishments whose time is over.
+    operationId: runtimeModerationExpired
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/bot-runtime.yaml#/RuntimeExpiredAction
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/moderation/members/{telegramUserId}:
+  get:
+    summary: Lists the active punishments of a user.
+    operationId: runtimeModerationStatus
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: telegramUserId
+      required: true
+      schema:
+        type: integer
+        format: int64
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeModerationStatus
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/moderation/{actionId}:
+  patch:
+    summary: Stores the log message or corrects the reason.
+    operationId: runtimeModerationUpdate
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: actionId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeModerationUpdate
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../../members/schemas/members.yaml#/ModerationRecord
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/moderation/logs/{messageId}:
+  get:
+    summary: Finds the punishment announced by a log message.
+    operationId: runtimeModerationByLog
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: messageId
+      required: true
+      schema:
+        type: integer
+        format: int64
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeLoggedAction
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/members/{telegramUserId}:
+  patch:
+    summary: Updates the membership of a user in one chat.
+    operationId: runtimeMemberUpdate
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: telegramUserId
+      required: true
+      schema:
+        type: integer
+        format: int64
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeMemberUpdate
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeMember
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/subscribers:
+  get:
+    summary: Lists the subscribers.
+    operationId: runtimeSubscribers
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: query
+      name: status
+      schema:
+        type: string
+        enum:
+        - Ativo
+        - Expirando
+        - Inativo
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../../vips/schemas/vips.yaml#/VipMember
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/blacklist:
+  get:
+    summary: Lists every blocked link and word.
+    operationId: runtimeBlacklist
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../../groups/schemas/groups.yaml#/BlacklistItem
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  post:
+    summary: Blocks a link or word in every community.
+    operationId: runtimeBlacklistAdd
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeBlacklistRequest
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../../groups/schemas/groups.yaml#/BlacklistItem
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  delete:
+    summary: Unblocks a link or word.
+    operationId: runtimeBlacklistRemove
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: query
+      name: pattern
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 500
+    responses:
+      '204':
+        description: Done.
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/extras:
+  get:
+    summary: 'Lists the #keyword replies.'
+    operationId: runtimeExtras
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../../support/schemas/support.yaml#/MessageExtra
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/extras/{keyword}:
+  put:
+    summary: 'Creates or replaces a #keyword reply.'
+    operationId: runtimeExtraSave
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: keyword
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../../support/schemas/support.yaml#/NewMessageExtra
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../../support/schemas/support.yaml#/MessageExtra
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  delete:
+    summary: 'Deletes a #keyword reply.'
+    operationId: runtimeExtraDelete
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: keyword
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    responses:
+      '204':
+        description: Done.
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/cleanup:
+  post:
+    summary: Schedules the deletion of a message.
+    operationId: runtimeCleanupAdd
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeCleanupRequest
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeCleanupResult
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/cleanup/due:
+  post:
+    summary: Takes the messages that must be deleted now.
+    operationId: runtimeCleanupDue
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/bot-runtime.yaml#/RuntimeCleanupItem
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/partners:
+  get:
+    summary: Lists the active partners.
+    operationId: runtimePartners
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../../support/schemas/support.yaml#/Partner
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  post:
+    summary: Creates or reactivates a partner.
+    operationId: runtimePartnerSave
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimePartnerRequest
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../../support/schemas/support.yaml#/Partner
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/partners/{telegramUserId}:
+  delete:
+    summary: Deactivates a partner.
+    operationId: runtimePartnerRemove
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: telegramUserId
+      required: true
+      schema:
+        type: integer
+        format: int64
+    responses:
+      '204':
+        description: Done.
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/partner-posts:
+  post:
+    summary: Records a partner post.
+    operationId: runtimePartnerPost
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimePartnerPost
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimePartnerPostResult
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/tickets:
+  post:
+    summary: Opens a ticket or returns the one already open.
+    operationId: runtimeTicketOpen
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeTicketRequest
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeTicketResult
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/tickets/open:
+  get:
+    summary: Finds the open ticket of a user or of a message in the service chat.
+    operationId: runtimeTicketFind
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: query
+      name: userId
+      schema:
+        type: integer
+        format: int64
+    - in: query
+      name: serviceMessageId
+      schema:
+        type: integer
+        format: int64
+    - in: query
+      name: ticketId
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 8
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../../support/schemas/support.yaml#/Ticket
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/tickets/{ticketId}:
+  patch:
+    summary: Updates a ticket.
+    operationId: runtimeTicketUpdate
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: ticketId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 8
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeTicketUpdate
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../../support/schemas/support.yaml#/Ticket
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/tickets/{ticketId}/messages:
+  post:
+    summary: Records a message exchanged in a ticket.
+    operationId: runtimeTicketMessage
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: ticketId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 8
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeTicketMessage
+    responses:
+      '204':
+        description: Done.
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/broadcasts:
+  post:
+    summary: Queues a message for every active community of the bot.
+    operationId: runtimeBroadcast
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeBroadcastRequest
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeBroadcastResult
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-deliveries/claim:
+  post:
+    summary: Reserves announcement deliveries that are due, for two minutes.
+    operationId: runtimeDeliveriesClaim
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/bot-runtime.yaml#/RuntimeBotDelivery
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-deliveries/{announcementId}/{communityId}:
+  post:
+    summary: Records the result of a delivery.
+    operationId: runtimeDeliveryResult
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: announcementId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    - in: path
+      name: communityId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeDeliveryResult
+    responses:
+      '204':
+        description: Done.
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/giveaways:
+  get:
+    summary: Lists the giveaways.
+    operationId: runtimeGiveaways
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: query
+      name: status
+      schema:
+        type: string
+        enum:
+        - Ativo
+        - Finalizado
+        - Cancelado
+    - in: query
+      name: chatId
+      schema:
+        type: integer
+        format: int64
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../../giveaways/schemas/giveaways.yaml#/Giveaway
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  post:
+    summary: Creates a giveaway published by the bot.
+    operationId: runtimeGiveawayCreate
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeGiveawayRequest
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../../giveaways/schemas/giveaways.yaml#/Giveaway
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/giveaways/import:
+  post:
+    summary: Imports a giveaway that already ended.
+    operationId: runtimeGiveawayImport
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeGiveawayImport
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../../giveaways/schemas/giveaways.yaml#/Giveaway
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/giveaways/{reference}:
+  get:
+    summary: Gets a giveaway by ID, number or message ID prefixed with m.
+    operationId: runtimeGiveaway
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: reference
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 40
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../../giveaways/schemas/giveaways.yaml#/Giveaway
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  patch:
+    summary: Updates the cost or the Telegram message of a giveaway.
+    operationId: runtimeGiveawayUpdate
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: reference
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 40
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../../giveaways/schemas/giveaways.yaml#/GiveawayUpdate
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../../giveaways/schemas/giveaways.yaml#/Giveaway
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/giveaways/{reference}/entries:
+  post:
+    summary: Enters a user in a giveaway.
+    operationId: runtimeGiveawayJoin
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: reference
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 40
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeEntryRequest
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeEntryResult
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/giveaways/{reference}/draw:
+  post:
+    summary: Draws the winners.
+    operationId: runtimeGiveawayDraw
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: reference
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 40
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../../giveaways/schemas/giveaways.yaml#/DrawRequest
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../../giveaways/schemas/giveaways.yaml#/Giveaway
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/giveaways/{reference}/cancel:
+  post:
+    summary: Cancels an open giveaway.
+    operationId: runtimeGiveawayCancel
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: reference
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 40
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../../giveaways/schemas/giveaways.yaml#/Giveaway
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/subscriptions/payments:
+  get:
+    summary: Lists the payments of a subscriber.
+    operationId: runtimePayments
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: query
+      name: userId
+      required: true
+      description: Telegram user ID.
+      schema:
+        type: integer
+        format: int64
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../../vips/schemas/vips.yaml#/VipPayment
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  post:
+    summary: Registers a payment, starting or extending the subscription.
+    operationId: runtimePayment
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimePaymentRequest
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../../vips/schemas/vips.yaml#/VipMember
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/subscriptions/cancel:
+  post:
+    summary: Cancels the active subscription of a user.
+    operationId: runtimeSubscriptionCancel
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeCancelRequest
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../../vips/schemas/vips.yaml#/VipMember
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/subscriptions/daily:
+  post:
+    summary: Expires overdue subscriptions and returns who must be notified or lose the title.
+    operationId: runtimeSubscriptionsDaily
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeDailySubscriptions
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/subscriptions/ack:
+  post:
+    summary: Confirms a notification or the removal of the title.
+    operationId: runtimeSubscriptionAck
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeSubscriptionAck
+    responses:
+      '204':
+        description: Done.
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/subscriptions/tag:
+  put:
+    summary: Changes the title of a subscriber.
+    operationId: runtimeSubscriptionTag
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeTagRequest
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../../vips/schemas/vips.yaml#/VipMember
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/cash:
+  get:
+    summary: Cash report by subscription month.
+    operationId: runtimeCash
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: query
+      name: month
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 7
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../../vips/schemas/vips.yaml#/CashReport
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/cash/config:
+  get:
+    summary: Gets the cash configuration.
+    operationId: runtimeCashConfig
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../../vips/schemas/vips.yaml#/CashConfig
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  patch:
+    summary: Changes one cash value. Percentages always add up to 100.
+    operationId: runtimeCashConfigUpdate
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeCashUpdate
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../../vips/schemas/vips.yaml#/CashConfig
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/assets:
+  post:
+    summary: Uploads an image received on Telegram.
+    operationId: runtimeAssetUpload
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            required:
+            - file
+            properties:
+              file:
+                type: string
+                format: binary
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../../render/schemas/render.yaml#/RenderAsset
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError

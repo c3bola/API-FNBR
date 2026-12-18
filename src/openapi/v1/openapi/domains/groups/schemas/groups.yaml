@@ -1,0 +1,667 @@
+# Schemas of the groups domain.
+ModeratorBot:
+  type: object
+  required:
+  - id
+  - name
+  - iconName
+  - themeColor
+  properties:
+    id:
+      type: string
+    name:
+      type: string
+    iconName:
+      type: string
+      nullable: true
+    themeColor:
+      type: string
+      nullable: true
+GroupSummary:
+  type: object
+  required:
+  - id
+  - platformId
+  - name
+  - description
+  - coverImageUrl
+  - iconName
+  - themeColor
+  - badgeText
+  - badgeColor
+  - memberCount
+  - isOfficial
+  - isVip
+  - language
+  - mode
+  - type
+  - visibility
+  - botActive
+  - createdAt
+  - isLinkedToChannel
+  - linkedChannelId
+  - moderatorBot
+  properties:
+    id:
+      type: string
+      format: uuid
+    platformId:
+      type: string
+    name:
+      type: string
+    description:
+      type: string
+      nullable: true
+    coverImageUrl:
+      type: string
+      nullable: true
+    iconName:
+      type: string
+      nullable: true
+    themeColor:
+      type: string
+      nullable: true
+    badgeText:
+      type: string
+      nullable: true
+    badgeColor:
+      type: string
+      nullable: true
+    memberCount:
+      type: integer
+    isOfficial:
+      type: boolean
+    isVip:
+      type: boolean
+    language:
+      type: string
+      nullable: true
+    mode:
+      type: string
+    type:
+      type: string
+      enum:
+      - community
+      - group
+      - supergroup
+      - channel
+    visibility:
+      type: string
+      enum:
+      - public
+      - private
+      - restricted
+    botActive:
+      type: boolean
+    createdAt:
+      type: string
+      format: date-time
+    isLinkedToChannel:
+      type: boolean
+    linkedChannelId:
+      type: string
+      format: uuid
+      nullable: true
+    moderatorBot:
+      type: object
+      required:
+      - id
+      - name
+      - iconName
+      - themeColor
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        iconName:
+          type: string
+          nullable: true
+        themeColor:
+          type: string
+          nullable: true
+      nullable: true
+GroupDetail:
+  type: object
+  required:
+  - id
+  - platformId
+  - name
+  - description
+  - coverImageUrl
+  - iconName
+  - themeColor
+  - badgeText
+  - badgeColor
+  - memberCount
+  - isOfficial
+  - isVip
+  - language
+  - mode
+  - type
+  - visibility
+  - botActive
+  - createdAt
+  - isLinkedToChannel
+  - linkedChannelId
+  - isForum
+  properties:
+    id:
+      type: string
+      format: uuid
+    platformId:
+      type: string
+    name:
+      type: string
+    description:
+      type: string
+      nullable: true
+    coverImageUrl:
+      type: string
+      nullable: true
+    iconName:
+      type: string
+      nullable: true
+    themeColor:
+      type: string
+      nullable: true
+    badgeText:
+      type: string
+      nullable: true
+    badgeColor:
+      type: string
+      nullable: true
+    memberCount:
+      type: integer
+    isOfficial:
+      type: boolean
+    isVip:
+      type: boolean
+    language:
+      type: string
+      nullable: true
+    mode:
+      type: string
+    type:
+      type: string
+      enum:
+      - community
+      - group
+      - supergroup
+      - channel
+    visibility:
+      type: string
+      enum:
+      - public
+      - private
+      - restricted
+    botActive:
+      type: boolean
+    createdAt:
+      type: string
+      format: date-time
+    isLinkedToChannel:
+      type: boolean
+    linkedChannelId:
+      type: string
+      format: uuid
+      nullable: true
+    isForum:
+      type: boolean
+CreateGroupRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - name
+  - platformId
+  - type
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 255
+    platformId:
+      type: string
+      minLength: 1
+      maxLength: 100
+      description: Telegram chat ID.
+    type:
+      type: string
+      enum:
+      - group
+      - supergroup
+      - channel
+    description:
+      type: string
+      maxLength: 4000
+      nullable: true
+    mode:
+      type: string
+      minLength: 1
+      maxLength: 50
+    visibility:
+      type: string
+      enum:
+      - public
+      - private
+      - restricted
+    language:
+      type: string
+      minLength: 1
+      maxLength: 20
+    iconName:
+      type: string
+      minLength: 1
+      maxLength: 50
+    themeColor:
+      type: string
+      minLength: 1
+      maxLength: 20
+    coverImageUrl:
+      type: string
+      maxLength: 15000000
+      nullable: true
+    isOfficial:
+      type: boolean
+    isVip:
+      type: boolean
+UpdateGroupRequest:
+  type: object
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 255
+    description:
+      type: string
+      maxLength: 4000
+      nullable: true
+    language:
+      type: string
+      minLength: 1
+      maxLength: 20
+      nullable: true
+    mode:
+      type: string
+      minLength: 1
+      maxLength: 50
+    visibility:
+      type: string
+      enum:
+      - public
+      - private
+      - restricted
+    themeColor:
+      type: string
+      minLength: 1
+      maxLength: 20
+      nullable: true
+    iconName:
+      type: string
+      minLength: 1
+      maxLength: 50
+      nullable: true
+    coverImageUrl:
+      type: string
+      maxLength: 15000000
+      nullable: true
+    type:
+      type: string
+      enum:
+      - community
+      - group
+      - supergroup
+      - channel
+    isLinkedToChannel:
+      type: boolean
+    linkedChannelId:
+      type: string
+      format: uuid
+      nullable: true
+    isForum:
+      type: boolean
+    isVip:
+      type: boolean
+AvailableChannel:
+  type: object
+  required:
+  - id
+  - name
+  - platformId
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+    platformId:
+      type: string
+GroupMode:
+  type: object
+  required:
+  - id
+  - name
+  properties:
+    id:
+      type: integer
+    name:
+      type: string
+BlacklistItem:
+  type: object
+  required:
+  - id
+  - kind
+  - pattern
+  - reason
+  - groupId
+  - createdAt
+  properties:
+    id:
+      type: integer
+    kind:
+      type: string
+      enum:
+      - url
+      - word
+    pattern:
+      type: string
+    reason:
+      type: string
+      nullable: true
+    groupId:
+      type: string
+      format: uuid
+      nullable: true
+      description: Null applies to every community.
+    createdAt:
+      type: string
+      format: date-time
+NewBlacklistItem:
+  type: object
+  additionalProperties: false
+  required:
+  - kind
+  - pattern
+  properties:
+    kind:
+      type: string
+      enum:
+      - url
+      - word
+    pattern:
+      type: string
+      minLength: 1
+      maxLength: 500
+    reason:
+      type: string
+      maxLength: 500
+      nullable: true
+    allGroups:
+      type: boolean
+ModerationBotStatus:
+  type: object
+  required:
+  - id
+  - name
+  - iconName
+  - themeColor
+  - isEnabled
+  properties:
+    id:
+      type: string
+    name:
+      type: string
+    iconName:
+      type: string
+      nullable: true
+    themeColor:
+      type: string
+      nullable: true
+    isEnabled:
+      type: boolean
+ModerationBotToggle:
+  type: object
+  additionalProperties: false
+  required:
+  - isEnabled
+  properties:
+    isEnabled:
+      type: boolean
+MemberPermissions:
+  type: object
+  required:
+  - sendMessages
+  - sendMedia
+  - sendStickers
+  - sendPolls
+  - embedLinks
+  - addUsers
+  - pinMessages
+  - changeInfo
+  properties:
+    sendMessages:
+      type: boolean
+    sendMedia:
+      type: boolean
+    sendStickers:
+      type: boolean
+    sendPolls:
+      type: boolean
+    embedLinks:
+      type: boolean
+    addUsers:
+      type: boolean
+    pinMessages:
+      type: boolean
+    changeInfo:
+      type: boolean
+DetectionFilter:
+  type: object
+  required:
+  - status
+  properties:
+    status:
+      type: boolean
+ForumTopic:
+  type: object
+  required:
+  - id
+  - name
+  - status
+  properties:
+    id:
+      type: integer
+    name:
+      type: string
+      minLength: 1
+      maxLength: 128
+    status:
+      type: string
+      enum:
+      - open
+      - close
+ModerationConfig:
+  type: object
+  additionalProperties: false
+  required:
+  - rulesCheck
+  - gifs
+  - autoDetection
+  - permissions
+  - punishments
+  - messages
+  - welcome
+  - nightMode
+  - buttons
+  - topics
+  properties:
+    rulesCheck:
+      type: object
+      required:
+      - status
+      - action
+      properties:
+        status:
+          type: boolean
+        action:
+          type: string
+          enum:
+          - mute
+          - none
+          description: What happens to members who have not accepted the rules.
+    gifs:
+      type: object
+      required:
+      - status
+      - count
+      - time
+      properties:
+        status:
+          type: boolean
+        count:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: GIFs allowed per member before deletion starts.
+        time:
+          type: integer
+          minimum: 1
+          maximum: 1440
+          description: Minutes until deletion.
+    autoDetection:
+      type: object
+      required:
+      - russian
+      - arabic
+      - oriental
+      - globalAction
+      properties:
+        russian:
+          $ref: '#/DetectionFilter'
+        arabic:
+          $ref: '#/DetectionFilter'
+        oriental:
+          $ref: '#/DetectionFilter'
+        globalAction:
+          type: string
+          enum:
+          - ban
+          - mute
+          - delete
+    permissions:
+      type: object
+      required:
+      - general
+      - newMembers
+      - nightMode
+      - restricted
+      properties:
+        general:
+          $ref: '#/MemberPermissions'
+        newMembers:
+          $ref: '#/MemberPermissions'
+        nightMode:
+          $ref: '#/MemberPermissions'
+        restricted:
+          $ref: '#/MemberPermissions'
+    punishments:
+      type: object
+      required:
+      - warnLimit
+      - banType
+      - banTimeHours
+      - preWarnAction
+      - preWarnTimeHours
+      properties:
+        warnLimit:
+          type: integer
+          minimum: 1
+          maximum: 20
+        banType:
+          type: string
+          enum:
+          - permanente
+          - temporario
+        banTimeHours:
+          type: integer
+          minimum: 1
+          maximum: 8784
+        preWarnAction:
+          type: string
+          enum:
+          - nada
+          - silenciar_perm
+          - silenciar_temp
+        preWarnTimeHours:
+          type: integer
+          minimum: 1
+          maximum: 8784
+    messages:
+      type: object
+      required:
+      - welcome
+      - welcomeNight
+      - leave
+      - warn
+      - ban
+      - open
+      - close
+      properties:
+        welcome:
+          type: string
+          maxLength: 4096
+        welcomeNight:
+          type: string
+          maxLength: 4096
+        leave:
+          type: string
+          maxLength: 4096
+        warn:
+          type: string
+          maxLength: 4096
+        ban:
+          type: string
+          maxLength: 4096
+        open:
+          type: string
+          maxLength: 4096
+        close:
+          type: string
+          maxLength: 4096
+    welcome:
+      type: object
+      required:
+      - status
+      - deletePrevious
+      properties:
+        status:
+          type: boolean
+        deletePrevious:
+          type: boolean
+    nightMode:
+      type: object
+      required:
+      - status
+      - start
+      - end
+      properties:
+        status:
+          type: boolean
+        start:
+          type: string
+          minLength: 1
+          maxLength: 5
+          description: HH:MM, America/Sao_Paulo.
+        end:
+          type: string
+          minLength: 1
+          maxLength: 5
+    buttons:
+      type: array
+      items:
+        $ref: ../../common/schemas/common.yaml#/MessageButton
+    topics:
+      type: array
+      items:
+        $ref: '#/ForumTopic'

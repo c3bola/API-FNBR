@@ -1,0 +1,20 @@
+# giveaways domain aggregator.
+paths:
+  /giveaways:
+    $ref: ./paths/giveaways.yaml#/~1giveaways
+  /giveaways/{id}:
+    $ref: ./paths/giveaways.yaml#/~1giveaways~1{id}
+  /giveaways/{id}/draw:
+    $ref: ./paths/giveaways.yaml#/~1giveaways~1{id}~1draw
+components:
+  schemas:
+    GiveawayParticipant:
+      $ref: ./schemas/giveaways.yaml#/GiveawayParticipant
+    Giveaway:
+      $ref: ./schemas/giveaways.yaml#/Giveaway
+    NewGiveaway:
+      $ref: ./schemas/giveaways.yaml#/NewGiveaway
+    GiveawayUpdate:
+      $ref: ./schemas/giveaways.yaml#/GiveawayUpdate
+    DrawRequest:
+      $ref: ./schemas/giveaways.yaml#/DrawRequest

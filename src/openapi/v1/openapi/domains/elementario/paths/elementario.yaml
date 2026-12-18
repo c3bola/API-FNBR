@@ -1,0 +1,515 @@
+# Operations of the elementario domain.
+/elementario/settings:
+  get:
+    summary: Public settings of the login providers.
+    operationId: siteSettings
+    tags:
+    - Elementario
+    security: []
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/elementario.yaml#/SiteSettings
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elementario/seasons:
+  get:
+    summary: Lists the seasons, newest first.
+    operationId: siteSeasons
+    tags:
+    - Elementario
+    security: []
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/elementario.yaml#/SiteSeason
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elementario/seasons/{seasonId}/elementals:
+  get:
+    summary: Lists the elementals released in a season.
+    operationId: siteElementals
+    tags:
+    - Elementario
+    security: []
+    parameters:
+    - in: path
+      name: seasonId
+      required: true
+      schema:
+        type: integer
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/elementario.yaml#/SiteElemental
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elementario/ranking:
+  get:
+    summary: Community ranking. Who opted out is left out.
+    operationId: siteRanking
+    tags:
+    - Elementario
+    security: []
+    parameters:
+    - in: query
+      name: order
+      schema:
+        type: string
+        enum:
+        - points
+        - collected
+        - helps
+        - firsts
+    - in: query
+      name: seasonId
+      schema:
+        type: integer
+    - in: query
+      name: limit
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/elementario.yaml#/SiteRanking
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elementario/events:
+  get:
+    summary: Release calendar. Without dates, lists from today on.
+    operationId: siteEvents
+    tags:
+    - Elementario
+    security: []
+    parameters:
+    - in: query
+      name: from
+      schema:
+        type: string
+        format: date
+    - in: query
+      name: to
+      schema:
+        type: string
+        format: date
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/elementario.yaml#/SiteEvent
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elementario/news:
+  get:
+    summary: Lists the published news, newest first.
+    operationId: siteNewsList
+    tags:
+    - Elementario
+    security: []
+    parameters:
+    - in: query
+      name: category
+      schema:
+        type: string
+        enum:
+        - fortnite
+        - elementario
+        - temporada
+        - atualizacao
+        - evento
+    - in: query
+      name: search
+      schema:
+        type: string
+        maxLength: 100
+    - in: query
+      name: page
+      schema:
+        type: integer
+        minimum: 1
+    - in: query
+      name: pageSize
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/elementario.yaml#/SiteNewsPage
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elementario/news/{slug}:
+  get:
+    summary: Gets a published article and counts the view.
+    operationId: siteNews
+    tags:
+    - Elementario
+    security: []
+    parameters:
+    - in: path
+      name: slug
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 80
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/elementario.yaml#/SiteNews
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elementario/collectors/{handle}:
+  get:
+    summary: Gets a public collector. Private ones answer 404.
+    operationId: siteCollector
+    tags:
+    - Elementario
+    security: []
+    parameters:
+    - in: path
+      name: handle
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 30
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/elementario.yaml#/SiteCollector
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elementario/collectors/{handle}/collection:
+  get:
+    summary: Collection of a public collector.
+    operationId: siteCollectorCollection
+    tags:
+    - Elementario
+    security: []
+    parameters:
+    - in: path
+      name: handle
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 30
+    - in: query
+      name: seasonId
+      required: true
+      schema:
+        type: integer
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/elementario.yaml#/SiteCollectionItem
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elementario/me:
+  get:
+    summary: Gets the signed-in member.
+    operationId: siteMember
+    tags:
+    - Elementario
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/elementario.yaml#/SiteMember
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  patch:
+    summary: Changes the profile and the preferences.
+    operationId: siteMemberUpdate
+    tags:
+    - Elementario
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/elementario.yaml#/SiteMemberUpdate
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/elementario.yaml#/SiteMember
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  delete:
+    summary: Deletes the collection and the profile of the member.
+    operationId: siteMemberDelete
+    tags:
+    - Elementario
+    responses:
+      '204':
+        description: Done.
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elementario/me/collection:
+  get:
+    summary: Collection of the member in a season.
+    operationId: siteCollection
+    tags:
+    - Elementario
+    parameters:
+    - in: query
+      name: seasonId
+      required: true
+      schema:
+        type: integer
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/elementario.yaml#/SiteCollectionItem
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elementario/me/collection/{seasonId}/{variantId}:
+  put:
+    summary: Adds a variant to the collection, or changes its domination.
+    operationId: siteCollectionMark
+    tags:
+    - Elementario
+    parameters:
+    - in: path
+      name: seasonId
+      required: true
+      schema:
+        type: integer
+    - in: path
+      name: variantId
+      required: true
+      schema:
+        type: integer
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/elementario.yaml#/SiteCollectionMark
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/elementario.yaml#/SiteCollectionItem
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  delete:
+    summary: Removes a variant from the collection.
+    operationId: siteCollectionUnmark
+    tags:
+    - Elementario
+    parameters:
+    - in: path
+      name: seasonId
+      required: true
+      schema:
+        type: integer
+    - in: path
+      name: variantId
+      required: true
+      schema:
+        type: integer
+    responses:
+      '204':
+        description: Done.
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elementario/me/notifications:
+  get:
+    summary: Recent news, upcoming events and thanks received.
+    operationId: siteNotifications
+    tags:
+    - Elementario
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/elementario.yaml#/SiteNotification
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elementario/me/notifications/read:
+  post:
+    summary: Marks every notification as read.
+    operationId: siteNotificationsRead
+    tags:
+    - Elementario
+    responses:
+      '204':
+        description: Done.
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elementario/me/identities/telegram:
+  post:
+    summary: Links a Telegram account to the member.
+    operationId: siteLinkTelegram
+    tags:
+    - Elementario
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../../auth/schemas/telegramAuthPayload.yaml#/TelegramAuthPayload
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/elementario.yaml#/SiteSession
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elementario/me/identities/google:
+  post:
+    summary: Links a Google account to the member.
+    operationId: siteLinkGoogle
+    tags:
+    - Elementario
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/elementario.yaml#/SiteGoogleLogin
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/elementario.yaml#/SiteSession
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError

@@ -1,0 +1,9 @@
+# Protected endpoints use the API's general Bearer JWT.
+bearerAuth:
+  type: http
+  scheme: bearer
+  bearerFormat: JWT
+# Bots use the static token configured in FNBR_API_TOKEN.
+serviceToken:
+  type: http
+  scheme: bearer

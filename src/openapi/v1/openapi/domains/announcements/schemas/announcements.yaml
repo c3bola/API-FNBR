@@ -1,0 +1,112 @@
+# Schemas of the announcements domain.
+Announcement:
+  type: object
+  required:
+  - id
+  - botId
+  - title
+  - excerpt
+  - content
+  - status
+  - date
+  - targets
+  - targetIds
+  - deliveredCount
+  - failedCount
+  - reach
+  properties:
+    id:
+      type: string
+      format: uuid
+    botId:
+      type: string
+    title:
+      type: string
+    excerpt:
+      type: string
+    content:
+      type: string
+    status:
+      type: string
+      enum:
+      - Rascunho
+      - Agendado
+      - Enviando
+      - Enviado
+    date:
+      type: string
+      format: date-time
+    targets:
+      type: array
+      items:
+        type: string
+    targetIds:
+      type: array
+      items:
+        type: string
+        format: uuid
+    deliveredCount:
+      type: integer
+    failedCount:
+      type: integer
+    reach:
+      type: integer
+      description: Members of the communities that received it.
+AnnouncementStats:
+  type: object
+  required:
+  - totalSent
+  - totalReach
+  - scheduled
+  properties:
+    totalSent:
+      type: integer
+    totalReach:
+      type: integer
+    scheduled:
+      type: integer
+AnnouncementList:
+  type: object
+  required:
+  - data
+  - stats
+  properties:
+    data:
+      type: array
+      items:
+        $ref: '#/Announcement'
+    stats:
+      $ref: '#/AnnouncementStats'
+NewAnnouncement:
+  type: object
+  additionalProperties: false
+  required:
+  - botId
+  - title
+  - content
+  - targetIds
+  properties:
+    botId:
+      type: string
+      minLength: 1
+      maxLength: 50
+    title:
+      type: string
+      minLength: 1
+      maxLength: 150
+    content:
+      type: string
+      minLength: 1
+      maxLength: 4096
+    targetIds:
+      type: array
+      items:
+        type: string
+        format: uuid
+    scheduleDate:
+      type: string
+      format: date-time
+      nullable: true
+      description: Absent sends as soon as possible.
+    draft:
+      type: boolean

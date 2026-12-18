@@ -1,0 +1,505 @@
+# Schemas of the elementario domain.
+SiteSettings:
+  type: object
+  required:
+  - telegramBotId
+  - googleClientId
+  properties:
+    telegramBotId:
+      type: string
+      nullable: true
+      description: Public ID of the bot used by the Telegram login. Null when it is not configured.
+    googleClientId:
+      type: string
+      nullable: true
+      description: OAuth client of the Google login. Null when it is not configured.
+SiteSeason:
+  type: object
+  required:
+  - id
+  - code
+  - name
+  - chapter
+  - seasonNumber
+  - description
+  - themeColor
+  - imageUrl
+  - isActive
+  - elementals
+  - variants
+  - artworks
+  properties:
+    id:
+      type: integer
+    code:
+      type: string
+    name:
+      type: string
+    chapter:
+      type: integer
+      nullable: true
+    seasonNumber:
+      type: integer
+      nullable: true
+    description:
+      type: string
+      nullable: true
+    themeColor:
+      type: string
+      pattern: ^#[0-9A-Fa-f]{6}$
+      nullable: true
+    imageUrl:
+      type: string
+      nullable: true
+    isActive:
+      type: boolean
+    elementals:
+      type: integer
+    variants:
+      type: integer
+    artworks:
+      type: array
+      items:
+        type: string
+      description: Up to three images of elementals of the season.
+SiteVariant:
+  type: object
+  required:
+  - id
+  - categoryId
+  - categoryName
+  - color
+  - imageUrl
+  - location
+  - summonCost
+  - dropChance
+  properties:
+    id:
+      type: integer
+    categoryId:
+      type: integer
+    categoryName:
+      type: string
+    color:
+      type: string
+      pattern: ^#[0-9A-Fa-f]{6}$
+      nullable: true
+    imageUrl:
+      type: string
+      nullable: true
+    location:
+      type: string
+      nullable: true
+    summonCost:
+      type: integer
+      nullable: true
+    dropChance:
+      type: number
+      nullable: true
+SiteElemental:
+  type: object
+  required:
+  - id
+  - slug
+  - name
+  - description
+  - rarity
+  - imageUrl
+  - variants
+  properties:
+    id:
+      type: integer
+    slug:
+      type: string
+    name:
+      type: string
+    description:
+      type: string
+      nullable: true
+    rarity:
+      type: string
+      enum:
+      - comum
+      - incomum
+      - raro
+      - epico
+      - lendario
+      - mitico
+      - null
+      nullable: true
+    imageUrl:
+      type: string
+      nullable: true
+    variants:
+      type: array
+      items:
+        $ref: '#/SiteVariant'
+SiteRankingEntry:
+  type: object
+  required:
+  - position
+  - name
+  - avatarUrl
+  - handle
+  - collected
+  - helps
+  - firsts
+  - points
+  properties:
+    position:
+      type: integer
+    name:
+      type: string
+    avatarUrl:
+      type: string
+      nullable: true
+    handle:
+      type: string
+      nullable: true
+      description: Null when the collection is private.
+    collected:
+      type: integer
+    helps:
+      type: integer
+    firsts:
+      type: integer
+      description: Variants this collector was the first to register.
+    points:
+      type: integer
+SiteRanking:
+  type: object
+  required:
+  - total
+  - items
+  properties:
+    total:
+      type: integer
+    items:
+      type: array
+      items:
+        $ref: '#/SiteRankingEntry'
+SiteEventElemental:
+  type: object
+  required:
+  - id
+  - name
+  - imageUrl
+  properties:
+    id:
+      type: integer
+    name:
+      type: string
+    imageUrl:
+      type: string
+      nullable: true
+SiteEvent:
+  type: object
+  required:
+  - id
+  - title
+  - description
+  - kind
+  - startsOn
+  - endsOn
+  - mysteryCount
+  - elementals
+  properties:
+    id:
+      type: string
+      format: uuid
+    title:
+      type: string
+    description:
+      type: string
+    kind:
+      type: string
+      enum:
+      - retorno
+      - lancamento
+      - temporada
+      - evento
+    startsOn:
+      type: string
+      format: date
+    endsOn:
+      type: string
+      format: date
+      nullable: true
+    mysteryCount:
+      type: integer
+    elementals:
+      type: array
+      items:
+        $ref: '#/SiteEventElemental'
+SiteNewsSummary:
+  type: object
+  required:
+  - id
+  - slug
+  - title
+  - summary
+  - category
+  - imageUrl
+  - isFeatured
+  - publishedAt
+  - views
+  properties:
+    id:
+      type: string
+      format: uuid
+    slug:
+      type: string
+    title:
+      type: string
+    summary:
+      type: string
+    category:
+      type: string
+      enum:
+      - fortnite
+      - elementario
+      - temporada
+      - atualizacao
+      - evento
+    imageUrl:
+      type: string
+      nullable: true
+    isFeatured:
+      type: boolean
+    publishedAt:
+      type: string
+      format: date-time
+    views:
+      type: integer
+SiteNews:
+  type: object
+  required:
+  - id
+  - slug
+  - title
+  - summary
+  - category
+  - imageUrl
+  - isFeatured
+  - publishedAt
+  - views
+  - body
+  properties:
+    id:
+      type: string
+      format: uuid
+    slug:
+      type: string
+    title:
+      type: string
+    summary:
+      type: string
+    category:
+      type: string
+      enum:
+      - fortnite
+      - elementario
+      - temporada
+      - atualizacao
+      - evento
+    imageUrl:
+      type: string
+      nullable: true
+    isFeatured:
+      type: boolean
+    publishedAt:
+      type: string
+      format: date-time
+    views:
+      type: integer
+    body:
+      type: string
+SiteNewsPage:
+  type: object
+  required:
+  - page
+  - pageSize
+  - total
+  - items
+  properties:
+    page:
+      type: integer
+    pageSize:
+      type: integer
+    total:
+      type: integer
+    items:
+      type: array
+      items:
+        $ref: '#/SiteNewsSummary'
+SiteCollectionItem:
+  type: object
+  required:
+  - variantId
+  - isDominated
+  properties:
+    variantId:
+      type: integer
+    isDominated:
+      type: boolean
+SiteCollector:
+  type: object
+  required:
+  - name
+  - handle
+  - avatarUrl
+  - since
+  - collected
+  - helps
+  - points
+  - position
+  properties:
+    name:
+      type: string
+    handle:
+      type: string
+    avatarUrl:
+      type: string
+      nullable: true
+    since:
+      type: string
+      format: date-time
+    collected:
+      type: integer
+    helps:
+      type: integer
+    points:
+      type: integer
+    position:
+      type: integer
+      nullable: true
+      description: Null outside the ranking.
+SiteMember:
+  type: object
+  required:
+  - name
+  - handle
+  - avatarUrl
+  - isPublic
+  - rankingEnabled
+  - defaultSeasonId
+  - helpEnabled
+  - dmEnabled
+  - mentionsEnabled
+  - providers
+  - since
+  - unreadNotifications
+  properties:
+    name:
+      type: string
+    handle:
+      type: string
+    avatarUrl:
+      type: string
+      nullable: true
+    isPublic:
+      type: boolean
+    rankingEnabled:
+      type: boolean
+    defaultSeasonId:
+      type: integer
+      nullable: true
+    helpEnabled:
+      type: boolean
+    dmEnabled:
+      type: boolean
+    mentionsEnabled:
+      type: boolean
+    providers:
+      type: array
+      items:
+        type: string
+    since:
+      type: string
+      format: date-time
+    unreadNotifications:
+      type: integer
+SiteMemberUpdate:
+  type: object
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 50
+    handle:
+      type: string
+      minLength: 1
+      maxLength: 30
+    avatar:
+      type: string
+      minLength: 1
+      maxLength: 700000
+      nullable: true
+      description: Image as a data URL. Null restores the picture of the login provider.
+    isPublic:
+      type: boolean
+    rankingEnabled:
+      type: boolean
+    defaultSeasonId:
+      type: integer
+      nullable: true
+    helpEnabled:
+      type: boolean
+    dmEnabled:
+      type: boolean
+    mentionsEnabled:
+      type: boolean
+SiteCollectionMark:
+  type: object
+  additionalProperties: false
+  properties:
+    isDominated:
+      type: boolean
+SiteNotification:
+  type: object
+  required:
+  - id
+  - kind
+  - title
+  - date
+  - isUnread
+  - path
+  properties:
+    id:
+      type: string
+    kind:
+      type: string
+      enum:
+      - news
+      - event
+      - thanks
+    title:
+      type: string
+    date:
+      type: string
+      format: date-time
+    isUnread:
+      type: boolean
+    path:
+      type: string
+      description: Page of the site.
+SiteGoogleLogin:
+  type: object
+  additionalProperties: false
+  required:
+  - credential
+  properties:
+    credential:
+      type: string
+      minLength: 1
+      maxLength: 4096
+      description: ID token issued by Google Identity Services.
+SiteSession:
+  type: object
+  required:
+  - token
+  properties:
+    token:
+      type: string
+      description: 'Replaces the current token: linking may move the session to another account.'

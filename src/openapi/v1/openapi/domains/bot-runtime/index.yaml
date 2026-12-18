@@ -1,0 +1,184 @@
+# bot-runtime domain aggregator.
+paths:
+  /bot-runtime/{botId}/context:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1context
+  /bot-runtime/{botId}/communities:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1communities
+  /bot-runtime/{botId}/communities/{chatId}:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1communities~1{chatId}
+  /bot-runtime/{botId}/admins:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1admins
+  /bot-runtime/{botId}/admins/{telegramUserId}:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1admins~1{telegramUserId}
+  /bot-runtime/{botId}/commands:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1commands
+  /bot-runtime/{botId}/commands/{commandId}:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1commands~1{commandId}
+  /bot-runtime/{botId}/channels:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1channels
+  /bot-runtime/{botId}/channels/{purpose}:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1channels~1{purpose}
+  /bot-runtime/{botId}/moderation:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1moderation
+  /bot-runtime/{botId}/moderation/revoke:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1moderation~1revoke
+  /bot-runtime/{botId}/moderation/expired:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1moderation~1expired
+  /bot-runtime/{botId}/moderation/members/{telegramUserId}:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1moderation~1members~1{telegramUserId}
+  /bot-runtime/{botId}/moderation/{actionId}:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1moderation~1{actionId}
+  /bot-runtime/{botId}/moderation/logs/{messageId}:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1moderation~1logs~1{messageId}
+  /bot-runtime/{botId}/members/{telegramUserId}:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1members~1{telegramUserId}
+  /bot-runtime/{botId}/subscribers:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1subscribers
+  /bot-runtime/{botId}/blacklist:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1blacklist
+  /bot-runtime/{botId}/extras:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1extras
+  /bot-runtime/{botId}/extras/{keyword}:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1extras~1{keyword}
+  /bot-runtime/{botId}/cleanup:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1cleanup
+  /bot-runtime/{botId}/cleanup/due:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1cleanup~1due
+  /bot-runtime/{botId}/partners:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1partners
+  /bot-runtime/{botId}/partners/{telegramUserId}:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1partners~1{telegramUserId}
+  /bot-runtime/{botId}/partner-posts:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1partner-posts
+  /bot-runtime/{botId}/tickets:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1tickets
+  /bot-runtime/{botId}/tickets/open:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1tickets~1open
+  /bot-runtime/{botId}/tickets/{ticketId}:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1tickets~1{ticketId}
+  /bot-runtime/{botId}/tickets/{ticketId}/messages:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1tickets~1{ticketId}~1messages
+  /bot-runtime/{botId}/broadcasts:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1broadcasts
+  /bot-deliveries/claim:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-deliveries~1claim
+  /bot-deliveries/{announcementId}/{communityId}:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-deliveries~1{announcementId}~1{communityId}
+  /bot-runtime/{botId}/giveaways:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1giveaways
+  /bot-runtime/{botId}/giveaways/import:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1giveaways~1import
+  /bot-runtime/{botId}/giveaways/{reference}:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1giveaways~1{reference}
+  /bot-runtime/{botId}/giveaways/{reference}/entries:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1giveaways~1{reference}~1entries
+  /bot-runtime/{botId}/giveaways/{reference}/draw:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1giveaways~1{reference}~1draw
+  /bot-runtime/{botId}/giveaways/{reference}/cancel:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1giveaways~1{reference}~1cancel
+  /bot-runtime/{botId}/subscriptions/payments:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1subscriptions~1payments
+  /bot-runtime/{botId}/subscriptions/cancel:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1subscriptions~1cancel
+  /bot-runtime/{botId}/subscriptions/daily:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1subscriptions~1daily
+  /bot-runtime/{botId}/subscriptions/ack:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1subscriptions~1ack
+  /bot-runtime/{botId}/subscriptions/tag:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1subscriptions~1tag
+  /bot-runtime/{botId}/cash:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1cash
+  /bot-runtime/{botId}/cash/config:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1cash~1config
+  /bot-runtime/{botId}/assets:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1assets
+components:
+  schemas:
+    RuntimeContextRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeContextRequest
+    RuntimeCommand:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeCommand
+    RuntimeContext:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeContext
+    RuntimeCommunity:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeCommunity
+    RuntimeCommunityUpdate:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeCommunityUpdate
+    RuntimeAdminRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeAdminRequest
+    RuntimeChannel:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeChannel
+    RuntimeChannelUpdate:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeChannelUpdate
+    RuntimeModerationRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeModerationRequest
+    RuntimeModerationResult:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeModerationResult
+    RuntimeRevokeRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeRevokeRequest
+    RuntimeRevokeResult:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeRevokeResult
+    RuntimeModerationUpdate:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeModerationUpdate
+    RuntimeLoggedAction:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeLoggedAction
+    RuntimeModerationStatus:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeModerationStatus
+    RuntimeExpiredAction:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeExpiredAction
+    RuntimeMemberUpdate:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeMemberUpdate
+    RuntimeMember:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeMember
+    RuntimeCleanupRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeCleanupRequest
+    RuntimeCleanupResult:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeCleanupResult
+    RuntimeCleanupItem:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeCleanupItem
+    RuntimeBlacklistRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeBlacklistRequest
+    RuntimePartnerRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimePartnerRequest
+    RuntimePartnerPost:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimePartnerPost
+    RuntimePartnerPostResult:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimePartnerPostResult
+    RuntimeTicketRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeTicketRequest
+    RuntimeTicketResult:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeTicketResult
+    RuntimeTicketMessage:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeTicketMessage
+    RuntimeTicketUpdate:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeTicketUpdate
+    RuntimeDelivery:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeDelivery
+    RuntimeDeliveryResult:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeDeliveryResult
+    RuntimeBroadcastRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeBroadcastRequest
+    RuntimeBroadcastResult:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeBroadcastResult
+    RuntimeGiveawayRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeGiveawayRequest
+    RuntimeGiveawayImport:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeGiveawayImport
+    RuntimeEntryRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeEntryRequest
+    RuntimeEntryResult:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeEntryResult
+    RuntimePaymentRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimePaymentRequest
+    RuntimeCancelRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeCancelRequest
+    RuntimeDailySubscriptions:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeDailySubscriptions
+    RuntimeSubscriptionAck:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeSubscriptionAck
+    RuntimeTagRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeTagRequest
+    RuntimeCashUpdate:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeCashUpdate
+    RuntimeBotDelivery:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeBotDelivery

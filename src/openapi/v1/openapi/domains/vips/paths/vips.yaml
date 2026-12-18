@@ -1,0 +1,260 @@
+# Operations of the vips domain.
+/vips:
+  get:
+    summary: Lists the subscribers with the latest subscription of each one.
+    operationId: vipsGet
+    tags:
+    - VIPs
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/vips.yaml#/VipList
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/vips/payments:
+  post:
+    summary: Registers a payment, starting or extending the subscription.
+    operationId: createVipPayment
+    tags:
+    - VIPs
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/vips.yaml#/NewVipPayment
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/vips.yaml#/VipMember
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/vips/cash:
+  get:
+    summary: Cash report by subscription month.
+    operationId: getVipCash
+    tags:
+    - VIPs
+    parameters:
+    - in: query
+      name: month
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 7
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/vips.yaml#/CashReport
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/vips/cash/config:
+  get:
+    summary: Gets the values used by the cash report and the payment message.
+    operationId: getVipCashConfig
+    tags:
+    - VIPs
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/vips.yaml#/CashConfig
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  put:
+    summary: Replaces the cash configuration.
+    operationId: updateVipCashConfig
+    tags:
+    - VIPs
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/vips.yaml#/CashConfig
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/vips.yaml#/CashConfig
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/vips/{memberId}/payments:
+  get:
+    summary: Lists the payments of a subscriber.
+    operationId: listVipPayments
+    tags:
+    - VIPs
+    parameters:
+    - in: path
+      name: memberId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/vips.yaml#/VipPayment
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/vips/{memberId}:
+  put:
+    summary: Changes the expiration date or the tag of the active subscription.
+    operationId: vipsMemberIdPut
+    tags:
+    - VIPs
+    parameters:
+    - in: path
+      name: memberId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/vips.yaml#/VipUpdate
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/vips.yaml#/VipMember
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/vips/{memberId}/cancel:
+  post:
+    summary: Cancels the active subscription and removes the Telegram title.
+    operationId: cancelVip
+    tags:
+    - VIPs
+    parameters:
+    - in: path
+      name: memberId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/vips.yaml#/VipCancellation
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/vips.yaml#/VipMember
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/vips/{memberId}/benefits:
+  patch:
+    summary: Enables or disables one benefit.
+    operationId: vipsMemberIdBenefitsPatch
+    tags:
+    - VIPs
+    parameters:
+    - in: path
+      name: memberId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/vips.yaml#/VipBenefitPatch
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/vips.yaml#/VipMember
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError

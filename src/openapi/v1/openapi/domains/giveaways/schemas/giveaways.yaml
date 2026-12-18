@@ -1,0 +1,184 @@
+# Schemas of the giveaways domain.
+GiveawayParticipant:
+  type: object
+  required:
+  - id
+  - telegramId
+  - name
+  - username
+  - avatar
+  - isWinner
+  - position
+  properties:
+    id:
+      type: string
+      format: uuid
+    telegramId:
+      type: integer
+      format: int64
+      nullable: true
+    name:
+      type: string
+    username:
+      type: string
+      nullable: true
+    avatar:
+      type: string
+      nullable: true
+    isWinner:
+      type: boolean
+    position:
+      type: integer
+      nullable: true
+Giveaway:
+  type: object
+  required:
+  - id
+  - number
+  - title
+  - type
+  - value
+  - description
+  - cost
+  - date
+  - status
+  - winnersCount
+  - requiresSubscription
+  - groupId
+  - groupName
+  - groupTelegramId
+  - imageUrl
+  - telegramFileId
+  - telegramMessageId
+  - drawnAt
+  - createdAt
+  - participants
+  properties:
+    id:
+      type: string
+      format: uuid
+    number:
+      type: integer
+    title:
+      type: string
+    type:
+      type: string
+    value:
+      type: string
+      nullable: true
+    description:
+      type: string
+      nullable: true
+    cost:
+      type: number
+    date:
+      type: string
+      format: date-time
+      nullable: true
+    status:
+      type: string
+      enum:
+      - Ativo
+      - Finalizado
+      - Cancelado
+    winnersCount:
+      type: integer
+    requiresSubscription:
+      type: boolean
+    groupId:
+      type: string
+      format: uuid
+    groupName:
+      type: string
+    groupTelegramId:
+      type: integer
+      format: int64
+    imageUrl:
+      type: string
+      nullable: true
+    telegramFileId:
+      type: string
+      nullable: true
+    telegramMessageId:
+      type: integer
+      format: int64
+      nullable: true
+    drawnAt:
+      type: string
+      format: date-time
+      nullable: true
+    createdAt:
+      type: string
+      format: date-time
+    participants:
+      type: array
+      items:
+        $ref: '#/GiveawayParticipant'
+NewGiveaway:
+  type: object
+  additionalProperties: false
+  required:
+  - groupId
+  - title
+  properties:
+    groupId:
+      type: string
+      format: uuid
+    title:
+      type: string
+      minLength: 1
+      maxLength: 255
+    type:
+      type: string
+      minLength: 1
+      maxLength: 50
+    value:
+      type: string
+      maxLength: 100
+      nullable: true
+    description:
+      type: string
+      maxLength: 800
+      nullable: true
+    date:
+      type: string
+      format: date-time
+      nullable: true
+    winnersCount:
+      type: integer
+      minimum: 1
+      maximum: 50
+    cost:
+      type: number
+      minimum: 0.0
+      maximum: 1000000.0
+    requiresSubscription:
+      type: boolean
+    imageUrl:
+      type: string
+      maxLength: 2048
+      nullable: true
+      description: URL returned by the asset upload.
+GiveawayUpdate:
+  type: object
+  additionalProperties: false
+  properties:
+    cost:
+      type: number
+      minimum: 0.0
+      maximum: 1000000.0
+    telegramMessageId:
+      type: integer
+      format: int64
+    telegramFileId:
+      type: string
+      minLength: 1
+      maxLength: 1024
+DrawRequest:
+  type: object
+  additionalProperties: false
+  properties:
+    winnersCount:
+      type: integer
+      minimum: 1
+      maximum: 50

@@ -1,0 +1,258 @@
+import { PoolClient } from 'pg';
+import { pool } from '../../infra/database/postgres.config';
+import { Queryable, transaction } from '../../infra/database/transaction';
+import { callGateway } from '../../shared/gateway-client';
+import { HttpError } from '../../shared/http';
+import { TODAY } from '../bots/bots.service';
+
+const EXPIRING_DAYS = 7;
+const NOTICE_DAYS = 3;
+const DAYS_PER_MONTH = 30;
+
+export interface NewPayment {
+  userId: string;
+  registeredBy: string;
+  amount?: number;
+  months?: number;
+  startDate?: string;
+  endDate?: string;
+  paymentMethod?: string;
+  receiptFileId?: string;
+  receiptUniqueId?: string;
+}
+
+interface CashConfig { baseValue: number; rafflePercent: number; communityPercent: number; pixKey: string | null; pixHolder: string | null }
+
+const SUBSCRIPTION_STATUS = `
+  CASE WHEN s.status <> 'active' OR s.end_date < ${TODAY} THEN 'Inativo'
+       WHEN s.end_date <= ${TODAY} + ${EXPIRING_DAYS} THEN 'Expirando' ELSE 'Ativo' END`;
+
+/** Cada assinante aparece uma vez, com a assinatura mais recente. Benefícios ausentes do perfil valem como ligados. */
+const VIPS = `
+  SELECT p.id_user AS id, p.telegram_id::float8 AS "telegramId", p.name, p.username, p.avatar_url AS avatar, s.id_subscription AS "subscriptionId",
+         ROUND(COALESCE(last.amount_paid / last.months_added, 0), 2)::float8 AS "monthlyAmount",
+         ${SUBSCRIPTION_STATUS} AS status, s.start_date::text AS "startedAt", s.end_date::text AS "expiresAt", v.custom_tag AS "customTag",
+         '{"acoesPromocionais":true,"tagCustomizada":true,"bypassSlowMode":true,"falarGrupoFechado":true,"opinarDecisoes":true}'::jsonb
+           || COALESCE(v.benefits, '{}'::jsonb) AS benefits
+  FROM (SELECT DISTINCT ON (fk_id_user) * FROM economy.tb_subscription ORDER BY fk_id_user, (status = 'active') DESC, end_date DESC, id_subscription DESC) s
+  JOIN iam.vw_user_profile p ON p.id_user = s.fk_id_user
+  LEFT JOIN economy.tb_vip_profile v ON v.fk_id_user = s.fk_id_user
+  LEFT JOIN LATERAL (SELECT amount_paid, months_added FROM economy.tb_subscription_transaction t
+                     WHERE t.fk_id_subscription = s.id_subscription ORDER BY id_transaction DESC LIMIT 1) last ON TRUE`;
+
+class VipsService {
+  async list(status?: string) {
+    const result = await pool.query(`SELECT * FROM (${VIPS}) v WHERE $1::text IS NULL OR v.status = $1 ORDER BY v."expiresAt" DESC, v.name`, [status ?? null]);
+    return result.rows;
+  }
+
+  async overview() {
+    const data = await this.list();
+    const revenue = await pool.query(
+      `SELECT COALESCE(SUM(amount_paid), 0)::float8 AS total FROM economy.tb_subscription_transaction
+       WHERE DATE_TRUNC('month', payment_date AT TIME ZONE 'America/Sao_Paulo') = DATE_TRUNC('month', ${TODAY}::timestamp)`);
+    const count = (status: string) => data.filter((vip) => vip.status === status).length;
+    return {
+      data,
+      stats: { total: data.length, active: count('Ativo') + count('Expirando'), expiring: count('Expirando'), revenue: revenue.rows[0].total },
+    };
+  }
+
+  async get(userId: string, db: Queryable = pool) {
+    const result = await db.query(`${VIPS} WHERE p.id_user = $1`, [userId]);
+    if (!result.rows[0]) throw new HttpError(404, 'Esta pessoa nunca assinou o Clubinho.');
+    return result.rows[0];
+  }
+
+  async isSubscriber(userId: string, db: Queryable = pool): Promise<boolean> {
+    const result = await db.query(
+      `SELECT 1 FROM economy.tb_subscription WHERE fk_id_user = $1 AND status = 'active' AND end_date >= ${TODAY}`, [userId]);
+    return Boolean(result.rows[0]);
+  }
+
+  /** Sem período informado, soma 30 dias por mês pago ao fim da assinatura vigente ou a partir de hoje. */
+  async registerPayment(input: NewPayment) {
+    return transaction(async (client) => {
+      await client.query('SELECT 1 FROM iam.tb_user WHERE id_user = $1 FOR UPDATE', [input.userId]);
+      await client.query(
+        `UPDATE economy.tb_subscription SET status = 'expired', updated_at = NOW() WHERE fk_id_user = $1 AND status = 'active' AND end_date < ${TODAY}`, [input.userId]);
+      const current = await client.query(
+        `SELECT id_subscription FROM economy.tb_subscription WHERE fk_id_user = $1 AND status = 'active'`, [input.userId]);
+      const subscriptionId = current.rows[0]?.id_subscription as number | undefined;
+
+      const requested = input.months ?? (input.endDate ? null : 1);
+      const period = await client.query(
+        `SELECT start_date::text AS start, end_date::text AS end, (end_date - start_date) AS days FROM (
+           SELECT start_date, COALESCE($2::date, start_date + $3::int * ${DAYS_PER_MONTH}) AS end_date FROM (
+             SELECT COALESCE($1::date, (SELECT end_date FROM economy.tb_subscription WHERE id_subscription = $4), ${TODAY}) AS start_date) s) p`,
+        [input.startDate ?? null, input.endDate ?? null, requested, subscriptionId ?? null]);
+      const { start, end, days } = period.rows[0];
+      if (days <= 0) throw new HttpError(400, 'O fim da assinatura deve ser depois do início.');
+      const months = requested ?? Math.ceil(days / DAYS_PER_MONTH);
+      const amount = input.amount ?? (await this.cashConfig(client)).baseValue * months;
+
+      const saved = subscriptionId
+        ? await client.query(
+          `UPDATE economy.tb_subscription SET end_date = GREATEST(end_date, $2::date), expiry_notified_at = NULL, updated_at = NOW()
+           WHERE id_subscription = $1 RETURNING id_subscription`, [subscriptionId, end])
+        : await client.query(
+          'INSERT INTO economy.tb_subscription (fk_id_user, start_date, end_date) VALUES ($1, $2, $3) RETURNING id_subscription', [input.userId, start, end]);
+      const payment = await client.query(
+        `INSERT INTO economy.tb_subscription_transaction
+           (fk_id_subscription, fk_id_registered_by, amount_paid, months_added, start_date, end_date, payment_method, receipt_file_id, receipt_file_unique_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (receipt_file_unique_id) DO NOTHING RETURNING id_transaction`,
+        [saved.rows[0].id_subscription, input.registeredBy, amount, months, start, end, input.paymentMethod || 'pix',
+          input.receiptFileId ?? null, input.receiptUniqueId ?? null]);
+      if (!payment.rows[0]) throw new HttpError(409, 'Este comprovante já foi registrado.');
+      return this.get(input.userId, client);
+    });
+  }
+
+  async payments(userId: string) {
+    const result = await pool.query(
+      `SELECT t.id_transaction AS id, t.amount_paid::float8 AS amount, t.months_added AS months, t.start_date::text AS "startDate",
+              t.end_date::text AS "endDate", t.payment_method AS "paymentMethod", t.payment_date AS "paidAt"
+       FROM economy.tb_subscription_transaction t JOIN economy.tb_subscription s ON s.id_subscription = t.fk_id_subscription
+       WHERE s.fk_id_user = $1 ORDER BY t.payment_date DESC`, [userId]);
+    return result.rows;
+  }
+
+  async update(userId: string, input: { expiresAt?: string; customTag?: string | null }) {
+    if (input.expiresAt) {
+      const result = await pool.query(
+        `UPDATE economy.tb_subscription SET end_date = $2, expiry_notified_at = NULL, updated_at = NOW()
+         WHERE fk_id_user = $1 AND status = 'active' AND start_date <= $2::date`, [userId, input.expiresAt]);
+      if (!result.rowCount) throw new HttpError(409, 'Não há assinatura ativa que aceite esta data.');
+    }
+    if (input.customTag !== undefined) await this.saveTag(userId, input.customTag);
+    return this.get(userId);
+  }
+
+  async saveTag(userId: string, tag: string | null): Promise<void> {
+    await pool.query(
+      `INSERT INTO economy.tb_vip_profile (fk_id_user, custom_tag) VALUES ($1, $2)
+       ON CONFLICT (fk_id_user) DO UPDATE SET custom_tag = EXCLUDED.custom_tag, updated_at = NOW()`, [userId, tag?.trim() || null]);
+  }
+
+  async setBenefit(userId: string, benefit: string, isActive: boolean) {
+    await this.get(userId);
+    await pool.query(
+      `INSERT INTO economy.tb_vip_profile (fk_id_user, benefits) VALUES ($1, jsonb_build_object($2::text, $3::boolean))
+       ON CONFLICT (fk_id_user) DO UPDATE SET benefits = tb_vip_profile.benefits || EXCLUDED.benefits, updated_at = NOW()`, [userId, benefit, isActive]);
+    return this.get(userId);
+  }
+
+  async cancel(userId: string, reason: string | undefined, db: Queryable = pool) {
+    const result = await db.query(
+      `UPDATE economy.tb_subscription SET status = 'cancelled', cancel_reason = $2, updated_at = NOW()
+       WHERE fk_id_user = $1 AND status = 'active'`, [userId, reason || null]);
+    if (!result.rowCount) throw new HttpError(409, 'Não há assinatura ativa para cancelar.');
+    return this.get(userId, db);
+  }
+
+  /**
+   * Cancelamento pelo painel. O gateway retira o título na hora; se estiver fora do ar, a assinatura
+   * continua na fila da rotina diária, que repete a remoção até confirmar.
+   */
+  async cancelFromPanel(userId: string, reason?: string) {
+    const vip = await this.cancel(userId, reason);
+    if (vip.telegramId) {
+      await callGateway('/internal/subscriptions/revoke', { subscriptionId: vip.subscriptionId, telegramUserId: vip.telegramId })
+        .catch(() => console.warn('[Vips] A remoção do título ficou para a rotina diária.'));
+    }
+    return vip;
+  }
+
+  /** Vence o que passou da data e devolve quem precisa ser avisado ou perder o título. */
+  async daily() {
+    await pool.query(`UPDATE economy.tb_subscription SET status = 'expired', updated_at = NOW() WHERE status = 'active' AND end_date < ${TODAY}`);
+    const expiring = await pool.query(
+      `SELECT v.* FROM (${VIPS}) v JOIN economy.tb_subscription s ON s.id_subscription = v."subscriptionId"
+       WHERE v.status = 'Expirando' AND s.end_date <= ${TODAY} + ${NOTICE_DAYS} AND s.expiry_notified_at IS NULL`);
+    const expired = await pool.query(
+      `SELECT v.* FROM (${VIPS}) v JOIN economy.tb_subscription s ON s.id_subscription = v."subscriptionId"
+       WHERE v.status = 'Inativo' AND s.access_revoked_at IS NULL`);
+    return { expiring: expiring.rows, expired: expired.rows };
+  }
+
+  async acknowledge(subscriptionId: number, event: 'expiry_notified' | 'access_revoked'): Promise<void> {
+    const column = event === 'expiry_notified' ? 'expiry_notified_at' : 'access_revoked_at';
+    const result = await pool.query(`UPDATE economy.tb_subscription SET ${column} = NOW() WHERE id_subscription = $1`, [subscriptionId]);
+    if (!result.rowCount) throw new HttpError(404, 'Assinatura não encontrada.');
+  }
+
+  async cashConfig(db: Queryable | PoolClient = pool): Promise<CashConfig> {
+    const result = await db.query(
+      `SELECT base_value::float8 AS "baseValue", raffle_percent::float8 AS "rafflePercent", community_percent::float8 AS "communityPercent",
+              pix_key AS "pixKey", pix_holder AS "pixHolder" FROM economy.tb_cash_config`);
+    return result.rows[0];
+  }
+
+  async saveCashConfig(input: CashConfig): Promise<CashConfig> {
+    if (Math.abs(input.rafflePercent + input.communityPercent - 100) > 0.001) throw new HttpError(400, 'Os percentuais devem somar 100.');
+    await pool.query(
+      `UPDATE economy.tb_cash_config SET base_value = $1, raffle_percent = $2, community_percent = $3, pix_key = $4, pix_holder = $5, updated_at = NOW()`,
+      [input.baseValue, input.rafflePercent, 100 - input.rafflePercent, input.pixKey || null, input.pixHolder || null]);
+    return this.cashConfig();
+  }
+
+  /** Alterar um percentual ajusta o outro para a soma continuar 100. */
+  async setCashValue(field: 'baseValue' | 'rafflePercent' | 'communityPercent', value: number): Promise<CashConfig> {
+    const config = await this.cashConfig();
+    if (field === 'baseValue') {
+      if (value <= 0) throw new HttpError(400, 'O valor base deve ser maior que zero.');
+      return this.saveCashConfig({ ...config, baseValue: value });
+    }
+    if (value > 100) throw new HttpError(400, 'O percentual vai de 0 a 100.');
+    const rafflePercent = field === 'rafflePercent' ? value : 100 - value;
+    return this.saveCashConfig({ ...config, rafflePercent, communityPercent: 100 - rafflePercent });
+  }
+
+  /**
+   * Cada pagamento é dividido pelos meses que cobre. Até o valor base, a parcela segue os percentuais;
+   * o que passa do base fica com a comunidade. O mês corrente é uma previsão: assinantes ativos vezes o valor base.
+   * Os custos entram no mês da apuração do sorteio.
+   */
+  async cash(month?: string) {
+    if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError(400, 'Use o mês no formato AAAA-MM.');
+    const result = await pool.query(
+      `WITH config AS (SELECT * FROM economy.tb_cash_config),
+       shares AS (
+         SELECT TO_CHAR(t.start_date + n * INTERVAL '1 month', 'YYYY-MM') AS month, s.fk_id_user, t.amount_paid / t.months_added AS amount
+         FROM economy.tb_subscription_transaction t JOIN economy.tb_subscription s ON s.id_subscription = t.fk_id_subscription,
+              GENERATE_SERIES(0, t.months_added - 1) n
+       ),
+       income AS (
+         SELECT month, COUNT(DISTINCT fk_id_user)::int AS subscribers, SUM(amount) AS income,
+                SUM(LEAST(amount, base_value) * raffle_percent / 100) AS raffle
+         FROM shares, config WHERE month <> TO_CHAR(${TODAY}, 'YYYY-MM') GROUP BY month
+         UNION ALL
+         SELECT TO_CHAR(${TODAY}, 'YYYY-MM'), COUNT(*)::int, COUNT(*) * base_value, COUNT(*) * base_value * raffle_percent / 100
+         FROM economy.tb_subscription, config WHERE status = 'active' AND end_date >= ${TODAY} GROUP BY base_value, raffle_percent
+       ),
+       costs AS (
+         SELECT TO_CHAR(drawn_at AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') AS month, SUM(cost) AS cost
+         FROM economy.tb_giveaway WHERE status = 'drawn' AND cost > 0 GROUP BY 1
+       )
+       SELECT month, COALESCE(i.subscribers, 0) AS subscribers, ROUND(COALESCE(i.income, 0), 2)::float8 AS income,
+              ROUND(COALESCE(i.raffle, 0), 2)::float8 AS "raffleIncome", COALESCE(c.cost, 0)::float8 AS "raffleCosts",
+              ROUND(COALESCE(i.raffle, 0) - COALESCE(c.cost, 0), 2)::float8 AS "raffleBalance",
+              ROUND(COALESCE(i.income - i.raffle, 0), 2)::float8 AS "communityIncome"
+       FROM income i FULL JOIN costs c USING (month)
+       WHERE ($1::text IS NULL AND month <= TO_CHAR(${TODAY}, 'YYYY-MM')) OR month = $1 ORDER BY month DESC`,
+      [month ?? null]);
+    const months = result.rows;
+    const subscribers = await pool.query(
+      `SELECT COUNT(*)::int AS total FROM economy.tb_subscription WHERE status = 'active' AND end_date >= ${TODAY}`);
+    const sum = (key: string) => Math.round(months.reduce((total, row) => total + row[key], 0) * 100) / 100;
+    return {
+      months,
+      total: {
+        month: month ?? 'total', subscribers: month ? months[0]?.subscribers ?? 0 : subscribers.rows[0].total, income: sum('income'),
+        raffleIncome: sum('raffleIncome'), raffleCosts: sum('raffleCosts'), raffleBalance: sum('raffleBalance'), communityIncome: sum('communityIncome'),
+      },
+    };
+  }
+}
+
+export const vipsService = new VipsService();

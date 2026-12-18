@@ -1,0 +1,396 @@
+# Schemas of the contents domain.
+ContentSummary:
+  type: object
+  required:
+  - id
+  - type
+  - name
+  - category
+  - isActive
+  - imageUrl
+  - hasTelegramMedia
+  - variationCount
+  properties:
+    id:
+      type: string
+    type:
+      type: string
+      enum:
+      - elemental
+      - skin
+    name:
+      type: string
+    category:
+      type: string
+      nullable: true
+    isActive:
+      type: boolean
+    imageUrl:
+      type: string
+      nullable: true
+    hasTelegramMedia:
+      type: boolean
+    variationCount:
+      type: integer
+ElementalVariant:
+  type: object
+  required:
+  - categoryId
+  - name
+  properties:
+    id:
+      type: integer
+    categoryId:
+      type: integer
+    categoryName:
+      type: string
+    name:
+      type: string
+      minLength: 1
+      maxLength: 100
+    location:
+      type: string
+      maxLength: 255
+      nullable: true
+    summonCost:
+      type: integer
+      minimum: 0
+      nullable: true
+    dropChance:
+      type: number
+      minimum: 0.0
+      maximum: 100.0
+      nullable: true
+    imageUrl:
+      type: string
+      maxLength: 2048
+      nullable: true
+    isActive:
+      type: boolean
+    isAvailable:
+      type: boolean
+      description: False keeps it in the vault during the active season.
+Elemental:
+  type: object
+  required:
+  - name
+  - variants
+  properties:
+    id:
+      type: integer
+    name:
+      type: string
+      minLength: 1
+      maxLength: 100
+    slug:
+      type: string
+      minLength: 1
+      maxLength: 50
+    description:
+      type: string
+      maxLength: 1000
+      nullable: true
+    rarity:
+      type: string
+      enum:
+      - comum
+      - incomum
+      - raro
+      - epico
+      - lendario
+      - mitico
+      - null
+      nullable: true
+    imageUrl:
+      type: string
+      maxLength: 2048
+      nullable: true
+    isActive:
+      type: boolean
+    variants:
+      type: array
+      items:
+        $ref: '#/ElementalVariant'
+Skin:
+  type: object
+  required:
+  - feature
+  - name
+  properties:
+    id:
+      type: string
+      format: uuid
+    feature:
+      type: string
+      enum:
+      - fortme
+      - fortgirl
+      - jonesyme
+      - tryhardme
+    name:
+      type: string
+      minLength: 1
+      maxLength: 255
+    text:
+      type: string
+      maxLength: 1024
+    tag:
+      type: string
+      enum:
+      - tryhard
+      - tryhard_100
+      - banana
+      - banana_100
+      - null
+      nullable: true
+      description: Required for tryhardme.
+    mediaType:
+      type: string
+      enum:
+      - photo
+      - video
+      - animation
+    imageUrl:
+      type: string
+      maxLength: 2048
+      nullable: true
+    telegramFileId:
+      type: string
+      maxLength: 1024
+      nullable: true
+    isActive:
+      type: boolean
+ElementalCategory:
+  type: object
+  required:
+  - code
+  - name
+  properties:
+    id:
+      type: integer
+    code:
+      type: string
+      minLength: 1
+      maxLength: 50
+    name:
+      type: string
+      minLength: 1
+      maxLength: 50
+    description:
+      type: string
+      maxLength: 1000
+      nullable: true
+    backgroundUrl:
+      type: string
+      maxLength: 2048
+      nullable: true
+    cardColor:
+      type: string
+      pattern: ^#[0-9A-Fa-f]{6}$
+      nullable: true
+    panelColor:
+      type: string
+      pattern: ^#[0-9A-Fa-f]{6}$
+      nullable: true
+    borderColor:
+      type: string
+      pattern: ^#[0-9A-Fa-f]{6}$
+      nullable: true
+    progressColor:
+      type: string
+      pattern: ^#[0-9A-Fa-f]{6}$
+      nullable: true
+    displayOrder:
+      type: integer
+    isActive:
+      type: boolean
+ElementalSeason:
+  type: object
+  required:
+  - id
+  - code
+  - name
+  - chapter
+  - seasonNumber
+  - description
+  - themeColor
+  - imageUrl
+  - isActive
+  - availableVariants
+  properties:
+    id:
+      type: integer
+    code:
+      type: string
+    name:
+      type: string
+    chapter:
+      type: integer
+      nullable: true
+    seasonNumber:
+      type: integer
+      nullable: true
+    description:
+      type: string
+      nullable: true
+    themeColor:
+      type: string
+      pattern: ^#[0-9A-Fa-f]{6}$
+      nullable: true
+    imageUrl:
+      type: string
+      nullable: true
+    isActive:
+      type: boolean
+    availableVariants:
+      type: integer
+NewElementalSeason:
+  type: object
+  additionalProperties: false
+  required:
+  - code
+  - name
+  properties:
+    code:
+      type: string
+      minLength: 1
+      maxLength: 20
+    name:
+      type: string
+      minLength: 1
+      maxLength: 100
+    chapter:
+      type: integer
+      minimum: 0
+      nullable: true
+    seasonNumber:
+      type: integer
+      minimum: 0
+      nullable: true
+ElementalSeasonUpdate:
+  type: object
+  additionalProperties: false
+  required:
+  - name
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 100
+    chapter:
+      type: integer
+      minimum: 0
+      nullable: true
+    seasonNumber:
+      type: integer
+      minimum: 0
+      nullable: true
+    description:
+      type: string
+      maxLength: 500
+      nullable: true
+    themeColor:
+      type: string
+      pattern: ^#[0-9A-Fa-f]{6}$
+      nullable: true
+    imageUrl:
+      type: string
+      maxLength: 2048
+      nullable: true
+ElementalNews:
+  type: object
+  required:
+  - title
+  - category
+  properties:
+    id:
+      type: string
+      format: uuid
+    slug:
+      type: string
+      minLength: 1
+      maxLength: 80
+      description: Address on the site. Derived from the title on creation.
+    title:
+      type: string
+      minLength: 1
+      maxLength: 150
+    summary:
+      type: string
+      maxLength: 300
+    body:
+      type: string
+      maxLength: 20000
+      description: Plain text. Blank lines separate paragraphs, "## " starts a heading and "- " a list item.
+    category:
+      type: string
+      enum:
+      - fortnite
+      - elementario
+      - temporada
+      - atualizacao
+      - evento
+    imageUrl:
+      type: string
+      maxLength: 2048
+      nullable: true
+    isFeatured:
+      type: boolean
+    isPublished:
+      type: boolean
+    publishedAt:
+      type: string
+      format: date-time
+      nullable: true
+      description: A future date schedules the publication.
+    views:
+      type: integer
+ElementalEvent:
+  type: object
+  required:
+  - title
+  - kind
+  - startsOn
+  - elementalIds
+  properties:
+    id:
+      type: string
+      format: uuid
+    title:
+      type: string
+      minLength: 1
+      maxLength: 100
+    description:
+      type: string
+      maxLength: 500
+    kind:
+      type: string
+      enum:
+      - retorno
+      - lancamento
+      - temporada
+      - evento
+    startsOn:
+      type: string
+      format: date
+    endsOn:
+      type: string
+      format: date
+      nullable: true
+    mysteryCount:
+      type: integer
+      minimum: 0
+      maximum: 20
+      description: Elementals not revealed yet.
+    elementalIds:
+      type: array
+      items:
+        type: integer
+SeasonVariantAvailability:
+  type: object
+  additionalProperties: false
+  required:
+  - isAvailable
+  properties:
+    isAvailable:
+      type: boolean

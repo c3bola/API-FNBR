@@ -1,0 +1,56 @@
+// Garante que as rotas Express e o OpenAPI descrevem a mesma API.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { test } = require('node:test');
+const yaml = require('js-yaml');
+
+process.env.JWT_SECRET ??= 'contract-test';
+process.env.FNBR_API_TOKEN ??= 'contract-test';
+const { default: app, PANEL_PREFIXES, SERVICE_PREFIXES, SITE_PREFIX } = require('../dist/apifnbr.js');
+
+const spec = yaml.load(fs.readFileSync('openapi/v1/openapi/dist/openapi.yaml', 'utf8'));
+const belongs = (prefixes, path) => prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+const managed = [...PANEL_PREFIXES, ...SERVICE_PREFIXES, SITE_PREFIX];
+const isPublic = ({ path }) => belongs([SITE_PREFIX], path) && !belongs([`${SITE_PREFIX}/me`], path);
+
+const documented = Object.entries(spec.paths).flatMap(([path, item]) => Object.keys(item).map((method) => ({ path, method, operation: item[method] })))
+  .filter(({ path }) => belongs(managed, path));
+
+function expressRoutes() {
+  const routers = app._router.stack.filter((layer) => layer.name === 'router' && layer.regexp.test('/api/v1/anything') && !layer.regexp.test('/api/v2'));
+  return routers.flatMap((layer) => layer.handle.stack).filter((layer) => layer.route)
+    .flatMap(({ route }) => Object.keys(route.methods).map((method) => `${method} ${route.path.replace(/:(\w+)/g, '{$1}')}`))
+    .filter((key) => belongs(managed, key.split(' ')[1]));
+}
+
+test('every managed route is documented, and every documented one exists', () => {
+  assert.ok(documented.length > 100);
+  assert.deepEqual(expressRoutes().sort(), documented.map(({ method, path }) => `${method} ${path}`).sort());
+});
+
+test('every managed operation refuses anonymous requests, except the public pages of the site', async (t) => {
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}/api/v1`;
+  for (const { path, method } of documented.filter((item) => !isPublic(item))) {
+    const url = base + path.replace(/\{\w+\}/g, '1');
+    for (const headers of [{}, { authorization: 'Bearer invalid' }]) {
+      const response = await fetch(url, { method: method.toUpperCase(), headers });
+      assert.equal(response.status, 401, `${method} ${path}`);
+    }
+  }
+});
+
+test('service operations declare the service token', () => {
+  for (const { path, operation } of documented.filter(({ path }) => belongs(SERVICE_PREFIXES, path))) {
+    assert.deepEqual(operation.security, [{ serviceToken: [] }], path);
+  }
+});
+
+test('the public operations of the site only read and declare that they need no token', () => {
+  for (const { path, method, operation } of documented.filter(isPublic)) {
+    assert.equal(method, 'get', path);
+    assert.deepEqual(operation.security, [], path);
+  }
+});

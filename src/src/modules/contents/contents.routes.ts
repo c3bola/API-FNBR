@@ -1,0 +1,43 @@
+import { Router } from 'express';
+import { route } from '../../shared/http';
+import { currentUserId } from '../../shared/middlewares/admin.middleware';
+import { contentsService } from './contents.service';
+import { editorialService } from './editorial.service';
+
+const contentsRoutes = Router();
+
+contentsRoutes.get('/contents', route((request) => contentsService.list(request.query.type as string | undefined)));
+contentsRoutes.post('/contents/elementals', route((request) => contentsService.saveElemental(null, request.body, currentUserId(request)), 201));
+contentsRoutes.get('/contents/elementals/:elementalId', route((request) => contentsService.elemental(Number(request.params.elementalId))));
+contentsRoutes.put('/contents/elementals/:elementalId', route((request) => contentsService.saveElemental(
+  Number(request.params.elementalId), request.body, currentUserId(request))));
+contentsRoutes.delete('/contents/elementals/:elementalId', route((request) => contentsService.deactivateElemental(Number(request.params.elementalId))));
+contentsRoutes.post('/contents/skins', route((request) => contentsService.saveSkin(null, request.body, currentUserId(request)), 201));
+contentsRoutes.get('/contents/skins/:skinId', route((request) => contentsService.skin(request.params.skinId)));
+contentsRoutes.put('/contents/skins/:skinId', route((request) => contentsService.saveSkin(request.params.skinId, request.body, currentUserId(request))));
+contentsRoutes.delete('/contents/skins/:skinId', route((request) => contentsService.deleteSkin(request.params.skinId)));
+
+contentsRoutes.get('/elemental-categories', route(() => contentsService.categories()));
+contentsRoutes.post('/elemental-categories', route((request) => contentsService.saveCategory(null, request.body, currentUserId(request)), 201));
+contentsRoutes.put('/elemental-categories/:categoryId', route((request) => contentsService.saveCategory(
+  Number(request.params.categoryId), request.body, currentUserId(request))));
+
+contentsRoutes.get('/elemental-seasons', route(() => contentsService.seasons()));
+contentsRoutes.post('/elemental-seasons', route((request) => contentsService.createSeason(request.body), 201));
+contentsRoutes.put('/elemental-seasons/:seasonId', route((request) => contentsService.updateSeason(
+  Number(request.params.seasonId), request.body, currentUserId(request))));
+contentsRoutes.post('/elemental-seasons/:seasonId/activate', route((request) => contentsService.activateSeason(Number(request.params.seasonId))));
+contentsRoutes.put('/elemental-seasons/:seasonId/variants/:variantId', route((request) => contentsService.setSeasonVariant(
+  Number(request.params.seasonId), Number(request.params.variantId), request.body.isAvailable)));
+
+// Notícias e calendário do Elementário
+contentsRoutes.get('/elemental-news', route(() => editorialService.news()));
+contentsRoutes.post('/elemental-news', route((request) => editorialService.saveNews(null, request.body, currentUserId(request)), 201));
+contentsRoutes.put('/elemental-news/:newsId', route((request) => editorialService.saveNews(request.params.newsId, request.body, currentUserId(request))));
+contentsRoutes.delete('/elemental-news/:newsId', route((request) => editorialService.deleteNews(request.params.newsId)));
+contentsRoutes.get('/elemental-events', route(() => editorialService.events()));
+contentsRoutes.post('/elemental-events', route((request) => editorialService.saveEvent(null, request.body), 201));
+contentsRoutes.put('/elemental-events/:eventId', route((request) => editorialService.saveEvent(request.params.eventId, request.body)));
+contentsRoutes.delete('/elemental-events/:eventId', route((request) => editorialService.deleteEvent(request.params.eventId)));
+
+export { contentsRoutes };

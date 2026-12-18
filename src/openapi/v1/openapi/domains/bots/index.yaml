@@ -1,0 +1,42 @@
+# bots domain aggregator.
+paths:
+  /dashboard:
+    $ref: ./paths/bots.yaml#/~1dashboard
+  /bots:
+    $ref: ./paths/bots.yaml#/~1bots
+  /bots/moderation:
+    $ref: ./paths/bots.yaml#/~1bots~1moderation
+  /bots/{botId}:
+    $ref: ./paths/bots.yaml#/~1bots~1{botId}
+  /bots/{botId}/dashboard:
+    $ref: ./paths/bots.yaml#/~1bots~1{botId}~1dashboard
+  /bots/{botId}/admins:
+    $ref: ./paths/bots.yaml#/~1bots~1{botId}~1admins
+  /bots/{botId}/admins/{adminId}:
+    $ref: ./paths/bots.yaml#/~1bots~1{botId}~1admins~1{adminId}
+components:
+  schemas:
+    BotSummary:
+      $ref: ./schemas/bots.yaml#/BotSummary
+    BotUpdate:
+      $ref: ./schemas/bots.yaml#/BotUpdate
+    BotDetail:
+      $ref: ./schemas/bots.yaml#/BotDetail
+    BotAdmin:
+      $ref: ./schemas/bots.yaml#/BotAdmin
+    NewBotAdmin:
+      $ref: ./schemas/bots.yaml#/NewBotAdmin
+    CommandUsage:
+      $ref: ./schemas/bots.yaml#/CommandUsage
+    BotUserUsage:
+      $ref: ./schemas/bots.yaml#/BotUserUsage
+    BotDashboard:
+      $ref: ./schemas/bots.yaml#/BotDashboard
+    GrowthPoint:
+      $ref: ./schemas/bots.yaml#/GrowthPoint
+    RecentActivity:
+      $ref: ./schemas/bots.yaml#/RecentActivity
+    BotUsage:
+      $ref: ./schemas/bots.yaml#/BotUsage
+    Dashboard:
+      $ref: ./schemas/bots.yaml#/Dashboard

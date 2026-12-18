@@ -1,0 +1,135 @@
+import crypto from 'crypto';
+import jwt from 'jsonwebtoken';
+import { HttpError } from '../../shared/http';
+import { getJwtSecret } from '../../shared/jwt-secret';
+import { AuthRepository, AuthUser } from './auth.repository';
+import { verifyGoogleCredential } from './google-identity';
+
+const MAX_LOGIN_AGE_SECONDS = 24 * 60 * 60;
+const DEV_TELEGRAM_ID = '121823278'; // Conta SuperAdmin criada por iam.sql
+
+export interface TelegramAuthData {
+  id: number;
+  first_name: string;
+  last_name?: string;
+  username?: string;
+  photo_url?: string;
+  auth_date: number;
+  hash: string;
+}
+
+interface SessionPermission { code: string; label: string; section: string; route: string; icon: string }
+
+export class AuthService {
+  private readonly jwtSecret = getJwtSecret();
+
+  constructor(private readonly authRepository = new AuthRepository()) {}
+
+  async authenticate(data: TelegramAuthData) {
+    this.assertTelegramLogin(data);
+    const account = await this.authRepository.ensureTelegramUser({
+      id: data.id,
+      firstName: data.first_name,
+      lastName: data.last_name,
+      username: data.username,
+      photoUrl: data.photo_url,
+    });
+    return {
+      token: this.issueToken({ id_user: account.userId, role_name: account.roleName, status: account.status }, 'telegram'),
+      user: {
+        id: account.userId,
+        name: data.first_name,
+        username: data.username || '',
+        avatar_url: data.photo_url || '',
+        role: account.roleName,
+      },
+    };
+  }
+
+  /** Login do Elementário. A conta nova nasce com o papel padrão, sem acesso ao painel. */
+  async authenticateGoogle(credential: unknown) {
+    const google = await verifyGoogleCredential(credential);
+    const user = await this.authRepository.findUserByProvider('google', google.id)
+      ?? await this.authRepository.createUserWithProvider('google', google.id, { name: google.name, photoUrl: google.photoUrl });
+    return { token: this.issueToken(user, 'google'), user: this.toUser(user) };
+  }
+
+  /** Só existe em desenvolvimento: aceita a identidade informada sem consultar o provedor. */
+  async authenticateProvider(provider: string, payload: { providerUserId?: string; username?: string; email?: string }) {
+    if (!payload?.providerUserId) throw new HttpError(400, 'providerUserId é obrigatório.');
+    const user = await this.authRepository.findUserByProvider(provider, payload.providerUserId)
+      ?? await this.authRepository.createUserWithProvider(provider, payload.providerUserId, payload);
+    return { token: this.issueToken(user, provider), user: this.toUser(user) };
+  }
+
+  /** Só existe em desenvolvimento: entra com a conta semeada, usando o papel gravado no banco. */
+  async mockLogin() {
+    const user = await this.authRepository.findUserByProvider('telegram', process.env.DEV_LOGIN_TELEGRAM_ID || DEV_TELEGRAM_ID);
+    if (!user) throw new HttpError(404, 'A conta de desenvolvimento não existe. Recrie o banco com npm run db:reset.');
+    return { success: true, token: this.issueToken(user, 'telegram'), user: this.toUser(user) };
+  }
+
+  async getSessionContext(userId: string) {
+    const row = await this.authRepository.getUserSessionData(userId);
+    if (!row) return null;
+    return {
+      system: { name: 'FNBR', version: '0.0.1' },
+      user: {
+        id: row.id_user,
+        name: row.first_name,
+        username: row.username,
+        avatar_url: row.photo_url,
+        role: row.role_name,
+        is_admin: row.is_admin,
+      },
+      notifications_count: 0,
+      bots_access: row.bots,
+      navigation: this.buildNavigation(row.permissions),
+    };
+  }
+
+  issueToken(user: Pick<AuthUser, 'id_user' | 'role_name' | 'status'>, provider: string): string {
+    if (user.status !== 'active') throw new HttpError(403, 'Esta conta está suspensa.');
+    return jwt.sign({ sub: user.id_user, provider, role: user.role_name }, this.jwtSecret, { expiresIn: '8h' });
+  }
+
+  private toUser(user: AuthUser) {
+    return { id: user.id_user, name: user.name, username: user.username, avatar_url: user.avatar_url, role: user.role_name };
+  }
+
+  private buildNavigation(permissions: SessionPermission[]) {
+    const sections = new Map<string, { section: string; items: object[] }>();
+    for (const permission of permissions) {
+      const section = sections.get(permission.section) ?? { section: permission.section, items: [] };
+      section.items.push({
+        label: permission.label, icon: permission.icon, route: permission.route, permission: permission.code,
+      });
+      sections.set(permission.section, section);
+    }
+    return [...sections.values()];
+  }
+
+  /** https://core.telegram.org/widgets/login#checking-authorization */
+  assertTelegramLogin(data: TelegramAuthData): void {
+    // O BotFather libera o login por domínio: o painel e o site podem usar bots diferentes.
+    const botTokens = [process.env.TELEGRAM_BOT_TOKEN, process.env.ELEMENTARIO_BOT_TOKEN].filter((token): token is string => !!token);
+    // Com o token vazio a assinatura seria calculável por qualquer pessoa.
+    if (!botTokens.length) throw new HttpError(503, 'O login pelo Telegram não está configurado.');
+    const { hash, ...fields } = data ?? {};
+    const signed = Object.entries(fields)
+      .filter(([, value]) => value !== undefined && value !== null)
+      .map(([key, value]) => `${key}=${value}`)
+      .sort()
+      .join('\n');
+    const received = Buffer.from(typeof hash === 'string' ? hash : '', 'hex');
+    const isValid = botTokens.some((botToken) => {
+      const expected = crypto.createHmac('sha256', crypto.createHash('sha256').update(botToken).digest()).update(signed).digest();
+      return received.length === expected.length && crypto.timingSafeEqual(received, expected);
+    });
+    if (!isValid) {
+      throw new HttpError(401, 'Assinatura do Telegram inválida.');
+    }
+    const age = Date.now() / 1000 - Number(data.auth_date);
+    if (!(age < MAX_LOGIN_AGE_SECONDS)) throw new HttpError(401, 'Este login expirou. Entre novamente.');
+  }
+}

@@ -1,0 +1,37 @@
+paths:
+  /fortme/commands/{command}:
+    $ref: './paths/operations.yaml#/fortmeCommand'
+  /fortme/callbacks:
+    $ref: './paths/operations.yaml#/fortmeCallback'
+  /fortme/internal/jobs/{jobId}/temporary-message:
+    $ref: './paths/operations.yaml#/fortmeTemporaryMessage'
+  /fortme/internal/jobs/{jobId}/delivery-result:
+    $ref: './paths/operations.yaml#/fortmeDeliveryResult'
+  /fortme/internal/duels/expired:
+    $ref: './paths/operations.yaml#/fortmeExpiredDuels'
+
+schemas:
+  FortmeTelegramContext:
+    $ref: './schemas/fortme.yaml#/FortmeTelegramContext'
+  FortmeTelegramResponse:
+    $ref: './schemas/fortme.yaml#/FortmeTelegramResponse'
+  FortmeApiResponse:
+    $ref: './schemas/fortme.yaml#/FortmeApiResponse'
+  FortmeTemporaryMessage:
+    $ref: './schemas/fortme.yaml#/FortmeTemporaryMessage'
+  FortmeDeliveryResult:
+    $ref: './schemas/fortme.yaml#/FortmeDeliveryResult'
+  FortmeDirectMessage:
+    $ref: './schemas/fortme.yaml#/FortmeDirectMessage'
+  FortmeTemporaryMessageResult:
+    $ref: './schemas/fortme.yaml#/FortmeTemporaryMessageResult'
+  FortmeReplyMarkup:
+    $ref: './schemas/fortme.yaml#/FortmeReplyMarkup'
+  FortmeButton:
+    $ref: './schemas/fortme.yaml#/FortmeButton'
+  FortmeExpiredDuelsRequest:
+    $ref: './schemas/fortme.yaml#/FortmeExpiredDuelsRequest'
+  FortmeExpiredDuel:
+    $ref: './schemas/fortme.yaml#/FortmeExpiredDuel'
+  FortmeExpiredDuels:
+    $ref: './schemas/fortme.yaml#/FortmeExpiredDuels'

@@ -1,0 +1,297 @@
+# Schemas of the bots domain.
+BotSummary:
+  type: object
+  required:
+  - id
+  - name
+  - username
+  - category
+  - themeColor
+  - icon
+  - status
+  - isActive
+  - activeGroups
+  properties:
+    id:
+      type: string
+    name:
+      type: string
+    username:
+      type: string
+    category:
+      type: string
+    themeColor:
+      type: string
+      nullable: true
+    icon:
+      type: string
+    status:
+      type: string
+      enum:
+      - online
+      - offline
+      - maintenance
+    isActive:
+      type: boolean
+    activeGroups:
+      type: integer
+BotUpdate:
+  type: object
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 100
+    status:
+      type: string
+      enum:
+      - online
+      - offline
+      - maintenance
+    config:
+      type: object
+      additionalProperties: true
+BotDetail:
+  type: object
+  required:
+  - id
+  - name
+  - username
+  - category
+  - themeColor
+  - icon
+  - status
+  - isActive
+  - activeGroups
+  - config
+  properties:
+    id:
+      type: string
+    name:
+      type: string
+    username:
+      type: string
+    category:
+      type: string
+    themeColor:
+      type: string
+      nullable: true
+    icon:
+      type: string
+    status:
+      type: string
+      enum:
+      - online
+      - offline
+      - maintenance
+    isActive:
+      type: boolean
+    activeGroups:
+      type: integer
+    config:
+      type: object
+      additionalProperties: true
+BotAdmin:
+  type: object
+  required:
+  - id
+  - user
+  - role
+  - groupId
+  - groupName
+  - createdAt
+  properties:
+    id:
+      type: integer
+    user:
+      $ref: ../../common/schemas/common.yaml#/PersonSummary
+    role:
+      type: string
+      enum:
+      - owner
+      - admin
+      - moderator
+    groupId:
+      type: string
+      format: uuid
+      nullable: true
+      description: Null grants access to every community.
+    groupName:
+      type: string
+      nullable: true
+    createdAt:
+      type: string
+      format: date-time
+NewBotAdmin:
+  type: object
+  additionalProperties: false
+  required:
+  - telegramId
+  - role
+  properties:
+    telegramId:
+      type: integer
+      format: int64
+    role:
+      type: string
+      enum:
+      - owner
+      - admin
+      - moderator
+    groupId:
+      type: string
+      format: uuid
+      nullable: true
+CommandUsage:
+  type: object
+  required:
+  - trigger
+  - total
+  properties:
+    trigger:
+      type: string
+    total:
+      type: integer
+BotUserUsage:
+  type: object
+  required:
+  - user
+  - total
+  properties:
+    user:
+      $ref: ../../common/schemas/common.yaml#/PersonSummary
+    total:
+      type: integer
+BotDashboard:
+  type: object
+  required:
+  - commandsToday
+  - commandsWeek
+  - activeUsersWeek
+  - activeGroups
+  - daily
+  - topCommands
+  - topUsers
+  properties:
+    commandsToday:
+      type: integer
+    commandsWeek:
+      type: integer
+    activeUsersWeek:
+      type: integer
+    activeGroups:
+      type: integer
+    daily:
+      type: array
+      items:
+        $ref: ../../common/schemas/common.yaml#/DailyCount
+    topCommands:
+      type: array
+      items:
+        $ref: '#/CommandUsage'
+    topUsers:
+      type: array
+      items:
+        $ref: '#/BotUserUsage'
+GrowthPoint:
+  type: object
+  required:
+  - date
+  - total
+  properties:
+    date:
+      type: string
+      format: date
+    total:
+      type: integer
+RecentActivity:
+  type: object
+  required:
+  - type
+  - title
+  - description
+  - date
+  properties:
+    type:
+      type: string
+      enum:
+      - ban
+      - mute
+      - warn
+      - giveaway
+      - announcement
+      - member
+    title:
+      type: string
+    description:
+      type: string
+    date:
+      type: string
+      format: date-time
+BotUsage:
+  type: object
+  required:
+  - botId
+  - name
+  - icon
+  - themeColor
+  - status
+  - commandsWeek
+  properties:
+    botId:
+      type: string
+    name:
+      type: string
+    icon:
+      type: string
+    themeColor:
+      type: string
+      nullable: true
+    status:
+      type: string
+    commandsWeek:
+      type: integer
+Dashboard:
+  type: object
+  required:
+  - members
+  - newMembersWeek
+  - groups
+  - onlineBots
+  - totalBots
+  - activeVips
+  - commandsToday
+  - openGiveaways
+  - memberGrowth
+  - bots
+  - recentActivity
+  properties:
+    members:
+      type: integer
+    newMembersWeek:
+      type: integer
+    groups:
+      type: integer
+    onlineBots:
+      type: integer
+    totalBots:
+      type: integer
+    activeVips:
+      type: integer
+    commandsToday:
+      type: integer
+    openGiveaways:
+      type: integer
+    memberGrowth:
+      type: array
+      items:
+        $ref: '#/GrowthPoint'
+    bots:
+      type: array
+      items:
+        $ref: '#/BotUsage'
+    recentActivity:
+      type: array
+      items:
+        $ref: '#/RecentActivity'

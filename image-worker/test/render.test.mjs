@@ -1,0 +1,130 @@
+// As imagens geradas ficam em RENDER_OUTPUT_DIR, quando definido, para conferência visual.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+
+Object.assign(process.env, { DB_HOST: '127.0.0.1', DB_USER: 'x', DB_NAME: 'x', GATEWAY_SECRET: 'x', IMAGE_ALLOWED_HOSTS: 'cdn.example', EXTERNAL_FONTS: 'Burbank=nao-existe.ttf' });
+
+let server; let renderCard; let renderMosaic; let images; let canvasLibrary;
+const requests = [];
+const files = new Map();
+const id = (number) => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
+const url = (number) => `/uploads/assets/${id(number)}`;
+const save = (name, data) => process.env.RENDER_OUTPUT_DIR && fs.writeFileSync(path.join(process.env.RENDER_OUTPUT_DIR, name), data);
+
+function picture(width, height, color) {
+  const canvas = canvasLibrary.createCanvas(width, height);
+  const context = canvas.getContext('2d');
+  context.fillStyle = color;
+  context.beginPath();
+  context.ellipse(width / 2, height / 2, width / 2, height / 2, 0, 0, Math.PI * 2);
+  context.fill();
+  return canvas.toBuffer('image/png');
+}
+async function pixels(data) {
+  const image = await canvasLibrary.loadImage(data);
+  const canvas = canvasLibrary.createCanvas(image.width, image.height);
+  const context = canvas.getContext('2d');
+  context.drawImage(image, 0, 0);
+  return { width: image.width, height: image.height, at: (x, y) => [...context.getImageData(Math.round(x), Math.round(y), 1, 1).data] };
+}
+const near = (actual, expected) => assert.ok(actual.every((value, index) => Math.abs(value - expected[index]) <= 6), `${actual} != ${expected}`);
+
+before(async () => {
+  server = http.createServer((request, response) => {
+    requests.push(request.url);
+    const data = files.get(request.url);
+    if (!data) { response.writeHead(404).end(); return; }
+    response.writeHead(200).end(data);
+  }).listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  process.env.API_ORIGIN = `http://127.0.0.1:${server.address().port}`;
+  const { checkFonts, registerFonts } = await import('../dist/fonts.js');
+  registerFonts();
+  checkFonts();
+  canvasLibrary = await import('canvas');
+  ({ renderCard } = await import('../dist/card.js'));
+  ({ renderMosaic } = await import('../dist/mosaic.js'));
+  images = await import('../dist/images.js');
+  files.set(url(1), picture(400, 200, '#ff0000'));
+  files.set(url(2), picture(300, 300, '#00ff00'));
+  const background = canvasLibrary.createCanvas(400, 200);
+  background.getContext('2d').fillStyle = '#0000ff';
+  background.getContext('2d').fillRect(0, 0, 400, 200);
+  files.set(url(3), background.toBuffer('image/png'));
+});
+after(() => new Promise((resolve) => server.close(resolve)));
+
+const payload = {
+  fields: { 'elemental.name': 'Pato', 'elemental.category': 'Dourado', 'elemental.description': 'Uma descrição bem mais longa que o exemplo do modelo, que precisa diminuir para caber.', 'elemental.cost': '' },
+  images: { 'elemental.sprite': url(1), 'elemental.background': url(3) },
+};
+const text = (extra) => ({ type: 'Textbox', left: 300, top: 100, originX: 'center', originY: 'center', width: 300, fontSize: 60, fill: '#ffffff', textAlign: 'center', fontFamily: 'Burbank', text: 'Exemplo', ...extra });
+const template = {
+  width: 600, height: 900,
+  canvas: { version: '7.4.0', background: '#101010', objects: [
+    { type: 'Image', src: '', width: 100, height: 100, left: 300, top: 450, originX: 'center', originY: 'center', customType: 'background_layer', bindField: 'elemental.background', imageFit: 'cover' },
+    { type: 'Image', src: '', width: 300, height: 300, left: 150, top: 300, originX: 'left', originY: 'top', bindField: 'elemental.sprite' },
+    { type: 'Image', src: `asset://${id(2)}`, width: 300, height: 300, scaleX: 0.2, scaleY: 0.2, left: 10, top: 10, originX: 'left', originY: 'top' },
+    text({ bindField: 'elemental.name' }), text({ top: 170, fontSize: 30, bindField: 'elemental.rarity' }),
+    text({ top: 750, text: 'Duas linhas de\nexemplo', fontSize: 40, bindField: 'elemental.description' }),
+    text({ top: 860, bindField: 'elemental.cost', text: '999' }),
+  ] },
+};
+
+test('a card keeps the template layout whatever the proportions of the artwork', async () => {
+  const before = JSON.stringify(template);
+  const data = await renderCard(template, payload);
+  save('card.png', data);
+  const image = await pixels(data);
+  assert.deepEqual([image.width, image.height], [600, 900]);
+  near(image.at(5, 895), [0, 0, 255, 255]);
+  near(image.at(300, 450), [255, 0, 0, 255]);
+  near(image.at(160, 310), [0, 0, 255, 255]);
+  near(image.at(40, 40), [0, 255, 0, 255]);
+  assert.equal(JSON.stringify(template), before, 'o modelo em memória não pode mudar');
+  assert.deepEqual(await renderCard(template, payload), data);
+  assert.equal(requests.filter((item) => item === url(1)).length, 1, 'a arte é baixada uma vez');
+});
+
+test('missing optional data leaves the card standing, and a lost sprite is a permanent failure', async () => {
+  const data = await renderCard(template, { fields: {}, images: { 'elemental.sprite': url(1), 'elemental.background': null } });
+  near((await pixels(data)).at(5, 895), [16, 16, 16, 255]);
+  await assert.rejects(renderCard(template, { ...payload, images: { 'elemental.sprite': url(99) } }), /não existe mais/);
+});
+
+test('images are only downloaded from the API or from allowed sites', async () => {
+  for (const address of ['http://169.254.169.254/latest', 'https://evil.example/a.png', 'file:///etc/passwd', '/api/v1/members', '/uploads/../api/v1/x', '//evil.example/uploads/a']) {
+    await assert.rejects(images.imageData(address), /permitido|IMAGE_ALLOWED_HOSTS/, address);
+  }
+});
+
+test('WebP artwork is converted', async () => {
+  files.set(url(7), Buffer.from('UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=', 'base64'));
+  const picture = await images.loadPicture(url(7));
+  assert.deepEqual([picture.width, picture.height], [1, 1]);
+});
+
+const theme = { backgroundDarken: 5, gradientIntensity: 90, missingDarken: 20, missingOpacity: 0.4, finalScale: 1, spriteScale: 0.85, margin: 50, itemGap: 15, categoryGap: 35, rowGap: 15, paddingLeft: 15, paddingRight: 20, maxColumns: 12 };
+const band = (name, color, count) => ({
+  name, cardColor: color, panelColor: color, borderColor: color, progressColor: color,
+  items: Array.from({ length: count }, (_, index) => ({ imageUrl: index % 5 === 4 ? url(98) : url(1 + (index % 2)), isOwned: index % 3 !== 0, isDominated: index % 3 === 1 })),
+});
+
+test('mosaics follow the theme and stay inside the limits of Telegram', async () => {
+  const bands = [band('Básico', '#1E90FF', 14), band('Dourado', '#FFD700', 5), band('Gostosuras ou Travessuras', '#D77CE1', 9)];
+  const data = await renderMosaic({ layout: 'categories', title: null, theme, backgroundUrl: url(3), bands });
+  save('mosaic.png', data);
+  const image = await pixels(data);
+  assert.equal(image.width, 50 * 2 + 280 + 15 + 12 * 140 + 11 * 15 + 20);
+
+  const sprite = await renderMosaic({ layout: 'sprite', title: 'Pato de nome enorme mesmo', theme, backgroundUrl: null, bands: bands.map((item) => ({ ...item, items: item.items.slice(1, 3) })) });
+  save('sprite.png', sprite);
+  assert.equal((await pixels(sprite)).width, 1100);
+
+  const tall = await pixels(await renderMosaic({ layout: 'categories', title: null, theme: { ...theme, maxColumns: 1, finalScale: 2 }, backgroundUrl: null, bands: [band('Básico', '#1E90FF', 120)] }));
+  assert.ok(tall.height <= 2560 && tall.height / tall.width < 20, `${tall.width}x${tall.height}`);
+  await assert.rejects(renderMosaic({ layout: 'categories', title: null, theme, backgroundUrl: null, bands: [] }), /não tem elementais/);
+});

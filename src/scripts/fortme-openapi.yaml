@@ -1,0 +1,16 @@
+openapi: 3.0.0
+info:
+  title: FortMe API generator input
+  version: 1.0.0
+servers:
+  - url: http://localhost:3000/api/v1
+tags:
+  - name: fortme
+    description: FortMe bot operations
+paths:
+  $ref: ../openapi/v1/openapi/domains/fortme/index.yaml#/paths
+components:
+  securitySchemes:
+    $ref: ../openapi/v1/openapi/components/security.yaml
+  schemas:
+    $ref: ../openapi/v1/openapi/domains/fortme/index.yaml#/schemas

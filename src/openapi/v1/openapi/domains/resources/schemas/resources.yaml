@@ -1,0 +1,275 @@
+# Schemas of the resources domain.
+Module:
+  type: object
+  required:
+  - id
+  - botId
+  - code
+  - name
+  - description
+  - icon
+  - status
+  - metricInteractions
+  - metricUsers
+  properties:
+    id:
+      type: integer
+    botId:
+      type: string
+    code:
+      type: string
+    name:
+      type: string
+    description:
+      type: string
+      nullable: true
+    icon:
+      type: string
+    status:
+      type: string
+      enum:
+      - active
+      - testing
+      - inactive
+    metricInteractions:
+      type: integer
+      description: Executions in the last seven days.
+    metricUsers:
+      type: integer
+      description: Distinct users in the last seven days.
+NewModule:
+  type: object
+  required:
+  - code
+  - name
+  properties:
+    code:
+      type: string
+      minLength: 1
+      maxLength: 50
+    name:
+      type: string
+      minLength: 1
+      maxLength: 100
+    description:
+      type: string
+      maxLength: 1000
+      nullable: true
+    icon:
+      type: string
+      minLength: 1
+      maxLength: 50
+ModuleStatusUpdate:
+  type: object
+  additionalProperties: false
+  required:
+  - status
+  properties:
+    status:
+      type: string
+      enum:
+      - active
+      - testing
+      - inactive
+CommandResponseConfig:
+  type: object
+  properties:
+    text:
+      type: string
+      maxLength: 4096
+      nullable: true
+    mediaUrl:
+      type: string
+      maxLength: 2048
+      nullable: true
+Command:
+  type: object
+  required:
+  - id
+  - moduleId
+  - commandTrigger
+  - aliases
+  - description
+  - categoryName
+  - icon
+  - isActive
+  - responseConfig
+  - customConfig
+  - accessLevel
+  - requiresWorker
+  - isCustom
+  - authorizedGroupIds
+  - metricExecutions
+  properties:
+    id:
+      type: integer
+    moduleId:
+      type: integer
+    commandTrigger:
+      type: string
+    aliases:
+      type: array
+      items:
+        type: string
+    description:
+      type: string
+    categoryName:
+      type: string
+      nullable: true
+    icon:
+      type: string
+      nullable: true
+    isActive:
+      type: boolean
+    responseConfig:
+      $ref: '#/CommandResponseConfig'
+    customConfig:
+      type: object
+      additionalProperties: true
+    accessLevel:
+      type: string
+      enum:
+      - community
+      - club
+      - admin
+    requiresWorker:
+      type: boolean
+    isCustom:
+      type: boolean
+      description: Created in the panel. Only custom commands use responseConfig and can be renamed or deleted.
+    authorizedGroupIds:
+      type: array
+      items:
+        type: string
+        format: uuid
+    metricExecutions:
+      type: integer
+NewCommand:
+  type: object
+  required:
+  - commandTrigger
+  properties:
+    commandTrigger:
+      type: string
+      minLength: 1
+      maxLength: 50
+    description:
+      type: string
+      maxLength: 255
+    accessLevel:
+      type: string
+      enum:
+      - community
+      - club
+      - admin
+NewModuleRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - botId
+  - module
+  - command
+  properties:
+    botId:
+      type: string
+      minLength: 1
+      maxLength: 50
+    module:
+      $ref: '#/NewModule'
+    command:
+      $ref: '#/NewCommand'
+NewModuleResult:
+  type: object
+  required:
+  - moduleId
+  - commandId
+  properties:
+    moduleId:
+      type: integer
+    commandId:
+      type: integer
+CommandUpdate:
+  type: object
+  additionalProperties: false
+  properties:
+    commandTrigger:
+      type: string
+      minLength: 1
+      maxLength: 50
+    aliases:
+      type: array
+      items:
+        type: string
+        minLength: 1
+        maxLength: 50
+    description:
+      type: string
+      minLength: 1
+      maxLength: 255
+    categoryName:
+      type: string
+      maxLength: 50
+      nullable: true
+    icon:
+      type: string
+      minLength: 1
+      maxLength: 50
+    isActive:
+      type: boolean
+    responseConfig:
+      $ref: '#/CommandResponseConfig'
+    customConfig:
+      type: object
+      additionalProperties: true
+CommandPermissionsUpdate:
+  type: object
+  additionalProperties: false
+  required:
+  - accessLevel
+  - authorizedGroupIds
+  properties:
+    accessLevel:
+      type: string
+      enum:
+      - community
+      - club
+      - admin
+    authorizedGroupIds:
+      type: array
+      items:
+        type: string
+        format: uuid
+      description: Empty allows every community where the bot is active.
+DynamicVariable:
+  type: object
+  required:
+  - id
+  - tag
+  - name
+  - description
+  - examplePreview
+  - scope
+  - acceptsParameters
+  - paramsSchema
+  properties:
+    id:
+      type: integer
+    tag:
+      type: string
+    name:
+      type: string
+    description:
+      type: string
+      nullable: true
+    examplePreview:
+      type: string
+      nullable: true
+    scope:
+      type: string
+    acceptsParameters:
+      type: boolean
+    paramsSchema:
+      type: array
+      items:
+        type: object
+        additionalProperties: true

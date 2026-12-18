@@ -1,0 +1,44 @@
+# members domain aggregator.
+paths:
+  /members:
+    $ref: ./paths/members.yaml#/~1members
+  /members/roles:
+    $ref: ./paths/members.yaml#/~1members~1roles
+  /members/{memberId}:
+    $ref: ./paths/members.yaml#/~1members~1{memberId}
+  /members/{memberId}/timeline:
+    $ref: ./paths/members.yaml#/~1members~1{memberId}~1timeline
+  /members/{memberId}/actions:
+    $ref: ./paths/members.yaml#/~1members~1{memberId}~1actions
+  /members/{memberId}/actions/{actionId}:
+    $ref: ./paths/members.yaml#/~1members~1{memberId}~1actions~1{actionId}
+  /members/{memberId}/notes:
+    $ref: ./paths/members.yaml#/~1members~1{memberId}~1notes
+  /members/{memberId}/notes/{noteId}:
+    $ref: ./paths/members.yaml#/~1members~1{memberId}~1notes~1{noteId}
+components:
+  schemas:
+    MemberRegistration:
+      $ref: ./schemas/members.yaml#/MemberRegistration
+    Member:
+      $ref: ./schemas/members.yaml#/Member
+    MemberStats:
+      $ref: ./schemas/members.yaml#/MemberStats
+    MemberPage:
+      $ref: ./schemas/members.yaml#/MemberPage
+    MemberUpdate:
+      $ref: ./schemas/members.yaml#/MemberUpdate
+    ModerationRequest:
+      $ref: ./schemas/members.yaml#/ModerationRequest
+    ModerationRecord:
+      $ref: ./schemas/members.yaml#/ModerationRecord
+    ModerationResult:
+      $ref: ./schemas/members.yaml#/ModerationResult
+    StaffNote:
+      $ref: ./schemas/members.yaml#/StaffNote
+    NewStaffNote:
+      $ref: ./schemas/members.yaml#/NewStaffNote
+    TimelineEvent:
+      $ref: ./schemas/members.yaml#/TimelineEvent
+    Role:
+      $ref: ./schemas/members.yaml#/Role

@@ -1,0 +1,44 @@
+# vips domain aggregator.
+paths:
+  /vips:
+    $ref: ./paths/vips.yaml#/~1vips
+  /vips/payments:
+    $ref: ./paths/vips.yaml#/~1vips~1payments
+  /vips/cash:
+    $ref: ./paths/vips.yaml#/~1vips~1cash
+  /vips/cash/config:
+    $ref: ./paths/vips.yaml#/~1vips~1cash~1config
+  /vips/{memberId}/payments:
+    $ref: ./paths/vips.yaml#/~1vips~1{memberId}~1payments
+  /vips/{memberId}:
+    $ref: ./paths/vips.yaml#/~1vips~1{memberId}
+  /vips/{memberId}/cancel:
+    $ref: ./paths/vips.yaml#/~1vips~1{memberId}~1cancel
+  /vips/{memberId}/benefits:
+    $ref: ./paths/vips.yaml#/~1vips~1{memberId}~1benefits
+components:
+  schemas:
+    VipBenefits:
+      $ref: ./schemas/vips.yaml#/VipBenefits
+    VipMember:
+      $ref: ./schemas/vips.yaml#/VipMember
+    VipStats:
+      $ref: ./schemas/vips.yaml#/VipStats
+    VipList:
+      $ref: ./schemas/vips.yaml#/VipList
+    VipUpdate:
+      $ref: ./schemas/vips.yaml#/VipUpdate
+    VipBenefitPatch:
+      $ref: ./schemas/vips.yaml#/VipBenefitPatch
+    NewVipPayment:
+      $ref: ./schemas/vips.yaml#/NewVipPayment
+    VipPayment:
+      $ref: ./schemas/vips.yaml#/VipPayment
+    VipCancellation:
+      $ref: ./schemas/vips.yaml#/VipCancellation
+    CashConfig:
+      $ref: ./schemas/vips.yaml#/CashConfig
+    CashMonth:
+      $ref: ./schemas/vips.yaml#/CashMonth
+    CashReport:
+      $ref: ./schemas/vips.yaml#/CashReport

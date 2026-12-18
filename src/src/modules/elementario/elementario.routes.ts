@@ -1,0 +1,41 @@
+import { Request, Router } from 'express';
+import { route } from '../../shared/http';
+import { currentUserId } from '../../shared/middlewares/admin.middleware';
+import { elementarioCatalog as catalog } from './elementario.catalog';
+import { elementarioMembers as members } from './elementario.members';
+import { linkGoogle, linkTelegram, loginSettings } from './member-identity';
+
+const elementarioRoutes = Router();
+
+const text = (request: Request, name: string) => request.query[name] as string | undefined;
+const number = (request: Request, name: string) => request.query[name] === undefined ? undefined : Number(request.query[name]);
+
+// Leitura pública ----------------------------------------------------------------------------------------------
+elementarioRoutes.get('/elementario/settings', route(async () => loginSettings()));
+elementarioRoutes.get('/elementario/seasons', route(() => catalog.seasons()));
+elementarioRoutes.get('/elementario/seasons/:seasonId/elementals', route((request) => catalog.elementals(Number(request.params.seasonId))));
+elementarioRoutes.get('/elementario/ranking', route((request) => catalog.ranking({
+  order: text(request, 'order'), seasonId: number(request, 'seasonId'), limit: number(request, 'limit') })));
+elementarioRoutes.get('/elementario/events', route((request) => catalog.events(text(request, 'from'), text(request, 'to'))));
+elementarioRoutes.get('/elementario/news', route((request) => catalog.newsPage({
+  category: text(request, 'category'), search: text(request, 'search'), page: number(request, 'page'), pageSize: number(request, 'pageSize') })));
+elementarioRoutes.get('/elementario/news/:slug', route((request) => catalog.news(request.params.slug)));
+elementarioRoutes.get('/elementario/collectors/:handle', route((request) => members.publicProfile(request.params.handle)));
+elementarioRoutes.get('/elementario/collectors/:handle/collection', route((request) => members.publicCollection(
+  request.params.handle, number(request, 'seasonId')!)));
+
+// Quem entrou no site ------------------------------------------------------------------------------------------
+elementarioRoutes.get('/elementario/me', route((request) => members.profile(currentUserId(request))));
+elementarioRoutes.patch('/elementario/me', route((request) => members.update(currentUserId(request), request.body)));
+elementarioRoutes.delete('/elementario/me', route((request) => members.remove(currentUserId(request))));
+elementarioRoutes.get('/elementario/me/collection', route((request) => members.collection(currentUserId(request), number(request, 'seasonId')!)));
+elementarioRoutes.put('/elementario/me/collection/:seasonId/:variantId', route((request) => members.mark(
+  currentUserId(request), Number(request.params.seasonId), Number(request.params.variantId), request.body.isDominated)));
+elementarioRoutes.delete('/elementario/me/collection/:seasonId/:variantId', route((request) => members.unmark(
+  currentUserId(request), Number(request.params.seasonId), Number(request.params.variantId))));
+elementarioRoutes.get('/elementario/me/notifications', route((request) => members.notifications(currentUserId(request))));
+elementarioRoutes.post('/elementario/me/notifications/read', route((request) => members.readNotifications(currentUserId(request))));
+elementarioRoutes.post('/elementario/me/identities/telegram', route((request) => linkTelegram(currentUserId(request), request.body)));
+elementarioRoutes.post('/elementario/me/identities/google', route((request) => linkGoogle(currentUserId(request), request.body.credential)));
+
+export { elementarioRoutes };

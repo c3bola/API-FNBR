@@ -1,0 +1,32 @@
+# render domain aggregator.
+paths:
+  /render-templates:
+    $ref: ./paths/render.yaml#/~1render-templates
+  /render-templates/{templateId}:
+    $ref: ./paths/render.yaml#/~1render-templates~1{templateId}
+  /render-templates/{templateId}/versions/{version}:
+    $ref: ./paths/render.yaml#/~1render-templates~1{templateId}~1versions~1{version}
+  /render-templates/{templateId}/versions:
+    $ref: ./paths/render.yaml#/~1render-templates~1{templateId}~1versions
+  /render-templates/{templateId}/publish:
+    $ref: ./paths/render.yaml#/~1render-templates~1{templateId}~1publish
+  /render-assets:
+    $ref: ./paths/render.yaml#/~1render-assets
+components:
+  schemas:
+    RenderAsset:
+      $ref: ./schemas/render.yaml#/RenderAsset
+    RenderTemplateVersion:
+      $ref: ./schemas/render.yaml#/RenderTemplateVersion
+    RenderTemplateVersionSummary:
+      $ref: ./schemas/render.yaml#/RenderTemplateVersionSummary
+    RenderTemplate:
+      $ref: ./schemas/render.yaml#/RenderTemplate
+    RenderTemplateDetail:
+      $ref: ./schemas/render.yaml#/RenderTemplateDetail
+    NewRenderTemplate:
+      $ref: ./schemas/render.yaml#/NewRenderTemplate
+    NewRenderTemplateVersion:
+      $ref: ./schemas/render.yaml#/NewRenderTemplateVersion
+    PublishRenderTemplate:
+      $ref: ./schemas/render.yaml#/PublishRenderTemplate

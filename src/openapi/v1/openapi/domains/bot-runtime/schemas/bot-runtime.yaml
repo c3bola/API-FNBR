@@ -1,0 +1,1047 @@
+# Schemas of the bot-runtime domain.
+RuntimeContextRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - user
+  properties:
+    user:
+      $ref: ../../common/schemas/common.yaml#/TelegramUserInput
+    chat:
+      $ref: ../../common/schemas/common.yaml#/TelegramChatInput
+    command:
+      type: string
+      minLength: 1
+      maxLength: 50
+      description: Trigger without the slash. Counts as one execution when allowed.
+RuntimeCommand:
+  type: object
+  required:
+  - trigger
+  - allowed
+  - reason
+  - responseText
+  - responseMediaUrl
+  - customConfig
+  - isCustom
+  properties:
+    trigger:
+      type: string
+    allowed:
+      type: boolean
+    reason:
+      type: string
+      enum:
+      - ok
+      - unknown
+      - disabled
+      - group_not_authorized
+      - club_only
+      - admin_only
+    responseText:
+      type: string
+      nullable: true
+    responseMediaUrl:
+      type: string
+      nullable: true
+    customConfig:
+      type: object
+      additionalProperties: true
+    isCustom:
+      type: boolean
+      description: Created in the panel. The bot answers with responseText and responseMediaUrl.
+RuntimeContext:
+  type: object
+  required:
+  - userId
+  - userStatus
+  - communityId
+  - communityName
+  - communityStatus
+  - isVipCommunity
+  - isEnabled
+  - role
+  - isSubscriber
+  - command
+  properties:
+    userId:
+      type: string
+      format: uuid
+    userStatus:
+      type: string
+      enum:
+      - active
+      - suspended
+      - banned
+    communityId:
+      type: string
+      format: uuid
+      nullable: true
+    communityName:
+      type: string
+      nullable: true
+    communityStatus:
+      type: string
+      nullable: true
+    isVipCommunity:
+      type: boolean
+    isEnabled:
+      type: boolean
+    role:
+      type: string
+      enum:
+      - owner
+      - admin
+      - moderator
+      - null
+      nullable: true
+    isSubscriber:
+      type: boolean
+    command:
+      type: object
+      required:
+      - trigger
+      - allowed
+      - reason
+      - responseText
+      - responseMediaUrl
+      - customConfig
+      - isCustom
+      properties:
+        trigger:
+          type: string
+        allowed:
+          type: boolean
+        reason:
+          type: string
+          enum:
+          - ok
+          - unknown
+          - disabled
+          - group_not_authorized
+          - club_only
+          - admin_only
+        responseText:
+          type: string
+          nullable: true
+        responseMediaUrl:
+          type: string
+          nullable: true
+        customConfig:
+          type: object
+          additionalProperties: true
+        isCustom:
+          type: boolean
+      nullable: true
+RuntimeCommunity:
+  type: object
+  required:
+  - id
+  - chatId
+  - name
+  - type
+  - isForum
+  - isVip
+  - isEnabled
+  - config
+  - state
+  properties:
+    id:
+      type: string
+      format: uuid
+    chatId:
+      type: integer
+      format: int64
+    name:
+      type: string
+    type:
+      type: string
+    isForum:
+      type: boolean
+    isVip:
+      type: boolean
+    isEnabled:
+      type: boolean
+    config:
+      type: object
+      additionalProperties: true
+    state:
+      type: object
+      additionalProperties: true
+RuntimeCommunityUpdate:
+  type: object
+  additionalProperties: false
+  properties:
+    isEnabled:
+      type: boolean
+    status:
+      type: string
+      enum:
+      - active
+      - kicked
+    memberCount:
+      type: integer
+      minimum: 0
+    config:
+      type: object
+      additionalProperties: true
+      description: Merged deeply into the stored configuration.
+    state:
+      type: object
+      additionalProperties: true
+      description: Merged into the stored state. Null removes a key.
+RuntimeAdminRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - user
+  - role
+  - requestedBy
+  properties:
+    user:
+      $ref: ../../common/schemas/common.yaml#/TelegramUserInput
+    role:
+      type: string
+      enum:
+      - owner
+      - admin
+      - moderator
+    chatId:
+      type: integer
+      format: int64
+      nullable: true
+    requestedBy:
+      type: integer
+      format: int64
+RuntimeChannel:
+  type: object
+  required:
+  - purpose
+  - chatId
+  - threadId
+  properties:
+    purpose:
+      type: string
+      minLength: 1
+      maxLength: 50
+    chatId:
+      type: integer
+      format: int64
+    threadId:
+      type: integer
+      format: int64
+      nullable: true
+RuntimeChannelUpdate:
+  type: object
+  additionalProperties: false
+  required:
+  - chatId
+  properties:
+    chatId:
+      type: integer
+      format: int64
+    threadId:
+      type: integer
+      format: int64
+      nullable: true
+RuntimeModerationRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - type
+  - user
+  - source
+  properties:
+    type:
+      type: string
+      enum:
+      - ban
+      - mute
+      - warn
+    user:
+      $ref: ../../common/schemas/common.yaml#/TelegramUserInput
+    chatId:
+      type: integer
+      format: int64
+      nullable: true
+      description: Null or absent applies to every community.
+    moderatorId:
+      type: integer
+      format: int64
+      nullable: true
+    source:
+      type: string
+      enum:
+      - manual
+      - auto-warn
+      - auto-ban-blacklist
+      - auto-detection
+      - auto-ban-elsewhere
+      - rules
+    reason:
+      type: string
+      maxLength: 500
+      nullable: true
+    durationHours:
+      type: integer
+      minimum: 1
+      maximum: 8784
+      nullable: true
+RuntimeModerationResult:
+  type: object
+  required:
+  - action
+  - warnCount
+  - warnLimit
+  - escalation
+  properties:
+    action:
+      $ref: ../../members/schemas/members.yaml#/ModerationRecord
+    warnCount:
+      type: integer
+    warnLimit:
+      type: integer
+    escalation:
+      type: object
+      required:
+      - id
+      - type
+      - source
+      - reason
+      - status
+      - groupId
+      - groupName
+      - moderator
+      - expiresAt
+      - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+          - warn
+          - mute
+          - ban
+        source:
+          type: string
+        reason:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+          - active
+          - revoked
+          - expired
+        groupId:
+          type: string
+          format: uuid
+          nullable: true
+        groupName:
+          type: string
+          nullable: true
+        moderator:
+          type: string
+          nullable: true
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      nullable: true
+RuntimeRevokeRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - type
+  - userId
+  properties:
+    type:
+      type: string
+      enum:
+      - ban
+      - mute
+      - warn
+    userId:
+      type: integer
+      format: int64
+    chatId:
+      type: integer
+      format: int64
+      nullable: true
+    moderatorId:
+      type: integer
+      format: int64
+      nullable: true
+RuntimeRevokeResult:
+  type: object
+  required:
+  - revoked
+  properties:
+    revoked:
+      type: integer
+RuntimeModerationUpdate:
+  type: object
+  additionalProperties: false
+  properties:
+    reason:
+      type: string
+      minLength: 1
+      maxLength: 500
+    logChatId:
+      type: integer
+      format: int64
+    logMessageId:
+      type: integer
+      format: int64
+RuntimeModerationStatus:
+  type: object
+  required:
+  - user
+  - actions
+  properties:
+    user:
+      type: object
+      required:
+      - id
+      - telegramId
+      - name
+      - username
+      - avatar
+      properties:
+        id:
+          type: string
+          format: uuid
+        telegramId:
+          type: integer
+          format: int64
+          nullable: true
+        name:
+          type: string
+        username:
+          type: string
+          nullable: true
+        avatar:
+          type: string
+          nullable: true
+      nullable: true
+    actions:
+      type: array
+      items:
+        $ref: ../../members/schemas/members.yaml#/ModerationRecord
+RuntimeLoggedAction:
+  type: object
+  required:
+  - action
+  - user
+  properties:
+    action:
+      $ref: ../../members/schemas/members.yaml#/ModerationRecord
+    user:
+      $ref: ../../common/schemas/common.yaml#/PersonSummary
+RuntimeExpiredAction:
+  type: object
+  required:
+  - id
+  - type
+  - telegramUserId
+  - chatIds
+  properties:
+    id:
+      type: string
+      format: uuid
+    type:
+      type: string
+      enum:
+      - ban
+      - mute
+    telegramUserId:
+      type: integer
+      format: int64
+    chatIds:
+      type: array
+      items:
+        type: integer
+        format: int64
+RuntimeMemberUpdate:
+  type: object
+  additionalProperties: false
+  required:
+  - chatId
+  properties:
+    chatId:
+      type: integer
+      format: int64
+    customTag:
+      type: string
+      maxLength: 16
+      nullable: true
+    rulesAccepted:
+      type: boolean
+    status:
+      type: string
+      enum:
+      - active
+      - left
+      - kicked
+RuntimeMember:
+  type: object
+  required:
+  - userId
+  - customTag
+  - rulesAccepted
+  - isMutedManually
+  properties:
+    userId:
+      type: string
+      format: uuid
+    customTag:
+      type: string
+      nullable: true
+    rulesAccepted:
+      type: boolean
+    isMutedManually:
+      type: boolean
+RuntimeCleanupRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - chatId
+  - messageId
+  - kind
+  - delaySeconds
+  properties:
+    chatId:
+      type: integer
+      format: int64
+    messageId:
+      type: integer
+      format: int64
+    userId:
+      type: integer
+      format: int64
+      nullable: true
+    kind:
+      type: string
+      enum:
+      - gif
+      - notice
+    delaySeconds:
+      type: integer
+      minimum: 1
+      maximum: 604800
+RuntimeCleanupResult:
+  type: object
+  required:
+  - recentCount
+  properties:
+    recentCount:
+      type: integer
+      description: GIFs sent by the same user in the chat during the last day.
+RuntimeCleanupItem:
+  type: object
+  required:
+  - chatId
+  - messageId
+  properties:
+    chatId:
+      type: integer
+      format: int64
+    messageId:
+      type: integer
+      format: int64
+RuntimeBlacklistRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - pattern
+  - requestedBy
+  properties:
+    pattern:
+      type: string
+      minLength: 1
+      maxLength: 500
+    reason:
+      type: string
+      maxLength: 500
+      nullable: true
+    kind:
+      type: string
+      enum:
+      - url
+      - word
+    requestedBy:
+      type: integer
+      format: int64
+RuntimePartnerRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - user
+  - name
+  properties:
+    user:
+      $ref: ../../common/schemas/common.yaml#/TelegramUserInput
+    name:
+      type: string
+      minLength: 1
+      maxLength: 100
+    description:
+      type: string
+      maxLength: 1000
+      nullable: true
+    inviteLink:
+      type: string
+      maxLength: 512
+      nullable: true
+RuntimePartnerPost:
+  type: object
+  additionalProperties: false
+  required:
+  - userId
+  - chatId
+  - messageId
+  properties:
+    userId:
+      type: integer
+      format: int64
+    chatId:
+      type: integer
+      format: int64
+    messageId:
+      type: integer
+      format: int64
+RuntimePartnerPostResult:
+  type: object
+  required:
+  - partner
+  - postsToday
+  properties:
+    partner:
+      $ref: ../../support/schemas/support.yaml#/Partner
+    postsToday:
+      type: integer
+RuntimeTicketRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - user
+  - type
+  properties:
+    user:
+      $ref: ../../common/schemas/common.yaml#/TelegramUserInput
+    type:
+      type: string
+      minLength: 1
+      maxLength: 20
+    message:
+      type: string
+      maxLength: 4096
+      nullable: true
+RuntimeTicketResult:
+  type: object
+  required:
+  - created
+  - ticket
+  - channel
+  properties:
+    created:
+      type: boolean
+      description: False when the user already had an open ticket.
+    ticket:
+      $ref: ../../support/schemas/support.yaml#/Ticket
+    channel:
+      type: object
+      required:
+      - purpose
+      - chatId
+      - threadId
+      properties:
+        purpose:
+          type: string
+          minLength: 1
+          maxLength: 50
+        chatId:
+          type: integer
+          format: int64
+        threadId:
+          type: integer
+          format: int64
+          nullable: true
+      nullable: true
+RuntimeTicketMessage:
+  type: object
+  additionalProperties: false
+  required:
+  - authorId
+  - fromStaff
+  properties:
+    authorId:
+      type: integer
+      format: int64
+    fromStaff:
+      type: boolean
+    text:
+      type: string
+      maxLength: 4096
+      nullable: true
+    serviceMessageId:
+      type: integer
+      format: int64
+      nullable: true
+RuntimeTicketUpdate:
+  type: object
+  additionalProperties: false
+  properties:
+    status:
+      type: string
+      enum:
+      - in_progress
+      - closed
+    attendantId:
+      type: integer
+      format: int64
+    inviteLink:
+      type: string
+      maxLength: 512
+      nullable: true
+    serviceChatId:
+      type: integer
+      format: int64
+    serviceThreadId:
+      type: integer
+      format: int64
+      nullable: true
+    serviceMessageId:
+      type: integer
+      format: int64
+RuntimeDelivery:
+  type: object
+  required:
+  - announcementId
+  - communityId
+  - chatId
+  - title
+  - content
+  - sourceChatId
+  - sourceMessageId
+  - attempt
+  properties:
+    announcementId:
+      type: string
+      format: uuid
+    communityId:
+      type: string
+      format: uuid
+    chatId:
+      type: integer
+      format: int64
+    title:
+      type: string
+    content:
+      type: string
+    sourceChatId:
+      type: integer
+      format: int64
+      nullable: true
+    sourceMessageId:
+      type: integer
+      format: int64
+      nullable: true
+    attempt:
+      type: integer
+RuntimeDeliveryResult:
+  type: object
+  additionalProperties: false
+  properties:
+    messageId:
+      type: integer
+      format: int64
+      nullable: true
+    error:
+      type: string
+      maxLength: 500
+      nullable: true
+    permanent:
+      type: boolean
+      description: True when retrying cannot help.
+RuntimeBroadcastRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - title
+  - requestedBy
+  properties:
+    title:
+      type: string
+      minLength: 1
+      maxLength: 150
+    content:
+      type: string
+      maxLength: 4096
+    sourceChatId:
+      type: integer
+      format: int64
+    sourceMessageId:
+      type: integer
+      format: int64
+    requestedBy:
+      type: integer
+      format: int64
+RuntimeBroadcastResult:
+  type: object
+  required:
+  - id
+  - targets
+  properties:
+    id:
+      type: string
+      format: uuid
+    targets:
+      type: integer
+RuntimeGiveawayRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - chatId
+  - requestedBy
+  - title
+  properties:
+    chatId:
+      type: integer
+      format: int64
+    requestedBy:
+      type: integer
+      format: int64
+    title:
+      type: string
+      minLength: 1
+      maxLength: 255
+    type:
+      type: string
+      minLength: 1
+      maxLength: 50
+    value:
+      type: string
+      maxLength: 100
+      nullable: true
+    description:
+      type: string
+      maxLength: 1024
+      nullable: true
+    date:
+      type: string
+      format: date-time
+      nullable: true
+    winnersCount:
+      type: integer
+      minimum: 1
+      maximum: 50
+    requiresSubscription:
+      type: boolean
+    telegramFileId:
+      type: string
+      minLength: 1
+      maxLength: 1024
+RuntimeGiveawayImport:
+  type: object
+  additionalProperties: false
+  required:
+  - chatId
+  - requestedBy
+  - title
+  - participants
+  - winnerIds
+  properties:
+    chatId:
+      type: integer
+      format: int64
+    requestedBy:
+      type: integer
+      format: int64
+    title:
+      type: string
+      minLength: 1
+      maxLength: 255
+    drawnAt:
+      type: string
+      format: date-time
+    participants:
+      type: array
+      items:
+        $ref: ../../common/schemas/common.yaml#/TelegramUserInput
+    winnerIds:
+      type: array
+      items:
+        type: integer
+        format: int64
+RuntimeEntryRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - user
+  properties:
+    user:
+      $ref: ../../common/schemas/common.yaml#/TelegramUserInput
+RuntimeEntryResult:
+  type: object
+  required:
+  - result
+  - total
+  properties:
+    result:
+      type: string
+      enum:
+      - joined
+      - already_joined
+      - closed
+      - subscription_required
+    total:
+      type: integer
+RuntimePaymentRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - user
+  - requestedBy
+  properties:
+    user:
+      $ref: ../../common/schemas/common.yaml#/TelegramUserInput
+    requestedBy:
+      type: integer
+      format: int64
+    amount:
+      type: number
+      minimum: 0.0
+      maximum: 100000.0
+    months:
+      type: integer
+      minimum: 1
+      maximum: 60
+    startDate:
+      type: string
+      format: date
+    endDate:
+      type: string
+      format: date
+    receiptFileId:
+      type: string
+      minLength: 1
+      maxLength: 1024
+    receiptUniqueId:
+      type: string
+      minLength: 1
+      maxLength: 100
+RuntimeCancelRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - userId
+  properties:
+    userId:
+      type: integer
+      format: int64
+    reason:
+      type: string
+      maxLength: 500
+RuntimeDailySubscriptions:
+  type: object
+  required:
+  - expiring
+  - expired
+  properties:
+    expiring:
+      type: array
+      items:
+        $ref: ../../vips/schemas/vips.yaml#/VipMember
+    expired:
+      type: array
+      items:
+        $ref: ../../vips/schemas/vips.yaml#/VipMember
+RuntimeSubscriptionAck:
+  type: object
+  additionalProperties: false
+  required:
+  - subscriptionId
+  - event
+  properties:
+    subscriptionId:
+      type: integer
+    event:
+      type: string
+      enum:
+      - expiry_notified
+      - access_revoked
+RuntimeTagRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - userId
+  - tag
+  properties:
+    userId:
+      type: integer
+      format: int64
+    tag:
+      type: string
+      minLength: 1
+      maxLength: 16
+RuntimeCashUpdate:
+  type: object
+  additionalProperties: false
+  required:
+  - field
+  - value
+  properties:
+    field:
+      type: string
+      enum:
+      - baseValue
+      - rafflePercent
+      - communityPercent
+    value:
+      type: number
+      minimum: 0.0
+      maximum: 100000.0
+RuntimeBotDelivery:
+  type: object
+  required:
+  - announcementId
+  - communityId
+  - chatId
+  - title
+  - content
+  - sourceChatId
+  - sourceMessageId
+  - attempt
+  - botId
+  properties:
+    announcementId:
+      type: string
+      format: uuid
+    communityId:
+      type: string
+      format: uuid
+    chatId:
+      type: integer
+      format: int64
+    title:
+      type: string
+    content:
+      type: string
+    sourceChatId:
+      type: integer
+      format: int64
+      nullable: true
+    sourceMessageId:
+      type: integer
+      format: int64
+      nullable: true
+    attempt:
+      type: integer
+    botId:
+      type: string

@@ -1,0 +1,233 @@
+import path from 'node:path';
+import { createCanvas, loadImage, type Canvas, type CanvasRenderingContext2D, type Image } from 'canvas';
+import { ROOT } from './env.js';
+import { PermanentError } from './errors.js';
+import { DEFAULT_FONT } from './fonts.js';
+import { loadPicture } from './images.js';
+import { encode } from './output.js';
+
+interface Item { imageUrl: string | null; isOwned: boolean; isDominated: boolean }
+interface Band {
+  name: string; cardColor: string | null; panelColor: string | null; borderColor: string | null; progressColor: string | null; items: Item[];
+}
+/** Mesmos campos de MosaicTheme, na API. */
+interface Theme {
+  backgroundDarken: number; gradientIntensity: number; missingDarken: number; missingOpacity: number; finalScale: number; spriteScale: number;
+  margin: number; itemGap: number; categoryGap: number; rowGap: number; paddingLeft: number; paddingRight: number; maxColumns: number;
+}
+export interface MosaicPayload { layout: 'categories' | 'sprite'; title: string | null; theme: Theme; backgroundUrl: string | null; bands: Band[] }
+
+const CARD = 140;
+const INFO_WIDTH = 280;
+const HEADER = 200;
+const ROW_PADDING = 20;
+const DEFAULT_COLOR = '#1E90FF';
+/** O Telegram reduz fotos maiores que isto e recusa as compridas demais. */
+const MAX_SIDE = 2560;
+const MAX_RATIO = 19;
+
+let crown: Promise<Image> | undefined;
+const loadCrown = () => crown ??= loadImage(path.join(ROOT, 'assets/crown.png'));
+
+export async function renderMosaic(payload: MosaicPayload): Promise<Buffer> {
+  const items = payload.bands.flatMap((band) => band.items);
+  if (!items.length) throw new PermanentError('O mosaico não tem elementais.');
+  const pictures = await loadPictures(items);
+  return encode(payload.layout === 'sprite' ? await spriteLayout(payload, pictures) : await categoryLayout(payload, pictures));
+}
+
+/** Uma arte que falhe vira "?": uma imagem perdida não pode impedir a coleção inteira. */
+async function loadPictures(items: Item[]): Promise<Map<string, Image>> {
+  const urls = [...new Set(items.map((item) => item.imageUrl).filter((url) => url !== null))];
+  const pictures = new Map<string, Image>();
+  for (let index = 0; index < urls.length; index += 8) {
+    await Promise.all(urls.slice(index, index + 8).map(async (url) => {
+      try {
+        pictures.set(url, await loadPicture(url));
+      } catch (error) {
+        if (!(error instanceof PermanentError)) throw error;
+        console.warn('[Mosaico] Arte indisponível.', { url, message: error.message });
+      }
+    }));
+  }
+  return pictures;
+}
+
+async function categoryLayout({ bands, theme, backgroundUrl }: MosaicPayload, pictures: Map<string, Image>): Promise<Canvas> {
+  const columns = Math.min(theme.maxColumns, Math.max(...bands.map((band) => band.items.length)));
+  const rowWidth = INFO_WIDTH + theme.paddingLeft + columns * CARD + (columns - 1) * theme.itemGap + theme.paddingRight;
+  let height = HEADER;
+  const rows = bands.map((band) => {
+    const lines = Math.ceil(band.items.length / columns);
+    const row = { band, y: height, height: Math.max(180, lines * CARD + (lines - 1) * theme.rowGap + ROW_PADDING * 2) };
+    height += row.height + theme.categoryGap;
+    return row;
+  });
+  const { canvas, context, width } = surface(rowWidth + theme.margin * 2, height + theme.margin, theme.finalScale, '#05070D');
+  if (backgroundUrl) {
+    const background = await loadPicture(backgroundUrl);
+    const scale = Math.max(width / background.width, (height + theme.margin) / background.height);
+    context.drawImage(background, (width - background.width * scale) / 2, (height + theme.margin - background.height * scale) / 2,
+      background.width * scale, background.height * scale);
+    context.fillStyle = `rgba(0, 0, 0, ${theme.backgroundDarken / 100})`;
+    context.fillRect(0, 0, width, height + theme.margin);
+  }
+  write(context, 'COLEÇÃO DE', theme.margin, 40, 34);
+  write(context, 'ELEMENTAIS', theme.margin - 5, 70, 90);
+  write(context, 'Fortnite Brasil no Telegram', theme.margin, 165, 20);
+
+  for (const { band, y, height: rowHeight } of rows) {
+    const border = band.borderColor ?? DEFAULT_COLOR;
+    const panel = context.createLinearGradient(theme.margin, 0, theme.margin + rowWidth, 0);
+    panel.addColorStop(0, rgba(band.panelColor, theme.gradientIntensity / 100));
+    panel.addColorStop(1, rgba(band.panelColor, 0));
+    context.fillStyle = panel;
+    context.fillRect(theme.margin, y, rowWidth, rowHeight);
+    outline(context, theme.margin, y, rowWidth, rowHeight, border, 1);
+
+    const owned = band.items.filter((item) => item.isOwned).length;
+    const x = theme.margin + 20;
+    const lines = wrap(context, band.name.toUpperCase(), INFO_WIDTH - 40, 34);
+    let textY = y + (rowHeight - lines.length * 40 - 45) / 2;
+    for (const line of lines) { write(context, line, x, textY, 34); textY += 40; }
+    write(context, `${owned} / ${band.items.length}`, x, textY, 20);
+    context.fillStyle = '#1A2533';
+    context.fillRect(x, textY + 28, 100, 8);
+    context.fillStyle = band.progressColor ?? DEFAULT_COLOR;
+    context.fillRect(x, textY + 28, (100 * owned) / band.items.length, 8);
+
+    for (const [index, item] of band.items.entries()) {
+      await drawCard(context, item, pictures, theme, {
+        x: theme.margin + INFO_WIDTH + theme.paddingLeft + (index % columns) * (CARD + theme.itemGap),
+        y: y + ROW_PADDING + Math.floor(index / columns) * (CARD + theme.rowGap),
+        size: CARD, border: 2, borderColor: border, missingBorder: '#172338', color: band.cardColor, crown: 45, crownInset: 8,
+      });
+    }
+  }
+  return canvas;
+}
+
+/** Um só personagem: cartas grandes com o nome da categoria embaixo. */
+async function spriteLayout({ title, bands, theme }: MosaicPayload, pictures: Map<string, Image>): Promise<Canvas> {
+  const [size, gapX, gapY, header, pageWidth] = [280, 60, 120, 150, 1100];
+  const cards = bands.flatMap((band) => band.items.map((item) => ({ band, item })));
+  const height = header + Math.ceil(cards.length / 3) * (size + gapY) + 50;
+  const { canvas, context, width } = surface(pageWidth, height, 1, '#0A0F1D');
+  context.fillStyle = '#FF4444';
+  context.fillRect(0, 0, 10, height);
+  const progress = `${cards.filter(({ item }) => item.isOwned).length}/${cards.length}`;
+  context.font = font(90);
+  const progressWidth = context.measureText(progress).width;
+  write(context, progress, width - progressWidth - 60, 40, 90);
+  const name = (title ?? '').toUpperCase();
+  const available = width - progressWidth - 160;
+  write(context, name, 60, 40, Math.min(90, Math.floor((90 * available) / Math.max(1, context.measureText(name).width))));
+
+  for (const [index, { band, item }] of cards.entries()) {
+    const x = 60 + (index % 3) * (size + gapX);
+    const y = header + Math.floor(index / 3) * (size + gapY);
+    await drawCard(context, item, pictures, theme, {
+      x, y, size, border: 4, borderColor: band.borderColor ?? DEFAULT_COLOR, missingBorder: '#1A2533', color: band.cardColor, crown: 80, crownInset: 15 });
+    wrap(context, band.name.toUpperCase(), size + gapX - 30, 34).slice(0, 2).forEach((line, position) => {
+      context.font = font(34);
+      write(context, line, x + (size - context.measureText(line).width) / 2, y + size + 15 + position * 40, 34);
+    });
+  }
+  return canvas;
+}
+
+interface CardStyle {
+  x: number; y: number; size: number; border: number; borderColor: string; missingBorder: string; color: string | null; crown: number; crownInset: number;
+}
+
+async function drawCard(context: CanvasRenderingContext2D, item: Item, pictures: Map<string, Image>, theme: Theme, style: CardStyle): Promise<void> {
+  const { x, y, size } = style;
+  const card = createCanvas(size, size);
+  const inner = card.getContext('2d');
+  const gradient = inner.createLinearGradient(0, 0, 0, size);
+  const [red, green, blue] = rgb(style.color);
+  const tint = (base: number, channel: number) => Math.min(255, Math.round(base + channel * 0.25));
+  gradient.addColorStop(0, `rgba(${tint(5, red)}, ${tint(8, green)}, ${tint(15, blue)}, 0.7)`);
+  gradient.addColorStop(1, 'rgba(5, 8, 15, 0.7)');
+  inner.fillStyle = gradient;
+  inner.fillRect(0, 0, size, size);
+  const picture = item.imageUrl ? pictures.get(item.imageUrl) : undefined;
+  if (picture) {
+    const scale = Math.min(size / picture.width, size / picture.height) * Math.min(1, theme.spriteScale);
+    inner.drawImage(picture, (size - picture.width * scale) / 2, (size - picture.height * scale) / 2, picture.width * scale, picture.height * scale);
+  } else {
+    inner.font = font(64);
+    write(inner, '?', (size - inner.measureText('?').width) / 2, (size - 64) / 2, 64);
+  }
+  if (!item.isOwned) fade(inner, size, theme.missingDarken);
+  context.save();
+  if (!item.isOwned) context.globalAlpha = theme.missingOpacity;
+  context.drawImage(card, x, y);
+  context.restore();
+  outline(context, x, y, size, size, item.isOwned ? style.borderColor : style.missingBorder, style.border);
+  if (item.isOwned && item.isDominated) {
+    const image = await loadCrown();
+    const scale = style.crown / Math.max(image.width, image.height);
+    const [crownWidth, crownHeight] = [image.width * scale, image.height * scale];
+    context.drawImage(image, x + size - crownWidth / 2 - style.crownInset, y - crownHeight / 2 + style.crownInset, crownWidth, crownHeight);
+  }
+}
+
+/** Tons de cinza e mais escuro. */
+function fade(context: CanvasRenderingContext2D, size: number, darken: number): void {
+  const image = context.getImageData(0, 0, size, size);
+  const { data } = image;
+  const shade = (darken / 100) * 255;
+  for (let index = 0; index < data.length; index += 4) {
+    const grey = Math.max(0, 0.2126 * data[index] + 0.7152 * data[index + 1] + 0.0722 * data[index + 2] - shade);
+    data[index] = data[index + 1] = data[index + 2] = grey;
+  }
+  context.putImageData(image, 0, 0);
+}
+
+/** Desenha nas medidas do leiaute; a escala final e os limites do Telegram entram só aqui. */
+function surface(contentWidth: number, height: number, requestedScale: number, color: string) {
+  const width = Math.max(contentWidth, Math.ceil(height / MAX_RATIO));
+  const scale = Math.min(requestedScale, MAX_SIDE / Math.max(width, height));
+  const canvas = createCanvas(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
+  const context = canvas.getContext('2d');
+  context.scale(canvas.width / width, canvas.height / height);
+  context.fillStyle = color;
+  context.fillRect(0, 0, width, height);
+  return { canvas, context, width };
+}
+
+const font = (size: number) => `${size}px "${DEFAULT_FONT}"`;
+
+function write(context: CanvasRenderingContext2D, content: string, x: number, y: number, size: number): void {
+  context.font = font(size);
+  context.textBaseline = 'top';
+  context.fillStyle = '#FFFFFF';
+  context.fillText(content, x, y);
+}
+
+function wrap(context: CanvasRenderingContext2D, content: string, width: number, size: number): string[] {
+  context.font = font(size);
+  const lines: string[] = [];
+  for (const word of content.split(/\s+/).filter(Boolean)) {
+    const current = lines.length ? `${lines[lines.length - 1]} ${word}` : word;
+    if (lines.length && context.measureText(current).width <= width) lines[lines.length - 1] = current;
+    else lines.push(word);
+  }
+  return lines;
+}
+
+function outline(context: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, color: string, thickness: number): void {
+  context.strokeStyle = color;
+  context.lineWidth = thickness;
+  context.strokeRect(x + thickness / 2, y + thickness / 2, width - thickness, height - thickness);
+}
+
+function rgb(color: string | null): [number, number, number] {
+  const value = parseInt((color ?? DEFAULT_COLOR).slice(1), 16);
+  return [value >> 16, (value >> 8) & 255, value & 255];
+}
+
+function rgba(color: string | null, alpha: number): string {
+  return `rgba(${rgb(color).join(', ')}, ${alpha})`;
+}

@@ -1,0 +1,261 @@
+# Schemas of the vips domain.
+VipBenefits:
+  type: object
+  required:
+  - acoesPromocionais
+  - tagCustomizada
+  - bypassSlowMode
+  - falarGrupoFechado
+  - opinarDecisoes
+  properties:
+    acoesPromocionais:
+      type: boolean
+    tagCustomizada:
+      type: boolean
+    bypassSlowMode:
+      type: boolean
+    falarGrupoFechado:
+      type: boolean
+    opinarDecisoes:
+      type: boolean
+VipMember:
+  type: object
+  required:
+  - id
+  - telegramId
+  - name
+  - username
+  - avatar
+  - subscriptionId
+  - monthlyAmount
+  - status
+  - startedAt
+  - expiresAt
+  - customTag
+  - benefits
+  properties:
+    id:
+      type: string
+      format: uuid
+    telegramId:
+      type: integer
+      format: int64
+      nullable: true
+    name:
+      type: string
+    username:
+      type: string
+      nullable: true
+    avatar:
+      type: string
+      nullable: true
+    subscriptionId:
+      type: integer
+    monthlyAmount:
+      type: number
+      description: Latest payment divided by the months it covers.
+    status:
+      type: string
+      enum:
+      - Ativo
+      - Expirando
+      - Inativo
+    startedAt:
+      type: string
+      format: date
+    expiresAt:
+      type: string
+      format: date
+    customTag:
+      type: string
+      nullable: true
+    benefits:
+      $ref: '#/VipBenefits'
+VipStats:
+  type: object
+  required:
+  - total
+  - active
+  - expiring
+  - revenue
+  properties:
+    total:
+      type: integer
+    active:
+      type: integer
+    expiring:
+      type: integer
+    revenue:
+      type: number
+      description: Payments received in the current month.
+VipList:
+  type: object
+  required:
+  - data
+  - stats
+  properties:
+    data:
+      type: array
+      items:
+        $ref: '#/VipMember'
+    stats:
+      $ref: '#/VipStats'
+VipUpdate:
+  type: object
+  additionalProperties: false
+  properties:
+    expiresAt:
+      type: string
+      format: date
+    customTag:
+      type: string
+      maxLength: 16
+      nullable: true
+VipBenefitPatch:
+  type: object
+  additionalProperties: false
+  required:
+  - benefitKey
+  - isActive
+  properties:
+    benefitKey:
+      type: string
+      enum:
+      - acoesPromocionais
+      - tagCustomizada
+      - bypassSlowMode
+      - falarGrupoFechado
+      - opinarDecisoes
+    isActive:
+      type: boolean
+NewVipPayment:
+  type: object
+  additionalProperties: false
+  required:
+  - telegramId
+  - amount
+  properties:
+    telegramId:
+      type: integer
+      format: int64
+    amount:
+      type: number
+      minimum: 0.0
+      maximum: 100000.0
+    months:
+      type: integer
+      minimum: 1
+      maximum: 60
+    startDate:
+      type: string
+      format: date
+    endDate:
+      type: string
+      format: date
+    paymentMethod:
+      type: string
+      minLength: 1
+      maxLength: 50
+VipPayment:
+  type: object
+  required:
+  - id
+  - amount
+  - months
+  - startDate
+  - endDate
+  - paymentMethod
+  - paidAt
+  properties:
+    id:
+      type: integer
+    amount:
+      type: number
+    months:
+      type: integer
+    startDate:
+      type: string
+      format: date
+    endDate:
+      type: string
+      format: date
+    paymentMethod:
+      type: string
+    paidAt:
+      type: string
+      format: date-time
+VipCancellation:
+  type: object
+  additionalProperties: false
+  properties:
+    reason:
+      type: string
+      maxLength: 500
+CashConfig:
+  type: object
+  additionalProperties: false
+  required:
+  - baseValue
+  - rafflePercent
+  - communityPercent
+  - pixKey
+  - pixHolder
+  properties:
+    baseValue:
+      type: number
+      minimum: 0.01
+      maximum: 100000.0
+    rafflePercent:
+      type: number
+      minimum: 0.0
+      maximum: 100.0
+    communityPercent:
+      type: number
+      minimum: 0.0
+      maximum: 100.0
+    pixKey:
+      type: string
+      maxLength: 150
+      nullable: true
+    pixHolder:
+      type: string
+      maxLength: 150
+      nullable: true
+CashMonth:
+  type: object
+  required:
+  - month
+  - subscribers
+  - income
+  - raffleIncome
+  - raffleCosts
+  - raffleBalance
+  - communityIncome
+  properties:
+    month:
+      type: string
+      description: YYYY-MM
+    subscribers:
+      type: integer
+    income:
+      type: number
+    raffleIncome:
+      type: number
+    raffleCosts:
+      type: number
+    raffleBalance:
+      type: number
+    communityIncome:
+      type: number
+CashReport:
+  type: object
+  required:
+  - months
+  - total
+  properties:
+    months:
+      type: array
+      items:
+        $ref: '#/CashMonth'
+    total:
+      $ref: '#/CashMonth'

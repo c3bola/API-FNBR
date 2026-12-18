@@ -1,0 +1,241 @@
+# Schemas of the render domain.
+RenderAsset:
+  type: object
+  required:
+  - id
+  - url
+  - reference
+  - fileName
+  - mimeType
+  - width
+  - height
+  - sizeBytes
+  properties:
+    id:
+      type: string
+      format: uuid
+    url:
+      type: string
+      description: Path to store in contents and to display in the panel.
+    reference:
+      type: string
+      description: asset:// reference to store in the template.
+    fileName:
+      type: string
+    mimeType:
+      type: string
+    width:
+      type: integer
+    height:
+      type: integer
+    sizeBytes:
+      type: integer
+RenderTemplateVersion:
+  type: object
+  required:
+  - id
+  - version
+  - width
+  - height
+  - fabricVersion
+  - canvas
+  - createdAt
+  - isPublished
+  properties:
+    id:
+      type: string
+      format: uuid
+    version:
+      type: integer
+    width:
+      type: integer
+    height:
+      type: integer
+    fabricVersion:
+      type: string
+    canvas:
+      type: object
+      additionalProperties: true
+    createdAt:
+      type: string
+      format: date-time
+    isPublished:
+      type: boolean
+RenderTemplateVersionSummary:
+  type: object
+  required:
+  - id
+  - version
+  - width
+  - height
+  - createdAt
+  - isPublished
+  - author
+  properties:
+    id:
+      type: string
+      format: uuid
+    version:
+      type: integer
+    width:
+      type: integer
+    height:
+      type: integer
+    createdAt:
+      type: string
+      format: date-time
+    isPublished:
+      type: boolean
+    author:
+      type: string
+      nullable: true
+RenderTemplate:
+  type: object
+  required:
+  - id
+  - botId
+  - code
+  - name
+  - publishedVersion
+  - latestVersion
+  - updatedAt
+  properties:
+    id:
+      type: string
+      format: uuid
+    botId:
+      type: string
+    code:
+      type: string
+    name:
+      type: string
+    publishedVersion:
+      type: integer
+      nullable: true
+    latestVersion:
+      type: integer
+      nullable: true
+    updatedAt:
+      type: string
+      format: date-time
+RenderTemplateDetail:
+  type: object
+  required:
+  - id
+  - botId
+  - code
+  - name
+  - publishedVersion
+  - latestVersion
+  - updatedAt
+  - versions
+  - latest
+  properties:
+    id:
+      type: string
+      format: uuid
+    botId:
+      type: string
+    code:
+      type: string
+    name:
+      type: string
+    publishedVersion:
+      type: integer
+      nullable: true
+    latestVersion:
+      type: integer
+      nullable: true
+    updatedAt:
+      type: string
+      format: date-time
+    versions:
+      type: array
+      items:
+        $ref: '#/RenderTemplateVersionSummary'
+    latest:
+      type: object
+      required:
+      - id
+      - version
+      - width
+      - height
+      - fabricVersion
+      - canvas
+      - createdAt
+      - isPublished
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        width:
+          type: integer
+        height:
+          type: integer
+        fabricVersion:
+          type: string
+        canvas:
+          type: object
+          additionalProperties: true
+        createdAt:
+          type: string
+          format: date-time
+        isPublished:
+          type: boolean
+      nullable: true
+NewRenderTemplate:
+  type: object
+  additionalProperties: false
+  required:
+  - botId
+  - code
+  - name
+  properties:
+    botId:
+      type: string
+      minLength: 1
+      maxLength: 50
+    code:
+      type: string
+      minLength: 1
+      maxLength: 50
+    name:
+      type: string
+      minLength: 1
+      maxLength: 100
+NewRenderTemplateVersion:
+  type: object
+  additionalProperties: false
+  required:
+  - width
+  - height
+  - fabricVersion
+  - canvas
+  properties:
+    width:
+      type: integer
+      minimum: 1
+      maximum: 4096
+    height:
+      type: integer
+      minimum: 1
+      maximum: 4096
+    fabricVersion:
+      type: string
+      minLength: 1
+      maxLength: 20
+    canvas:
+      type: object
+      additionalProperties: true
+      description: Fabric.js JSON. Static images must use asset:// references and dynamic images must be empty.
+PublishRenderTemplate:
+  type: object
+  additionalProperties: false
+  required:
+  - version
+  properties:
+    version:
+      type: integer
+      minimum: 1

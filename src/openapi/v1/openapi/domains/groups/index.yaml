@@ -1,0 +1,54 @@
+# groups domain aggregator.
+paths:
+  /groups:
+    $ref: ./paths/groups.yaml#/~1groups
+  /groups/modes:
+    $ref: ./paths/groups.yaml#/~1groups~1modes
+  /groups/channels/available:
+    $ref: ./paths/groups.yaml#/~1groups~1channels~1available
+  /groups/available-groups:
+    $ref: ./paths/groups.yaml#/~1groups~1available-groups
+  /groups/{groupId}:
+    $ref: ./paths/groups.yaml#/~1groups~1{groupId}
+  /groups/{groupId}/blacklist:
+    $ref: ./paths/groups.yaml#/~1groups~1{groupId}~1blacklist
+  /groups/{groupId}/blacklist/{itemId}:
+    $ref: ./paths/groups.yaml#/~1groups~1{groupId}~1blacklist~1{itemId}
+  /groups/{groupId}/moderation-bots:
+    $ref: ./paths/groups.yaml#/~1groups~1{groupId}~1moderation-bots
+  /groups/{groupId}/moderation-bots/{botId}/status:
+    $ref: ./paths/groups.yaml#/~1groups~1{groupId}~1moderation-bots~1{botId}~1status
+  /groups/{groupId}/moderation-bots/{botId}/config:
+    $ref: ./paths/groups.yaml#/~1groups~1{groupId}~1moderation-bots~1{botId}~1config
+components:
+  schemas:
+    ModeratorBot:
+      $ref: ./schemas/groups.yaml#/ModeratorBot
+    GroupSummary:
+      $ref: ./schemas/groups.yaml#/GroupSummary
+    GroupDetail:
+      $ref: ./schemas/groups.yaml#/GroupDetail
+    CreateGroupRequest:
+      $ref: ./schemas/groups.yaml#/CreateGroupRequest
+    UpdateGroupRequest:
+      $ref: ./schemas/groups.yaml#/UpdateGroupRequest
+    AvailableChannel:
+      $ref: ./schemas/groups.yaml#/AvailableChannel
+    GroupMode:
+      $ref: ./schemas/groups.yaml#/GroupMode
+    BlacklistItem:
+      $ref: ./schemas/groups.yaml#/BlacklistItem
+    NewBlacklistItem:
+      $ref: ./schemas/groups.yaml#/NewBlacklistItem
+    ModerationBotStatus:
+      $ref: ./schemas/groups.yaml#/ModerationBotStatus
+    ModerationBotToggle:
+      $ref: ./schemas/groups.yaml#/ModerationBotToggle
+    MemberPermissions:
+      $ref: ./schemas/groups.yaml#/MemberPermissions
+    DetectionFilter:
+      $ref: ./schemas/groups.yaml#/DetectionFilter
+    ForumTopic:
+      $ref: ./schemas/groups.yaml#/ForumTopic
+    ModerationConfig:
+      $ref: ./schemas/groups.yaml#/ModerationConfig

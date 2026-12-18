@@ -1,0 +1,179 @@
+# Schemas of the support domain.
+TicketMessage:
+  type: object
+  required:
+  - id
+  - author
+  - fromStaff
+  - text
+  - createdAt
+  properties:
+    id:
+      type: integer
+    author:
+      type: string
+    fromStaff:
+      type: boolean
+    text:
+      type: string
+      nullable: true
+    createdAt:
+      type: string
+      format: date-time
+Ticket:
+  type: object
+  required:
+  - id
+  - type
+  - typeName
+  - status
+  - user
+  - attendant
+  - inviteLink
+  - serviceChatId
+  - serviceThreadId
+  - serviceMessageId
+  - createdAt
+  - closedAt
+  properties:
+    id:
+      type: string
+    type:
+      type: string
+    typeName:
+      type: string
+    status:
+      type: string
+      enum:
+      - open
+      - in_progress
+      - closed
+    user:
+      $ref: ../../common/schemas/common.yaml#/PersonSummary
+    attendant:
+      type: string
+      nullable: true
+    inviteLink:
+      type: string
+      nullable: true
+    serviceChatId:
+      type: integer
+      format: int64
+      nullable: true
+    serviceThreadId:
+      type: integer
+      format: int64
+      nullable: true
+    serviceMessageId:
+      type: integer
+      format: int64
+      nullable: true
+    createdAt:
+      type: string
+      format: date-time
+    closedAt:
+      type: string
+      format: date-time
+      nullable: true
+TicketDetail:
+  type: object
+  required:
+  - ticket
+  - messages
+  properties:
+    ticket:
+      $ref: '#/Ticket'
+    messages:
+      type: array
+      items:
+        $ref: '#/TicketMessage'
+Partner:
+  type: object
+  required:
+  - id
+  - user
+  - name
+  - description
+  - inviteLink
+  - posts
+  - createdAt
+  properties:
+    id:
+      type: integer
+    user:
+      $ref: ../../common/schemas/common.yaml#/PersonSummary
+    name:
+      type: string
+    description:
+      type: string
+      nullable: true
+    inviteLink:
+      type: string
+      nullable: true
+    posts:
+      type: integer
+      description: Posts in the last 30 days.
+    createdAt:
+      type: string
+      format: date-time
+MessageExtra:
+  type: object
+  required:
+  - keyword
+  - text
+  - mediaType
+  - telegramFileId
+  - groupId
+  - updatedAt
+  properties:
+    keyword:
+      type: string
+    text:
+      type: string
+      nullable: true
+    mediaType:
+      type: string
+      enum:
+      - photo
+      - video
+      - animation
+      - sticker
+      - document
+      - audio
+      - voice
+      - null
+      nullable: true
+    telegramFileId:
+      type: string
+      nullable: true
+    groupId:
+      type: string
+      format: uuid
+      nullable: true
+    updatedAt:
+      type: string
+      format: date-time
+NewMessageExtra:
+  type: object
+  additionalProperties: false
+  properties:
+    text:
+      type: string
+      maxLength: 4096
+      nullable: true
+    mediaType:
+      type: string
+      enum:
+      - photo
+      - video
+      - animation
+      - sticker
+      - document
+      - audio
+      - voice
+      - null
+      nullable: true
+    telegramFileId:
+      type: string
+      maxLength: 1024
+      nullable: true

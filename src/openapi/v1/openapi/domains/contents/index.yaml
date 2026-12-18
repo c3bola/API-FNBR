@@ -1,0 +1,56 @@
+# contents domain aggregator.
+paths:
+  /contents:
+    $ref: ./paths/contents.yaml#/~1contents
+  /contents/elementals:
+    $ref: ./paths/contents.yaml#/~1contents~1elementals
+  /contents/elementals/{elementalId}:
+    $ref: ./paths/contents.yaml#/~1contents~1elementals~1{elementalId}
+  /contents/skins:
+    $ref: ./paths/contents.yaml#/~1contents~1skins
+  /contents/skins/{skinId}:
+    $ref: ./paths/contents.yaml#/~1contents~1skins~1{skinId}
+  /elemental-categories:
+    $ref: ./paths/contents.yaml#/~1elemental-categories
+  /elemental-categories/{categoryId}:
+    $ref: ./paths/contents.yaml#/~1elemental-categories~1{categoryId}
+  /elemental-seasons:
+    $ref: ./paths/contents.yaml#/~1elemental-seasons
+  /elemental-seasons/{seasonId}:
+    $ref: ./paths/contents.yaml#/~1elemental-seasons~1{seasonId}
+  /elemental-news:
+    $ref: ./paths/contents.yaml#/~1elemental-news
+  /elemental-news/{newsId}:
+    $ref: ./paths/contents.yaml#/~1elemental-news~1{newsId}
+  /elemental-events:
+    $ref: ./paths/contents.yaml#/~1elemental-events
+  /elemental-events/{eventId}:
+    $ref: ./paths/contents.yaml#/~1elemental-events~1{eventId}
+  /elemental-seasons/{seasonId}/activate:
+    $ref: ./paths/contents.yaml#/~1elemental-seasons~1{seasonId}~1activate
+  /elemental-seasons/{seasonId}/variants/{variantId}:
+    $ref: ./paths/contents.yaml#/~1elemental-seasons~1{seasonId}~1variants~1{variantId}
+components:
+  schemas:
+    ContentSummary:
+      $ref: ./schemas/contents.yaml#/ContentSummary
+    ElementalVariant:
+      $ref: ./schemas/contents.yaml#/ElementalVariant
+    Elemental:
+      $ref: ./schemas/contents.yaml#/Elemental
+    Skin:
+      $ref: ./schemas/contents.yaml#/Skin
+    ElementalCategory:
+      $ref: ./schemas/contents.yaml#/ElementalCategory
+    ElementalSeason:
+      $ref: ./schemas/contents.yaml#/ElementalSeason
+    NewElementalSeason:
+      $ref: ./schemas/contents.yaml#/NewElementalSeason
+    ElementalSeasonUpdate:
+      $ref: ./schemas/contents.yaml#/ElementalSeasonUpdate
+    ElementalNews:
+      $ref: ./schemas/contents.yaml#/ElementalNews
+    ElementalEvent:
+      $ref: ./schemas/contents.yaml#/ElementalEvent
+    SeasonVariantAvailability:
+      $ref: ./schemas/contents.yaml#/SeasonVariantAvailability

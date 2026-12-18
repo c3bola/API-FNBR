@@ -27,9 +27,8 @@ The normalized mappings now include player inventory ID and death-vector
 metadata, numeric elimination actor types, elimination and kill-feed vector
 metadata, safe-zone timings/radii/centers, dropped-item vector metadata,
 lowercase weapon properties, and equipped item names. Cosmetics remain JSONB.
-Container kind and a missing source actor are not inferred. The upgrade script
-is `source/database/fortnite_replay_snapshot_upgrade.sql`; apply it to an
-existing schema before deploying the repository changes. It does not backfill
+Container kind and a missing source actor are not inferred. The columns are part of
+`src/database/fortnite_replay.sql`. Nothing is backfilled for
 old requests without an identical retry. Retain the snapshot under the same
 access controls and retention policy as its player-identifying data.
 
