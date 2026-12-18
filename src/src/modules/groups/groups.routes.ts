@@ -29,5 +29,7 @@ groupsRoutes.get('/groups/:groupId/moderation-bots/:botId/config', route((reques
   request.params.groupId, request.params.botId)));
 groupsRoutes.put('/groups/:groupId/moderation-bots/:botId/config', route((request) => groupsService.saveModerationConfig(
   request.params.groupId, request.params.botId, request.body)));
+groupsRoutes.post('/groups/:groupId/open-close', route((request) => groupsService.openClose(
+  request.params.groupId, request.body)));
 
 export { groupsRoutes };

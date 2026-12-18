@@ -33,7 +33,14 @@ test('diagnostic APIs require an administrator and return a durable attempt time
   const originalSecret = process.env.JWT_SECRET;
   const originalQuery = pool.query;
   process.env.JWT_SECRET = 'replay-diagnostics-test-secret';
-  pool.query = async (sql) => {
+  const memberId = '11111111-1111-4111-8111-111111111111';
+  const adminId = '22222222-2222-4222-8222-222222222222';
+  pool.query = async (sql, values) => {
+    if (sql.includes('FROM iam.tb_user')) {
+      const sub = values?.[0];
+      if (sub === adminId) return { rows: [{ is_admin: true }] };
+      return { rows: [{ is_admin: false }] };
+    }
     if (sql.includes('FROM fortnite_replay.processing_stage')) {
       return {
         rows: [{
@@ -79,6 +86,9 @@ test('diagnostic APIs require an administrator and return a durable attempt time
 
   const app = express();
   app.use('/admin/replays', replayDiagnosticsRoutes);
+  app.use((error, _request, response, _next) => {
+    response.status(error?.statusCode ?? error?.status ?? 500).json({ message: error?.message ?? 'Erro interno.' });
+  });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/admin/replays`;
@@ -87,14 +97,14 @@ test('diagnostic APIs require an administrator and return a durable attempt time
   try {
     assert.equal((await fetch(`${base}/attempts/7`)).status, 401);
     assert.equal((await fetch(`${base}/attempts/7`, {
-      headers: { authorization: `Bearer ${token({ sub: 'member', role: 'Membro' })}` },
+      headers: { authorization: `Bearer ${token({ sub: memberId, role: 'Membro' })}` },
     })).status, 403);
     assert.equal((await fetch(`${base}/attempts/not-an-id`, {
-      headers: { authorization: `Bearer ${token({ sub: 'admin', role: 'Admin' })}` },
+      headers: { authorization: `Bearer ${token({ sub: adminId, role: 'Admin' })}` },
     })).status, 400);
 
     const response = await fetch(`${base}/attempts/7`, {
-      headers: { authorization: `Bearer ${token({ sub: 'admin', role: 'Admin' })}` },
+      headers: { authorization: `Bearer ${token({ sub: adminId, role: 'Admin' })}` },
     });
     assert.equal(response.status, 200);
     const body = await response.json();

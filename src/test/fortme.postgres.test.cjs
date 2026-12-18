@@ -250,95 +250,24 @@ test('duels are played, expire by walkover and feed the statistics', options, as
   assert.match((await command('ranking', ana, chat)).text, /Caio.* 1 vitória/);
 });
 
-test('administration is global, logged and protected', options, async () => {
-  const owner = person('Dono', OWNER);
-  const [ana, bia] = [person('Ana'), person('Bia')];
-  const chat = group();
-  for (const name of ['config', 'addtemporada', 'configelemental', 'broadcast', 'addadmin', 'configmosaico']) {
-    assert.match((await command(name, ana, chat)).text, /apenas para administradores/, name);
-  }
-  await command('help', ana, chat);
-  const { rows: [scoped] } = await pool.query(
-    `INSERT INTO bot_engine.tb_bot_admin (fk_id_bot, fk_id_user, fk_id_comunidade, role)
-     SELECT 'fortme', i.fk_id_user, c.id_comunidade, 'admin' FROM iam.tb_user_identity i, community.tb_comunidade c
-     WHERE i.provider_user_id = $1 AND c.platform_id = $2 RETURNING id_bot_admin`, [String(ana.telegramUserId), String(chat.telegramChatId)]);
-  assert.ok(scoped);
-  assert.match((await command('broadcast', ana, chat, { arguments: 'oi' })).text, /apenas para administradores/);
-
-  await pool.query(`INSERT INTO bot_engine.tb_bot_channel (fk_id_bot, purpose, chat_id, thread_id) VALUES ('fortme', 'log', -100999, 3)
-    ON CONFLICT (fk_id_bot, purpose) DO UPDATE SET chat_id = EXCLUDED.chat_id, thread_id = EXCLUDED.thread_id`);
-  const added = await command('addadmin', owner, null, { arguments: `${bia.telegramUserId}!!Bia` });
-  assert.deepEqual([added.directMessages[0].chatId, added.directMessages[0].threadId], [-100999, 3]);
-  assert.match((await command('addadmin', owner, null, { arguments: `${bia.telegramUserId}!!Bia` })).text, /já faz parte/);
-  assert.match((await command('help', bia)).text, /\/broadcast/);
-  assert.doesNotMatch((await command('help', ana)).text, /\/broadcast/);
-
-  const config = await command('config', bia);
-  const { rows: [x1stats] } = await pool.query(`SELECT c.id_command AS id FROM bot_engine.tb_command c WHERE c.command_trigger = '/x1stats'`);
-  assert.match((await press(`cmd_info_${x1stats.id}`, bia)).callbackAnswer.text, /x1stats/);
-  assert.match((await press(`cmdt_${x1stats.id}`, ana)).callbackAnswer.text, /Apenas administradores/);
-  assert.ok(buttons(config).includes(`cmdt_${x1stats.id}`));
-  assert.match((await press(`cmdt_${x1stats.id}`, bia)).callbackAnswer.text, /desativado/);
-  assert.doesNotMatch((await command('x1stats', ana, chat)).text, /Estatísticas/);
-  assert.match((await press(`cmdt_${x1stats.id}`, bia)).callbackAnswer.text, /ativado/);
-
-  assert.match((await command('broadcast', bia, null, { arguments: 'olá' })).text, /a caminho de <b>\d+/);
-  assert.match((await command('rmadmin', owner, null, { arguments: String(bia.telegramUserId) })).text, /removido/);
-  assert.match((await command('broadcast', bia, null, { arguments: 'olá' })).text, /apenas para administradores/);
-  assert.equal((await post('/commands/naoexiste', { botId: 'fortme', correlationId: crypto.randomUUID(), telegramChatId: 1, telegramUserId: 1, chatType: 'private' })).status, 404);
-  assert.equal((await post('/commands/help', { botId: 'naoexiste', correlationId: crypto.randomUUID(), telegramChatId: 1, telegramUserId: 1, chatType: 'private' })).status, 404);
-});
-
-test('seasons, elementals, covers and mosaic colours are managed from the chat', options, async () => {
+test('discontinued admin commands are rejected and covers work for club members', options, async () => {
   const owner = person('Dono', OWNER);
   const ana = person('Ana');
-  assert.match((await command('addelemental', owner)).text, /Como registrar/);
+  for (const name of ['config', 'addtemporada', 'settemporada', 'addelemental', 'configelemental', 'buildcards', 'configmosaico', 'registertryhardimage', 'sendrank', 'broadcast', 'addadmin', 'rmadmin', 'addcapaglobal']) {
+    const res = await post(`/commands/${name}`, {
+      botId: 'fortme', correlationId: crypto.randomUUID(), telegramMessageId: ++messageId, telegramChatId: owner.telegramUserId, chatType: 'private', ...owner,
+    });
+    assert.equal(res.status, 404, name);
+  }
+  assert.equal((await post('/commands/naoexiste', { botId: 'fortme', correlationId: crypto.randomUUID(), telegramChatId: 1, telegramUserId: 1, chatType: 'private' })).status, 404);
+  assert.equal((await post('/commands/help', { botId: 'naoexiste', correlationId: crypto.randomUUID(), telegramChatId: 1, telegramUserId: 1, chatType: 'private' })).status, 404);
+
   const code = `N${unique()}`;
-  const register = (category) => command('setelemental', owner, null, {
-    repliedText: `Nome: Novo ${code}\nCategoria: ${category}\nLocal: Praia\nCusto: 5\nChance: 12,5%\nDica: Brilha`, repliedAssetUrl: '/uploads/assets/novo' });
-  const created = await register('básico');
-  assert.match(created.text, /cadastrado/);
-  assert.match((await register('Dourado')).text, /cadastrado/);
-  assert.match((await register('Básico')).text, /atualizado/);
-  assert.match((await register('Nada')).text, /não existe/);
-  const { rows } = await pool.query(
-    `SELECT v.drop_chance::float8 AS chance, v.image_url FROM gamification.tb_elemental_variant v JOIN gamification.tb_elemental_sprite s ON s.id_elemental_sprite = v.fk_id_sprite
-     WHERE s.name = $1 AND v.is_active`, [`Novo ${code}`]);
-  assert.deepEqual(rows, [{ chance: 12.5, image_url: '/uploads/assets/novo' }, { chance: 12.5, image_url: '/uploads/assets/novo' }]);
-  const visibility = find(created, /logtog/);
-  assert.match((await press(visibility, owner)).callbackAnswer.text, /cofre/);
-  assert.match((await command('sprite', ana, null, { arguments: `Novo ${code}` })).type + '', /./);
-
-  const seasons = await command('configelemental', owner);
-  const sprites = await press(`cfg_season:${season.id}`, owner);
-  assert.ok(buttons(seasons).includes(`cfg_season:${season.id}`));
-  const vault = await press(sprites.replyMarkup.inline_keyboard.flat().find((item) => item.text.includes(season.code)).callback_data, owner);
-  const before = vault.replyMarkup.inline_keyboard.flat().filter((item) => item.text.startsWith('🟢')).length;
-  const changed = await press(find(vault, /^cfg_vault:.*:0$/), owner);
-  assert.equal(changed.replyMarkup.inline_keyboard.flat().filter((item) => item.text.startsWith('🟢')).length, before - 1);
-  await press(find(changed, /^cfg_vault:.*:1$/), owner);
-
-  assert.match((await command('addtemporada', owner, null, { arguments: 'X' })).text, /Como registrar/);
-  assert.match((await command('addtemporada', owner, null, { arguments: `${code} 8 1 Nova fase` })).text, /Nova fase/);
-  assert.match((await command('elementais', ana)).text, /explorar/);
-  assert.match((await press('el_mode_list', ana)).callbackAnswer.text, /Nenhum elemental/);
-  assert.match((await command('settemporada', owner, null, { arguments: season.code })).text, /está ativa/);
-
-  const mosaic = await command('configmosaico', owner);
-  const plus = await press(find(mosaic, /ui_inc_/), owner);
-  assert.deepEqual([plus.type, Boolean(plus.replyMarkup)], ['none', true]);
-  await press(find(mosaic, /ui_dec_/), owner);
-  assert.equal((await press(find(mosaic, /ui_info_/), owner)).callbackAnswer.showAlert, true);
-  assert.match((await command('setui', owner, null, { arguments: 'cor_borda #112233 hacker' })).text, /#112233/);
-  assert.match((await command('setui', owner, null, { arguments: 'cor_borda vermelho' })).text, /#RRGGBB/);
-
   assert.match((await command('addcapa', ana)).text, /Clubinho/);
-  assert.match((await command('addcapaglobal', owner, null, { telegramPhotoFileId: `capa-${code}`, arguments: 'Praia' })).text, /Praia/);
+  await contents.createCover({ name: `Praia ${code}`, imageUrl: '/uploads/assets/capa', isDefault: true });
   const gallery = await command('addcapa', owner);
   assert.equal(gallery.type, 'photo');
-  assert.match((await press(find(gallery, /cdef/), owner)).callbackAnswer.text, /padrão/);
   assert.match((await press(find(gallery, /cset/), owner)).callbackAnswer.text, /sucesso/);
-  assert.equal((await command('garden', ana)).type, 'photo');
   assert.match((await command('addcapa', owner, null, { telegramPhotoFileId: `minha-${code}` })).text, /personalizada/);
   assert.equal((await command('jardim', owner)).fileId, `minha-${code}`);
 });

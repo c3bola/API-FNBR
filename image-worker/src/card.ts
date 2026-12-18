@@ -43,6 +43,7 @@ export async function renderCard(template: Template, payload: CardPayload): Prom
 /** Troca referências e campos por conteúdo. Objetos ligados a um campo vazio saem do desenho. */
 async function prepare(nodes: Node[], payload: CardPayload, width: number, height: number): Promise<Node[]> {
   const prepared = await Promise.all(nodes.map(async (node): Promise<Node | null> => {
+    if (node.visible === false) return node;
     const field = node.bindField ? ALIASES[node.bindField] ?? node.bindField : null;
     if (node.objects) node.objects = await prepare(node.objects, payload, width, height);
     if (isText(node)) {
@@ -68,7 +69,7 @@ async function prepare(nodes: Node[], payload: CardPayload, width: number, heigh
 /** Encaixa a arte na caixa do modelo. Com `imageFit`, a caixa é o card inteiro, como no editor. */
 async function place(node: Node, reference: string, canvasWidth: number, canvasHeight: number): Promise<Node> {
   const picture = await loadPicture(reference);
-  const fit = node.imageFit && node.imageFit !== 'livre' ? node.imageFit : node.customType === 'background_layer' ? 'cover' : 'livre';
+  const fit = node.imageFit ?? (node.customType === 'background_layer' ? 'cover' : 'livre');
   const box = fit === 'livre'
     ? { width: (node.width ?? 0) * (node.scaleX ?? 1), height: (node.height ?? 0) * (node.scaleY ?? 1) }
     : { width: canvasWidth, height: canvasHeight };

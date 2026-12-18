@@ -116,6 +116,60 @@ Partner:
     createdAt:
       type: string
       format: date-time
+NewPartner:
+  type: object
+  additionalProperties: false
+  required:
+  - telegramId
+  - name
+  properties:
+    telegramId:
+      type: integer
+      format: int64
+    name:
+      type: string
+      minLength: 1
+      maxLength: 150
+    description:
+      type: string
+      maxLength: 1000
+      nullable: true
+    inviteLink:
+      type: string
+      maxLength: 500
+      nullable: true
+PartnerPost:
+  type: object
+  required:
+  - id
+  - groupName
+  - chatId
+  - messageId
+  - createdAt
+  properties:
+    id:
+      type: integer
+    groupName:
+      type: string
+    chatId:
+      type: integer
+      format: int64
+    messageId:
+      type: integer
+      format: int64
+    createdAt:
+      type: string
+      format: date-time
+TicketReplyRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - text
+  properties:
+    text:
+      type: string
+      minLength: 1
+      maxLength: 4000
 MessageExtra:
   type: object
   required:

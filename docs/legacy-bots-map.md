@@ -21,7 +21,7 @@ Grupos e usuários são registrados no primeiro contato. Cada comando pode ser d
 | `elementais`, `sprite`, `colecao`, `faltam`, `estatisticas`, `perfil`, `jardim`, `comparar` | Coleção por temporada ativa. Medalhas do jardim: 70% bronze, 80% prata, 100% ouro, 100% dominado platina |
 | `ajuda`, `agradecer`, `guardioes`, `diario`, `configsprites` | Pedido de ajuda a quem tem o elemental, respeitando as preferências de DM e menção |
 | `addcapa` | Só assinantes do Clubinho e administradores |
-| Administração | `addadmin`, `rmadmin`, `config`, `broadcast`, `sendrank`, `registertryhardimage`, `addtemporada`, `settemporada`, `addelemental`, `configelemental`, `buildcards`, `addcapaglobal`, `configmosaico` |
+| Administração (migrada para o Painel) | `addadmin`, `rmadmin`, `config`, `broadcast`, `sendrank`, `registertryhardimage`, `addtemporada`, `settemporada`, `addelemental`, `configelemental`, `buildcards`, `addcapaglobal`, `configmosaico` — removidos do bot e gerenciados pelo Dashboard (`fn_admin_panel`) |
 
 Nova temporada ativa a informada, desativa as demais e manda todos os elementais ao cofre.
 
@@ -31,15 +31,14 @@ Comandos inativos no legado e não portados: `manageFortGirls`, `manageJonesy`, 
 
 | Comandos | Regra |
 |---|---|
-| `ban`, `unban`, `mute`, `unmute`, `warn`, `editban` | Só administradores do bot. O banimento apaga a mensagem do alvo, registra o motivo e publica no tópico de log com botão para desfazer. `warn` bane ao atingir o limite do grupo (padrão 3) |
-| `blacklist`, `rmblacklist` | Link bloqueado apaga a mensagem e bane o autor |
-| `open`, `close`, `agendarnoturno`, `listagendamentos`, `nightmode*`, `openmessage`, `closemessage` | Horário de São Paulo, por grupo ou para todos. Membros do Clubinho continuam falando |
-| `atendimento`, `fecharticket`, `rgatendimento`, `link` | Um atendimento aberto por usuário. As mensagens são repassadas nos dois sentidos |
-| `addpartner`, `rmpartner`, `listpartners`, `partnerposts`, `parceiro` | Mídia com `#parceiro`/`#parceira` enviada por parceiro é fixada e contada |
-| `extra`, `extradel`, `extralist` | Resposta a `#palavra`, com `{{user}}`, `{{username}}`, `{{userid}}` e botões |
+| `ban`, `unban`, `mute`, `unmute`, `warn` | Atalhos operacionais no chat (só administradores do bot). O banimento apaga a mensagem do alvo, registra o motivo e publica no tópico de log com botão para desfazer. `warn` bane ao atingir o limite do grupo (padrão 3). Edição de motivo (`editban`) e lista negra (`blacklist`/`rmblacklist`) gerenciadas pelo Dashboard |
+| `open`, `close` | Atalhos operacionais para abrir/fechar grupo no chat. Agendamento de modo noturno (`agendarnoturno`, `nightmode*`, `openmessage`, `closemessage`) gerenciado pelo Dashboard |
+| `atendimento`, `fecharticket`, `link` | Um atendimento aberto por usuário. As mensagens são repassadas nos dois sentidos e a equipe também pode responder/encerrar pelo Dashboard. Vínculo de tópicos (`rgatendimento`) gerenciado pelo Dashboard |
+| `parceiro` | Mídia com `#parceiro`/`#parceira` enviada por parceiro é fixada e contada. Cadastro, remoção e histórico de parceiros (`addpartner`, `rmpartner`, `listpartners`, `partnerposts`) gerenciados pelo Dashboard |
+| `extralist` | Lista `#palavras` disponíveis; resposta automática a `#palavra` com `{{user}}`, `{{username}}`, `{{userid}}` e botões. Cadastro e exclusão (`extra`, `extradel`) gerenciados pelo Dashboard |
 | `livre` | Exige participar do canal de regras. Silenciamento manual não é liberado |
-| `tag`, `settag`, `listclub`, `rmclub` | Títulos de até 16 caracteres |
-| `config`, `logoi`, `listtopics`, `registergroup`, `unregistergroup`, `listgroups`, `groupstatus`, `addadmin`, `rmadmin`, `listadmins`, `myid`, `getidmsg`, `help` | Configuração |
+| `tag` | Título personalizado de até 16 caracteres para assinantes do Clubinho |
+| `myid`, `help`, `listtopics` | Utilitários e registro rápido de tópicos de fórum. Configurações de grupos, canais de log e administradores (`config`, `logoi`, `registergroup`, `unregistergroup`, `listgroups`, `groupstatus`, `addadmin`, `rmadmin`, `listadmins`, `settag`, `listclub`, `rmclub`, `getidmsg`) gerenciadas pelo Dashboard |
 
 Eventos automáticos: boas-vindas (apaga a anterior, mensagem própria no modo noturno), banimento
 de quem já foi banido em outro grupo, detecção de caracteres árabes, orientais e russos em
@@ -52,13 +51,10 @@ divulgação, clubinho e extra. Ficam em `bot_engine.tb_bot_channel` como `log:<
 
 | Comandos | Regra |
 |---|---|
-| `novosorteio` | Resposta a uma foto com legenda (`Título`, `Data do Sorteio`, `Tipo de Sorteio`, `Valor`, `Descrição do Prêmio`). Publica com botões, fixa e avisa os assinantes |
-| Participar / Sortear / Cancelar | Uma participação por pessoa; grupos do Clubinho exigem assinatura ativa. Peso no sorteio: `1 / (1 + vitórias no grupo × 0,3)` |
-| `sorteios`, `participantes`, `register`, `setcusto`, `regulamento` | `register` importa um sorteio encerrado a partir da mensagem final |
-| `sub` | Resposta ao comprovante: padrão 30 dias, `DD/MM/AAAA#DD/MM/AAAA#valor` ou `meses#valor`. Prorroga a partir do fim da assinatura ativa e dá o título `clubinho` no grupo |
-| `assinatura`, `assinaturas`, `suspend`, `sincronizarsub`, `revogesub`, `settag`, `pix` | Suspender cancela, rebaixa e avisa o usuário |
-| `caixa`, `setbase` | Por mês de assinatura: sorteio = `min(valor, base) × %`, comunidade = `min(valor, base) × %` + excedente. O custo dos sorteios sai do mês. O mês atual usa assinantes ativos × base. Assinante comum só vê o mês atual |
-| `newadm`, `admins`, `adduser`, `log`, `help` | Perfis `owner`, `admin` e `moderator`, globais ou por grupo |
+| Participar / Sortear / Cancelar | Botões inline dos sorteios publicados pelo Dashboard. Uma participação por pessoa; grupos do Clubinho exigem assinatura ativa. Peso no sorteio: `1 / (1 + vitórias no grupo × 0,3)` |
+| `regulamento` | Envia o regulamento dos sorteios |
+| `assinatura`, `pix`, `caixa`, `settag`, `help` | Consulta de assinatura, dados de pagamento, caixa do mês atual, escolha de título (até 16 caracteres) e ajuda |
+| Administração (migrada para o Painel) | `novosorteio`, `sorteios`, `participantes`, `register`, `setcusto`, `sub`, `assinaturas`, `suspend`, `setbase`, `sincronizarsub`, `revogesub`, `newadm`, `admins`, `adduser`, `log` — removidos do bot e gerenciados pelo Dashboard (`fn_admin_panel`) |
 
 Rotina diária: avisa quem vence em 3 dias, expira as vencidas e remove o cargo no Telegram.
 

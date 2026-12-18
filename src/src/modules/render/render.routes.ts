@@ -15,6 +15,8 @@ renderRoutes.get('/render-templates/:templateId/versions/:version', route((reque
 renderRoutes.post('/render-templates/:templateId/versions', route((request) => renderService.createVersion(
   request.params.templateId, request.body, currentUserId(request)), 201));
 renderRoutes.post('/render-templates/:templateId/publish', route((request) => renderService.publish(request.params.templateId, request.body.version)));
+renderRoutes.post('/render-templates/:templateId/reset-default', route((request) => renderService.resetDefault(
+  request.params.templateId, currentUserId(request)), 201));
 renderRoutes.post('/render-assets', imageUpload, route((request) => storeImage(
   request.file!.buffer, request.file!.originalname, currentUserId(request)), 201));
 

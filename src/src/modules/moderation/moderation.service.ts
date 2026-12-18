@@ -46,6 +46,18 @@ class ModerationService {
 
   /** Punição pedida no painel: só é gravada se o gateway aceitar executá-la no Telegram. */
   async applyFromPanel(input: Omit<NewAction, 'botId' | 'source'>) {
+    if (input.moderatorId && input.userId === input.moderatorId) {
+      throw new HttpError(409, 'Você não pode moderar a própria conta.');
+    }
+    const people = await pool.query(
+      'SELECT id_user, is_owner, is_admin FROM iam.vw_user_profile WHERE id_user = ANY($1::uuid[])',
+      [input.moderatorId ? [input.userId, input.moderatorId] : [input.userId]],
+    );
+    const target = people.rows.find((row) => row.id_user === input.userId);
+    const actor = input.moderatorId ? people.rows.find((row) => row.id_user === input.moderatorId) : null;
+    if (target?.is_owner) throw new HttpError(403, 'A conta de um SuperAdmin não pode ser moderada.');
+    if (target?.is_admin && !actor?.is_owner) throw new HttpError(403, 'Somente um SuperAdmin pode moderar administradores.');
+
     const { botId, chats } = await this.targets(input.communityId);
     return transaction(async (client) => {
       const telegramUserId = await this.telegramId(client, input.userId);
@@ -125,6 +137,33 @@ class ModerationService {
       await pool.query('UPDATE community.tb_moderation_action SET reason = $3 WHERE id_action = $1 AND fk_id_bot = $2', [actionId, botId, input.reason]);
     }
     return this.find(pool, actionId);
+  }
+
+  /** Edita o motivo de uma punição pelo painel e atualiza a mensagem de log no Telegram quando houver. */
+  async updateReasonFromPanel(userId: string, actionId: string, reason: string): Promise<ActionRecord> {
+    const trimmed = reason.trim();
+    if (!trimmed) throw new HttpError(400, 'Informe o motivo.');
+    const result = await pool.query(
+      `UPDATE community.tb_moderation_action
+       SET reason = $3
+       WHERE id_action = $1 AND fk_id_user = $2
+       RETURNING fk_id_bot, log_chat_id::float8 AS "logChatId", log_message_id::float8 AS "logMessageId"`,
+      [actionId, userId, trimmed],
+    );
+    const row = result.rows[0];
+    if (!row) throw new HttpError(404, 'Punição não encontrada.');
+    const action = await this.find(pool, actionId);
+    if (row.fk_id_bot && row.logChatId && row.logMessageId) {
+      const person = await pool.query(`SELECT ${personJson('p')} AS user FROM iam.vw_user_profile p WHERE p.id_user = $1`, [userId]);
+      await callGateway(`/internal/bots/${encodeURIComponent(row.fk_id_bot)}/moderate`, {
+        operation: 'edit_reason',
+        action,
+        user: person.rows[0]?.user ?? null,
+        logChatId: row.logChatId,
+        logMessageId: row.logMessageId,
+      }).catch((error) => console.warn('[Moderation] Não foi possível atualizar o log no Telegram:', error instanceof Error ? error.message : error));
+    }
+    return action;
   }
 
   /** Punição publicada numa mensagem de log e a pessoa punida, para o bot reescrever essa mensagem. */

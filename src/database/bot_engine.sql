@@ -281,7 +281,7 @@ INSERT INTO bot_engine.tb_module (fk_id_bot, code, name, description, icon) VALU
 INSERT INTO bot_engine.tb_command (fk_id_module, command_trigger, aliases, description, access_level, requires_worker)
 SELECT m.id_module, v.trigger, v.aliases::text[], v.description, v.access, v.worker
 FROM (VALUES
--- FortMe
+-- FortMe (gestão administrativa feita exclusivamente pelo painel)
 ('fortme', 'elementais', '/elementais', '{/sprites}', 'Painel da coleção de elementais', 'community', FALSE),
 ('fortme', 'elementais', '/sprite', '{}', 'Consulta um elemental pelo nome', 'community', TRUE),
 ('fortme', 'elementais', '/colecao', '{}', 'Imagem com a sua coleção', 'community', TRUE),
@@ -296,97 +296,39 @@ FROM (VALUES
 ('fortme', 'elementais', '/comparar', '{}', 'Compara duas coleções', 'community', FALSE),
 ('fortme', 'elementais', '/addcapa', '{}', 'Escolhe a capa da coleção', 'club', FALSE),
 ('fortme', 'elementais', '/jardim', '{/garden}', 'Jardim com os elementais dominados', 'community', TRUE),
-('fortme', 'elementais', '/addcapaglobal', '{}', 'Cadastra uma capa para todos', 'admin', FALSE),
-('fortme', 'elementais', '/addtemporada', '{}', 'Cadastra e ativa uma temporada', 'admin', FALSE),
-('fortme', 'elementais', '/settemporada', '{}', 'Ativa uma temporada cadastrada', 'admin', FALSE),
-('fortme', 'elementais', '/addelemental', '{/setelemental}', 'Cadastra ou altera um elemental', 'admin', FALSE),
-('fortme', 'elementais', '/configelemental', '{}', 'Disponibilidade dos elementais por temporada', 'admin', FALSE),
-('fortme', 'elementais', '/buildcards', '{}', 'Refaz as imagens dos cards', 'admin', TRUE),
-('fortme', 'elementais', '/configmosaico', '{/uimosaico,/setui}', 'Aparência dos mosaicos', 'admin', FALSE),
 ('fortme', 'skins', '/fortme', '{}', 'Sua skin do dia', 'community', FALSE),
 ('fortme', 'skins', '/fortgirl', '{}', 'Sua FortGirl do dia', 'community', FALSE),
 ('fortme', 'skins', '/jonesyme', '{}', 'Seu Jonesy do dia', 'community', FALSE),
 ('fortme', 'skins', '/tryhardme', '{}', 'Seu nível de tryhard do dia', 'community', FALSE),
-('fortme', 'skins', '/registertryhardimage', '{}', 'Cadastra mídia do TryhardMe', 'admin', FALSE),
 ('fortme', 'x1', '/x1', '{}', 'Desafia alguém para um duelo', 'community', FALSE),
 ('fortme', 'x1', '/x1stats', '{}', 'Estatísticas dos duelos de hoje', 'community', FALSE),
 ('fortme', 'geral', '/help', '{/start}', 'Lista de comandos', 'community', FALSE),
 ('fortme', 'geral', '/ranking', '{}', 'Rankings do grupo', 'community', FALSE),
-('fortme', 'geral', '/sendrank', '{}', 'Envia um ranking para todos os grupos', 'admin', FALSE),
-('fortme', 'geral', '/broadcast', '{}', 'Envia uma mensagem para todos os grupos', 'admin', FALSE),
-('fortme', 'geral', '/config', '{}', 'Liga e desliga comandos', 'admin', FALSE),
-('fortme', 'geral', '/addadmin', '{}', 'Adiciona um administrador do bot', 'admin', FALSE),
-('fortme', 'geral', '/rmadmin', '{}', 'Remove um administrador do bot', 'admin', FALSE),
--- GuardaOi
+-- GuardaOi (configurações e cadastros gerenciados pelo painel; mantidos atalhos operacionais no chat)
 ('guardaoi', 'moderacao', '/ban', '{}', 'Bane um membro', 'admin', FALSE),
 ('guardaoi', 'moderacao', '/unban', '{}', 'Remove um banimento', 'admin', FALSE),
 ('guardaoi', 'moderacao', '/mute', '{}', 'Silencia um membro', 'admin', FALSE),
 ('guardaoi', 'moderacao', '/unmute', '{}', 'Remove o silenciamento', 'admin', FALSE),
 ('guardaoi', 'moderacao', '/warn', '{}', 'Adverte um membro', 'admin', FALSE),
-('guardaoi', 'moderacao', '/editban', '{}', 'Corrige o motivo de um banimento', 'admin', FALSE),
-('guardaoi', 'moderacao', '/blacklist', '{}', 'Inclui um link na lista negra', 'admin', FALSE),
-('guardaoi', 'moderacao', '/rmblacklist', '{}', 'Remove um link da lista negra', 'admin', FALSE),
 ('guardaoi', 'modo_noturno', '/open', '{}', 'Abre o grupo', 'admin', FALSE),
 ('guardaoi', 'modo_noturno', '/close', '{}', 'Fecha o grupo', 'admin', FALSE),
-('guardaoi', 'modo_noturno', '/agendarnoturno', '{/setnightmode}', 'Define o horário do modo noturno', 'admin', FALSE),
-('guardaoi', 'modo_noturno', '/listagendamentos', '{}', 'Lista os horários por grupo', 'admin', FALSE),
-('guardaoi', 'modo_noturno', '/nightmodeon', '{}', 'Liga o modo noturno', 'admin', FALSE),
-('guardaoi', 'modo_noturno', '/nightmodeoff', '{}', 'Desliga o modo noturno', 'admin', FALSE),
-('guardaoi', 'modo_noturno', '/nightmodestatus', '{/nightmodetime}', 'Situação do modo noturno', 'admin', FALSE),
-('guardaoi', 'modo_noturno', '/openmessage', '{}', 'Mensagem de abertura', 'admin', FALSE),
-('guardaoi', 'modo_noturno', '/closemessage', '{}', 'Mensagem de fechamento', 'admin', FALSE),
 ('guardaoi', 'atendimento', '/atendimento', '{}', 'Abre um atendimento com a equipe', 'community', FALSE),
 ('guardaoi', 'atendimento', '/fecharticket', '{}', 'Encerra um atendimento', 'admin', FALSE),
-('guardaoi', 'atendimento', '/rgatendimento', '{}', 'Define o tópico de um tipo de atendimento', 'admin', FALSE),
 ('guardaoi', 'atendimento', '/link', '{}', 'Envia o link do grupo de atendimento', 'admin', FALSE),
-('guardaoi', 'parceiros', '/addpartner', '{}', 'Cadastra um parceiro', 'admin', FALSE),
-('guardaoi', 'parceiros', '/rmpartner', '{}', 'Remove um parceiro', 'admin', FALSE),
-('guardaoi', 'parceiros', '/listpartners', '{}', 'Lista os parceiros', 'admin', FALSE),
-('guardaoi', 'parceiros', '/partnerposts', '{}', 'Divulgações recentes dos parceiros', 'admin', FALSE),
-('guardaoi', 'parceiros', '/parceiro', '{}', 'Como se tornar parceiro', 'community', FALSE),
+('guardaoi', 'parceiros', '/parceiro', '{}', 'Informações e link do parceiro', 'community', FALSE),
 ('guardaoi', 'geral', '/help', '{/start,/commands}', 'Lista de comandos', 'community', FALSE),
 ('guardaoi', 'geral', '/myid', '{}', 'Mostra o seu ID', 'community', FALSE),
-('guardaoi', 'geral', '/getidmsg', '{}', 'Mostra o ID de uma mensagem', 'admin', FALSE),
 ('guardaoi', 'geral', '/livre', '{}', 'Aceita as regras e libera a conversa', 'community', FALSE),
-('guardaoi', 'geral', '/groupstatus', '{}', 'Configuração do grupo atual', 'admin', FALSE),
-('guardaoi', 'geral', '/extra', '{}', 'Salva uma resposta para #palavra', 'admin', FALSE),
-('guardaoi', 'geral', '/extradel', '{}', 'Apaga uma resposta', 'admin', FALSE),
 ('guardaoi', 'geral', '/extralist', '{}', 'Lista as respostas', 'community', FALSE),
 ('guardaoi', 'geral', '/tag', '{}', 'Escolhe o seu título no grupo', 'club', FALSE),
-('guardaoi', 'geral', '/settag', '{}', 'Define o título de um administrador', 'admin', FALSE),
-('guardaoi', 'geral', '/listclub', '{}', 'Lista os membros do Clubinho', 'admin', FALSE),
-('guardaoi', 'geral', '/rmclub', '{}', 'Remove um membro do Clubinho dos grupos', 'admin', FALSE),
-('guardaoi', 'geral', '/config', '{}', 'Painel de configuração', 'admin', FALSE),
-('guardaoi', 'geral', '/logoi', '{}', 'Define o tópico de um tipo de log', 'admin', FALSE),
 ('guardaoi', 'geral', '/listtopics', '{/list_topics}', 'Lista os tópicos configurados', 'admin', FALSE),
-('guardaoi', 'geral', '/registergroup', '{}', 'Registra o grupo atual', 'admin', FALSE),
-('guardaoi', 'geral', '/unregistergroup', '{}', 'Remove o registro do grupo atual', 'admin', FALSE),
-('guardaoi', 'geral', '/listgroups', '{}', 'Lista os grupos registrados', 'admin', FALSE),
-('guardaoi', 'geral', '/addadmin', '{/newadm}', 'Adiciona um administrador do bot', 'admin', FALSE),
-('guardaoi', 'geral', '/rmadmin', '{}', 'Remove um administrador do bot', 'admin', FALSE),
-('guardaoi', 'geral', '/listadmins', '{}', 'Lista os administradores do bot', 'admin', FALSE),
--- Sorteio
-('sorteio', 'sorteios', '/novosorteio', '{/sorteio}', 'Cria um sorteio a partir de uma foto', 'admin', FALSE),
-('sorteio', 'sorteios', '/sorteios', '{}', 'Lista os sorteios por situação', 'admin', FALSE),
-('sorteio', 'sorteios', '/participantes', '{}', 'Participantes de um sorteio', 'admin', FALSE),
-('sorteio', 'sorteios', '/register', '{}', 'Importa um sorteio já encerrado', 'admin', FALSE),
-('sorteio', 'sorteios', '/setcusto', '{}', 'Registra o custo de um sorteio', 'admin', FALSE),
+-- Sorteio (sorteios, VIPs e configurações gerenciados pelo painel)
 ('sorteio', 'sorteios', '/regulamento', '{}', 'Regulamento dos sorteios', 'community', FALSE),
 ('sorteio', 'clubinho', '/assinatura', '{}', 'Situação da sua assinatura', 'community', FALSE),
 ('sorteio', 'clubinho', '/pix', '{}', 'Dados para pagamento', 'community', FALSE),
 ('sorteio', 'clubinho', '/caixa', '{}', 'Caixa do Clubinho', 'club', FALSE),
 ('sorteio', 'clubinho', '/settag', '{/tag}', 'Escolhe o título do Clubinho', 'club', FALSE),
-('sorteio', 'clubinho', '/sub', '{}', 'Registra um pagamento pelo comprovante', 'admin', FALSE),
-('sorteio', 'clubinho', '/assinaturas', '{}', 'Lista as assinaturas por situação', 'admin', FALSE),
-('sorteio', 'clubinho', '/suspend', '{}', 'Cancela uma assinatura', 'admin', FALSE),
-('sorteio', 'clubinho', '/setbase', '{}', 'Valores usados no cálculo do caixa', 'admin', FALSE),
-('sorteio', 'clubinho', '/sincronizarsub', '{}', 'Sincroniza cargos com as assinaturas', 'admin', FALSE),
-('sorteio', 'clubinho', '/revogesub', '{}', 'Remove os cargos do Clubinho', 'admin', FALSE),
-('sorteio', 'geral', '/help', '{/start}', 'Lista de comandos', 'community', FALSE),
-('sorteio', 'geral', '/adduser', '{}', 'Cadastra um usuário', 'admin', FALSE),
-('sorteio', 'geral', '/newadm', '{}', 'Adiciona um administrador do bot', 'admin', FALSE),
-('sorteio', 'geral', '/admins', '{}', 'Lista os administradores do bot', 'admin', FALSE),
-('sorteio', 'geral', '/log', '{}', 'Define o tópico de um tipo de log', 'admin', FALSE)
+('sorteio', 'geral', '/help', '{/start}', 'Lista de comandos', 'community', FALSE)
 ) AS v(bot, module, trigger, aliases, description, access, worker)
 JOIN bot_engine.tb_module m ON m.fk_id_bot = v.bot AND m.code = v.module;
 
@@ -402,7 +344,11 @@ JOIN bot_engine.tb_module target ON target.fk_id_bot = 'ioguard' AND target.code
 ORDER BY c.id_command;
 
 INSERT INTO bot_engine.tb_render_template (fk_id_bot, code, name) VALUES
-('fortme', 'elemental_card', 'Card individual do elemental');
+('fortme', 'elemental_card',   'Card do Elemental (/sprite, /elementais, /ajuda)'),
+('fortme', 'fortme_skin',      'Skin do Dia (/fortme, /fortgirl, /jonesyme)'),
+('fortme', 'tryhardme_card',   'Nível TryHard (/tryhardme)'),
+('fortme', 'garden_cover',     'Capa do Jardim (/jardim)'),
+('fortme', 'elemental_mosaic', 'Fundo e Moldura do Mosaico (/colecao, /faltam)');
 
 -- Variáveis aceitas na resposta dos comandos criados no painel (bot_gateway/src/core/telegram/customCommands.ts).
 INSERT INTO bot_engine.tb_dynamic_variable (tag, name, description, example_preview, scope, resolver_action) VALUES

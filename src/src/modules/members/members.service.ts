@@ -1,4 +1,6 @@
 import { pool } from '../../infra/database/postgres.config';
+import { transaction } from '../../infra/database/transaction';
+import { invalidateGatewayCache } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { TODAY } from '../bots/bots.service';
 import { inForce } from '../moderation/moderation.service';
@@ -11,7 +13,8 @@ const activeAction = (type: string) =>
 /** Papel e situação exibidos no painel, calculados a partir da conta, do Clubinho e das punições em vigor. */
 const MEMBERS = `
   SELECT p.id_user AS id, p.telegram_id::float8 AS "telegramId", p.name, p.username, p.avatar_url AS avatar, p.created_at AS "joinDate",
-         CASE WHEN p.is_admin THEN 'Admin'
+         CASE WHEN p.is_owner THEN 'SuperAdmin'
+              WHEN p.is_admin THEN 'Admin'
               WHEN EXISTS (SELECT 1 FROM economy.tb_subscription s WHERE s.fk_id_user = p.id_user AND s.status = 'active' AND s.end_date >= ${TODAY}) THEN 'VIP'
               ELSE 'Membro' END AS role,
          CASE WHEN p.status = 'banned' OR ${activeAction('ban')} THEN 'Banido'
@@ -61,25 +64,55 @@ class MembersService {
   }
 
   async roles() {
-    return (await pool.query('SELECT id_role AS id, name, is_admin AS "isAdmin" FROM iam.tb_role ORDER BY id_role')).rows;
+    return (await pool.query('SELECT id_role AS id, name, is_admin AS "isAdmin", is_owner AS "isOwner" FROM iam.tb_role ORDER BY id_role')).rows;
   }
 
-  /** Papéis abrem o painel, por isso só o dono os altera. O papel de dono não é concedido nem retirado aqui. */
+  /** Papéis abrem o painel, por isso só um SuperAdmin os altera. Mantém ao menos um SuperAdmin ativo. */
   async update(memberId: string, input: { roleId?: number; status?: string }, actorId: string) {
     if (memberId === actorId) throw new HttpError(409, 'Você não pode alterar a própria conta.');
-    const people = await pool.query('SELECT id_user, is_owner FROM iam.vw_user_profile WHERE id_user = ANY($1::uuid[])', [[memberId, actorId]]);
-    const member = people.rows.find((row) => row.id_user === memberId);
-    const actor = people.rows.find((row) => row.id_user === actorId);
-    if (!member) throw new HttpError(404, 'Membro não encontrado.');
-    if (member.is_owner) throw new HttpError(403, 'A conta do dono não pode ser alterada.');
-    if (input.roleId !== undefined) {
-      if (!actor?.is_owner) throw new HttpError(403, 'Somente o dono pode alterar papéis.');
-      const role = await pool.query('SELECT 1 FROM iam.tb_role WHERE id_role = $1 AND NOT is_owner', [input.roleId]);
-      if (!role.rows[0]) throw new HttpError(400, 'Este papel não pode ser atribuído.');
+    await transaction(async (client) => {
+      const people = await client.query(
+        'SELECT id_user, is_owner, is_admin, status FROM iam.vw_user_profile WHERE id_user = ANY($1::uuid[])',
+        [[memberId, actorId]],
+      );
+      const member = people.rows.find((row) => row.id_user === memberId);
+      const actor = people.rows.find((row) => row.id_user === actorId);
+      if (!member) throw new HttpError(404, 'Membro não encontrado.');
+      if (member.is_owner && !actor?.is_owner) throw new HttpError(403, 'Somente um SuperAdmin pode alterar a conta de outro SuperAdmin.');
+      if (member.is_admin && !actor?.is_owner) throw new HttpError(403, 'Somente um SuperAdmin pode alterar a conta de outro administrador.');
+
+      let targetRole: { id_role: number; is_owner: boolean } | null = null;
+      if (input.roleId !== undefined) {
+        if (!actor?.is_owner) throw new HttpError(403, 'Somente um SuperAdmin pode alterar papéis.');
+        const role = await client.query('SELECT id_role, is_owner FROM iam.tb_role WHERE id_role = $1', [input.roleId]);
+        if (!role.rows[0]) throw new HttpError(400, 'Este papel não pode ser atribuído.');
+        targetRole = role.rows[0];
+      }
+
+      const removesOwner = Boolean(member.is_owner) && (
+        (targetRole !== null && !targetRole.is_owner) ||
+        (input.status !== undefined && input.status !== 'active')
+      );
+      if (removesOwner) {
+        const remaining = await client.query(
+          `SELECT COUNT(*)::int AS total FROM iam.tb_user u
+           JOIN iam.tb_role r ON r.id_role = u.fk_id_role
+           WHERE r.is_owner AND u.status = 'active' AND u.id_user <> $1`,
+          [memberId],
+        );
+        if ((remaining.rows[0]?.total ?? 0) < 1) {
+          throw new HttpError(409, 'Deve permanecer pelo menos um SuperAdmin ativo no sistema.');
+        }
+      }
+
+      await client.query(
+        'UPDATE iam.tb_user SET fk_id_role = COALESCE($2, fk_id_role), status = COALESCE($3, status), updated_at = NOW() WHERE id_user = $1',
+        [memberId, input.roleId ?? null, input.status ?? null],
+      );
+    });
+    if (input.roleId !== undefined || input.status !== undefined) {
+      await invalidateGatewayCache({ scopes: ['admins'] });
     }
-    await pool.query(
-      'UPDATE iam.tb_user SET fk_id_role = COALESCE($2, fk_id_role), status = COALESCE($3, status), updated_at = NOW() WHERE id_user = $1',
-      [memberId, input.roleId ?? null, input.status ?? null]);
     return this.get(memberId);
   }
 

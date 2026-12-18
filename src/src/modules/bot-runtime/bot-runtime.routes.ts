@@ -36,7 +36,7 @@ botRuntimeRoutes.put(`${base}/communities/:chatId`, bot((botId, { params, body }
   return runtime.registerCommunity(botId, body);
 }));
 botRuntimeRoutes.patch(`${base}/communities/:chatId`, bot((botId, { params, body }) => runtime.updateCommunity(botId, Number(params.chatId), body)));
-botRuntimeRoutes.get(`${base}/admins`, bot((botId) => botsService.admins(botId)));
+botRuntimeRoutes.get(`${base}/admins`, bot((botId) => botsService.effectiveAdmins(botId)));
 botRuntimeRoutes.post(`${base}/admins`, bot(async (botId, { body }) => {
   const addedBy = await runtime.requireRole(botId, body.requestedBy, body.role === 'owner' ? ['owner'] : ['owner', 'admin']);
   return botsService.addAdmin(botId, body.user, body.role, await runtime.optionalCommunityId(body.chatId), addedBy);

@@ -3,12 +3,14 @@
 import 'reflect-metadata';
 import app from './apifnbr';
 import { testDatabaseConnection, pool } from './infra/database/postgres.config'; 
+import { startElementalScheduler, stopElementalScheduler } from './modules/contents/elemental-scheduler';
 import { registerReplayIngestion, stopReplayIngestion } from './modules/replays/replays.bootstrap';
 const PORT = process.env.PORT || 3000;
 
 async function bootstrap() {
   await testDatabaseConnection();
   await registerReplayIngestion(app, true);
+  startElementalScheduler();
 
   const server = app.listen(PORT, () => {
     console.log(`[Server] Aplicação rodando na porta ${PORT}`);
@@ -22,6 +24,7 @@ async function bootstrap() {
       console.log('[Server] Servidor HTTP fechado. Recusando novas requisições.');
 
       try {
+        stopElementalScheduler();
         await stopReplayIngestion();
         await pool.end();
         console.log('[Database] Pool de conexões do PostgreSQL encerrado.');

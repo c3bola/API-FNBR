@@ -46,6 +46,7 @@ Member:
     role:
       type: string
       enum:
+      - SuperAdmin
       - Admin
       - VIP
       - Membro
@@ -324,6 +325,7 @@ Role:
   - id
   - name
   - isAdmin
+  - isOwner
   properties:
     id:
       type: integer
@@ -331,3 +333,15 @@ Role:
       type: string
     isAdmin:
       type: boolean
+    isOwner:
+      type: boolean
+ModerationReasonUpdate:
+  type: object
+  additionalProperties: false
+  required:
+  - reason
+  properties:
+    reason:
+      type: string
+      minLength: 1
+      maxLength: 1000

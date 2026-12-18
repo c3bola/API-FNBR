@@ -554,6 +554,11 @@ RuntimeCleanupItem:
     messageId:
       type: integer
       format: int64
+    kind:
+      type: string
+      enum:
+      - gif
+      - notice
 RuntimeBlacklistRequest:
   type: object
   additionalProperties: false

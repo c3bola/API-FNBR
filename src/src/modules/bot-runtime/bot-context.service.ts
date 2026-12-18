@@ -35,15 +35,18 @@ class BotContextService {
    * `countCustom`: o FortMe consulta o acesso antes do gateway; sem isso, um comando do painel contaria dois usos.
    */
   async resolve(botId: string, user: TelegramProfile, chat?: TelegramChat | null, command?: string, countCustom = true): Promise<BotContext> {
-    const bot = await pool.query('SELECT category FROM bot_engine.tb_bot WHERE id_bot = $1 AND is_active', [botId]);
+    const bot = await pool.query('SELECT category, status FROM bot_engine.tb_bot WHERE id_bot = $1 AND is_active', [botId]);
     if (!bot.rows[0]) throw new HttpError(404, 'Bot não encontrado ou inativo.');
+    const botStatus = bot.rows[0].status as string;
     const account = await ensureTelegramUser(pool, user);
     const community = chat ? await this.community(botId, bot.rows[0].category !== 'Moderação', account.userId, chat) : null;
     const [role, isSubscriber] = await Promise.all([
       botsService.role(pool, botId, account.userId, community?.id ?? null), vipsService.isSubscriber(account.userId)]);
+    const botAllowsExecution = botStatus === 'online' || (botStatus === 'maintenance' && role !== null);
     const context: BotContext = {
       userId: account.userId, userStatus: account.status, communityId: community?.id ?? null, communityName: community?.name ?? null,
-      communityStatus: community?.status ?? null, isVipCommunity: community?.isVip ?? false, isEnabled: community?.isEnabled ?? true,
+      communityStatus: community?.status ?? null, isVipCommunity: community?.isVip ?? false,
+      isEnabled: (community?.isEnabled ?? true) && botAllowsExecution,
       role, isSubscriber, command: null,
     };
     if (command) context.command = await this.evaluate(botId, command, context, countCustom);
@@ -84,7 +87,7 @@ class BotContextService {
       : row.access_level === 'admin' && !isAdmin ? 'admin_only'
         : row.access_level === 'club' && !isAdmin && !context.isSubscriber ? 'club_only'
           : context.communityId && !row.group_allowed ? 'group_not_authorized' : 'ok';
-    if (reason === 'ok' && (countCustom || !row.is_custom)) {
+    if (reason === 'ok' && context.userStatus === 'active' && context.isEnabled && (countCustom || !row.is_custom)) {
       await pool.query(
         `INSERT INTO bot_engine.tb_command_usage AS u (fk_id_command, usage_date, fk_id_user) VALUES ($1, ${TODAY}, $2)
          ON CONFLICT (fk_id_command, usage_date, fk_id_user) DO UPDATE SET executions = u.executions + 1`, [row.id_command, context.userId]);

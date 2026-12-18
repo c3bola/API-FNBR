@@ -99,6 +99,7 @@ CREATE TABLE gamification.tb_elemental_season (
     description TEXT,                       -- Textos, cor e imagem exibidos no site
     theme_color CHAR(7) CHECK (theme_color ~ '^#[0-9A-Fa-f]{6}$'),
     image_url TEXT,
+    mosaic_config JSONB NOT NULL DEFAULT '{}'::jsonb, -- Formato do mosaico da coleção nesta temporada
     is_active BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -113,6 +114,24 @@ CREATE TABLE gamification.tb_elemental_season_variant (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (fk_id_season, fk_id_variant)
 );
+
+-- Ativação/desativação programada de elementais em uma ou várias temporadas.
+CREATE TABLE gamification.tb_elemental_activation_schedule (
+    id_schedule UUID PRIMARY KEY DEFAULT public.uuid_generate_v4(),
+    title VARCHAR(120),
+    season_ids INT[] NOT NULL CHECK (array_length(season_ids, 1) >= 1),
+    variant_ids INT[] NOT NULL CHECK (array_length(variant_ids, 1) >= 1),
+    is_available BOOLEAN NOT NULL DEFAULT TRUE,
+    scheduled_for TIMESTAMPTZ NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'executed', 'cancelled')),
+    executed_at TIMESTAMPTZ,
+    fk_created_by UUID REFERENCES iam.tb_user(id_user) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_elemental_schedule_pending
+    ON gamification.tb_elemental_activation_schedule (scheduled_for)
+    WHERE status = 'pending';
 
 -- ------------------------------------------------------------------------------
 -- Coleção do usuário

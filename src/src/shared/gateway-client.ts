@@ -25,10 +25,31 @@ export async function callGateway<T>(path: string, body: object): Promise<T> {
   return data as T;
 }
 
-/** O cache de configurações expira sozinho; se o gateway estiver fora do ar, a alteração apenas demora mais a valer. */
-export async function invalidateGatewayConfig(botId: string, chatId: string): Promise<void> {
-  if (!process.env.GATEWAY_SECRET) return;
-  await callGateway('/api/cache/invalidate', { botId, chatId }).catch(() => {
-    console.warn('[Gateway] O cache de configuração não foi invalidado.', { botId });
+export type GatewayCacheScope = 'communities' | 'admins' | 'channels' | 'commands' | 'blacklist' | 'extras';
+
+export interface GatewayInvalidatePayload {
+  botId?: string;
+  chatId?: string | number;
+  scopes?: GatewayCacheScope[];
+  syncPermissions?: boolean;
+  botStatus?: 'online' | 'maintenance' | 'offline';
+}
+
+/** Invalida o cache do bot_gateway e, quando aplicável, sincroniza permissões/status imediatamente no Telegram. */
+export async function invalidateGatewayCache(payload: GatewayInvalidatePayload): Promise<void> {
+  if (!process.env.GATEWAY_SECRET) {
+    if (process.env.NODE_ENV !== 'test') {
+      console.warn('[Gateway] GATEWAY_SECRET não configurado; o cache do bot_gateway não foi invalidado.', payload);
+    }
+    return;
+  }
+  await callGateway('/api/cache/invalidate', payload).catch((error) => {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.warn('[Gateway] Falha ao invalidar cache/sincronizar configuração no gateway.', { ...payload, reason });
   });
+}
+
+/** Atalho compatível para invalidar e sincronizar a configuração de um grupo/bot. */
+export async function invalidateGatewayConfig(botId: string, chatId: string, syncPermissions = true): Promise<void> {
+  await invalidateGatewayCache({ botId, chatId, scopes: ['communities'], syncPermissions });
 }

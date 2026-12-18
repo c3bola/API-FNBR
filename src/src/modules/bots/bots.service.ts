@@ -1,5 +1,6 @@
 import { pool } from '../../infra/database/postgres.config';
 import { Queryable } from '../../infra/database/transaction';
+import { invalidateGatewayCache } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { personJson } from '../../shared/person';
 import { ensureTelegramUser, TelegramProfile } from '../../shared/telegram/telegram-identity';
@@ -44,7 +45,10 @@ class BotsService {
        WHERE id_bot = $1`,
       [botId, input.name ?? null, input.status ?? null, input.config ? JSON.stringify(input.config) : null],
     );
-    return this.get(botId);
+    const updated = await this.get(botId);
+    const botStatus = input.status === 'online' || input.status === 'maintenance' || input.status === 'offline' ? input.status : undefined;
+    await invalidateGatewayCache({ botId, scopes: ['communities'], botStatus });
+    return updated;
   }
 
   async dashboard(botId: string) {
@@ -121,6 +125,56 @@ class BotsService {
     return result.rows;
   }
 
+  /** Inclui também administradores do painel, para manter o runtime do gateway coerente com botsService.role(). */
+  async effectiveAdmins(botId: string) {
+    const result = await pool.query(
+      `WITH combined AS (
+         SELECT a.id_bot_admin AS id, p.id_user, ${personJson('p')} AS "user", a.role::text AS role,
+                a.fk_id_comunidade AS "groupId", c.name AS "groupName", a.created_at AS "createdAt"
+         FROM bot_engine.tb_bot_admin a
+         JOIN iam.vw_user_profile p ON p.id_user = a.fk_id_user
+         LEFT JOIN community.tb_comunidade c ON c.id_comunidade = a.fk_id_comunidade
+         WHERE a.fk_id_bot = $1
+         UNION ALL
+         SELECT 0 AS id, p.id_user, ${personJson('p')} AS "user",
+                CASE WHEN p.is_owner THEN 'owner' ELSE 'admin' END AS role,
+                NULL::uuid AS "groupId", NULL::text AS "groupName", p.created_at AS "createdAt"
+         FROM iam.vw_user_profile p
+         WHERE p.is_admin AND p.status = 'active' AND p.telegram_id IS NOT NULL
+       ),
+       ranked AS (
+         SELECT DISTINCT ON (id_user, "groupId") id, "user", role, "groupId", "groupName", "createdAt"
+         FROM combined
+         ORDER BY id_user, "groupId", ARRAY_POSITION(ARRAY['owner','admin','moderator'], role), id DESC
+       )
+       SELECT id, "user", role, "groupId", "groupName", "createdAt" FROM ranked
+       ORDER BY ARRAY_POSITION(ARRAY['owner','admin','moderator'], role), ("user"->>'name')`,
+      [botId],
+    );
+    return result.rows;
+  }
+
+  private async requirePanelOwner(actorId: string, message: string): Promise<void> {
+    const result = await pool.query('SELECT is_owner FROM iam.vw_user_profile WHERE id_user = $1 AND status = \'active\'', [actorId]);
+    if (!result.rows[0]?.is_owner) throw new HttpError(403, message);
+  }
+
+  async addAdminFromPanel(botId: string, profile: TelegramProfile, role: BotRole, communityId: string | null, addedBy: string) {
+    if (role === 'owner') {
+      await this.requirePanelOwner(addedBy, 'Somente um SuperAdmin pode conceder o papel de dono de um bot.');
+    }
+    return this.addAdmin(botId, profile, role, communityId, addedBy);
+  }
+
+  async removeAdminFromPanel(botId: string, adminId: number, actorId: string): Promise<void> {
+    const existing = await pool.query('SELECT role FROM bot_engine.tb_bot_admin WHERE id_bot_admin = $1 AND fk_id_bot = $2', [adminId, botId]);
+    if (!existing.rows[0]) throw new HttpError(404, 'Administrador não encontrado.');
+    if (existing.rows[0].role === 'owner') {
+      await this.requirePanelOwner(actorId, 'Somente um SuperAdmin pode remover um dono do bot.');
+    }
+    await this.removeAdmin(botId, adminId);
+  }
+
   async addAdmin(botId: string, profile: TelegramProfile, role: BotRole, communityId: string | null, addedBy: string) {
     await this.get(botId);
     const { userId } = await ensureTelegramUser(pool, profile);
@@ -132,12 +186,45 @@ class BotsService {
       [botId, userId, communityId, role, addedBy],
     );
     const admin = await pool.query(`${ADMIN_SELECT} WHERE a.id_bot_admin = $1`, [result.rows[0].id_bot_admin]);
+    await invalidateGatewayCache({ botId, scopes: ['admins'] });
     return admin.rows[0];
   }
 
   async removeAdmin(botId: string, adminId: number): Promise<void> {
     const result = await pool.query('DELETE FROM bot_engine.tb_bot_admin WHERE id_bot_admin = $1 AND fk_id_bot = $2', [adminId, botId]);
     if (!result.rowCount) throw new HttpError(404, 'Administrador não encontrado.');
+    await invalidateGatewayCache({ botId, scopes: ['admins'] });
+  }
+
+  async channels(botId: string) {
+    await this.get(botId);
+    const result = await pool.query(
+      `SELECT purpose, chat_id::float8 AS "chatId", thread_id::float8 AS "threadId"
+       FROM bot_engine.tb_bot_channel WHERE fk_id_bot = $1 ORDER BY purpose`,
+      [botId],
+    );
+    return result.rows;
+  }
+
+  async saveChannel(botId: string, purpose: string, input: { chatId: number; threadId?: number | null }) {
+    await this.get(botId);
+    const normalized = purpose.trim().toLowerCase();
+    if (!/^[a-z0-9:_-]{1,50}$/.test(normalized)) throw new HttpError(400, 'Finalidade de canal inválida.');
+    const result = await pool.query(
+      `INSERT INTO bot_engine.tb_bot_channel (fk_id_bot, purpose, chat_id, thread_id) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (fk_id_bot, purpose) DO UPDATE SET chat_id = EXCLUDED.chat_id, thread_id = EXCLUDED.thread_id, updated_at = NOW()
+       RETURNING purpose, chat_id::float8 AS "chatId", thread_id::float8 AS "threadId"`,
+      [botId, normalized, input.chatId, input.threadId ?? null],
+    );
+    await invalidateGatewayCache({ botId, scopes: ['channels'] });
+    return result.rows[0];
+  }
+
+  async deleteChannel(botId: string, purpose: string): Promise<void> {
+    await this.get(botId);
+    const result = await pool.query('DELETE FROM bot_engine.tb_bot_channel WHERE fk_id_bot = $1 AND purpose = $2', [botId, purpose.trim().toLowerCase()]);
+    if (!result.rowCount) throw new HttpError(404, 'Canal não encontrado.');
+    await invalidateGatewayCache({ botId, scopes: ['channels'] });
   }
 
   /** Papel do usuário no bot. Administradores do painel administram todos os bots. */

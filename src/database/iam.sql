@@ -123,6 +123,7 @@ INSERT INTO iam.tb_permission (code, label, section, route, icon, sort_order, ca
 ('announcements.manage','Avisos e Comunicados', 'COMUNIDADE', '/announcements', 'Megaphone',       50,  'community_mgmt', 'Disparo de mensagens globais via bots'),
 ('giveaways.view',      'Sorteios',             'COMUNIDADE', '/giveaways',     'Gift',            60,  'economy_mgmt',   'Criação e processamento de sorteios automatizados'),
 ('support.view',        'Suporte',              'COMUNIDADE', '/support',       'Headphones',      70,  'support_mgmt',   'Atendimento de tickets e moderação de denúncias'),
+('elementario.manage',  'Elementário',          'COMUNIDADE', '/elementario',   'Sparkles',        75,  'community_mgmt', 'Gestão completa do site Elementário: temporadas, mosaico, ativações e calendário'),
 ('lojafortnite.admin',  'Administrar LojaFortniteBot', 'BOTS', '/bots/lojafortnite', 'ShoppingCart', 0, 'bot_admin', 'Allows configuring LojaFortniteBot (layout, collective notifications) in a specific group ou channel. Granted per community through tb_user_permission with target_type = group.')
 ON CONFLICT (code) DO NOTHING;
 
@@ -133,35 +134,54 @@ ON CONFLICT DO NOTHING;
 DO $$
 DECLARE
     v_user_id UUID;
+    v_owner_role_id INT;
+    v_owner RECORD;
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM iam.tb_user_identity WHERE provider = 'telegram' AND provider_user_id = '121823278') THEN
-        INSERT INTO iam.tb_user (fk_id_role, status, metadata)
-        VALUES (
-            (SELECT id_role FROM iam.tb_role WHERE is_owner),
-            'active', 
-            '{
-                "real_name": "C3bola", 
-                "notes": "System Owner & Lead Developer",
-                "interface_preference": "dark_mode"
-            }'::jsonb
-        )
-        RETURNING id_user INTO v_user_id;
+    SELECT id_role INTO v_owner_role_id FROM iam.tb_role WHERE is_owner LIMIT 1;
 
-        INSERT INTO iam.tb_user_identity (fk_id_user, provider, provider_user_id, provider_data)
-        VALUES (
-            v_user_id,
-            'telegram',
-            '121823278',
-            jsonb_build_object(
-                'id', 121823278,
-                'username', 'c3bola',
-                'first_name', 'c3bola',
-                'auth_date', EXTRACT(EPOCH FROM NOW())::integer
+    FOR v_owner IN
+        SELECT * FROM (VALUES
+            ('121823278', 'c3bola',    'C3bola', 'System Owner & Lead Developer'),
+            ('134632851', NULL,        'SuperAdmin', 'System Co-Owner'),
+            ('1076700588', NULL,       'SuperAdmin', 'System Co-Owner')
+        ) AS t(telegram_id, username, display_name, notes)
+    LOOP
+        SELECT fk_id_user INTO v_user_id
+        FROM iam.tb_user_identity
+        WHERE provider = 'telegram' AND provider_user_id = v_owner.telegram_id;
+
+        IF v_user_id IS NULL THEN
+            INSERT INTO iam.tb_user (fk_id_role, status, metadata)
+            VALUES (
+                v_owner_role_id,
+                'active',
+                jsonb_build_object(
+                    'real_name', v_owner.display_name,
+                    'notes', v_owner.notes,
+                    'interface_preference', 'dark_mode'
+                )
             )
-        );
-        RAISE NOTICE 'Conta administrativa registrada com sucesso.';
-    ELSE
-        RAISE NOTICE 'A conta administrativa já se encontra ativa no banco de dados.';
-    END IF;
+            RETURNING id_user INTO v_user_id;
+
+            INSERT INTO iam.tb_user_identity (fk_id_user, provider, provider_user_id, provider_data)
+            VALUES (
+                v_user_id,
+                'telegram',
+                v_owner.telegram_id,
+                jsonb_strip_nulls(jsonb_build_object(
+                    'id', v_owner.telegram_id::bigint,
+                    'username', v_owner.username,
+                    'first_name', v_owner.display_name,
+                    'auth_date', EXTRACT(EPOCH FROM NOW())::integer
+                ))
+            );
+            RAISE NOTICE 'Conta SuperAdmin % registrada com sucesso.', v_owner.telegram_id;
+        ELSE
+            UPDATE iam.tb_user
+            SET fk_id_role = v_owner_role_id, status = 'active', updated_at = NOW()
+            WHERE id_user = v_user_id;
+            RAISE NOTICE 'Conta SuperAdmin % já existente e garantida como SuperAdmin.', v_owner.telegram_id;
+        END IF;
+    END LOOP;
 END $$;
 

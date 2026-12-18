@@ -28,7 +28,7 @@ export class ElementalImages {
 
   async card(session: Session, variant: Variant, command: string, options: ImageOptions): Promise<Reply> {
     const { context } = session;
-    const version = await this.cardTemplate(context.botId);
+    const version = await this.publishedTemplate(context.botId, CARD_TEMPLATE);
     const job = version ? cardJob(version, variant) : null;
     if (job) {
       const cached = (await this.jobs.cachedFileIds(context.botId, [job.cacheKey])).get(job.cacheKey);
@@ -40,15 +40,54 @@ export class ElementalImages {
     return text(`${options.caption}\n\n⚠️ <i>Imagem indisponível.</i>`, options.keyboard, { ephemeral: options.ephemeral });
   }
 
+  /** Renderiza qualquer saída de imagem do FortMe que tenha um modelo Fabric.js publicado. */
+  async renderPublishedTemplate(
+    session: Session,
+    templateCode: string,
+    command: string,
+    payload: { fields: Record<string, string>; images: Record<string, string | null> },
+    options: ImageOptions & { parseMode?: 'HTML' | 'Markdown' },
+  ): Promise<Reply | null> {
+    const { context } = session;
+    const version = await this.publishedTemplate(context.botId, templateCode);
+    if (!version) return null;
+    const cacheKey = cacheKeyOf([version, payload]);
+    const cached = (await this.jobs.cachedFileIds(context.botId, [cacheKey])).get(cacheKey);
+    if (cached) return photo({ fileId: cached }, options);
+    return this.enqueue(
+      session,
+      command,
+      { kind: 'card', templateVersionId: version, payload, cacheKey },
+      options,
+      '⏳ <i>Gerando imagem...</i>',
+    );
+  }
+
   /** Um único personagem usa o layout de cartas grandes; os demais casos, uma faixa por categoria. */
   async mosaic(session: Session, variants: Variant[], command: string, options: ImageOptions & { single?: boolean }): Promise<Reply> {
     const { context } = session;
-    const bot = await pool.query('SELECT config_data FROM bot_engine.tb_bot WHERE id_bot = $1', [context.botId]);
+    const [bot, activeSeason] = await Promise.all([
+      pool.query('SELECT config_data FROM bot_engine.tb_bot WHERE id_bot = $1', [context.botId]),
+      pool.query('SELECT mosaic_config FROM gamification.tb_elemental_season WHERE is_active LIMIT 1'),
+    ]);
+    const seasonRaw = (activeSeason.rows[0]?.mosaic_config ?? {}) as Record<string, unknown>;
+    const botMosaic = (bot.rows[0]?.config_data?.mosaic ?? {}) as Record<string, unknown>;
+    const mergedTheme = mosaicTheme({
+      ...botMosaic,
+      ...(typeof seasonRaw.columns === 'number' ? { maxColumns: seasonRaw.columns } : {}),
+      ...(typeof seasonRaw.gap === 'number' ? { itemGap: seasonRaw.gap } : {}),
+      ...(typeof seasonRaw.missingOpacity === 'number' ? { missingOpacity: seasonRaw.missingOpacity / 100 } : {}),
+      ...(typeof seasonRaw.spriteScale === 'number' ? { spriteScale: seasonRaw.spriteScale } : {}),
+    });
+    const seasonBg = typeof seasonRaw.backgroundImageUrl === 'string' && seasonRaw.backgroundImageUrl.trim()
+      ? seasonRaw.backgroundImageUrl.trim()
+      : null;
+    const backgroundUrl = seasonBg ?? bot.rows[0]?.config_data?.mosaicBackgroundUrl ?? await this.publishedMosaicBackground(context.botId);
     const payload = {
       layout: options.single ? 'sprite' : 'categories',
       title: options.single ? variants[0].spriteName : null,
-      theme: mosaicTheme(bot.rows[0]?.config_data?.mosaic),
-      backgroundUrl: bot.rows[0]?.config_data?.mosaicBackgroundUrl ?? null,
+      theme: mergedTheme,
+      backgroundUrl,
       bands: groupByCategory(variants).map((items) => ({
         name: items[0].categoryName,
         cardColor: items[0].cardColor, panelColor: items[0].panelColor, borderColor: items[0].borderColor, progressColor: items[0].progressColor,
@@ -62,16 +101,24 @@ export class ElementalImages {
       '⏳ <b>Montando a imagem da coleção...</b>\n\nPode demorar um pouco. Ela chega em instantes!');
   }
 
-  /** /buildcards: deixa os cards prontos para o primeiro pedido. */
+  /** /buildcards: deixa os cards prontos para o primeiro pedido sem duplicar jobs já em fila. */
   async buildAll(session: Session, variants: Variant[], force: boolean): Promise<{ queued: number; ready: number; skipped: number } | null> {
     const { context } = session;
-    const version = await this.cardTemplate(context.botId);
+    const version = await this.publishedTemplate(context.botId, CARD_TEMPLATE);
     if (!version) return null;
     const jobs = variants.map((variant) => cardJob(version, variant)).filter((job) => job !== null);
     const keys = jobs.map((job) => job.cacheKey);
     if (force) await this.jobs.forget(context.botId, keys);
     const ready = await this.jobs.cachedFileIds(context.botId, keys);
-    const pending = jobs.filter((job) => !ready.has(job.cacheKey));
+    const inFlightResult = keys.length
+      ? await pool.query(
+        `SELECT DISTINCT cache_key FROM gamification.tb_fortme_async_job
+         WHERE bot_id = $1 AND status IN ('queued', 'processing', 'ready') AND cache_key = ANY($2::text[])`,
+        [context.botId, keys],
+      )
+      : { rows: [] };
+    const inFlight = new Set(inFlightResult.rows.map((row) => row.cache_key as string));
+    const pending = jobs.filter((job) => !ready.has(job.cacheKey) && !inFlight.has(job.cacheKey));
     for (const job of pending) {
       await this.jobs.create({
         ...job, kind: 'card', templateVersionId: version, correlationId: null, botId: context.botId, command: 'buildcards', communityId: session.communityId,
@@ -81,10 +128,23 @@ export class ElementalImages {
     return { queued: pending.length, ready: ready.size, skipped: variants.length - jobs.length };
   }
 
-  private async cardTemplate(botId: string): Promise<string | null> {
+  private async publishedTemplate(botId: string, code: string): Promise<string | null> {
     const result = await pool.query(
-      'SELECT fk_id_published_version AS id FROM bot_engine.tb_render_template WHERE fk_id_bot = $1 AND code = $2', [botId, CARD_TEMPLATE]);
+      'SELECT fk_id_published_version AS id FROM bot_engine.tb_render_template WHERE fk_id_bot = $1 AND code = $2', [botId, code]);
     return result.rows[0]?.id ?? null;
+  }
+
+  private async publishedMosaicBackground(botId: string): Promise<string | null> {
+    const result = await pool.query(
+      `SELECT v.canvas_json AS canvas FROM bot_engine.tb_render_template t
+       JOIN bot_engine.tb_render_template_version v ON v.id_version = t.fk_id_published_version
+       WHERE t.fk_id_bot = $1 AND t.code = 'elemental_mosaic'`,
+      [botId],
+    );
+    const objects = result.rows[0]?.canvas?.objects;
+    if (!Array.isArray(objects)) return null;
+    const bg = objects.find((node: { customType?: string; src?: string }) => node?.customType === 'background_layer' && typeof node.src === 'string' && node.src.startsWith('asset://'));
+    return bg?.src ?? null;
   }
 
   private async enqueue(session: Session, command: string, job: { kind: 'card' | 'mosaic'; payload: object; cacheKey: string; templateVersionId?: string },
@@ -104,11 +164,11 @@ export class ElementalImages {
   }
 }
 
-function photo(media: { fileId: string } | { fileUrl: string }, options: ImageOptions): Reply {
+function photo(media: { fileId: string } | { fileUrl: string }, options: ImageOptions & { parseMode?: 'HTML' | 'Markdown' }): Reply {
   return {
     status: 'ok',
     response: {
-      type: 'photo', ...media, caption: options.caption, parseMode: 'HTML',
+      type: 'photo', ...media, caption: options.caption, parseMode: options.parseMode ?? 'HTML',
       ...(options.keyboard ? { replyMarkup: markup(options.keyboard) } : {}), ...(options.ephemeral ? { ephemeral: true } : {}),
     },
   };
@@ -123,8 +183,8 @@ function cardJob(templateVersionId: string, variant: Variant): { payload: object
       'elemental.category': variant.categoryName,
       'elemental.description': variant.description ?? '',
       'elemental.location': variant.location ?? '',
-      'elemental.cost': variant.summonCost === null ? '' : String(variant.summonCost),
-      'elemental.chance': variant.dropChance === null ? '' : `${variant.dropChance}%`,
+      'elemental.cost': variant.summonCost === null ? '' : Number(variant.summonCost).toLocaleString('pt-BR'),
+      'elemental.chance': variant.dropChance === null ? '' : `${Number(variant.dropChance).toLocaleString('pt-BR')}%`,
     },
     images: { 'elemental.sprite': variant.imageUrl, 'elemental.background': variant.backgroundUrl },
   };

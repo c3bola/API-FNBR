@@ -295,3 +295,32 @@ Dashboard:
       type: array
       items:
         $ref: '#/RecentActivity'
+BotChannel:
+  type: object
+  required:
+  - purpose
+  - chatId
+  - threadId
+  properties:
+    purpose:
+      type: string
+    chatId:
+      type: integer
+      format: int64
+    threadId:
+      type: integer
+      format: int64
+      nullable: true
+SaveBotChannelRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - chatId
+  properties:
+    chatId:
+      type: integer
+      format: int64
+    threadId:
+      type: integer
+      format: int64
+      nullable: true

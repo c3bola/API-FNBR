@@ -259,3 +259,109 @@
         $ref: ../../../components/api-responses.yaml#/responses/NotFound
       default:
         $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bots/{botId}/channels:
+  get:
+    summary: Lists the Telegram channels and forum topics configured for the bot.
+    operationId: listBotChannels
+    tags:
+    - Bots
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/bots.yaml#/BotChannel
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bots/{botId}/channels/{purpose}:
+  put:
+    summary: Saves a bot channel or forum topic binding.
+    operationId: saveBotChannel
+    tags:
+    - Bots
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: purpose
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bots.yaml#/SaveBotChannelRequest
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bots.yaml#/BotChannel
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  delete:
+    summary: Removes a bot channel or forum topic binding.
+    operationId: deleteBotChannel
+    tags:
+    - Bots
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: purpose
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    responses:
+      '204':
+        description: Done.
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError

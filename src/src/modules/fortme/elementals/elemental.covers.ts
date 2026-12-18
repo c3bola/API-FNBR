@@ -3,7 +3,7 @@ import { pool } from '../../../infra/database/postgres.config';
 import { transaction } from '../../../infra/database/transaction';
 import { answer, button, html, markup, mediaSource, Notice, Reply, Session, text, withAnswer } from '../fortme.session';
 import { ElementalCatalog } from './elemental.catalog';
-import { closeRow } from './elemental.images';
+import { closeRow, ElementalImages } from './elemental.images';
 
 interface Cover { id: string; name: string | null; telegram_file_id: string | null; source_url: string | null; is_default: boolean }
 
@@ -12,7 +12,7 @@ const COVER = 'id_cover AS id, name, telegram_file_id, source_url, is_default';
 /** Jardim dos elementais e a capa que o acompanha. */
 @Injectable()
 export class ElementalCovers {
-  constructor(private readonly catalog: ElementalCatalog) {}
+  constructor(private readonly catalog: ElementalCatalog, private readonly images: ElementalImages) {}
 
   async garden(session: Session): Promise<Reply> {
     const [season, seasons, cover] = await Promise.all([this.catalog.season(), this.catalog.garden(session.userId), this.cover(session)]);
@@ -21,10 +21,21 @@ export class ElementalCovers {
       const filled = row.available ? Math.round((row.owned / row.available) * 10) : 0;
       return `${seasonMedal(row)} ${html(row.code)}: ${'█'.repeat(filled)}${'░'.repeat(10 - filled)} ${row.owned}/${row.available}`;
     });
-    const dominated = seasons.find((row) => row.code === season.code)?.dominated ?? 0;
+    const currentSeason = seasons.find((row) => row.code === season.code);
+    const dominated = currentSeason?.dominated ?? 0;
     const caption = `Jardim dos elementais de <b>${session.name}</b>\n\n${lines.join('\n')}\n\n`
       + `<b>${session.name}</b> dominou ${dominated} elementais e ajudou ${helps} vez(es) na temporada ${html(season.name)}.`
       + (session.isVip ? '' : '\n\n<blockquote>Quer personalizar a capa do seu Jardim? Entre no Clubinho Fortnite Brasil!</blockquote>');
+    const rendered = await this.images.renderPublishedTemplate(session, 'garden_cover', 'jardim', {
+      fields: {
+        'garden.user': session.context.displayName || session.context.username || 'Colecionador',
+        'garden.season': season.name,
+        'garden.progress': `${currentSeason?.owned ?? 0}/${currentSeason?.available ?? 0}`,
+        'garden.stats': `${currentSeason?.owned ?? 0}/${currentSeason?.available ?? 0} · ${dominated} dominados · ${helps} ajudas`,
+      },
+      images: { 'garden.cover': cover?.source_url ?? null },
+    }, { caption });
+    if (rendered) return rendered;
     const media = cover && mediaSource(cover.telegram_file_id, cover.source_url);
     return media ? { status: 'ok', response: { type: 'photo', ...media, caption, parseMode: 'HTML' } } : text(caption);
   }

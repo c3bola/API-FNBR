@@ -45,6 +45,25 @@
         $ref: ../../../components/api-responses.yaml#/responses/Forbidden
       default:
         $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/vips/sync-telegram:
+  post:
+    summary: Synchronizes Telegram Clubinho titles and VIP group access with active subscriptions.
+    operationId: syncVipsTelegram
+    tags:
+    - VIPs
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/vips.yaml#/VipTelegramSyncResult
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
 /vips/cash:
   get:
     summary: Cash report by subscription month.

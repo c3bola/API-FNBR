@@ -10,6 +10,11 @@ const families = new Set<string>();
 export function registerFonts(): void {
   registerFont(path.join(ROOT, 'assets/fonts/LilitaOne-Regular.ttf'), { family: DEFAULT_FONT });
   families.add(DEFAULT_FONT);
+  const burbank = path.join(ROOT, 'assets/fonts/Burbank.ttf');
+  if (fs.existsSync(burbank)) {
+    registerFont(burbank, { family: 'Burbank' });
+    families.add('Burbank');
+  }
   for (const entry of env.externalFonts.split(';').map((item) => item.trim()).filter(Boolean)) {
     const [family, file] = entry.split('=').map((part) => part.trim());
     const location = path.resolve(ROOT, file ?? '');

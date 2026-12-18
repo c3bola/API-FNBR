@@ -259,3 +259,16 @@ CashReport:
         $ref: '#/CashMonth'
     total:
       $ref: '#/CashMonth'
+VipTelegramSyncResult:
+  type: object
+  required:
+  - promoted
+  - revoked
+  - failed
+  properties:
+    promoted:
+      type: integer
+    revoked:
+      type: integer
+    failed:
+      type: integer

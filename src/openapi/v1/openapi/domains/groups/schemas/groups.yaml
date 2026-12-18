@@ -321,8 +321,46 @@ UpdateGroupRequest:
       nullable: true
     isForum:
       type: boolean
+    isOfficial:
+      type: boolean
     isVip:
       type: boolean
+GroupOpenCloseRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - action
+  properties:
+    action:
+      type: string
+      enum:
+      - open
+      - close
+    botId:
+      type: string
+      minLength: 1
+      maxLength: 50
+    topicId:
+      type: integer
+      format: int64
+      nullable: true
+GroupOpenCloseResult:
+  type: object
+  required:
+  - ok
+  - action
+  properties:
+    ok:
+      type: boolean
+    action:
+      type: string
+      enum:
+      - open
+      - close
+    topicId:
+      type: integer
+      format: int64
+      nullable: true
 AvailableChannel:
   type: object
   required:

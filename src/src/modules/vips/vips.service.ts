@@ -128,6 +128,28 @@ class VipsService {
     return this.get(userId);
   }
 
+  async registerPaymentFromPanel(input: NewPayment) {
+    const vip = await this.registerPayment(input);
+    if (vip.telegramId) {
+      await callGateway('/internal/subscriptions/apply', { telegramUserId: vip.telegramId, customTag: vip.customTag })
+        .catch((error) => console.warn('[Vips] Pagamento salvo, mas a aplicação do título no Telegram falhou:', error instanceof Error ? error.message : error));
+    }
+    return vip;
+  }
+
+  async updateFromPanel(userId: string, input: { expiresAt?: string; customTag?: string | null }) {
+    const vip = await this.update(userId, input);
+    if (input.customTag !== undefined && vip.telegramId && vip.status !== 'Inativo') {
+      await callGateway('/internal/subscriptions/apply', { telegramUserId: vip.telegramId, customTag: vip.customTag })
+        .catch((error) => console.warn('[Vips] Tag salva, mas a atualização no Telegram falhou:', error instanceof Error ? error.message : error));
+    }
+    return vip;
+  }
+
+  async syncTelegram() {
+    return callGateway<{ promoted: number; revoked: number; failed: number }>('/internal/subscriptions/sync', {});
+  }
+
   async saveTag(userId: string, tag: string | null): Promise<void> {
     await pool.query(
       `INSERT INTO economy.tb_vip_profile (fk_id_user, custom_tag) VALUES ($1, $2)

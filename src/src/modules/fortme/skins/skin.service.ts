@@ -2,12 +2,14 @@ import { randomInt } from 'crypto';
 import { Injectable } from '@nestjs/common';
 import { pool } from '../../../infra/database/postgres.config';
 import { TODAY } from '../../bots/bots.service';
+import { ElementalImages } from '../elementals/elemental.images';
 import { answer, button, html, logMessage, markdownMention, markup, mediaSource, Notice, Reply, self, Session, text } from '../fortme.session';
 
 export type SkinFeature = 'fortme' | 'fortgirl' | 'jonesyme';
 
 interface Usage { id: string; messageId: number | null; percentage: number | null; hearts: number; hats: number }
-interface Content { id: string; text: string; fileId: string | null; url: string | null }
+interface Content { id: string; name: string; text: string; fileId: string | null; url: string | null }
+const COMMAND_LABEL: Record<SkinFeature, string> = { fortme: 'FORTME DO DIA', fortgirl: 'FORTGIRL DO DIA', jonesyme: 'JONESYME DO DIA' };
 
 /** Parâmetros do /registertryhardimage e a etiqueta que cada um grava. */
 const TRYHARD_TAGS: Record<string, string> = {
@@ -21,24 +23,57 @@ const VOTES = `
 /** Skins e porcentagens do dia: uma por pessoa em cada grupo. No privado é só diversão e nada é gravado. */
 @Injectable()
 export class SkinService {
+  constructor(private readonly images: ElementalImages) {}
+
   async skin(session: Session, feature: SkinFeature): Promise<Reply> {
     const previous = await this.usage(session, feature);
     if (previous) return this.repeated(session, previous);
     const content = await this.randomContent(feature);
     const media = content && mediaSource(content.fileId, content.url);
     if (!content || !media) throw new Notice('❌ Nenhuma imagem disponível no momento. Tente novamente mais tarde.');
-    const photo = { type: 'photo' as const, ...media, parseMode: 'Markdown' as const, caption: content.text.replace('{user}', () => markdownMention(session)) };
-    if (!session.communityId) return { status: 'ok', response: photo };
-    const usageId = await this.record(session, feature, content.id, null);
-    if (!usageId) return this.repeated(session, (await this.usage(session, feature))!);
-    return { status: 'ok', response: { ...photo, replyMarkup: markup([voteRow(feature, usageId)]) } };
+    const caption = content.text.replace('{user}', () => markdownMention(session));
+    const usageId = session.communityId ? await this.record(session, feature, content.id, null) : null;
+    if (session.communityId && !usageId) return this.repeated(session, (await this.usage(session, feature))!);
+    const keyboard = usageId ? [voteRow(feature, usageId)] : undefined;
+    if (content.url) {
+      const rendered = await this.images.renderPublishedTemplate(session, 'fortme_skin', feature, {
+        fields: {
+          'skin.command': COMMAND_LABEL[feature],
+          'skin.name': content.name,
+          'skin.text': content.text.replace('{user}', session.context.displayName || session.context.username || 'Colecionador'),
+        },
+        images: { 'skin.image': content.url },
+      }, { caption, keyboard, parseMode: 'Markdown' });
+      if (rendered) return rendered;
+    }
+    const photo = { type: 'photo' as const, ...media, parseMode: 'Markdown' as const, caption };
+    return { status: 'ok', response: keyboard ? { ...photo, replyMarkup: markup(keyboard) } : photo };
   }
 
   async tryhard(session: Session): Promise<Reply> {
-    const result = (value: number) => text(`⛏️ Hoje o ${self(session)} está ${value}% Try Hard 🌟 e ${100 - value}% Embananado 🍌`);
+    const respond = async (value: number): Promise<Reply> => {
+      const caption = `⛏️ Hoje o ${self(session)} está ${value}% Try Hard 🌟 e ${100 - value}% Embananado 🍌`;
+      const tag = value === 100 ? 'tryhard_100' : value === 0 ? 'banana_100' : value >= 50 ? 'tryhard' : 'banana';
+      const art = await pool.query(
+        `SELECT c.source_url AS url FROM gamification.tb_fortme_content c
+         JOIN gamification.tb_fortme_feature f ON f.id_feature = c.fk_id_feature
+         WHERE f.code = 'tryhardme' AND c.tag = $1 AND c.status = 'active' AND c.source_url IS NOT NULL
+         ORDER BY c.created_at DESC LIMIT 1`,
+        [tag],
+      );
+      const rendered = await this.images.renderPublishedTemplate(session, 'tryhardme_card', 'tryhardme', {
+        fields: {
+          'tryhard.percentage': `${value}% Try Hard`,
+          'tryhard.banana': `${100 - value}% Embananado`,
+          'tryhard.user': session.context.displayName || session.context.username || 'Colecionador',
+        },
+        images: { 'tryhard.image': art.rows[0]?.url ?? null },
+      }, { caption });
+      return rendered ?? text(caption);
+    };
     const value = randomInt(101);
-    if (!session.communityId) return result(value);
-    if (await this.record(session, 'tryhardme', null, value)) return result(value);
+    if (!session.communityId) return respond(value);
+    if (await this.record(session, 'tryhardme', null, value)) return respond(value);
     const previous = await this.usage(session, 'tryhardme');
     return text(`⛏️ ${self(session)}, você já usou o comando hoje! Você está ${previous?.percentage}% Try Hard 🌟\nAmanhã tem mais!`,
       undefined, previous?.messageId ? { replyToMessageId: previous.messageId } : {});
@@ -88,7 +123,7 @@ export class SkinService {
 
   private async randomContent(feature: string): Promise<Content | null> {
     const result = await pool.query(
-      `SELECT c.id_content AS id, c.text, c.telegram_file_id AS "fileId", c.source_url AS url
+      `SELECT c.id_content AS id, c.name, c.text, c.telegram_file_id AS "fileId", c.source_url AS url
        FROM gamification.tb_fortme_content c JOIN gamification.tb_fortme_feature f ON f.id_feature = c.fk_id_feature
        WHERE f.code = $1 AND f.is_active AND c.status = 'active' AND COALESCE(c.telegram_file_id, c.source_url, '') <> ''
        ORDER BY RANDOM() LIMIT 1`, [feature]);

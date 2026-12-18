@@ -193,6 +193,34 @@
         $ref: ../../../components/api-responses.yaml#/responses/NotFound
       default:
         $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/render-templates/{templateId}/reset-default:
+  post:
+    summary: Creates a new version loaded from the built-in default template layout.
+    operationId: resetRenderTemplateDefault
+    tags:
+    - Render Templates
+    parameters:
+    - in: path
+      name: templateId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/render.yaml#/RenderTemplateVersion
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
 /render-assets:
   post:
     summary: Uploads a PNG, JPEG or WebP image of up to 10 MB. Identical files are stored once.

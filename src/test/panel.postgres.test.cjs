@@ -394,7 +394,7 @@ test('tickets, partners, keyword replies, cleanup and channels serve the moderat
   await gif(1);
   assert.equal((await gif(2)).recentCount, 2);
   await pool.query('UPDATE community.tb_message_cleanup SET delete_at = NOW() WHERE chat_id = $1 AND message_id = 1', [chatId]);
-  assert.deepEqual((await bot(200, 'POST', `${runtime}/cleanup/due`)).filter((item) => item.chatId === chatId), [{ chatId, messageId: 1 }]);
+  assert.deepEqual((await bot(200, 'POST', `${runtime}/cleanup/due`)).filter((item) => item.chatId === chatId), [{ chatId, messageId: 1, kind: 'gif' }]);
 
   await bot(404, 'PATCH', `${runtime}/communities/${chatId}`, { isEnabled: true });
   await bot(200, 'PUT', `${runtime}/communities/${chatId}`, { id: chatId, type: 'supergroup', title: 'Grupo' });

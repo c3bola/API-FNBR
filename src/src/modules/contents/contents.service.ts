@@ -3,6 +3,7 @@ import { pool } from '../../infra/database/postgres.config';
 import { Queryable, transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { resolveImageField } from '../../shared/storage/image-store';
+import { normalizeSeasonMosaic, SeasonMosaicConfig } from './season-mosaic';
 
 export interface VariantInput {
   id?: number; categoryId: number; name: string; location?: string | null; summonCost?: number | null; dropChance?: number | null;
@@ -18,7 +19,32 @@ interface CategoryInput {
 }
 
 interface SeasonInput {
-  name: string; chapter?: number | null; seasonNumber?: number | null; description?: string | null; themeColor?: string | null; imageUrl?: string | null;
+  name: string;
+  chapter?: number | null;
+  seasonNumber?: number | null;
+  description?: string | null;
+  themeColor?: string | null;
+  imageUrl?: string | null;
+  mosaicConfig?: Partial<SeasonMosaicConfig> | null;
+}
+
+interface CreateSeasonInput extends SeasonInput {
+  code: string;
+  activate?: boolean;
+}
+
+interface BulkSeasonVariantsInput {
+  seasonIds: number[];
+  variantIds: number[];
+  isAvailable: boolean;
+}
+
+interface ScheduleActivationInput {
+  title?: string | null;
+  seasonIds: number[];
+  variantIds: number[];
+  isAvailable: boolean;
+  scheduledFor: string;
 }
 
 const CATEGORY = `
@@ -27,11 +53,21 @@ const CATEGORY = `
 
 const SEASONS = `
   SELECT s.id_season AS id, s.code, s.name, s.chapter, s.season_number AS "seasonNumber", s.description, s.theme_color AS "themeColor",
-         s.image_url AS "imageUrl", s.is_active AS "isActive",
+         s.image_url AS "imageUrl", s.mosaic_config AS "mosaicConfig", s.is_active AS "isActive",
          (SELECT COUNT(*)::int FROM gamification.tb_elemental_season_variant sv
           JOIN gamification.tb_elemental_variant v ON v.id_elemental_variant = sv.fk_id_variant AND v.is_active
           WHERE sv.fk_id_season = s.id_season AND sv.is_available) AS "availableVariants"
   FROM gamification.tb_elemental_season s`;
+
+function formatSeason<T extends { mosaicConfig?: unknown }>(row: T): T & { mosaicConfig: SeasonMosaicConfig } {
+  return { ...row, mosaicConfig: normalizeSeasonMosaic(row.mosaicConfig) };
+}
+
+function uniquePositiveInts(values: number[], label: string): number[] {
+  const unique = [...new Set((values ?? []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  if (!unique.length) throw new HttpError(400, `Selecione ao menos um ${label}.`);
+  return unique;
+}
 
 export function slugify(value: string): string {
   return value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
@@ -171,37 +207,58 @@ class ContentsService {
   }
 
   async seasons() {
-    return (await pool.query(`${SEASONS} ORDER BY s.id_season DESC`)).rows;
+    const rows = (await pool.query(`${SEASONS} ORDER BY s.is_active DESC, s.id_season DESC`)).rows;
+    return rows.map((row) => formatSeason(row));
   }
 
   async season(id: number, db: Queryable = pool) {
     const result = await db.query(`${SEASONS} WHERE s.id_season = $1`, [id]);
     if (!result.rows[0]) throw new HttpError(404, 'Temporada não encontrada.');
-    return result.rows[0];
+    return formatSeason(result.rows[0]);
   }
 
-  /** Toda temporada nova começa com os elementais no cofre; eles são liberados um a um. */
-  async createSeason(input: { code: string; name: string; chapter?: number | null; seasonNumber?: number | null }) {
+  /** Toda temporada nova começa com os elementais no cofre; eles são liberados um a um ou em massa. */
+  async createSeason(input: CreateSeasonInput, userId: string | null = null) {
+    const imageUrl = await resolveImageField(input.imageUrl, userId) ?? null;
+    const mosaic = await this.resolveMosaicConfig(input.mosaicConfig, userId);
     return transaction(async (client) => {
       const code = input.code.trim().toUpperCase();
       const created = await client.query(
-        `INSERT INTO gamification.tb_elemental_season (code, name, chapter, season_number) VALUES ($1, $2, $3, $4) ON CONFLICT (code) DO NOTHING RETURNING id_season`,
-        [code, input.name, input.chapter ?? null, input.seasonNumber ?? null]);
+        `INSERT INTO gamification.tb_elemental_season (code, name, chapter, season_number, description, theme_color, image_url, mosaic_config)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
+         ON CONFLICT (code) DO NOTHING RETURNING id_season`,
+        [
+          code,
+          input.name.trim(),
+          input.chapter ?? null,
+          input.seasonNumber ?? null,
+          input.description || null,
+          input.themeColor ?? null,
+          imageUrl,
+          JSON.stringify(mosaic),
+        ],
+      );
       if (!created.rows[0]) throw new HttpError(409, `A temporada ${code} já existe.`);
       const id = created.rows[0].id_season as number;
       await client.query(
         `INSERT INTO gamification.tb_elemental_season_variant (fk_id_season, fk_id_variant, is_available)
          SELECT $1, id_elemental_variant, FALSE FROM gamification.tb_elemental_variant`, [id]);
+      if (input.activate === false) return this.season(id, client);
       return this.activate(client, id);
     });
   }
 
   async updateSeason(id: number, input: SeasonInput, userId: string) {
+    const current = await this.season(id);
+    const imageUrl = await resolveImageField(input.imageUrl, userId) ?? null;
+    const mosaic = input.mosaicConfig !== undefined
+      ? await this.resolveMosaicConfig(input.mosaicConfig, userId)
+      : current.mosaicConfig;
     await pool.query(
       `UPDATE gamification.tb_elemental_season
-       SET name = $2, chapter = $3, season_number = $4, description = $5, theme_color = $6, image_url = $7 WHERE id_season = $1`,
-      [id, input.name, input.chapter ?? null, input.seasonNumber ?? null, input.description || null, input.themeColor ?? null,
-        await resolveImageField(input.imageUrl, userId) ?? null]);
+       SET name = $2, chapter = $3, season_number = $4, description = $5, theme_color = $6, image_url = $7, mosaic_config = $8::jsonb
+       WHERE id_season = $1`,
+      [id, input.name.trim(), input.chapter ?? null, input.seasonNumber ?? null, input.description || null, input.themeColor ?? null, imageUrl, JSON.stringify(mosaic)]);
     return this.season(id);
   }
 
@@ -219,6 +276,259 @@ class ContentsService {
     await pool.query(
       `INSERT INTO gamification.tb_elemental_season_variant (fk_id_season, fk_id_variant, is_available) VALUES ($1, $2, $3)
        ON CONFLICT (fk_id_season, fk_id_variant) DO UPDATE SET is_available = EXCLUDED.is_available, updated_at = NOW()`, [seasonId, variantId, isAvailable]);
+  }
+
+  async seasonVariants(seasonId: number) {
+    const exists = await pool.query('SELECT 1 FROM gamification.tb_elemental_season WHERE id_season = $1', [seasonId]);
+    if (!exists.rows[0]) throw new HttpError(404, 'Temporada não encontrada.');
+    const result = await pool.query(
+      `SELECT v.id_elemental_variant AS "variantId", s.id_elemental_sprite AS "elementalId", s.name AS "elementalName",
+              v.name AS "variantName", c.name AS "categoryName", COALESCE(v.image_url, s.image_url) AS "imageUrl",
+              COALESCE(sv.is_available, FALSE) AS "isAvailable"
+       FROM gamification.tb_elemental_variant v
+       JOIN gamification.tb_elemental_sprite s ON s.id_elemental_sprite = v.fk_id_sprite AND s.is_active
+       JOIN gamification.tb_elemental_category c ON c.id_elemental_category = v.fk_id_category
+       LEFT JOIN gamification.tb_elemental_season_variant sv ON sv.fk_id_variant = v.id_elemental_variant AND sv.fk_id_season = $1
+       WHERE v.is_active
+       ORDER BY c.display_order, s.name, v.display_order`,
+      [seasonId],
+    );
+    return result.rows;
+  }
+
+  /** Lista todas as variações ativas do catálogo para ativação em massa e agendamentos. */
+  async listAllVariants() {
+    const result = await pool.query(
+      `SELECT v.id_elemental_variant AS "variantId", s.id_elemental_sprite AS "elementalId", s.name AS "elementalName",
+              v.name AS "variantName", c.id_elemental_category AS "categoryId", c.name AS "categoryName",
+              COALESCE(v.image_url, s.image_url) AS "imageUrl"
+       FROM gamification.tb_elemental_variant v
+       JOIN gamification.tb_elemental_sprite s ON s.id_elemental_sprite = v.fk_id_sprite AND s.is_active
+       JOIN gamification.tb_elemental_category c ON c.id_elemental_category = v.fk_id_category
+       WHERE v.is_active
+       ORDER BY c.display_order, s.name, v.display_order`,
+    );
+    return result.rows;
+  }
+
+  /** Ativa ou envia ao cofre vários elementais em uma ou várias temporadas de uma só vez. */
+  async bulkSetSeasonVariants(input: BulkSeasonVariantsInput) {
+    const seasonIds = uniquePositiveInts(input.seasonIds, 'temporada');
+    const variantIds = uniquePositiveInts(input.variantIds, 'elemental');
+    const isAvailable = Boolean(input.isAvailable);
+
+    return transaction(async (client) => {
+      const applied = await this.applySeasonVariants(client, seasonIds, variantIds, isAvailable);
+      if (applied.seasonsAffected === 0) throw new HttpError(404, 'Nenhuma temporada válida encontrada.');
+      if (applied.variantsAffected === 0) throw new HttpError(404, 'Nenhuma variação de elemental válida encontrada.');
+      return applied;
+    });
+  }
+
+  /** Lista agendamentos de ativação/desativação de elementais. */
+  async listSchedules() {
+    const result = await pool.query(
+      `SELECT sch.id_schedule AS id, sch.title, sch.season_ids AS "seasonIds", sch.variant_ids AS "variantIds",
+              sch.is_available AS "isAvailable", sch.scheduled_for AS "scheduledFor", sch.status,
+              sch.executed_at AS "executedAt", sch.created_at AS "createdAt",
+              COALESCE((SELECT JSON_AGG(JSON_BUILD_OBJECT('id', s.id_season, 'code', s.code, 'name', s.name) ORDER BY s.id_season DESC)
+                        FROM gamification.tb_elemental_season s WHERE s.id_season = ANY(sch.season_ids)), '[]'::json) AS seasons,
+              COALESCE((SELECT JSON_AGG(JSON_BUILD_OBJECT('variantId', v.id_elemental_variant, 'elementalName', sp.name, 'variantName', v.name, 'categoryName', c.name)
+                                        ORDER BY c.display_order, sp.name, v.display_order)
+                        FROM gamification.tb_elemental_variant v
+                        JOIN gamification.tb_elemental_sprite sp ON sp.id_elemental_sprite = v.fk_id_sprite
+                        JOIN gamification.tb_elemental_category c ON c.id_elemental_category = v.fk_id_category
+                        WHERE v.id_elemental_variant = ANY(sch.variant_ids)), '[]'::json) AS variants
+       FROM gamification.tb_elemental_activation_schedule sch
+       ORDER BY CASE sch.status WHEN 'pending' THEN 0 WHEN 'executed' THEN 1 ELSE 2 END,
+                sch.scheduled_for ASC, sch.created_at DESC
+       LIMIT 200`,
+    );
+    return result.rows;
+  }
+
+  async scheduleById(scheduleId: string, db: Queryable = pool) {
+    const result = await db.query(
+      `SELECT sch.id_schedule AS id, sch.title, sch.season_ids AS "seasonIds", sch.variant_ids AS "variantIds",
+              sch.is_available AS "isAvailable", sch.scheduled_for AS "scheduledFor", sch.status,
+              sch.executed_at AS "executedAt", sch.created_at AS "createdAt",
+              COALESCE((SELECT JSON_AGG(JSON_BUILD_OBJECT('id', s.id_season, 'code', s.code, 'name', s.name) ORDER BY s.id_season DESC)
+                        FROM gamification.tb_elemental_season s WHERE s.id_season = ANY(sch.season_ids)), '[]'::json) AS seasons,
+              COALESCE((SELECT JSON_AGG(JSON_BUILD_OBJECT('variantId', v.id_elemental_variant, 'elementalName', sp.name, 'variantName', v.name, 'categoryName', c.name)
+                                        ORDER BY c.display_order, sp.name, v.display_order)
+                        FROM gamification.tb_elemental_variant v
+                        JOIN gamification.tb_elemental_sprite sp ON sp.id_elemental_sprite = v.fk_id_sprite
+                        JOIN gamification.tb_elemental_category c ON c.id_elemental_category = v.fk_id_category
+                        WHERE v.id_elemental_variant = ANY(sch.variant_ids)), '[]'::json) AS variants
+       FROM gamification.tb_elemental_activation_schedule sch
+       WHERE sch.id_schedule = $1`,
+      [scheduleId],
+    );
+    if (!result.rows[0]) throw new HttpError(404, 'Agendamento não encontrado.');
+    return result.rows[0];
+  }
+
+  async createSchedule(input: ScheduleActivationInput, userId: string | null) {
+    const seasonIds = uniquePositiveInts(input.seasonIds, 'temporada');
+    const variantIds = uniquePositiveInts(input.variantIds, 'elemental');
+    const scheduledDate = new Date(input.scheduledFor);
+    if (Number.isNaN(scheduledDate.getTime())) throw new HttpError(400, 'Data e hora do agendamento inválidas.');
+
+    const created = await pool.query(
+      `INSERT INTO gamification.tb_elemental_activation_schedule (title, season_ids, variant_ids, is_available, scheduled_for, fk_created_by)
+       VALUES ($1, $2::int[], $3::int[], $4, $5, $6)
+       RETURNING id_schedule`,
+      [input.title?.trim() || null, seasonIds, variantIds, Boolean(input.isAvailable), scheduledDate.toISOString(), userId],
+    );
+    return this.scheduleById(created.rows[0].id_schedule);
+  }
+
+  async cancelSchedule(scheduleId: string): Promise<void> {
+    const result = await pool.query(
+      `UPDATE gamification.tb_elemental_activation_schedule
+       SET status = 'cancelled'
+       WHERE id_schedule = $1 AND status = 'pending'`,
+      [scheduleId],
+    );
+    if (!result.rowCount) {
+      const exists = await pool.query('SELECT status FROM gamification.tb_elemental_activation_schedule WHERE id_schedule = $1', [scheduleId]);
+      if (!exists.rows[0]) throw new HttpError(404, 'Agendamento não encontrado.');
+      throw new HttpError(409, 'Apenas agendamentos pendentes podem ser cancelados.');
+    }
+  }
+
+  async executeScheduleNow(scheduleId: string) {
+    return transaction(async (client) => {
+      const found = await client.query(
+        `SELECT id_schedule, season_ids, variant_ids, is_available, status
+         FROM gamification.tb_elemental_activation_schedule
+         WHERE id_schedule = $1
+         FOR UPDATE`,
+        [scheduleId],
+      );
+      const row = found.rows[0];
+      if (!row) throw new HttpError(404, 'Agendamento não encontrado.');
+      if (row.status !== 'pending') throw new HttpError(409, 'Este agendamento não está mais pendente.');
+      await this.applySeasonVariants(client, row.season_ids, row.variant_ids, row.is_available);
+      await client.query(
+        `UPDATE gamification.tb_elemental_activation_schedule
+         SET status = 'executed', executed_at = NOW()
+         WHERE id_schedule = $1`,
+        [scheduleId],
+      );
+      return this.scheduleById(scheduleId, client);
+    });
+  }
+
+  /** Executado periodicamente pelo agendador do servidor para aplicar liberações programadas vencidas. */
+  async processDueSchedules(): Promise<number> {
+    return transaction(async (client) => {
+      const due = await client.query(
+        `SELECT id_schedule, season_ids, variant_ids, is_available
+         FROM gamification.tb_elemental_activation_schedule
+         WHERE status = 'pending' AND scheduled_for <= NOW()
+         ORDER BY scheduled_for ASC
+         FOR UPDATE SKIP LOCKED`,
+      );
+      for (const row of due.rows) {
+        await this.applySeasonVariants(client, row.season_ids, row.variant_ids, row.is_available);
+        await client.query(
+          `UPDATE gamification.tb_elemental_activation_schedule
+           SET status = 'executed', executed_at = NOW()
+           WHERE id_schedule = $1`,
+          [row.id_schedule],
+        );
+      }
+      return due.rows.length;
+    });
+  }
+
+  private async resolveMosaicConfig(raw: Partial<SeasonMosaicConfig> | null | undefined, userId: string | null): Promise<SeasonMosaicConfig> {
+    const normalized = normalizeSeasonMosaic(raw);
+    if (normalized.backgroundImageUrl) {
+      normalized.backgroundImageUrl = await resolveImageField(normalized.backgroundImageUrl, userId) ?? null;
+    }
+    return normalized;
+  }
+
+  private async applySeasonVariants(client: PoolClient, seasonIds: number[], variantIds: number[], isAvailable: boolean) {
+    const [validSeasons, validVariants] = await Promise.all([
+      client.query('SELECT id_season FROM gamification.tb_elemental_season WHERE id_season = ANY($1::int[])', [seasonIds]),
+      client.query('SELECT id_elemental_variant FROM gamification.tb_elemental_variant WHERE id_elemental_variant = ANY($1::int[])', [variantIds]),
+    ]);
+    const seasons = validSeasons.rows.map((r) => r.id_season as number);
+    const variants = validVariants.rows.map((r) => r.id_elemental_variant as number);
+    if (!seasons.length || !variants.length) {
+      return { updated: 0, seasonsAffected: seasons.length, variantsAffected: variants.length };
+    }
+    const result = await client.query(
+      `INSERT INTO gamification.tb_elemental_season_variant (fk_id_season, fk_id_variant, is_available)
+       SELECT s, v, $3
+       FROM UNNEST($1::int[]) AS s
+       CROSS JOIN UNNEST($2::int[]) AS v
+       ON CONFLICT (fk_id_season, fk_id_variant) DO UPDATE
+       SET is_available = EXCLUDED.is_available, updated_at = NOW()`,
+      [seasons, variants, isAvailable],
+    );
+    return {
+      updated: result.rowCount ?? seasons.length * variants.length,
+      seasonsAffected: seasons.length,
+      variantsAffected: variants.length,
+    };
+  }
+
+  async covers() {
+    const result = await pool.query(
+      `SELECT id_cover AS id, COALESCE(name, 'Capa sem nome') AS name, source_url AS "imageUrl",
+              telegram_file_id AS "telegramFileId", is_default AS "isDefault", created_at AS "createdAt"
+       FROM gamification.tb_elemental_cover
+       WHERE fk_id_user IS NULL AND is_active
+       ORDER BY is_default DESC, display_order, created_at DESC`,
+    );
+    return result.rows;
+  }
+
+  async createCover(input: { name: string; imageUrl: string; isDefault?: boolean }, userId: string) {
+    const imageUrl = await resolveImageField(input.imageUrl, userId);
+    if (!imageUrl) throw new HttpError(400, 'Envie a imagem da capa.');
+    const id = await transaction(async (client) => {
+      if (input.isDefault) {
+        await client.query('UPDATE gamification.tb_elemental_cover SET is_default = FALSE WHERE fk_id_user IS NULL AND is_default');
+      }
+      const created = await client.query(
+        `INSERT INTO gamification.tb_elemental_cover (name, source_url, is_default)
+         VALUES ($1, $2, $3) RETURNING id_cover`,
+        [input.name.trim(), imageUrl, Boolean(input.isDefault)],
+      );
+      return created.rows[0].id_cover as string;
+    });
+    const result = await pool.query(
+      `SELECT id_cover AS id, COALESCE(name, 'Capa sem nome') AS name, source_url AS "imageUrl",
+              telegram_file_id AS "telegramFileId", is_default AS "isDefault", created_at AS "createdAt"
+       FROM gamification.tb_elemental_cover WHERE id_cover = $1`,
+      [id],
+    );
+    return result.rows[0];
+  }
+
+  async setDefaultCover(coverId: string) {
+    await transaction(async (client) => {
+      await client.query('UPDATE gamification.tb_elemental_cover SET is_default = FALSE WHERE fk_id_user IS NULL AND is_default');
+      const updated = await client.query(
+        'UPDATE gamification.tb_elemental_cover SET is_default = TRUE WHERE id_cover = $1 AND fk_id_user IS NULL AND is_active',
+        [coverId],
+      );
+      if (!updated.rowCount) throw new HttpError(404, 'Capa não encontrada.');
+    });
+    return this.covers();
+  }
+
+  async deleteCover(coverId: string): Promise<void> {
+    const result = await pool.query(
+      'UPDATE gamification.tb_elemental_cover SET is_active = FALSE, is_default = FALSE WHERE id_cover = $1 AND fk_id_user IS NULL AND is_active',
+      [coverId],
+    );
+    if (!result.rowCount) throw new HttpError(404, 'Capa não encontrada.');
   }
 
   private async activate(client: PoolClient, id: number) {

@@ -65,12 +65,17 @@ async function categoryLayout({ bands, theme, backgroundUrl }: MosaicPayload, pi
   });
   const { canvas, context, width } = surface(rowWidth + theme.margin * 2, height + theme.margin, theme.finalScale, '#05070D');
   if (backgroundUrl) {
-    const background = await loadPicture(backgroundUrl);
-    const scale = Math.max(width / background.width, (height + theme.margin) / background.height);
-    context.drawImage(background, (width - background.width * scale) / 2, (height + theme.margin - background.height * scale) / 2,
-      background.width * scale, background.height * scale);
-    context.fillStyle = `rgba(0, 0, 0, ${theme.backgroundDarken / 100})`;
-    context.fillRect(0, 0, width, height + theme.margin);
+    try {
+      const background = await loadPicture(backgroundUrl);
+      const scale = Math.max(width / background.width, (height + theme.margin) / background.height);
+      context.drawImage(background, (width - background.width * scale) / 2, (height + theme.margin - background.height * scale) / 2,
+        background.width * scale, background.height * scale);
+      context.fillStyle = `rgba(0, 0, 0, ${theme.backgroundDarken / 100})`;
+      context.fillRect(0, 0, width, height + theme.margin);
+    } catch (error) {
+      if (!(error instanceof PermanentError)) throw error;
+      console.warn('[Mosaico] Fundo indisponível; usando cor sólida.', { backgroundUrl, message: error.message });
+    }
   }
   write(context, 'COLEÇÃO DE', theme.margin, 40, 34);
   write(context, 'ELEMENTAIS', theme.margin - 5, 70, 90);
@@ -153,7 +158,7 @@ async function drawCard(context: CanvasRenderingContext2D, item: Item, pictures:
   inner.fillRect(0, 0, size, size);
   const picture = item.imageUrl ? pictures.get(item.imageUrl) : undefined;
   if (picture) {
-    const scale = Math.min(size / picture.width, size / picture.height) * Math.min(1, theme.spriteScale);
+    const scale = Math.min(size / picture.width, size / picture.height) * theme.spriteScale;
     inner.drawImage(picture, (size - picture.width * scale) / 2, (size - picture.height * scale) / 2, picture.width * scale, picture.height * scale);
   } else {
     inner.font = font(64);

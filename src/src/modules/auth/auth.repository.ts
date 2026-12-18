@@ -63,6 +63,7 @@ export class AuthRepository {
       `SELECT u.id_user,
               r.name AS role_name,
               r.is_admin,
+              r.is_owner,
               COALESCE(identity.provider_data->>'first_name', u.metadata->>'real_name', 'Usuário') AS first_name,
               identity.provider_data->>'username' AS username,
               identity.provider_data->>'photo_url' AS photo_url,

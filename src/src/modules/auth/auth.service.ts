@@ -94,6 +94,7 @@ export class AuthService {
         avatar_url: row.photo_url,
         role: row.role_name,
         is_admin: row.is_admin,
+        is_owner: Boolean(row.is_owner),
       },
       notifications_count: 0,
       bots_access: row.bots,

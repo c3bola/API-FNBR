@@ -706,3 +706,286 @@
         $ref: ../../../components/api-responses.yaml#/responses/NotFound
       default:
         $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elemental-seasons/{seasonId}/variants:
+  get:
+    summary: Lists all elemental variants with their availability in the specified season.
+    operationId: listSeasonVariants
+    tags:
+    - Contents
+    parameters:
+    - in: path
+      name: seasonId
+      required: true
+      schema:
+        type: integer
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/contents.yaml#/SeasonVariantItem
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elemental-variants:
+  get:
+    summary: Lists all active elemental variants available for bulk season activation and scheduling.
+    operationId: listAllElementalVariants
+    tags:
+    - Contents
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/contents.yaml#/ElementalVariantOption
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elemental-variants/bulk-seasons:
+  post:
+    summary: Activates or vaults one or more elemental variants across one or more seasons.
+    operationId: bulkSetSeasonVariants
+    tags:
+    - Contents
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/contents.yaml#/BulkSeasonVariantsRequest
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/contents.yaml#/BulkSeasonVariantsResult
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elemental-schedules:
+  get:
+    summary: Lists scheduled elemental activations and vaultings.
+    operationId: listElementalActivationSchedules
+    tags:
+    - Contents
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/contents.yaml#/ElementalActivationSchedule
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  post:
+    summary: Schedules automatic activation or vaulting of elementals across one or more seasons.
+    operationId: createElementalActivationSchedule
+    tags:
+    - Contents
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/contents.yaml#/NewElementalActivationSchedule
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/contents.yaml#/ElementalActivationSchedule
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elemental-schedules/{scheduleId}:
+  delete:
+    summary: Cancels a pending elemental activation schedule.
+    operationId: cancelElementalActivationSchedule
+    tags:
+    - Contents
+    parameters:
+    - in: path
+      name: scheduleId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '204':
+        description: Done.
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/elemental-schedules/{scheduleId}/execute:
+  post:
+    summary: Executes a pending elemental activation schedule immediately.
+    operationId: executeElementalActivationSchedule
+    tags:
+    - Contents
+    parameters:
+    - in: path
+      name: scheduleId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/contents.yaml#/ElementalActivationSchedule
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/contents/covers:
+  get:
+    summary: Lists global Garden covers.
+    operationId: listElementalCovers
+    tags:
+    - Contents
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/contents.yaml#/ElementalCover
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  post:
+    summary: Uploads and registers a global Garden cover.
+    operationId: createElementalCover
+    tags:
+    - Contents
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/contents.yaml#/NewElementalCover
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/contents.yaml#/ElementalCover
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/contents/covers/{coverId}/default:
+  post:
+    summary: Marks a global Garden cover as the bot default.
+    operationId: setDefaultElementalCover
+    tags:
+    - Contents
+    parameters:
+    - in: path
+      name: coverId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/contents.yaml#/ElementalCover
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/contents/covers/{coverId}:
+  delete:
+    summary: Removes a global Garden cover.
+    operationId: deleteElementalCover
+    tags:
+    - Contents
+    parameters:
+    - in: path
+      name: coverId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '204':
+        description: Done.
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError

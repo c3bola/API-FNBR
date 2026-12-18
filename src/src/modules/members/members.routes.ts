@@ -21,6 +21,8 @@ membersRoutes.post('/members/:memberId/actions', route((request) => moderationSe
   reason: request.body.reason,
   durationHours: request.body.durationHours ?? null,
 }), 201));
+membersRoutes.patch('/members/:memberId/actions/:actionId', route((request) => moderationService.updateReasonFromPanel(
+  request.params.memberId, request.params.actionId, request.body.reason)));
 membersRoutes.delete('/members/:memberId/actions/:actionId', route((request) => moderationService.revokeFromPanel(
   request.params.memberId, request.params.actionId, currentUserId(request))));
 

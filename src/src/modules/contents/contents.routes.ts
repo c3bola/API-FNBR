@@ -16,6 +16,10 @@ contentsRoutes.post('/contents/skins', route((request) => contentsService.saveSk
 contentsRoutes.get('/contents/skins/:skinId', route((request) => contentsService.skin(request.params.skinId)));
 contentsRoutes.put('/contents/skins/:skinId', route((request) => contentsService.saveSkin(request.params.skinId, request.body, currentUserId(request))));
 contentsRoutes.delete('/contents/skins/:skinId', route((request) => contentsService.deleteSkin(request.params.skinId)));
+contentsRoutes.get('/contents/covers', route(() => contentsService.covers()));
+contentsRoutes.post('/contents/covers', route((request) => contentsService.createCover(request.body, currentUserId(request)), 201));
+contentsRoutes.post('/contents/covers/:coverId/default', route((request) => contentsService.setDefaultCover(request.params.coverId)));
+contentsRoutes.delete('/contents/covers/:coverId', route((request) => contentsService.deleteCover(request.params.coverId)));
 
 contentsRoutes.get('/elemental-categories', route(() => contentsService.categories()));
 contentsRoutes.post('/elemental-categories', route((request) => contentsService.saveCategory(null, request.body, currentUserId(request)), 201));
@@ -23,12 +27,21 @@ contentsRoutes.put('/elemental-categories/:categoryId', route((request) => conte
   Number(request.params.categoryId), request.body, currentUserId(request))));
 
 contentsRoutes.get('/elemental-seasons', route(() => contentsService.seasons()));
-contentsRoutes.post('/elemental-seasons', route((request) => contentsService.createSeason(request.body), 201));
+contentsRoutes.post('/elemental-seasons', route((request) => contentsService.createSeason(request.body, currentUserId(request)), 201));
 contentsRoutes.put('/elemental-seasons/:seasonId', route((request) => contentsService.updateSeason(
   Number(request.params.seasonId), request.body, currentUserId(request))));
 contentsRoutes.post('/elemental-seasons/:seasonId/activate', route((request) => contentsService.activateSeason(Number(request.params.seasonId))));
+contentsRoutes.get('/elemental-seasons/:seasonId/variants', route((request) => contentsService.seasonVariants(Number(request.params.seasonId))));
 contentsRoutes.put('/elemental-seasons/:seasonId/variants/:variantId', route((request) => contentsService.setSeasonVariant(
   Number(request.params.seasonId), Number(request.params.variantId), request.body.isAvailable)));
+
+contentsRoutes.get('/elemental-variants', route(() => contentsService.listAllVariants()));
+contentsRoutes.post('/elemental-variants/bulk-seasons', route((request) => contentsService.bulkSetSeasonVariants(request.body)));
+
+contentsRoutes.get('/elemental-schedules', route(() => contentsService.listSchedules()));
+contentsRoutes.post('/elemental-schedules', route((request) => contentsService.createSchedule(request.body, currentUserId(request)), 201));
+contentsRoutes.post('/elemental-schedules/:scheduleId/execute', route((request) => contentsService.executeScheduleNow(request.params.scheduleId)));
+contentsRoutes.delete('/elemental-schedules/:scheduleId', route((request) => contentsService.cancelSchedule(request.params.scheduleId)));
 
 // Notícias e calendário do Elementário
 contentsRoutes.get('/elemental-news', route(() => editorialService.news()));

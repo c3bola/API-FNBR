@@ -1,6 +1,7 @@
 import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
+import { defaultTemplateByCode, FORTME_DEFAULT_TEMPLATES } from './default-templates';
 
 const MAX_CANVAS_BYTES = 1024 * 1024;
 const ASSET_REFERENCE = /^asset:\/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
@@ -21,7 +22,43 @@ interface VersionInput { width: number; height: number; fabricVersion: string; c
 
 class RenderService {
   async list(botId?: string) {
+    if (!botId || botId === 'fortme') await this.ensureFortmeDefaults();
     return (await pool.query(`${TEMPLATES} WHERE $1::text IS NULL OR t.fk_id_bot = $1 ORDER BY t.name`, [botId ?? null])).rows;
+  }
+
+  /** Garante que todos os modelos padrão do FortMe existam e tenham versão inicial pronta no canvas. */
+  async ensureFortmeDefaults(): Promise<void> {
+    const bot = await pool.query('SELECT 1 FROM bot_engine.tb_bot WHERE id_bot = $1', ['fortme']);
+    if (!bot.rows[0]) return;
+    for (const preset of FORTME_DEFAULT_TEMPLATES) {
+      const created = await pool.query(
+        `INSERT INTO bot_engine.tb_render_template (fk_id_bot, code, name)
+         VALUES ('fortme', $1, $2)
+         ON CONFLICT (fk_id_bot, code) DO UPDATE SET name = EXCLUDED.name
+         RETURNING id_template`,
+        [preset.code, preset.name],
+      );
+      const templateId = created.rows[0]?.id_template as string | undefined;
+      if (!templateId) continue;
+      await pool.query(
+        `INSERT INTO bot_engine.tb_render_template_version (fk_id_template, version, width, height, fabric_version, canvas_json)
+         SELECT $1, 1, $2, $3, '7.4.0', $4::jsonb
+         WHERE NOT EXISTS (SELECT 1 FROM bot_engine.tb_render_template_version WHERE fk_id_template = $1)`,
+        [templateId, preset.width, preset.height, JSON.stringify(preset.canvas)],
+      );
+    }
+  }
+
+  async resetDefault(templateId: string, userId: string) {
+    const current = await this.get(templateId);
+    const preset = defaultTemplateByCode(current.code);
+    if (!preset) throw new HttpError(404, 'Este modelo não possui um formato padrão cadastrado.');
+    return this.createVersion(templateId, {
+      width: preset.width,
+      height: preset.height,
+      fabricVersion: '7.4.0',
+      canvas: preset.canvas,
+    }, userId);
   }
 
   async get(templateId: string) {

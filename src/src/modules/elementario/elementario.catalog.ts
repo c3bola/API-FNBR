@@ -1,5 +1,6 @@
 import { pool } from '../../infra/database/postgres.config';
 import { HttpError } from '../../shared/http';
+import { normalizeSeasonMosaic } from '../contents/season-mosaic';
 
 export interface RankingFilter { order?: string; seasonId?: number; limit?: number }
 export interface RankingEntry {
@@ -25,7 +26,7 @@ class ElementarioCatalog {
   async seasons() {
     const result = await pool.query(
       `SELECT season.id_season AS id, season.code, season.name, season.chapter, season.season_number AS "seasonNumber", season.description,
-              season.theme_color AS "themeColor", season.image_url AS "imageUrl", season.is_active AS "isActive",
+              season.theme_color AS "themeColor", season.image_url AS "imageUrl", season.mosaic_config AS "mosaicConfig", season.is_active AS "isActive",
               released.elementals, released.variants, released.artworks
        FROM gamification.tb_elemental_season season
        CROSS JOIN LATERAL (
@@ -34,7 +35,7 @@ class ElementarioCatalog {
          FROM ${RELEASED} WHERE sv.fk_id_season = season.id_season AND sv.is_available
        ) released
        ORDER BY season.is_active DESC, season.chapter DESC NULLS LAST, season.season_number DESC NULLS LAST, season.id_season DESC`);
-    return result.rows;
+    return result.rows.map((row) => ({ ...row, mosaicConfig: normalizeSeasonMosaic(row.mosaicConfig) }));
   }
 
   async elementals(seasonId: number) {

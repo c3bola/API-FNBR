@@ -1,5 +1,6 @@
 import { pool } from '../../infra/database/postgres.config';
 import { Queryable } from '../../infra/database/transaction';
+import { callGateway, invalidateGatewayCache } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { personJson } from '../../shared/person';
 
@@ -83,6 +84,49 @@ class SupportService {
       [(await this.ticket(id)).id, authorId, input.fromStaff, input.text ?? null, input.serviceMessageId ?? null]);
   }
 
+  async closeFromPanel(id: string, attendantUserId: string) {
+    const closed = await this.updateTicket(id, { status: 'closed', attendantUserId });
+    await callGateway('/internal/tickets/close', { ticket: closed })
+      .catch((error) => console.warn('[Support] Ticket encerrado no banco, mas o aviso no Telegram falhou:', error instanceof Error ? error.message : error));
+    return closed;
+  }
+
+  async replyFromPanel(id: string, attendantUserId: string, text: string) {
+    const trimmed = text.trim();
+    if (!trimmed) throw new HttpError(400, 'Informe a resposta.');
+    const ticket = await this.ticket(id);
+    if (ticket.status === 'closed') throw new HttpError(409, 'Este atendimento já foi encerrado.');
+    if (ticket.status === 'open') {
+      await this.updateTicket(id, { status: 'in_progress', attendantUserId });
+    }
+    const inserted = await pool.query(
+      `INSERT INTO community.tb_ticket_message (fk_id_ticket, fk_id_author, from_staff, text)
+       VALUES ($1, $2, TRUE, $3)
+       RETURNING id_message AS id, from_staff AS "fromStaff", text, created_at AS "createdAt"`,
+      [ticket.id, attendantUserId, trimmed],
+    );
+    const author = await pool.query('SELECT name FROM iam.vw_user_profile WHERE id_user = $1', [attendantUserId]);
+    const message = { ...inserted.rows[0], author: author.rows[0]?.name ?? 'Equipe' };
+    await callGateway('/internal/tickets/reply', { ticket, text: trimmed, author: message.author })
+      .catch((error) => console.warn('[Support] Resposta salva, mas o envio no Telegram falhou:', error instanceof Error ? error.message : error));
+    return message;
+  }
+
+  async partnerPosts(partnerId: number) {
+    const exists = await pool.query('SELECT 1 FROM community.tb_partner WHERE id_partner = $1', [partnerId]);
+    if (!exists.rows[0]) throw new HttpError(404, 'Parceiro não encontrado.');
+    const result = await pool.query(
+      `SELECT po.id_post AS id, c.name AS "groupName", c.platform_id::float8 AS "chatId",
+              po.telegram_message_id::float8 AS "messageId", po.created_at AS "createdAt"
+       FROM community.tb_partner_post po
+       JOIN community.tb_comunidade c ON c.id_comunidade = po.fk_id_comunidade
+       WHERE po.fk_id_partner = $1
+       ORDER BY po.created_at DESC LIMIT 50`,
+      [partnerId],
+    );
+    return result.rows;
+  }
+
   async partners() {
     return (await pool.query(`${PARTNERS} WHERE pt.is_active ORDER BY pt.name`)).rows;
   }
@@ -128,12 +172,14 @@ class SupportService {
        ON CONFLICT (fk_id_comunidade, keyword) DO UPDATE
        SET text = EXCLUDED.text, media_type = EXCLUDED.media_type, telegram_file_id = EXCLUDED.telegram_file_id, updated_at = NOW()
        RETURNING ${extraColumns}`, [normalized, input.text ?? null, input.mediaType ?? null, input.telegramFileId ?? null, userId]);
+    await invalidateGatewayCache({ scopes: ['extras'] });
     return result.rows[0];
   }
 
   async deleteExtra(keyword: string): Promise<void> {
     const result = await pool.query('DELETE FROM community.tb_message_extra WHERE keyword = $1', [keyword.trim().replace(/^#/, '').toLowerCase()]);
     if (!result.rowCount) throw new HttpError(404, 'Resposta não encontrada.');
+    await invalidateGatewayCache({ scopes: ['extras'] });
   }
 }
 

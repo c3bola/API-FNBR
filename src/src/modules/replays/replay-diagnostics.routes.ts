@@ -1,15 +1,15 @@
 import { NextFunction, Request, Response, Router } from 'express';
+import { adminAuth } from '../../shared/middlewares/admin.middleware';
 import { authMiddleware } from '../../shared/middlewares/auth.middleware';
 import { ReplayNotFoundError, ReplayValidationError } from './replays.errors';
 import { replayDiagnosticsRepository } from './replay-diagnostics.repository';
 import { isReplayWorkerRunning } from './replays.bootstrap';
 
-const ADMIN_ROLES = new Set(['admin', 'superadmin']);
 const ATTEMPT_STATUSES = new Set(['accepted', 'processing', 'succeeded', 'failed', 'skipped']);
 const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 
 export const replayDiagnosticsRoutes = Router();
-replayDiagnosticsRoutes.use(authMiddleware, requireReplayAdmin);
+replayDiagnosticsRoutes.use(adminAuth);
 
 replayDiagnosticsRoutes.get('/health', asyncRoute(async (_request, response) => {
   response.json({ success: true, data: await replayDiagnosticsRepository.getHealth(isReplayWorkerRunning()) });
@@ -84,21 +84,6 @@ replayContainerRoutes.get('/:match_id/container-interactions', asyncRoute(async 
   });
   response.json(result);
 }));
-
-function requireReplayAdmin(request: Request, response: Response, next: NextFunction): void {
-  const user = Reflect.get(request, 'user');
-  const role = typeof user === 'object' && user !== null && 'role' in user
-    ? Reflect.get(user, 'role') : undefined;
-  if (typeof role !== 'string' || !ADMIN_ROLES.has(role.toLowerCase())) {
-    response.status(403).json({
-      statusCode: 403,
-      message: 'An administrator role is required.',
-      error: 'Forbidden',
-    });
-    return;
-  }
-  next();
-}
 
 function asyncRoute(
   handler: (request: Request, response: Response) => Promise<void>,

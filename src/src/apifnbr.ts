@@ -1,6 +1,7 @@
 import express, { Application, Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import { pool } from './infra/database/postgres.config';
 import { authRoutes } from './modules/auth/auth.routes';
 import { groupsRoutes } from './modules/groups/groups.routes';
 import { botsRoutes } from './modules/bots/bots.routes';
@@ -29,7 +30,7 @@ const app: Application = express();
 /** Tudo o que o painel administra. Rotas novas do painel precisam entrar aqui para exigir login e validar o contrato. */
 export const PANEL_PREFIXES = [
   '/dashboard', '/bots', '/modules', '/commands', '/dynamic-variables', '/groups', '/members', '/vips', '/announcements', '/giveaways',
-  '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/partners', '/extras',
+  '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/partners', '/extras',
 ];
 /** Operações do bot_gateway, com o token de serviço. */
 export const SERVICE_PREFIXES = ['/bot-runtime', '/bot-deliveries'];
@@ -76,8 +77,13 @@ app.get('/uploads/assets/:id', (req: Request, res: Response, next: NextFunction)
 });
 app.use('/uploads', express.static(uploadsDirectory()));
 
-app.get('/health', (req: Request, res: Response) => {
-  res.status(200).json({ status: 'UP', timestamp: new Date().toISOString() });
+app.get('/health', async (_req: Request, res: Response) => {
+  try {
+    await pool.query('SELECT 1');
+    res.status(200).json({ status: 'UP', database: 'ok', timestamp: new Date().toISOString() });
+  } catch {
+    res.status(503).json({ status: 'DOWN', database: 'unavailable', timestamp: new Date().toISOString() });
+  }
 });
 
 // ============================================================================

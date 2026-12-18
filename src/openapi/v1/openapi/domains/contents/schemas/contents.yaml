@@ -204,6 +204,54 @@ ElementalCategory:
       type: integer
     isActive:
       type: boolean
+SeasonMosaicConfig:
+  type: object
+  additionalProperties: false
+  properties:
+    layout:
+      type: string
+      enum:
+      - grid
+      - categories
+    columns:
+      type: integer
+      minimum: 3
+      maximum: 16
+      nullable: true
+    tileSize:
+      type: integer
+      minimum: 80
+      maximum: 220
+    gap:
+      type: integer
+      minimum: 4
+      maximum: 32
+    backgroundColor:
+      type: string
+      pattern: ^#[0-9A-Fa-f]{6}$
+    backgroundEndColor:
+      type: string
+      pattern: ^#[0-9A-Fa-f]{6}$
+    backgroundImageUrl:
+      type: string
+      maxLength: 2048
+      nullable: true
+    showNames:
+      type: boolean
+    showCategorySubtitle:
+      type: boolean
+    showProgressBar:
+      type: boolean
+    missingOpacity:
+      type: integer
+      minimum: 10
+      maximum: 100
+    missingGrayscale:
+      type: boolean
+    spriteScale:
+      type: number
+      minimum: 0.5
+      maximum: 1.5
 ElementalSeason:
   type: object
   required:
@@ -215,6 +263,7 @@ ElementalSeason:
   - description
   - themeColor
   - imageUrl
+  - mosaicConfig
   - isActive
   - availableVariants
   properties:
@@ -240,6 +289,8 @@ ElementalSeason:
     imageUrl:
       type: string
       nullable: true
+    mosaicConfig:
+      $ref: '#/SeasonMosaicConfig'
     isActive:
       type: boolean
     availableVariants:
@@ -267,6 +318,22 @@ NewElementalSeason:
       type: integer
       minimum: 0
       nullable: true
+    description:
+      type: string
+      maxLength: 500
+      nullable: true
+    themeColor:
+      type: string
+      pattern: ^#[0-9A-Fa-f]{6}$
+      nullable: true
+    imageUrl:
+      type: string
+      maxLength: 2048
+      nullable: true
+    activate:
+      type: boolean
+    mosaicConfig:
+      $ref: '#/SeasonMosaicConfig'
 ElementalSeasonUpdate:
   type: object
   additionalProperties: false
@@ -297,6 +364,8 @@ ElementalSeasonUpdate:
       type: string
       maxLength: 2048
       nullable: true
+    mosaicConfig:
+      $ref: '#/SeasonMosaicConfig'
 ElementalNews:
   type: object
   required:
@@ -394,3 +463,247 @@ SeasonVariantAvailability:
   properties:
     isAvailable:
       type: boolean
+SeasonVariantItem:
+  type: object
+  required:
+  - variantId
+  - elementalId
+  - elementalName
+  - variantName
+  - categoryName
+  - imageUrl
+  - isAvailable
+  properties:
+    variantId:
+      type: integer
+    elementalId:
+      type: integer
+    elementalName:
+      type: string
+    variantName:
+      type: string
+    categoryName:
+      type: string
+    imageUrl:
+      type: string
+      nullable: true
+    isAvailable:
+      type: boolean
+ElementalCover:
+  type: object
+  required:
+  - id
+  - name
+  - imageUrl
+  - telegramFileId
+  - isDefault
+  - createdAt
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+    imageUrl:
+      type: string
+      nullable: true
+    telegramFileId:
+      type: string
+      nullable: true
+    isDefault:
+      type: boolean
+    createdAt:
+      type: string
+      format: date-time
+NewElementalCover:
+  type: object
+  additionalProperties: false
+  required:
+  - name
+  - imageUrl
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 100
+    imageUrl:
+      type: string
+      minLength: 1
+      maxLength: 15000000
+    isDefault:
+      type: boolean
+ElementalVariantOption:
+  type: object
+  required:
+  - variantId
+  - elementalId
+  - elementalName
+  - variantName
+  - categoryId
+  - categoryName
+  - imageUrl
+  properties:
+    variantId:
+      type: integer
+    elementalId:
+      type: integer
+    elementalName:
+      type: string
+    variantName:
+      type: string
+    categoryId:
+      type: integer
+    categoryName:
+      type: string
+    imageUrl:
+      type: string
+      nullable: true
+BulkSeasonVariantsRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - seasonIds
+  - variantIds
+  - isAvailable
+  properties:
+    seasonIds:
+      type: array
+      minItems: 1
+      items:
+        type: integer
+        minimum: 1
+    variantIds:
+      type: array
+      minItems: 1
+      items:
+        type: integer
+        minimum: 1
+    isAvailable:
+      type: boolean
+BulkSeasonVariantsResult:
+  type: object
+  required:
+  - updated
+  - seasonsAffected
+  - variantsAffected
+  properties:
+    updated:
+      type: integer
+    seasonsAffected:
+      type: integer
+    variantsAffected:
+      type: integer
+ElementalActivationScheduleSeason:
+  type: object
+  required:
+  - id
+  - code
+  - name
+  properties:
+    id:
+      type: integer
+    code:
+      type: string
+    name:
+      type: string
+ElementalActivationScheduleVariant:
+  type: object
+  required:
+  - variantId
+  - elementalName
+  - variantName
+  - categoryName
+  properties:
+    variantId:
+      type: integer
+    elementalName:
+      type: string
+    variantName:
+      type: string
+    categoryName:
+      type: string
+ElementalActivationSchedule:
+  type: object
+  required:
+  - id
+  - title
+  - seasonIds
+  - variantIds
+  - isAvailable
+  - scheduledFor
+  - status
+  - executedAt
+  - createdAt
+  - seasons
+  - variants
+  properties:
+    id:
+      type: string
+      format: uuid
+    title:
+      type: string
+      nullable: true
+    seasonIds:
+      type: array
+      items:
+        type: integer
+    variantIds:
+      type: array
+      items:
+        type: integer
+    isAvailable:
+      type: boolean
+    scheduledFor:
+      type: string
+      format: date-time
+    status:
+      type: string
+      enum:
+      - pending
+      - executed
+      - cancelled
+    executedAt:
+      type: string
+      format: date-time
+      nullable: true
+    createdAt:
+      type: string
+      format: date-time
+    seasons:
+      type: array
+      items:
+        $ref: '#/ElementalActivationScheduleSeason'
+    variants:
+      type: array
+      items:
+        $ref: '#/ElementalActivationScheduleVariant'
+NewElementalActivationSchedule:
+  type: object
+  additionalProperties: false
+  required:
+  - seasonIds
+  - variantIds
+  - isAvailable
+  - scheduledFor
+  properties:
+    title:
+      type: string
+      maxLength: 120
+      nullable: true
+    seasonIds:
+      type: array
+      minItems: 1
+      items:
+        type: integer
+        minimum: 1
+    variantIds:
+      type: array
+      minItems: 1
+      items:
+        type: integer
+        minimum: 1
+    isAvailable:
+      type: boolean
+    scheduledFor:
+      type: string
+      format: date-time

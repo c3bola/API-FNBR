@@ -1,6 +1,6 @@
 import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
-import { invalidateGatewayConfig } from '../../shared/gateway-client';
+import { callGateway, invalidateGatewayCache, invalidateGatewayConfig } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { resolveImageField } from '../../shared/storage/image-store';
 import { moderationConfig } from '../moderation/moderation-config';
@@ -81,7 +81,7 @@ class GroupsService {
     // Só entram no UPDATE os campos enviados: null limpa o valor e a ausência o preserva.
     const columns: Record<string, unknown> = {
       name: input.name, description: input.description, language: input.language, visibility: input.visibility, theme_color: input.themeColor,
-      icon_name: input.iconName, type: input.type, is_forum: input.isForum, is_vip: input.isVip,
+      icon_name: input.iconName, type: input.type, is_forum: input.isForum, is_official: input.isOfficial, is_vip: input.isVip,
       cover_image_url: await resolveImageField(input.coverImageUrl, userId),
       fk_id_mode: input.mode === undefined ? undefined : await this.modeId(input.mode),
     };
@@ -103,7 +103,9 @@ class GroupsService {
         await client.query('INSERT INTO community.tb_comunidade_vinculo (fk_id_grupo, fk_id_canal) VALUES ($1, $2)', [group, channel]);
       }
     });
-    return this.get(groupId);
+    const updated = await this.get(groupId);
+    await invalidateGatewayCache({ chatId: updated.platformId, scopes: ['communities'] });
+    return updated;
   }
 
   async deactivate(groupId: string): Promise<void> {
@@ -117,7 +119,7 @@ class GroupsService {
         'UPDATE bot_engine.tb_comunidade_bot_setting SET is_enabled = FALSE, updated_at = NOW() WHERE fk_id_comunidade = $1 RETURNING fk_id_bot', [groupId]);
       return settings.rows.map((row) => ({ botId: row.fk_id_bot as string, chatId: result.rows[0].platform_id as string }));
     });
-    await Promise.all(bots.map(({ botId, chatId }) => invalidateGatewayConfig(botId, chatId)));
+    await Promise.all(bots.map(({ botId, chatId }) => invalidateGatewayConfig(botId, chatId, false)));
   }
 
   async modes() {
@@ -160,6 +162,7 @@ class GroupsService {
        ) ${blacklistSelect('item')}`,
       [groupId, input.kind ?? 'url', pattern, input.reason ?? null, userId],
     );
+    await invalidateGatewayCache({ scopes: ['blacklist'] });
     return result.rows[0];
   }
 
@@ -167,12 +170,14 @@ class GroupsService {
     const result = await pool.query(
       'DELETE FROM community.tb_blacklist_item WHERE id_item = $1 AND (fk_id_comunidade = $2 OR fk_id_comunidade IS NULL)', [itemId, groupId]);
     if (!result.rowCount) throw new HttpError(404, 'Item não encontrado.');
+    await invalidateGatewayCache({ scopes: ['blacklist'] });
   }
 
   async removePattern(pattern: string): Promise<void> {
     const result = await pool.query(
       'DELETE FROM community.tb_blacklist_item WHERE pattern = $1 AND fk_id_comunidade IS NULL', [pattern.trim().toLowerCase()]);
     if (!result.rowCount) throw new HttpError(404, 'Este item não está na lista negra.');
+    await invalidateGatewayCache({ scopes: ['blacklist'] });
   }
 
   async moderationBots(groupId: string) {
@@ -189,7 +194,7 @@ class GroupsService {
     await pool.query(
       `INSERT INTO bot_engine.tb_comunidade_bot_setting (fk_id_comunidade, fk_id_bot, is_enabled) VALUES ($1, $2, $3)
        ON CONFLICT (fk_id_comunidade, fk_id_bot) DO UPDATE SET is_enabled = EXCLUDED.is_enabled, updated_at = NOW()`, [groupId, botId, isEnabled]);
-    await invalidateGatewayConfig(botId, chatId);
+    await invalidateGatewayConfig(botId, chatId, isEnabled);
   }
 
   async moderationConfig(groupId: string, botId: string) {
@@ -205,8 +210,38 @@ class GroupsService {
       `INSERT INTO bot_engine.tb_comunidade_bot_setting (fk_id_comunidade, fk_id_bot, is_enabled, config_data) VALUES ($1, $2, FALSE, $3::jsonb)
        ON CONFLICT (fk_id_comunidade, fk_id_bot) DO UPDATE SET config_data = EXCLUDED.config_data, updated_at = NOW() RETURNING config_data`,
       [groupId, botId, JSON.stringify(config)]);
-    await invalidateGatewayConfig(botId, chatId);
+    await invalidateGatewayConfig(botId, chatId, true);
     return moderationConfig(result.rows[0].config_data);
+  }
+
+  async openClose(groupId: string, input: { action: 'open' | 'close'; botId?: string; topicId?: number | null }) {
+    const group = await this.get(groupId);
+    const bot = await pool.query(
+      `SELECT s.fk_id_bot FROM bot_engine.tb_comunidade_bot_setting s
+       JOIN bot_engine.tb_bot b ON b.id_bot = s.fk_id_bot AND b.is_active AND b.category = 'Moderação'
+       WHERE s.fk_id_comunidade = $1 AND s.is_enabled AND ($2::text IS NULL OR s.fk_id_bot = $2)
+       ORDER BY b.sort_order LIMIT 1`,
+      [groupId, input.botId ?? null],
+    );
+    const botId = bot.rows[0]?.fk_id_bot as string | undefined;
+    if (!botId) throw new HttpError(409, 'Nenhum bot de moderação está ativo neste grupo.');
+    await callGateway(`/internal/bots/${encodeURIComponent(botId)}/group-state`, {
+      chatId: Number(group.platformId),
+      action: input.action,
+      topicId: input.topicId ?? null,
+    });
+    if (input.topicId !== undefined && input.topicId !== null) {
+      const current = await this.moderationConfig(groupId, botId);
+      const topics = current.topics.map((topic) => (
+        topic.id === input.topicId ? { ...topic, status: input.action === 'open' ? 'open' : 'close' } : topic
+      ));
+      await pool.query(
+        'UPDATE bot_engine.tb_comunidade_bot_setting SET config_data = jsonb_set(config_data, \'{topics}\', $3::jsonb, TRUE), updated_at = NOW() WHERE fk_id_comunidade = $1 AND fk_id_bot = $2',
+        [groupId, botId, JSON.stringify(topics)],
+      );
+      await invalidateGatewayCache({ botId, chatId: group.platformId, scopes: ['communities'], syncPermissions: false });
+    }
+    return { ok: true, action: input.action, topicId: input.topicId ?? null };
   }
 
   private async modeId(name: string): Promise<number> {

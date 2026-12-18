@@ -155,7 +155,7 @@ class BotRuntimeService {
       `UPDATE community.tb_message_cleanup SET deleted_at = NOW() WHERE id_cleanup IN (
          SELECT id_cleanup FROM community.tb_message_cleanup WHERE fk_id_bot = $1 AND deleted_at IS NULL AND delete_at <= NOW()
          ORDER BY delete_at LIMIT 100 FOR UPDATE SKIP LOCKED)
-       RETURNING chat_id::float8 AS "chatId", message_id::float8 AS "messageId"`, [botId]);
+       RETURNING chat_id::float8 AS "chatId", message_id::float8 AS "messageId", kind`, [botId]);
     await pool.query(`DELETE FROM community.tb_message_cleanup WHERE fk_id_bot = $1 AND deleted_at < NOW() - INTERVAL '7 days'`, [botId]);
     return result.rows;
   }

@@ -17,3 +17,6 @@ UserContext:
     is_admin:
       type: boolean
       description: Present in the session context.
+    is_owner:
+      type: boolean
+      description: Present in the session context when the user is a SuperAdmin.

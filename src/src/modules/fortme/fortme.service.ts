@@ -7,8 +7,6 @@ import { HttpError } from '../../shared/http';
 import { ensureTelegramUser } from '../../shared/telegram/telegram-identity';
 import { BotContext, botContextService, CommandAccess } from '../bot-runtime/bot-context.service';
 import { botsService } from '../bots/bots.service';
-import { ElementalAdmin } from './elementals/elemental.admin';
-import { UserConfig } from './elementals/elemental.catalog';
 import { ElementalCovers } from './elementals/elemental.covers';
 import { ElementalService } from './elementals/elemental.service';
 import { ElementalSocial } from './elementals/elemental.social';
@@ -18,6 +16,7 @@ import { FortmeJobs } from './fortme.jobs';
 import { FortmeRankings } from './fortme.rankings';
 import { answer, close, html, Notice, pick, Reply, Session, text } from './fortme.session';
 import { SkinFeature, SkinService } from './skins/skin.service';
+import { UserConfig } from './elementals/elemental.catalog';
 import { DuelMove, X1Service } from './x1/x1.service';
 
 type CommandHandler = (session: Session) => Reply | Promise<Reply>;
@@ -50,15 +49,12 @@ const DISABLED = [
 @Injectable()
 export class FortmeService {
   private readonly commands: Record<string, CommandHandler>;
-  /** Mudam o bot inteiro, então exigem administrador global mesmo que o painel afrouxe o acesso. */
-  private readonly adminCommands: Record<string, CommandHandler>;
   private readonly callbacks: CallbackRoute[];
 
   constructor(
     private readonly elementals: ElementalService,
     private readonly social: ElementalSocial,
     private readonly covers: ElementalCovers,
-    private readonly elementalAdmin: ElementalAdmin,
     private readonly skins: SkinService,
     private readonly x1: X1Service,
     private readonly rankings: FortmeRankings,
@@ -88,21 +84,6 @@ export class FortmeService {
       tryhardme: (session) => skins.tryhard(session),
       x1: (session) => x1.challenge(session),
       x1stats: (session) => x1.stats(session),
-    };
-    this.adminCommands = {
-      addcapaglobal: (session) => covers.addGlobal(session),
-      addtemporada: (session) => elementalAdmin.addSeason(session),
-      settemporada: (session) => elementalAdmin.setSeason(session),
-      addelemental: (session) => elementalAdmin.addElemental(session),
-      configelemental: () => elementalAdmin.seasonMenu(),
-      buildcards: (session) => elementalAdmin.buildCards(session),
-      configmosaico: (session) => elementalAdmin.mosaicSettings(session),
-      registertryhardimage: (session) => skins.registerTryhardImage(session),
-      sendrank: (session) => rankings.send(session),
-      broadcast: (session) => admin.broadcast(session),
-      config: (session) => admin.config(session),
-      addadmin: (session) => admin.addAdmin(session),
-      rmadmin: (session) => admin.removeAdmin(session),
     };
     const on = (pattern: string, run: CallbackRoute['run'], guard?: CallbackRoute['guard']): CallbackRoute =>
       ({ pattern: new RegExp(`^${pattern}$`), run, guard });
@@ -135,7 +116,6 @@ export class FortmeService {
       // Capas
       on(`el_cnav_${ID}`, (session, [index]) => covers.gallery(session, Number(index))),
       on(`el_cset_${UUID}`, (session, [cover]) => covers.select(session, cover)),
-      on(`el_cdef_${UUID}`, (session, [cover]) => covers.setDefault(session, cover), 'admin'),
       // Ajuda e agradecimentos
       on(`el_hlpspr_${ID}${OWNER}`, (session, [sprite]) => social.chooseVariant(session, Number(sprite)), 'owner'),
       on(`el_hlpvar_${ID}${OWNER}`, (session, [variant]) => social.confirmVariant(session, Number(variant)), 'owner'),
@@ -150,17 +130,6 @@ export class FortmeService {
       on(`(fortme|fortgirl|jonesyme)_(heart|hat)_${UUID}`, (session, [feature, vote, usage]) =>
         skins.vote(session, feature as SkinFeature, vote as 'heart' | 'hat', usage)),
       on(`x1_(attack|defend|flee)_${UUID}`, (session, [move, duel]) => x1.play(session, move as DuelMove, duel)),
-      // Administração
-      on('cfg_seasons', () => elementalAdmin.seasonMenu(), 'admin'),
-      on(`cfg_season:${ID}`, (_, [season]) => elementalAdmin.seasonSprites(Number(season)), 'admin'),
-      on(`cfg_sprite:${ID}:${ID}`, (_, [season, sprite]) => elementalAdmin.vault(Number(season), Number(sprite)), 'admin'),
-      on(`cfg_vault:${ID}:${ID}:${ID}:([01])`, (_, [season, sprite, variant, available]) =>
-        elementalAdmin.setVault(Number(season), Number(sprite), Number(variant), available === '1'), 'admin'),
-      on(`adm_el_logtog_${ID}`, (_, [variant]) => elementalAdmin.toggleVisibility(Number(variant)), 'admin'),
-      on('ui_(inc|dec|info)_([a-zA-Z]+)', (session, [action, key]) =>
-        elementalAdmin.adjustMosaic(session, key, action === 'info' ? 0 : action === 'inc' ? 1 : -1), 'admin'),
-      on(`cmdt_${ID}`, (session, [command]) => admin.toggleCommand(session, Number(command)), 'admin'),
-      on(`cmd_info_${ID}`, (session, [command]) => admin.commandInfo(session, Number(command)), 'admin'),
     ];
   }
 
@@ -169,15 +138,13 @@ export class FortmeService {
     const access = await this.resolve(context, command);
     const entry = access.command!;
     const name = entry.trigger.slice(1);
-    const isAdminCommand = name in this.adminCommands;
-    const handler = this.commands[name] ?? this.adminCommands[name];
+    const handler = this.commands[name];
     // Comandos criados no painel são respondidos pelo gateway.
     if (entry.reason === 'unknown' || !handler) throw new FortmeError(404, 'Command not found.');
     if (!available(access)) return silent(context);
     const session = await this.session(access, context);
     const reply = !entry.allowed ? refusal(entry)
-      : isAdminCommand && !session.isAdmin ? refusal({ ...entry, reason: 'admin_only' })
-        : await this.run(() => handler(session), (message) => text(html(message)));
+      : await this.run(() => handler(session), (message) => text(html(message)));
     // Nos grupos, a resposta fica presa ao comando, a não ser que o domínio aponte outra mensagem.
     const response = reply.response && session.communityId && context.telegramMessageId
       ? { replyToMessageId: context.telegramMessageId, ...reply.response } : reply.response;

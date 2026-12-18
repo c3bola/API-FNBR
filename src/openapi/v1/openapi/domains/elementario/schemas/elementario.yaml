@@ -62,6 +62,8 @@ SiteSeason:
       items:
         type: string
       description: Up to three images of elementals of the season.
+    mosaicConfig:
+      $ref: ../../contents/schemas/contents.yaml#/SeasonMosaicConfig
 SiteVariant:
   type: object
   required:

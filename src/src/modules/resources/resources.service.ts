@@ -1,5 +1,6 @@
 import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
+import { invalidateGatewayCache } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { TODAY } from '../bots/bots.service';
 
@@ -52,19 +53,24 @@ class ResourcesService {
       const moduleId = created.rows[0].id_module as number;
       const commandId = await this.insertCommand(client, moduleId, command);
       return { moduleId, commandId };
+    }).then(async (created) => {
+      await invalidateGatewayCache({ botId, scopes: ['commands'] });
+      return created;
     });
   }
 
   async setModuleStatus(moduleId: number, status: string): Promise<void> {
-    const result = await pool.query('UPDATE bot_engine.tb_module SET status = $2 WHERE id_module = $1', [moduleId, status]);
+    const result = await pool.query('UPDATE bot_engine.tb_module SET status = $2 WHERE id_module = $1 RETURNING fk_id_bot', [moduleId, status]);
     if (!result.rowCount) throw new HttpError(404, 'Módulo não encontrado.');
+    await invalidateGatewayCache({ botId: result.rows[0].fk_id_bot, scopes: ['commands'] });
   }
 
   async deleteModule(moduleId: number): Promise<void> {
     const builtin = await pool.query('SELECT 1 FROM bot_engine.tb_command WHERE fk_id_module = $1 AND NOT is_custom LIMIT 1', [moduleId]);
     if (builtin.rowCount) throw new HttpError(409, 'Este módulo faz parte do bot e não pode ser excluído. Desative-o para que os comandos parem de responder.');
-    const result = await pool.query('DELETE FROM bot_engine.tb_module WHERE id_module = $1', [moduleId]);
+    const result = await pool.query('DELETE FROM bot_engine.tb_module WHERE id_module = $1 RETURNING fk_id_bot', [moduleId]);
     if (!result.rowCount) throw new HttpError(404, 'Módulo não encontrado.');
+    await invalidateGatewayCache({ botId: result.rows[0].fk_id_bot, scopes: ['commands'] });
   }
 
   async commands(moduleId: number) {
@@ -74,12 +80,14 @@ class ResourcesService {
 
   async botCommands(botId: string) {
     const result = await pool.query(
-      `SELECT ${COMMAND_COLUMNS} FROM bot_engine.tb_command c
+      `SELECT ${COMMAND_COLUMNS},
+              CASE WHEN m.status = 'testing' THEN 'admin' ELSE c.access_level END AS "effectiveAccessLevel"
+       FROM bot_engine.tb_command c
        JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module AND m.status <> 'inactive'
        WHERE m.fk_id_bot = $1 ORDER BY c.id_command`,
       [botId],
     );
-    return result.rows;
+    return result.rows.map(({ effectiveAccessLevel, ...row }) => ({ ...row, accessLevel: effectiveAccessLevel }));
   }
 
   async command(commandId: number) {
@@ -89,7 +97,9 @@ class ResourcesService {
   }
 
   async addCommand(moduleId: number, command: NewCommand) {
-    return this.command(await this.insertCommand(pool, moduleId, command));
+    const id = await this.insertCommand(pool, moduleId, command);
+    await this.invalidateModuleBot(moduleId);
+    return this.command(id);
   }
 
   async updateCommand(commandId: number, input: CommandChanges, botId?: string) {
@@ -114,26 +124,36 @@ class ResourcesService {
         input.responseConfig ? JSON.stringify(input.responseConfig) : null, input.customConfig ? JSON.stringify(input.customConfig) : null, botId ?? null],
     );
     if (!result.rowCount) throw new HttpError(404, 'Comando não encontrado.');
+    await this.invalidateModuleBot(current.moduleId);
     return this.command(commandId);
   }
 
   async setPermissions(commandId: number, accessLevel: string, groupIds: string[]) {
-    await transaction(async (client) => {
+    const moduleId = await transaction(async (client) => {
       const result = await client.query(
-        'UPDATE bot_engine.tb_command SET access_level = $2, updated_at = CURRENT_TIMESTAMP WHERE id_command = $1', [commandId, accessLevel]);
+        'UPDATE bot_engine.tb_command SET access_level = $2, updated_at = CURRENT_TIMESTAMP WHERE id_command = $1 RETURNING fk_id_module', [commandId, accessLevel]);
       if (!result.rowCount) throw new HttpError(404, 'Comando não encontrado.');
       await client.query('DELETE FROM bot_engine.tb_command_authorized_group WHERE fk_id_command = $1', [commandId]);
       await client.query(
         'INSERT INTO bot_engine.tb_command_authorized_group (fk_id_command, fk_id_comunidade) SELECT $1, UNNEST($2::uuid[])',
         [commandId, [...new Set(groupIds)]],
       );
+      return result.rows[0].fk_id_module as number;
     });
+    await this.invalidateModuleBot(moduleId);
     return this.command(commandId);
   }
 
   async deleteCommand(commandId: number): Promise<void> {
-    if (!(await this.command(commandId)).isCustom) throw new HttpError(409, 'Este comando faz parte do bot e não pode ser excluído. Desative-o para que pare de responder.');
+    const current = await this.command(commandId);
+    if (!current.isCustom) throw new HttpError(409, 'Este comando faz parte do bot e não pode ser excluído. Desative-o para que pare de responder.');
     await pool.query('DELETE FROM bot_engine.tb_command WHERE id_command = $1', [commandId]);
+    await this.invalidateModuleBot(current.moduleId);
+  }
+
+  private async invalidateModuleBot(moduleId: number): Promise<void> {
+    const result = await pool.query('SELECT fk_id_bot FROM bot_engine.tb_module WHERE id_module = $1', [moduleId]);
+    if (result.rows[0]?.fk_id_bot) await invalidateGatewayCache({ botId: result.rows[0].fk_id_bot, scopes: ['commands'] });
   }
 
   async variables(scope?: string) {

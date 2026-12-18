@@ -120,11 +120,19 @@ class ElementarioMembers {
     const person = await this.publicMember(handle);
     const [standing, totals] = await Promise.all([
       elementarioCatalog.standing(person.userId),
-      pool.query('SELECT COUNT(*)::int AS collected FROM gamification.tb_elemental_collection WHERE fk_id_user = $1', [person.userId]),
+      pool.query(
+        `SELECT
+           (SELECT COUNT(*)::int FROM gamification.tb_elemental_collection WHERE fk_id_user = $1) AS collected,
+           (SELECT COUNT(*)::int FROM gamification.tb_elemental_help_log WHERE fk_id_sender = $1 AND action = 'thank') AS helps`,
+        [person.userId],
+      ),
     ]);
+    const collected = standing?.collected ?? totals.rows[0].collected;
+    const helps = standing?.helps ?? totals.rows[0].helps;
+    const points = standing?.points ?? (collected * 20 + helps * 10);
     return {
       name: person.name, handle: person.handle, avatarUrl: person.avatarUrl, since: person.since,
-      collected: standing?.collected ?? totals.rows[0].collected, helps: standing?.helps ?? 0, points: standing?.points ?? 0, position: standing?.position ?? null,
+      collected, helps, points, position: standing?.position ?? null,
     };
   }
 
@@ -224,6 +232,9 @@ export async function mergeMembers(client: PoolClient, from: string, into: strin
        is_public = EXCLUDED.is_public, ranking_enabled = config.ranking_enabled AND EXCLUDED.ranking_enabled, fk_id_default_season = EXCLUDED.fk_id_default_season
      WHERE config.handle IS NULL`,
     [into, profile.handle, profile.display_name, profile.avatar_url, profile.is_public, profile.ranking_enabled, profile.fk_id_default_season]);
+  if (!moved.rowCount && !profile.ranking_enabled) {
+    await client.query('UPDATE gamification.tb_elemental_user_config SET ranking_enabled = FALSE WHERE fk_id_user = $1', [into]);
+  }
   return moved.rowCount ? null : profile.avatar_url;
 }
 
