@@ -348,7 +348,7 @@ INSERT INTO bot_engine.tb_render_template (fk_id_bot, code, name) VALUES
 ('fortme', 'fortme_skin',      'Skin do Dia (/fortme, /fortgirl, /jonesyme)'),
 ('fortme', 'tryhardme_card',   'Nível TryHard (/tryhardme)'),
 ('fortme', 'garden_cover',     'Capa do Jardim (/jardim)'),
-('fortme', 'elemental_mosaic', 'Fundo e Moldura do Mosaico (/colecao, /faltam)');
+('fortme', 'elemental_mosaic', 'Mosaico da Coleção (/colecao, /faltam)');
 
 -- Variáveis aceitas na resposta dos comandos criados no painel (bot_gateway/src/core/telegram/customCommands.ts).
 INSERT INTO bot_engine.tb_dynamic_variable (tag, name, description, example_preview, scope, resolver_action) VALUES
