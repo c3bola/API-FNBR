@@ -38,7 +38,7 @@ export interface NewJob {
 }
 
 /** Aumente quando o image-worker passar a desenhar diferente: as imagens antigas deixam de ser reaproveitadas. */
-const RENDERER_REVISION = 1;
+const RENDERER_REVISION = 2;
 
 export function cacheKeyOf(content: unknown): string {
   return createHash('sha256').update(JSON.stringify([RENDERER_REVISION, content])).digest('hex');

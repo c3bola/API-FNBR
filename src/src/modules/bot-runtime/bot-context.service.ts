@@ -10,6 +10,7 @@ export interface CommandAccess {
   reason: 'ok' | 'unknown' | 'disabled' | 'group_not_authorized' | 'club_only' | 'admin_only';
   responseText: string | null;
   responseMediaUrl: string | null;
+  responseConfig: Record<string, unknown>;
   customConfig: object;
   /** Criado no painel: o gateway responde com o texto e a imagem configurados. */
   isCustom: boolean;
@@ -81,7 +82,7 @@ class BotContextService {
        WHERE m.fk_id_bot = $1 AND (c.command_trigger = $2 OR $2 = ANY(c.aliases)) ORDER BY (c.command_trigger = $2) DESC LIMIT 1`,
       [botId, trigger, context.communityId]);
     const row = result.rows[0];
-    if (!row) return { trigger, allowed: false, reason: 'unknown', responseText: null, responseMediaUrl: null, customConfig: {}, isCustom: false };
+    if (!row) return { trigger, allowed: false, reason: 'unknown', responseText: null, responseMediaUrl: null, responseConfig: {}, customConfig: {}, isCustom: false };
     const isAdmin = context.role !== null;
     const reason = !row.is_active ? 'disabled'
       : row.access_level === 'admin' && !isAdmin ? 'admin_only'
@@ -95,6 +96,7 @@ class BotContextService {
     return {
       trigger: row.command_trigger, allowed: reason === 'ok', reason, customConfig: row.custom_config, isCustom: row.is_custom,
       responseText: row.response_config?.text || null, responseMediaUrl: row.response_config?.mediaUrl || null,
+      responseConfig: (row.response_config && typeof row.response_config === 'object' ? row.response_config : {}) as Record<string, unknown>,
     };
   }
 }

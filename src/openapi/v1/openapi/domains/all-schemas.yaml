@@ -178,6 +178,8 @@ schemas:
     $ref: ./resources/schemas/resources.yaml#/NewModule
   ModuleStatusUpdate:
     $ref: ./resources/schemas/resources.yaml#/ModuleStatusUpdate
+  CommandResponseButton:
+    $ref: ./resources/schemas/resources.yaml#/CommandResponseButton
   CommandResponseConfig:
     $ref: ./resources/schemas/resources.yaml#/CommandResponseConfig
   Command:

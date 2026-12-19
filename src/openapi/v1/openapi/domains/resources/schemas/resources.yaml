@@ -71,6 +71,38 @@ ModuleStatusUpdate:
       - active
       - testing
       - inactive
+CommandResponseButton:
+  type: object
+  additionalProperties: false
+  required:
+  - text
+  - type
+  - value
+  properties:
+    text:
+      type: string
+      minLength: 1
+      maxLength: 64
+    type:
+      type: string
+      enum:
+      - callback
+      - url
+    value:
+      type: string
+      minLength: 1
+      maxLength: 512
+    color:
+      type: string
+      enum:
+      - default
+      - primary
+      - success
+      - danger
+    row:
+      type: integer
+      minimum: 0
+      maximum: 20
 CommandResponseConfig:
   type: object
   properties:
@@ -82,6 +114,32 @@ CommandResponseConfig:
       type: string
       maxLength: 2048
       nullable: true
+    textEnabled:
+      type: boolean
+    imageEnabled:
+      type: boolean
+    imageMode:
+      type: string
+      enum:
+      - default
+      - fabric
+      - fixed
+    fabricTemplateCode:
+      type: string
+      maxLength: 50
+      nullable: true
+    buttonsEnabled:
+      type: boolean
+    buttonsMode:
+      type: string
+      enum:
+      - append
+      - replace
+    buttons:
+      type: array
+      maxItems: 30
+      items:
+        $ref: '#/CommandResponseButton'
 Command:
   type: object
   required:

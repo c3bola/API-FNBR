@@ -22,6 +22,8 @@ components:
       $ref: ./schemas/resources.yaml#/NewModule
     ModuleStatusUpdate:
       $ref: ./schemas/resources.yaml#/ModuleStatusUpdate
+    CommandResponseButton:
+      $ref: ./schemas/resources.yaml#/CommandResponseButton
     CommandResponseConfig:
       $ref: ./schemas/resources.yaml#/CommandResponseConfig
     Command:

@@ -44,8 +44,8 @@ export class Worker {
   }
 
   private async render(job: Job): Promise<Buffer> {
-    if (job.kind === 'mosaic') return renderMosaic(job.payload as MosaicPayload);
     const template = job.templateVersionId ? await this.queue.template(job.templateVersionId) : null;
+    if (job.kind === 'mosaic') return renderMosaic(job.payload as MosaicPayload, template);
     if (!template) throw new PermanentError('O modelo do card não existe mais.');
     return renderCard(template, job.payload as CardPayload);
   }

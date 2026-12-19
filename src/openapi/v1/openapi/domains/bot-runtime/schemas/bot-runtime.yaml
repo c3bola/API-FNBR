@@ -44,6 +44,9 @@ RuntimeCommand:
     responseMediaUrl:
       type: string
       nullable: true
+    responseConfig:
+      type: object
+      additionalProperties: true
     customConfig:
       type: object
       additionalProperties: true
@@ -127,6 +130,9 @@ RuntimeContext:
         responseMediaUrl:
           type: string
           nullable: true
+        responseConfig:
+          type: object
+          additionalProperties: true
         customConfig:
           type: object
           additionalProperties: true

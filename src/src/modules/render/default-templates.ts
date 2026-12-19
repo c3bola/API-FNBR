@@ -186,7 +186,7 @@ export const FORTME_DEFAULT_TEMPLATES: DefaultRenderTemplate[] = [
   },
   {
     code: 'elemental_mosaic',
-    name: 'Fundo e Moldura do Mosaico (/colecao, /faltam)',
+    name: 'Mosaico da Coleção (/colecao, /faltam)',
     width: 1200,
     height: 900,
     canvas: {
@@ -194,8 +194,18 @@ export const FORTME_DEFAULT_TEMPLATES: DefaultRenderTemplate[] = [
       objects: [
         rect('Fundo do mosaico', 600, 450, 1200, 900, '#0f071f', { customType: 'background_layer' }),
         rect('Moldura externa', 600, 450, 1160, 860, 'transparent', { stroke: '#8b5cf6', strokeWidth: 6, rx: 28, ry: 28 }),
-        textbox('Cabeçalho', 'mosaic.title', 'MINHA COLEÇÃO ELEMENTAL', 600, 72, 1080, 44, '#ffffff'),
-        textbox('Subtítulo', 'mosaic.subtitle', 'Temporada ativa · FortMeBot', 600, 120, 1080, 22, '#c4b5fd', { strokeWidth: 1 }),
+        rect('Painel do cabeçalho', 600, 96, 1100, 118, 'rgba(17, 10, 38, 0.82)', { stroke: '#6d28d9', strokeWidth: 2, rx: 20, ry: 20 }),
+        textbox('Cabeçalho', 'mosaic.title', 'COLEÇÃO DE ELEMENTAIS', 430, 76, 700, 42, '#ffffff', { textAlign: 'left' }),
+        textbox('Subtítulo', 'mosaic.subtitle', 'Temporada ativa · FortMeBot', 430, 122, 700, 22, '#c4b5fd', { strokeWidth: 1, textAlign: 'left' }),
+        textbox('Progresso', 'mosaic.progress', '12/24 · 50%', 980, 96, 260, 34, '#fde047', { textAlign: 'right' }),
+        rect('Área dos Elementais', 600, 514, 1100, 676, 'rgba(139, 92, 246, 0.12)', {
+          stroke: '#a855f7',
+          strokeWidth: 2,
+          rx: 18,
+          ry: 18,
+          customType: 'mosaic_grid',
+          bindField: 'mosaic.grid',
+        }),
       ],
     },
   },

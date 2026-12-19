@@ -127,4 +127,23 @@ test('mosaics follow the theme and stay inside the limits of Telegram', async ()
   const tall = await pixels(await renderMosaic({ layout: 'categories', title: null, theme: { ...theme, maxColumns: 1, finalScale: 2 }, backgroundUrl: null, bands: [band('Básico', '#1E90FF', 120)] }));
   assert.ok(tall.height <= 2560 && tall.height / tall.width < 20, `${tall.width}x${tall.height}`);
   await assert.rejects(renderMosaic({ layout: 'categories', title: null, theme, backgroundUrl: null, bands: [] }), /não tem elementais/);
+
+  const mosaicTemplate = {
+    width: 1200, height: 900,
+    canvas: { version: '7.4.0', objects: [
+      { type: 'Rect', left: 600, top: 450, originX: 'center', originY: 'center', width: 1200, height: 900, fill: '#0000ff', customType: 'background_layer' },
+      { type: 'Textbox', left: 600, top: 70, originX: 'center', originY: 'center', width: 900, fontSize: 40, fill: '#ffffff', textAlign: 'center', fontFamily: 'Lilita One', text: 'TÍTULO', bindField: 'mosaic.title' },
+      { type: 'Rect', left: 600, top: 520, originX: 'center', originY: 'center', width: 1000, height: 640, fill: 'rgba(0,0,0,0.1)', customType: 'mosaic_grid', bindField: 'mosaic.grid' },
+      { type: 'Rect', left: 20, top: 880, originX: 'center', originY: 'center', width: 30, height: 30, fill: '#00ff00' },
+    ] },
+  };
+  const fabricMosaic = await renderMosaic({
+    layout: 'categories', title: null, theme, backgroundUrl: null, bands,
+    fields: { 'mosaic.title': 'COLEÇÃO PERSONALIZADA', 'mosaic.subtitle': 'C7S1' },
+  }, mosaicTemplate);
+  save('mosaic-fabric.png', fabricMosaic);
+  const fabricImage = await pixels(fabricMosaic);
+  assert.deepEqual([fabricImage.width, fabricImage.height], [1200, 900]);
+  near(fabricImage.at(5, 5), [0, 0, 255, 255]);
+  near(fabricImage.at(20, 880), [0, 255, 0, 255]);
 });

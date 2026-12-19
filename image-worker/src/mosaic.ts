@@ -1,10 +1,12 @@
 import path from 'node:path';
 import { createCanvas, loadImage, type Canvas, type CanvasRenderingContext2D, type Image } from 'canvas';
+import { renderFabricSurface, type FabricNode } from './card.js';
 import { ROOT } from './env.js';
 import { PermanentError } from './errors.js';
 import { DEFAULT_FONT } from './fonts.js';
 import { loadPicture } from './images.js';
 import { encode } from './output.js';
+import type { Template } from './queue.js';
 
 interface Item { imageUrl: string | null; isOwned: boolean; isDominated: boolean }
 interface Band {
@@ -15,7 +17,15 @@ interface Theme {
   backgroundDarken: number; gradientIntensity: number; missingDarken: number; missingOpacity: number; finalScale: number; spriteScale: number;
   margin: number; itemGap: number; categoryGap: number; rowGap: number; paddingLeft: number; paddingRight: number; maxColumns: number;
 }
-export interface MosaicPayload { layout: 'categories' | 'sprite'; title: string | null; theme: Theme; backgroundUrl: string | null; bands: Band[] }
+export interface MosaicPayload {
+  layout: 'categories' | 'sprite';
+  title: string | null;
+  theme: Theme;
+  backgroundUrl: string | null;
+  bands: Band[];
+  fields?: Record<string, string>;
+  images?: Record<string, string | null>;
+}
 
 const CARD = 140;
 const INFO_WIDTH = 280;
@@ -29,11 +39,137 @@ const MAX_RATIO = 19;
 let crown: Promise<Image> | undefined;
 const loadCrown = () => crown ??= loadImage(path.join(ROOT, 'assets/crown.png'));
 
-export async function renderMosaic(payload: MosaicPayload): Promise<Buffer> {
+export async function renderMosaic(payload: MosaicPayload, template?: Template | null): Promise<Buffer> {
   const items = payload.bands.flatMap((band) => band.items);
   if (!items.length) throw new PermanentError('O mosaico não tem elementais.');
   const pictures = await loadPictures(items);
+  if (template) return encode(await fabricMosaicLayout(payload, template, pictures));
   return encode(payload.layout === 'sprite' ? await spriteLayout(payload, pictures) : await categoryLayout(payload, pictures));
+}
+
+const isGridPlaceholder = (node: FabricNode) => node.bindField === 'mosaic.grid' || node.customType === 'mosaic_grid';
+
+function nodeBox(node: FabricNode): { x: number; y: number; width: number; height: number } {
+  const width = Math.max(1, (node.width ?? 0) * (node.scaleX ?? 1));
+  const height = Math.max(1, (node.height ?? 0) * (node.scaleY ?? 1));
+  const left = node.left ?? 0;
+  const top = node.top ?? 0;
+  const x = node.originX === 'center' ? left - width / 2 : node.originX === 'right' ? left - width : left;
+  const y = node.originY === 'center' ? top - height / 2 : node.originY === 'bottom' ? top - height : top;
+  return { x, y, width, height };
+}
+
+/** Renderiza o mosaico usando fielmente o modelo criado no Fabric, encaixando a grade na área `mosaic.grid`. */
+async function fabricMosaicLayout(payload: MosaicPayload, template: Template, pictures: Map<string, Image>): Promise<Canvas> {
+  const allNodes = (template.canvas.objects ?? []) as FabricNode[];
+  const gridIndex = allNodes.findIndex(isGridPlaceholder);
+  const gridNode = gridIndex >= 0 ? allNodes[gridIndex] : null;
+  const belowNodes = (gridIndex >= 0 ? allNodes.slice(0, gridIndex) : allNodes).filter((node) => !isGridPlaceholder(node));
+  const aboveNodes = (gridIndex >= 0 ? allNodes.slice(gridIndex + 1) : []).filter((node) => !isGridPlaceholder(node));
+
+  const cardPayload = {
+    fields: payload.fields ?? {},
+    images: payload.images ?? {},
+  };
+
+  const base = await renderFabricSurface(template, belowNodes, cardPayload, true);
+  const context = base.getContext('2d');
+
+  const box = gridNode
+    ? nodeBox(gridNode)
+    : {
+      x: Math.round(template.width * 0.04),
+      y: Math.round(template.height * 0.18),
+      width: Math.round(template.width * 0.92),
+      height: Math.round(template.height * 0.77),
+    };
+
+  const gridCanvas = payload.layout === 'sprite'
+    ? await spriteContentCanvas(payload, pictures)
+    : await categoryContentCanvas(payload, pictures);
+
+  const scale = Math.min(box.width / gridCanvas.width, box.height / gridCanvas.height);
+  const drawW = gridCanvas.width * scale;
+  const drawH = gridCanvas.height * scale;
+  const drawX = box.x + (box.width - drawW) / 2;
+  const drawY = box.y + (box.height - drawH) / 2;
+  context.drawImage(gridCanvas, drawX, drawY, drawW, drawH);
+
+  if (aboveNodes.length) {
+    const overlay = await renderFabricSurface(template, aboveNodes, cardPayload, false);
+    context.drawImage(overlay, 0, 0);
+  }
+
+  return base;
+}
+
+/** Faixas por categoria sem fundo/cabeçalho fixo: usado dentro da área `mosaic.grid` do modelo Fabric. */
+async function categoryContentCanvas({ bands, theme }: MosaicPayload, pictures: Map<string, Image>): Promise<Canvas> {
+  const columns = Math.min(theme.maxColumns, Math.max(...bands.map((band) => band.items.length)));
+  const rowWidth = INFO_WIDTH + theme.paddingLeft + columns * CARD + (columns - 1) * theme.itemGap + theme.paddingRight;
+  let height = 0;
+  const rows = bands.map((band, idx) => {
+    const lines = Math.ceil(band.items.length / columns);
+    const rowHeight = Math.max(180, lines * CARD + (lines - 1) * theme.rowGap + ROW_PADDING * 2);
+    const y = height;
+    height += rowHeight + (idx < bands.length - 1 ? theme.categoryGap : 0);
+    return { band, y, height: rowHeight };
+  });
+  const canvas = createCanvas(Math.max(1, Math.round(rowWidth)), Math.max(1, Math.round(height)));
+  const context = canvas.getContext('2d');
+  for (const { band, y, height: rowHeight } of rows) {
+    const border = band.borderColor ?? DEFAULT_COLOR;
+    const panel = context.createLinearGradient(0, 0, rowWidth, 0);
+    panel.addColorStop(0, rgba(band.panelColor, theme.gradientIntensity / 100));
+    panel.addColorStop(1, rgba(band.panelColor, 0.12));
+    context.fillStyle = panel;
+    context.fillRect(0, y, rowWidth, rowHeight);
+    outline(context, 0, y, rowWidth, rowHeight, border, 2);
+
+    const owned = band.items.filter((item) => item.isOwned).length;
+    const x = 20;
+    const lines = wrap(context, band.name.toUpperCase(), INFO_WIDTH - 40, 34);
+    let textY = y + (rowHeight - lines.length * 40 - 45) / 2;
+    for (const line of lines) { write(context, line, x, textY, 34); textY += 40; }
+    write(context, `${owned} / ${band.items.length}`, x, textY, 20);
+    context.fillStyle = '#1A2533';
+    context.fillRect(x, textY + 28, 100, 8);
+    context.fillStyle = band.progressColor ?? DEFAULT_COLOR;
+    context.fillRect(x, textY + 28, (100 * owned) / band.items.length, 8);
+
+    for (const [index, item] of band.items.entries()) {
+      await drawCard(context, item, pictures, theme, {
+        x: INFO_WIDTH + theme.paddingLeft + (index % columns) * (CARD + theme.itemGap),
+        y: y + ROW_PADDING + Math.floor(index / columns) * (CARD + theme.rowGap),
+        size: CARD, border: 2, borderColor: border, missingBorder: '#172338', color: band.cardColor, crown: 45, crownInset: 8,
+      });
+    }
+  }
+  return canvas;
+}
+
+/** Cartas grandes de um único personagem sem fundo/cabeçalho fixo: usado dentro da área `mosaic.grid` do modelo Fabric. */
+async function spriteContentCanvas({ bands, theme }: MosaicPayload, pictures: Map<string, Image>): Promise<Canvas> {
+  const cards = bands.flatMap((band) => band.items.map((item) => ({ band, item })));
+  const cols = Math.min(3, Math.max(1, cards.length));
+  const [size, gapX, gapY] = [280, 56, 110];
+  const rowsCount = Math.ceil(cards.length / cols);
+  const width = cols * size + (cols - 1) * gapX + 40;
+  const height = rowsCount * (size + gapY) + 20;
+  const canvas = createCanvas(width, height);
+  const context = canvas.getContext('2d');
+  for (const [index, { band, item }] of cards.entries()) {
+    const x = 20 + (index % cols) * (size + gapX);
+    const y = 20 + Math.floor(index / cols) * (size + gapY);
+    await drawCard(context, item, pictures, theme, {
+      x, y, size, border: 4, borderColor: band.borderColor ?? DEFAULT_COLOR, missingBorder: '#1A2533', color: band.cardColor, crown: 80, crownInset: 15,
+    });
+    wrap(context, band.name.toUpperCase(), size + gapX - 24, 34).slice(0, 2).forEach((line, position) => {
+      context.font = font(34);
+      write(context, line, x + (size - context.measureText(line).width) / 2, y + size + 15 + position * 40, 34);
+    });
+  }
+  return canvas;
 }
 
 /** Uma arte que falhe vira "?": uma imagem perdida não pode impedir a coleção inteira. */

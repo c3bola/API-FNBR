@@ -1,5 +1,5 @@
 import { FabricImage, StaticCanvas, Textbox } from 'fabric/node';
-import type { Canvas, Image } from 'canvas';
+import { createCanvas, type Canvas, type Image } from 'canvas';
 import { availableFont } from './fonts.js';
 import { loadPicture } from './images.js';
 import { encode } from './output.js';
@@ -7,10 +7,13 @@ import type { Template } from './queue.js';
 
 export interface CardPayload { fields: Record<string, string>; images: Record<string, string | null> }
 
-type Node = Record<string, unknown> & {
-  type?: string; bindField?: string | null; customType?: string; imageFit?: string; src?: string; objects?: Node[];
-  width?: number; height?: number; scaleX?: number; scaleY?: number; left?: number; top?: number; picture?: Image;
+export type FabricNode = Record<string, unknown> & {
+  type?: string; bindField?: string | null; customType?: string; imageFit?: string; src?: string; objects?: FabricNode[];
+  width?: number; height?: number; scaleX?: number; scaleY?: number; left?: number; top?: number;
+  originX?: string; originY?: string; picture?: Image;
 };
+
+type Node = FabricNode;
 
 /** Nomes que o campo já teve no editor. */
 const ALIASES: Record<string, string> = { 'elemental.rarity': 'elemental.category' };
@@ -22,11 +25,23 @@ const isText = (node: Node) => ['textbox', 'itext', 'i-text', 'text'].includes(S
 const isImage = (node: Node) => String(node.type).toLowerCase() === 'image';
 
 export async function renderCard(template: Template, payload: CardPayload): Promise<Buffer> {
+  const rendered = await renderFabricSurface(template, (template.canvas.objects ?? []) as Node[], payload, true);
+  return encode(rendered);
+}
+
+/** Desenha um conjunto de camadas Fabric em um canvas isolado (reutilizado por cards e mosaicos). */
+export async function renderFabricSurface(
+  template: Template,
+  sourceNodes: FabricNode[],
+  payload: CardPayload,
+  includeBackground: boolean,
+): Promise<Canvas> {
   const { width, height } = template;
-  const objects = await prepare(structuredClone(template.canvas.objects ?? []) as Node[], payload, width, height);
+  const objects = await prepare(structuredClone(sourceNodes) as Node[], payload, width, height);
   const canvas = new StaticCanvas(undefined, { width, height, renderOnAddRemove: false, enableRetinaScaling: false });
   try {
-    await canvas.loadFromJSON({ ...template.canvas, objects });
+    const baseJson = includeBackground ? template.canvas : { ...template.canvas, background: undefined, backgroundImage: undefined };
+    await canvas.loadFromJSON({ ...baseJson, objects });
     // loadFromJSON devolve ao canvas as medidas do JSON quando elas existem; as da versão são as que valem.
     canvas.setDimensions({ width, height });
     canvas.getObjects().forEach((object) => {
@@ -34,7 +49,9 @@ export async function renderCard(template: Template, payload: CardPayload): Prom
       fitText(object, payload);
     });
     canvas.renderAll();
-    return encode(canvas.getNodeCanvas() as unknown as Canvas);
+    const out = createCanvas(width, height);
+    out.getContext('2d').drawImage(canvas.getNodeCanvas() as unknown as Canvas, 0, 0);
+    return out;
   } finally {
     await canvas.dispose();
   }

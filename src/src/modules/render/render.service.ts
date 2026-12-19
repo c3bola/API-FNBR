@@ -40,12 +40,22 @@ class RenderService {
       );
       const templateId = created.rows[0]?.id_template as string | undefined;
       if (!templateId) continue;
-      await pool.query(
+      const inserted = await pool.query(
         `INSERT INTO bot_engine.tb_render_template_version (fk_id_template, version, width, height, fabric_version, canvas_json)
          SELECT $1, 1, $2, $3, '7.4.0', $4::jsonb
-         WHERE NOT EXISTS (SELECT 1 FROM bot_engine.tb_render_template_version WHERE fk_id_template = $1)`,
+         WHERE NOT EXISTS (SELECT 1 FROM bot_engine.tb_render_template_version WHERE fk_id_template = $1)
+         RETURNING id_version`,
         [templateId, preset.width, preset.height, JSON.stringify(preset.canvas)],
       );
+      const firstVersionId = inserted.rows[0]?.id_version as string | undefined;
+      if (firstVersionId) {
+        await pool.query(
+          `UPDATE bot_engine.tb_render_template
+           SET fk_id_published_version = $2
+           WHERE id_template = $1 AND fk_id_published_version IS NULL`,
+          [templateId, firstVersionId],
+        );
+      }
     }
   }
 

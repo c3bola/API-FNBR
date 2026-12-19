@@ -14,7 +14,7 @@ import { FortmeAdmin } from './fortme.admin';
 import { FortmeError } from './fortme.errors';
 import { FortmeJobs } from './fortme.jobs';
 import { FortmeRankings } from './fortme.rankings';
-import { answer, close, html, Notice, pick, Reply, Session, text } from './fortme.session';
+import { answer, applyCommandResponseConfig, close, CommandResponseConfigData, html, Notice, pick, Reply, Session, text } from './fortme.session';
 import { SkinFeature, SkinService } from './skins/skin.service';
 import { UserConfig } from './elementals/elemental.catalog';
 import { DuelMove, X1Service } from './x1/x1.service';
@@ -144,7 +144,7 @@ export class FortmeService {
     if (!available(access)) return silent(context);
     const session = await this.session(access, context);
     const reply = !entry.allowed ? refusal(entry)
-      : await this.run(() => handler(session), (message) => text(html(message)));
+      : await this.run(async () => applyCommandResponseConfig(await handler(session), session), (message) => text(html(message)));
     // Nos grupos, a resposta fica presa ao comando, a não ser que o domínio aponte outra mensagem.
     const response = reply.response && session.communityId && context.telegramMessageId
       ? { replyToMessageId: context.telegramMessageId, ...reply.response } : reply.response;
@@ -205,6 +205,7 @@ export class FortmeService {
     return {
       context, userId: access.userId, communityId: access.communityId, isAdmin, isVip: isAdmin || access.isSubscriber,
       name: html(context.displayName || context.username || 'Colecionador'), argument: context.arguments?.trim() ?? '',
+      responseConfig: (access.command?.responseConfig ?? {}) as CommandResponseConfigData,
     };
   }
 

@@ -2,10 +2,22 @@ import { Injectable } from '@nestjs/common';
 import { pool } from '../../../infra/database/postgres.config';
 import { mosaicTheme } from '../../render/mosaic-theme';
 import { cacheKeyOf, FortmeJobs } from '../fortme.jobs';
-import { button, html, Keyboard, markup, mediaSource, Reply, Session, text } from '../fortme.session';
+import {
+  button,
+  html,
+  Keyboard,
+  markup,
+  mediaSource,
+  Reply,
+  resolveCommandKeyboard,
+  resolveCommandText,
+  Session,
+  text,
+} from '../fortme.session';
 import { categoryEmoji, groupByCategory, Variant } from './elemental.catalog';
 
 const CARD_TEMPLATE = 'elemental_card';
+const MOSAIC_TEMPLATE = 'elemental_mosaic';
 
 interface ImageOptions { caption: string; keyboard?: Keyboard; ephemeral?: boolean }
 
@@ -28,12 +40,23 @@ export class ElementalImages {
 
   async card(session: Session, variant: Variant, command: string, options: ImageOptions): Promise<Reply> {
     const { context } = session;
-    const version = await this.publishedTemplate(context.botId, CARD_TEMPLATE);
+    const cfg = session.responseConfig;
+
+    if (cfg?.imageEnabled === false) {
+      return text(options.caption || variant.spriteName, options.keyboard, { ephemeral: options.ephemeral });
+    }
+    if (cfg?.imageMode === 'fixed' && cfg.mediaUrl) {
+      const fixed = mediaSource(null, cfg.mediaUrl);
+      if (fixed) return photo(fixed, options);
+    }
+
+    const templateCode = cfg?.imageMode === 'fabric' && cfg.fabricTemplateCode ? cfg.fabricTemplateCode : CARD_TEMPLATE;
+    const version = await this.publishedTemplate(context.botId, templateCode);
     const job = version ? cardJob(version, variant) : null;
     if (job) {
       const cached = (await this.jobs.cachedFileIds(context.botId, [job.cacheKey])).get(job.cacheKey);
       if (cached) return photo({ fileId: cached }, options);
-      return this.enqueue(session, command, { kind: 'card', templateVersionId: version!, ...job }, options, '⏳ <i>Gerando imagem...</i>');
+      return this.enqueue(session, command, { kind: 'card', templateVersionId: version!, ...job }, this.applyOptions(session, options), '⏳ <i>Gerando imagem...</i>');
     }
     const media = mediaSource(variant.fileId, variant.imageUrl);
     if (media) return photo(media, options);
@@ -49,7 +72,18 @@ export class ElementalImages {
     options: ImageOptions & { parseMode?: 'HTML' | 'Markdown' },
   ): Promise<Reply | null> {
     const { context } = session;
-    const version = await this.publishedTemplate(context.botId, templateCode);
+    const cfg = session.responseConfig;
+
+    if (cfg?.imageEnabled === false) {
+      return text(options.caption || ' ', options.keyboard, { ephemeral: options.ephemeral, parseMode: options.parseMode });
+    }
+    if (cfg?.imageMode === 'fixed' && cfg.mediaUrl) {
+      const fixed = mediaSource(null, cfg.mediaUrl);
+      if (fixed) return photo(fixed, options);
+    }
+
+    const effectiveCode = cfg?.imageMode === 'fabric' && cfg.fabricTemplateCode ? cfg.fabricTemplateCode : templateCode;
+    const version = await this.publishedTemplate(context.botId, effectiveCode);
     if (!version) return null;
     const cacheKey = cacheKeyOf([version, payload]);
     const cached = (await this.jobs.cachedFileIds(context.botId, [cacheKey])).get(cacheKey);
@@ -58,7 +92,7 @@ export class ElementalImages {
       session,
       command,
       { kind: 'card', templateVersionId: version, payload, cacheKey },
-      options,
+      this.applyOptions(session, options),
       '⏳ <i>Gerando imagem...</i>',
     );
   }
@@ -66,11 +100,24 @@ export class ElementalImages {
   /** Um único personagem usa o layout de cartas grandes; os demais casos, uma faixa por categoria. */
   async mosaic(session: Session, variants: Variant[], command: string, options: ImageOptions & { single?: boolean }): Promise<Reply> {
     const { context } = session;
-    const [bot, activeSeason] = await Promise.all([
+    const cfg = session.responseConfig;
+
+    if (cfg?.imageEnabled === false) {
+      return text(options.caption || ' ', options.keyboard, { ephemeral: options.ephemeral });
+    }
+    if (cfg?.imageMode === 'fixed' && cfg.mediaUrl) {
+      const fixed = mediaSource(null, cfg.mediaUrl);
+      if (fixed) return photo(fixed, options);
+    }
+
+    const templateCode = cfg?.imageMode === 'fabric' && cfg.fabricTemplateCode ? cfg.fabricTemplateCode : MOSAIC_TEMPLATE;
+    const [bot, activeSeason, templateVersionId] = await Promise.all([
       pool.query('SELECT config_data FROM bot_engine.tb_bot WHERE id_bot = $1', [context.botId]),
-      pool.query('SELECT mosaic_config FROM gamification.tb_elemental_season WHERE is_active LIMIT 1'),
+      pool.query('SELECT code, name, mosaic_config FROM gamification.tb_elemental_season WHERE is_active LIMIT 1'),
+      this.publishedTemplate(context.botId, templateCode),
     ]);
-    const seasonRaw = (activeSeason.rows[0]?.mosaic_config ?? {}) as Record<string, unknown>;
+    const seasonRow = activeSeason.rows[0] as { code?: string; name?: string; mosaic_config?: Record<string, unknown> } | undefined;
+    const seasonRaw = (seasonRow?.mosaic_config ?? {}) as Record<string, unknown>;
     const botMosaic = (bot.rows[0]?.config_data?.mosaic ?? {}) as Record<string, unknown>;
     const mergedTheme = mosaicTheme({
       ...botMosaic,
@@ -83,22 +130,54 @@ export class ElementalImages {
       ? seasonRaw.backgroundImageUrl.trim()
       : null;
     const backgroundUrl = seasonBg ?? bot.rows[0]?.config_data?.mosaicBackgroundUrl ?? await this.publishedMosaicBackground(context.botId);
+
+    const ownedCount = variants.filter((variant) => variant.isOwned).length;
+    const totalCount = variants.length;
+    const pct = totalCount ? Math.round((ownedCount / totalCount) * 100) : 0;
+    const collectorName = context.displayName || context.username || 'Colecionador';
+    const seasonLabel = seasonRow?.name ? `${seasonRow.name}${seasonRow.code ? ` (${seasonRow.code})` : ''}` : 'Temporada ativa';
+
     const payload = {
       layout: options.single ? 'sprite' : 'categories',
       title: options.single ? variants[0].spriteName : null,
       theme: mergedTheme,
       backgroundUrl,
+      fields: {
+        'mosaic.title': options.single
+          ? variants[0].spriteName.toUpperCase()
+          : command === 'faltam' ? 'ELEMENTAIS QUE FALTAM' : 'COLEÇÃO DE ELEMENTAIS',
+        'mosaic.subtitle': `${seasonLabel} · ${collectorName}`,
+        'mosaic.user': collectorName,
+        'mosaic.season': seasonLabel,
+        'mosaic.progress': command === 'faltam'
+          ? `Faltam ${totalCount}`
+          : `${ownedCount}/${totalCount} · ${pct}%`,
+      },
+      images: {},
       bands: groupByCategory(variants).map((items) => ({
         name: items[0].categoryName,
         cardColor: items[0].cardColor, panelColor: items[0].panelColor, borderColor: items[0].borderColor, progressColor: items[0].progressColor,
         items: items.map(({ imageUrl, isOwned, isDominated }) => ({ imageUrl, isOwned, isDominated })),
       })),
     };
-    const cacheKey = cacheKeyOf(payload);
+    const cacheKey = cacheKeyOf([templateVersionId ?? 'legacy', payload]);
     const cached = (await this.jobs.cachedFileIds(context.botId, [cacheKey])).get(cacheKey);
     if (cached) return photo({ fileId: cached }, options);
-    return this.enqueue(session, command, { kind: 'mosaic', payload, cacheKey }, options,
-      '⏳ <b>Montando a imagem da coleção...</b>\n\nPode demorar um pouco. Ela chega em instantes!');
+    return this.enqueue(
+      session,
+      command,
+      { kind: 'mosaic', ...(templateVersionId ? { templateVersionId } : {}), payload, cacheKey },
+      this.applyOptions(session, options),
+      '⏳ <b>Montando a imagem da coleção...</b>\n\nPode demorar um pouco. Ela chega em instantes!',
+    );
+  }
+
+  private applyOptions<T extends ImageOptions>(session: Session, options: T): T {
+    return {
+      ...options,
+      caption: resolveCommandText(options.caption, session),
+      keyboard: resolveCommandKeyboard(options.keyboard, session),
+    };
   }
 
   /** /buildcards: deixa os cards prontos para o primeiro pedido sem duplicar jobs já em fila. */

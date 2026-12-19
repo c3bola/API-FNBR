@@ -4,11 +4,13 @@ import 'reflect-metadata';
 import app from './apifnbr';
 import { testDatabaseConnection, pool } from './infra/database/postgres.config'; 
 import { startElementalScheduler, stopElementalScheduler } from './modules/contents/elemental-scheduler';
+import { renderService } from './modules/render/render.service';
 import { registerReplayIngestion, stopReplayIngestion } from './modules/replays/replays.bootstrap';
 const PORT = process.env.PORT || 3000;
 
 async function bootstrap() {
   await testDatabaseConnection();
+  await renderService.ensureFortmeDefaults().catch((err) => console.warn('[Render] Não foi possível garantir templates padrão:', err));
   await registerReplayIngestion(app, true);
   startElementalScheduler();
 
