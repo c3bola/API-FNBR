@@ -78,9 +78,11 @@ VipStats:
   - active
   - expiring
   - revenue
+  - former
   properties:
     total:
       type: integer
+      description: People with a current subscription.
     active:
       type: integer
     expiring:
@@ -88,6 +90,9 @@ VipStats:
     revenue:
       type: number
       description: Payments received in the current month.
+    former:
+      type: integer
+      description: People whose subscription ended.
 VipList:
   type: object
   required:
@@ -140,8 +145,8 @@ NewVipPayment:
       format: int64
     amount:
       type: number
-      minimum: 0.0
-      maximum: 100000.0
+      minimum: 0
+      maximum: 100000
     months:
       type: integer
       minimum: 1
@@ -204,15 +209,15 @@ CashConfig:
     baseValue:
       type: number
       minimum: 0.01
-      maximum: 100000.0
+      maximum: 100000
     rafflePercent:
       type: number
-      minimum: 0.0
-      maximum: 100.0
+      minimum: 0
+      maximum: 100
     communityPercent:
       type: number
-      minimum: 0.0
-      maximum: 100.0
+      minimum: 0
+      maximum: 100
     pixKey:
       type: string
       maxLength: 150

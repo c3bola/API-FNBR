@@ -1,10 +1,17 @@
 # Schemas of the members domain.
 MemberRegistration:
   type: object
+  description: Group or channel the person is in now. Former Clubinho members are not listed in its groups.
   required:
+  - id
   - name
   - type
+  - isVip
+  - verifiedAt
   properties:
+    id:
+      type: string
+      format: uuid
     name:
       type: string
     type:
@@ -12,7 +19,12 @@ MemberRegistration:
       enum:
       - group
       - channel
-      - bot
+    isVip:
+      type: boolean
+    verifiedAt:
+      type: string
+      format: date-time
+      nullable: true
 Member:
   type: object
   required:
@@ -175,6 +187,7 @@ ModerationRecord:
       - active
       - revoked
       - expired
+      - failed
     groupId:
       type: string
       format: uuid
@@ -241,6 +254,7 @@ ModerationResult:
           - active
           - revoked
           - expired
+          - failed
         groupId:
           type: string
           format: uuid

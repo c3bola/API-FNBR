@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { pool } from '../../infra/database/postgres.config';
 import { announcementsService } from '../announcements/announcements.service';
 import { botsService } from '../bots/bots.service';
+import { GROUP_RULE_COLUMNS, groupDecision, groupRuleJoins } from '../bots/group-policy';
 import { answer, button, columns, html, Keyboard, logMessage, markup, Notice, Reply, Session, text } from './fortme.session';
 
 const ROLES: Record<string, string> = { owner: '🔱 Dono', admin: '👑 Administrador', moderator: '🛡️ Moderador' };
@@ -12,11 +13,12 @@ interface Admin { id: number; role: string; groupId: string | null; user: { name
 @Injectable()
 export class FortmeAdmin {
   async help(session: Session): Promise<Reply> {
-    const { rows } = await pool.query(
-      `SELECT m.name AS module, c.command_trigger AS trigger, c.description, c.access_level AS access
-       FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module
+    const { rows: found } = await pool.query(
+      `SELECT m.name AS module, c.command_trigger AS trigger, c.description, c.access_level AS access, ${GROUP_RULE_COLUMNS}
+       FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module ${groupRuleJoins('$3')}
        WHERE m.fk_id_bot = $1 AND c.is_active AND (m.status = 'active' OR (m.status = 'testing' AND $2)) AND (c.access_level <> 'admin' OR $2) ORDER BY m.id_module, c.id_command`,
-      [session.context.botId, session.isAdmin]);
+      [session.context.botId, session.isAdmin, session.communityId]);
+    const rows = found.filter((row) => !session.communityId || groupDecision(row).allowed);
     const line = (row: { trigger: string; description: string; access: string }) =>
       `${html(row.trigger)} - ${html(row.description)}${row.access === 'club' ? ' 💎' : ''}`;
     const common = rows.filter((row) => row.access !== 'admin');

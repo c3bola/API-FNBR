@@ -53,6 +53,19 @@ RuntimeCommand:
     isCustom:
       type: boolean
       description: Created in the panel. The bot answers with responseText and responseMediaUrl.
+    blockMessage:
+      type: string
+      nullable: true
+      description: Message written in the panel for a blocked command. Null keeps the bot silent.
+    blockSource:
+      type: string
+      enum:
+      - module
+      - command
+      - list
+      - default
+      - null
+      nullable: true
 RuntimeContext:
   type: object
   required:
@@ -138,6 +151,18 @@ RuntimeContext:
           additionalProperties: true
         isCustom:
           type: boolean
+        blockMessage:
+          type: string
+          nullable: true
+        blockSource:
+          type: string
+          enum:
+          - module
+          - command
+          - list
+          - default
+          - null
+          nullable: true
       nullable: true
 RuntimeCommunity:
   type: object
@@ -404,6 +429,11 @@ RuntimeModerationUpdate:
     logMessageId:
       type: integer
       format: int64
+    executionError:
+      type: string
+      minLength: 1
+      maxLength: 1000
+      description: Telegram refused the action. It stays in the history as failed.
 RuntimeModerationStatus:
   type: object
   required:
@@ -494,6 +524,18 @@ RuntimeMemberUpdate:
       - active
       - left
       - kicked
+    firstName:
+      type: string
+      maxLength: 128
+      nullable: true
+    lastName:
+      type: string
+      maxLength: 128
+      nullable: true
+    username:
+      type: string
+      maxLength: 64
+      nullable: true
 RuntimeMember:
   type: object
   required:
@@ -927,8 +969,8 @@ RuntimePaymentRequest:
       format: int64
     amount:
       type: number
-      minimum: 0.0
-      maximum: 100000.0
+      minimum: 0
+      maximum: 100000
     months:
       type: integer
       minimum: 1
@@ -1016,8 +1058,8 @@ RuntimeCashUpdate:
       - communityPercent
     value:
       type: number
-      minimum: 0.0
-      maximum: 100000.0
+      minimum: 0
+      maximum: 100000
 RuntimeBotDelivery:
   type: object
   required:
@@ -1056,3 +1098,323 @@ RuntimeBotDelivery:
       type: integer
     botId:
       type: string
+RuntimeAuthorizeRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - userId
+  - command
+  properties:
+    userId:
+      type: integer
+      format: int64
+    chatId:
+      type: integer
+      format: int64
+      nullable: true
+    command:
+      type: string
+      minLength: 1
+      maxLength: 50
+RuntimeAuthorization:
+  type: object
+  required:
+  - allowed
+  - reason
+  - role
+  properties:
+    allowed:
+      type: boolean
+    reason:
+      type: string
+    role:
+      type: string
+      enum:
+      - owner
+      - admin
+      - moderator
+      - null
+      nullable: true
+RuntimeBotEvent:
+  type: object
+  additionalProperties: false
+  required:
+  - kind
+  - summary
+  - delivery
+  properties:
+    kind:
+      type: string
+      minLength: 1
+      maxLength: 50
+    outcome:
+      type: string
+      enum:
+      - info
+      - requested
+      - applied
+      - failed
+      - reverted
+      - pending
+    summary:
+      type: string
+      maxLength: 4096
+    chatId:
+      type: integer
+      format: int64
+      nullable: true
+    actorId:
+      type: integer
+      format: int64
+      nullable: true
+    targetId:
+      type: integer
+      format: int64
+      nullable: true
+    reference:
+      type: string
+      maxLength: 100
+      nullable: true
+    delivery:
+      type: string
+      enum:
+      - delivered
+      - no_channel
+      - failed
+      - skipped
+    destinationChatId:
+      type: integer
+      format: int64
+      nullable: true
+    destinationThreadId:
+      type: integer
+      format: int64
+      nullable: true
+    destinationMessageId:
+      type: integer
+      format: int64
+      nullable: true
+    deliveryError:
+      type: string
+      maxLength: 1000
+      nullable: true
+RuntimeKnownChat:
+  type: object
+  required:
+  - chatId
+  - presence
+  properties:
+    chatId:
+      type: integer
+      format: int64
+    presence:
+      type: string
+      enum:
+      - present
+      - absent
+      - unknown
+RuntimePresenceReport:
+  type: object
+  additionalProperties: false
+  required:
+  - source
+  - at
+  properties:
+    source:
+      type: string
+      enum:
+      - event
+      - check
+    at:
+      type: string
+      format: date-time
+    presence:
+      type: string
+      enum:
+      - present
+      - absent
+    botStatus:
+      type: string
+      maxLength: 20
+      nullable: true
+    rights:
+      type: object
+      additionalProperties:
+        type: boolean
+    memberCount:
+      type: integer
+      minimum: 0
+      nullable: true
+    error:
+      type: string
+      maxLength: 1000
+      nullable: true
+RuntimePresenceResult:
+  type: object
+  required:
+  - applied
+  - presence
+  properties:
+    applied:
+      type: boolean
+    presence:
+      type: string
+      enum:
+      - present
+      - absent
+      - unknown
+RuntimeMembership:
+  type: object
+  required:
+  - telegramUserId
+  - chatId
+  properties:
+    telegramUserId:
+      type: integer
+      format: int64
+    chatId:
+      type: integer
+      format: int64
+RuntimeMembershipReport:
+  type: object
+  additionalProperties: false
+  required:
+  - items
+  properties:
+    items:
+      type: array
+      maxItems: 200
+      items:
+        type: object
+        additionalProperties: false
+        required:
+        - telegramUserId
+        - chatId
+        - status
+        properties:
+          telegramUserId:
+            type: integer
+            format: int64
+          chatId:
+            type: integer
+            format: int64
+          status:
+            type: string
+            enum:
+            - active
+            - left
+            - kicked
+            - unknown
+          firstName:
+            type: string
+            maxLength: 128
+            nullable: true
+          lastName:
+            type: string
+            maxLength: 128
+            nullable: true
+          username:
+            type: string
+            maxLength: 64
+            nullable: true
+RuntimeMembershipResult:
+  type: object
+  required:
+  - updated
+  properties:
+    updated:
+      type: integer
+RuntimeCashReport:
+  type: object
+  required:
+  - audience
+  - months
+  properties:
+    audience:
+      type: string
+      enum:
+      - staff
+      - member
+    months:
+      type: array
+      items:
+        type: object
+        required:
+        - month
+        - subscribers
+        - raffleIncome
+        - raffleCosts
+        - raffleBalance
+        properties:
+          month:
+            type: string
+          subscribers:
+            type: integer
+          raffleIncome:
+            type: number
+          raffleCosts:
+            type: number
+          raffleBalance:
+            type: number
+          income:
+            type: number
+          communityIncome:
+            type: number
+    total:
+      $ref: ../../vips/schemas/vips.yaml#/CashMonth
+  description: Community values and totals are only present when the requester is staff.
+RuntimeResponseRequest:
+  type: object
+  description: Values must already be escaped for HTML.
+  additionalProperties: false
+  required:
+  - values
+  properties:
+    variant:
+      type: string
+      maxLength: 50
+    chatId:
+      type: integer
+      format: int64
+      nullable: true
+    values:
+      type: object
+      maxProperties: 40
+      additionalProperties:
+        anyOf:
+        - type: string
+          maxLength: 4096
+        - type: number
+    suffix:
+      type: string
+      maxLength: 1000
+RuntimeResponse:
+  type: object
+  required:
+  - text
+  - mediaUrl
+  - buttons
+  - origin
+  - issues
+  properties:
+    text:
+      type: string
+    mediaUrl:
+      type: string
+      nullable: true
+    buttons:
+      type: array
+      items:
+        type: array
+        items:
+          $ref: ../../resources/schemas/resources.yaml#/InlineButton
+    origin:
+      type: string
+      enum:
+      - group
+      - command
+      - default
+    issues:
+      type: array
+      items:
+        type: string

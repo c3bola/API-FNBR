@@ -11,7 +11,7 @@ const WIN_PENALTY = 0.3;
 const RANDOM_RANGE = 2 ** 47;
 
 export interface NewGiveaway {
-  communityId: string; title: string; type?: string; value?: string | null; description?: string | null; date?: string | null;
+  communityId: string; botId?: string; title: string; type?: string; value?: string | null; description?: string | null; date?: string | null;
   winnersCount?: number; cost?: number; requiresSubscription?: boolean; imageUrl?: string | null; telegramFileId?: string | null;
 }
 
@@ -20,7 +20,7 @@ const GIVEAWAYS = `
          (ARRAY['Ativo', 'Finalizado', 'Cancelado'])[ARRAY_POSITION(ARRAY['open', 'drawn', 'cancelled'], g.status::text)] AS status,
          g.num_winners AS "winnersCount", g.requires_subscription AS "requiresSubscription", c.id_comunidade AS "groupId", c.name AS "groupName",
          c.platform_id::float8 AS "groupTelegramId", g.image_url AS "imageUrl", g.telegram_file_id AS "telegramFileId",
-         g.telegram_message_id::float8 AS "telegramMessageId", g.drawn_at AS "drawnAt", g.created_at AS "createdAt",
+         g.telegram_message_id::float8 AS "telegramMessageId", g.drawn_at AS "drawnAt", g.created_at AS "createdAt", g.fk_id_bot AS "botId",
          (SELECT COALESCE(json_agg(json_build_object('id', p.id_user, 'telegramId', p.telegram_id, 'name', p.name, 'username', p.username, 'avatar', p.avatar_url,
                                                      'isWinner', gp.win_position IS NOT NULL, 'position', gp.win_position)
                                    ORDER BY gp.win_position NULLS LAST, gp.created_at), '[]'::json)
@@ -56,11 +56,14 @@ class GiveawaysService {
   async create(input: NewGiveaway, createdBy: string) {
     const result = await pool.query(
       `INSERT INTO economy.tb_giveaway (fk_id_comunidade, fk_id_created_by, title, type, prize_value, description, draw_date, num_winners, cost,
-                                        requires_subscription, image_url, telegram_file_id)
-       SELECT id_comunidade, $2, $3, COALESCE($4, 'Mensal'), $5, $6, $7, $8, $9, COALESCE($10, is_vip), $11, $12
+                                        requires_subscription, image_url, telegram_file_id, fk_id_bot)
+       SELECT id_comunidade, $2, $3, COALESCE($4, 'Mensal'), $5, $6, $7, $8, $9, COALESCE($10, is_vip), $11, $12,
+              COALESCE($13, (SELECT b.id_bot FROM bot_engine.tb_bot b JOIN bot_engine.tb_comunidade_bot_setting s ON s.fk_id_bot = b.id_bot AND s.is_enabled
+                             WHERE s.fk_id_comunidade = id_comunidade AND b.category = 'Sorteios' AND b.is_active AND b.status = 'online'
+                             ORDER BY b.fk_id_source_bot IS NOT NULL, b.sort_order LIMIT 1))
        FROM community.tb_comunidade WHERE id_comunidade = $1 AND status = 'active' AND type <> 'channel' RETURNING id_giveaway`,
       [input.communityId, createdBy, input.title, input.type ?? null, input.value ?? null, input.description ?? null, input.date ?? null,
-        input.winnersCount ?? 1, input.cost ?? 0, input.requiresSubscription ?? null, input.imageUrl ?? null, input.telegramFileId ?? null]);
+        input.winnersCount ?? 1, input.cost ?? 0, input.requiresSubscription ?? null, input.imageUrl ?? null, input.telegramFileId ?? null, input.botId ?? null]);
     if (!result.rows[0]) throw new HttpError(404, 'Grupo não encontrado ou inativo.');
     return this.get(result.rows[0].id_giveaway);
   }

@@ -175,7 +175,7 @@ export class ElementalImages {
   private applyOptions<T extends ImageOptions>(session: Session, options: T): T {
     return {
       ...options,
-      caption: resolveCommandText(options.caption, session),
+      caption: resolveCommandText(options.caption, session, true),
       keyboard: resolveCommandKeyboard(options.keyboard, session),
     };
   }

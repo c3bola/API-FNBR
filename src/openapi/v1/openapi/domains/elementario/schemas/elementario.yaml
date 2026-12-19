@@ -28,6 +28,7 @@ SiteSeason:
   - elementals
   - variants
   - artworks
+  - siteTheme
   properties:
     id:
       type: integer
@@ -64,6 +65,32 @@ SiteSeason:
       description: Up to three images of elementals of the season.
     mosaicConfig:
       $ref: ../../contents/schemas/contents.yaml#/SeasonMosaicConfig
+    siteTheme:
+      type: object
+      required:
+      - preset
+      - tagline
+      - focus
+      - characters
+      properties:
+        preset:
+          type: string
+          enum:
+          - neon
+          - tesouro
+        tagline:
+          type: string
+          maxLength: 60
+          nullable: true
+        focus:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Horizontal focal point of the top art, in percent.
+        characters:
+          type: boolean
+      nullable: true
+      description: Published visual of the season pages. Null keeps the default one.
 SiteVariant:
   type: object
   required:

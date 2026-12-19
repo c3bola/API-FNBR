@@ -707,3 +707,73 @@ NewElementalActivationSchedule:
     scheduledFor:
       type: string
       format: date-time
+SeasonTheme:
+  type: object
+  description: Visual of the season pages on the site. Art and colors belong to the preset.
+  additionalProperties: false
+  required:
+  - preset
+  - tagline
+  - focus
+  - characters
+  properties:
+    preset:
+      type: string
+      enum:
+      - neon
+      - tesouro
+    tagline:
+      type: string
+      maxLength: 60
+      nullable: true
+    focus:
+      type: integer
+      minimum: 0
+      maximum: 100
+      description: Horizontal focal point of the top art, in percent.
+    characters:
+      type: boolean
+SeasonThemeVersion:
+  type: object
+  required:
+  - version
+  - config
+  - isPublished
+  - createdAt
+  - author
+  properties:
+    version:
+      type: integer
+    config:
+      $ref: '#/SeasonTheme'
+    isPublished:
+      type: boolean
+    createdAt:
+      type: string
+      format: date-time
+    author:
+      type: string
+      nullable: true
+SeasonThemeHistory:
+  type: object
+  required:
+  - publishedVersion
+  - versions
+  properties:
+    publishedVersion:
+      type: integer
+      nullable: true
+    versions:
+      type: array
+      items:
+        $ref: '#/SeasonThemeVersion'
+SeasonThemePublication:
+  type: object
+  description: Null restores the default visual of the site.
+  additionalProperties: false
+  required:
+  - version
+  properties:
+    version:
+      type: integer
+      nullable: true

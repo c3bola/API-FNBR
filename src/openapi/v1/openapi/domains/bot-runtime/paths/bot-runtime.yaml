@@ -278,6 +278,12 @@
         type: string
         minLength: 1
         maxLength: 50
+    - in: query
+      name: chatId
+      schema:
+        type: integer
+        format: int64
+      description: Keeps only the commands allowed in this chat.
     responses:
       '200':
         description: OK.
@@ -1969,13 +1975,19 @@
         type: string
         minLength: 1
         maxLength: 7
+    - in: query
+      name: requestedBy
+      schema:
+        type: integer
+        format: int64
+      description: Telegram ID of who asked. Without a staff role only the raffle cash is returned.
     responses:
       '200':
         description: OK.
         content:
           application/json:
             schema:
-              $ref: ../../vips/schemas/vips.yaml#/CashReport
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeCashReport
       '400':
         $ref: ../../../components/api-responses.yaml#/responses/BadRequest
       '401':
@@ -2086,6 +2098,272 @@
           application/json:
             schema:
               $ref: ../../render/schemas/render.yaml#/RenderAsset
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/authorize:
+  post:
+    summary: Checks a button whose action applies to another chat, using the role in that chat.
+    operationId: runtimeAuthorize
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeAuthorizeRequest
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeAuthorization
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/events:
+  post:
+    summary: Records a bot event and the result of its delivery to the log chat.
+    operationId: runtimeEvent
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeBotEvent
+    responses:
+      '204':
+        description: Done.
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/presence:
+  get:
+    summary: Lists the known chats whose presence must be reconciled.
+    operationId: runtimePresence
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/bot-runtime.yaml#/RuntimeKnownChat
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/communities/{chatId}/presence:
+  put:
+    summary: Records the presence of this bot in a chat. Older reports are ignored.
+    operationId: runtimePresenceReport
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: chatId
+      required: true
+      schema:
+        type: integer
+        format: int64
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimePresenceReport
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimePresenceResult
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/memberships/pending:
+  get:
+    summary: Lists memberships this bot must confirm on Telegram.
+    operationId: runtimeMembershipsPending
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: query
+      name: limit
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/bot-runtime.yaml#/RuntimeMembership
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/memberships/report:
+  post:
+    summary: Records the memberships confirmed on Telegram.
+    operationId: runtimeMembershipsReport
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeMembershipReport
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeMembershipResult
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/commands/{trigger}/response:
+  post:
+    summary: Composes the response of a command with the texts of the panel.
+    operationId: runtimeCommandResponse
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: trigger
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeResponseRequest
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeResponse
       '400':
         $ref: ../../../components/api-responses.yaml#/responses/BadRequest
       '401':

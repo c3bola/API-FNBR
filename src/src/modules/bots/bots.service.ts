@@ -8,7 +8,7 @@ import { ensureTelegramUser, TelegramProfile } from '../../shared/telegram/teleg
 export type BotRole = 'owner' | 'admin' | 'moderator';
 
 const BOT_COLUMNS = `
-  b.id_bot AS id, b.name, b.username, b.category, b.theme_color AS "themeColor", b.icon, b.status, b.is_active AS "isActive",
+  b.id_bot AS id, b.name, b.username, b.category, b.theme_color AS "themeColor", b.icon, b.status, b.is_active AS "isActive", b.fk_id_source_bot AS "sourceBotId",
   (SELECT COUNT(*)::int FROM bot_engine.tb_comunidade_bot_setting s
    JOIN community.tb_comunidade c ON c.id_comunidade = s.fk_id_comunidade AND c.status = 'active'
    WHERE s.fk_id_bot = b.id_bot AND s.is_enabled) AS "activeGroups"`;
@@ -37,7 +37,11 @@ class BotsService {
     return result.rows[0];
   }
 
-  async update(botId: string, input: { name?: string; status?: string; config?: object }) {
+  async update(botId: string, input: { name?: string; status?: string; config?: object }, isStarted = false) {
+    if (input.status === 'online' && !isStarted) {
+      const current = await this.get(botId);
+      if (current.sourceBotId && current.status === 'offline') throw new HttpError(409, 'Este bot é uma cópia desligada. Use "Ativar bot" para conferir o Telegram antes de ligá-lo.');
+    }
     await pool.query(
       `UPDATE bot_engine.tb_bot
        SET name = COALESCE($2, name), status = COALESCE($3, status), config_data = config_data || COALESCE($4::jsonb, '{}'::jsonb),
@@ -154,7 +158,7 @@ class BotsService {
     return result.rows;
   }
 
-  private async requirePanelOwner(actorId: string, message: string): Promise<void> {
+  async requirePanelOwner(actorId: string, message: string): Promise<void> {
     const result = await pool.query('SELECT is_owner FROM iam.vw_user_profile WHERE id_user = $1 AND status = \'active\'', [actorId]);
     if (!result.rows[0]?.is_owner) throw new HttpError(403, message);
   }

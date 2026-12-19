@@ -28,6 +28,12 @@ async function recreateSchemas(client, schemas) {
     }
     console.log(`Schema ${schema} recriado`);
   }
+  for (const name of migrationFiles()) await client.query(readMigration(name));
 }
 
-module.exports = { SCHEMAS, connection, recreateSchemas };
+/** Alterações posteriores aos arquivos base, em ordem. São repetíveis e valem para bancos novos e existentes. */
+const MIGRATIONS = path.join(__dirname, 'migrations');
+const migrationFiles = () => fs.readdirSync(MIGRATIONS).filter((name) => name.endsWith('.sql')).sort();
+const readMigration = (name) => fs.readFileSync(path.join(MIGRATIONS, name), 'utf8');
+
+module.exports = { SCHEMAS, connection, migrationFiles, readMigration, recreateSchemas };

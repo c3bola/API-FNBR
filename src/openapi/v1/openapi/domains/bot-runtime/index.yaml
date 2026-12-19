@@ -92,6 +92,20 @@ paths:
     $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1cash~1config
   /bot-runtime/{botId}/assets:
     $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1assets
+  /bot-runtime/{botId}/authorize:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1authorize
+  /bot-runtime/{botId}/events:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1events
+  /bot-runtime/{botId}/presence:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1presence
+  /bot-runtime/{botId}/communities/{chatId}/presence:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1communities~1{chatId}~1presence
+  /bot-runtime/{botId}/memberships/pending:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1memberships~1pending
+  /bot-runtime/{botId}/memberships/report:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1memberships~1report
+  /bot-runtime/{botId}/commands/{trigger}/response:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1commands~1{trigger}~1response
 components:
   schemas:
     RuntimeContextRequest:
@@ -182,3 +196,27 @@ components:
       $ref: ./schemas/bot-runtime.yaml#/RuntimeCashUpdate
     RuntimeBotDelivery:
       $ref: ./schemas/bot-runtime.yaml#/RuntimeBotDelivery
+    RuntimeAuthorizeRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeAuthorizeRequest
+    RuntimeAuthorization:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeAuthorization
+    RuntimeBotEvent:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeBotEvent
+    RuntimeKnownChat:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeKnownChat
+    RuntimePresenceReport:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimePresenceReport
+    RuntimePresenceResult:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimePresenceResult
+    RuntimeMembership:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeMembership
+    RuntimeMembershipReport:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeMembershipReport
+    RuntimeMembershipResult:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeMembershipResult
+    RuntimeCashReport:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeCashReport
+    RuntimeResponseRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeResponseRequest
+    RuntimeResponse:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeResponse

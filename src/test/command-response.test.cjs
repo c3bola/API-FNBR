@@ -104,3 +104,59 @@ test('applyCommandResponseConfig handles text, fixed image, disabling image and 
   assert.equal(noCaptionFixed.response.fileId, undefined);
   assert.equal(noCaptionFixed.response.caption, undefined);
 });
+
+// ---- Variáveis do comando, composição e limites ----
+const { compose, fill, htmlIssues, visibleLength } = require('../dist/modules/resources/command-response.js');
+const { GARDEN_TEXT, gardenValues, seasonMedal } = require('../dist/modules/fortme/elementals/garden.response.js');
+
+const season = (owned, dominated = 0, available = 100) => ({ code: 'C7T1', name: 'Temporada', available, owned, dominated });
+const garden = (seasons, extra = {}, row) => gardenValues({ name: 'Ana', seasons, current: { code: 'C7T1', name: 'Temporada <1>' }, helps: 2, isVip: false, ...extra }, row);
+
+test('garden medals separate owned from dominated', () => {
+  const medals = [season(69), season(70), season(80), season(100, 99), season(100, 100), season(0, 0, 0)].map(seasonMedal);
+  assert.deepEqual(medals, ['🏅', '🥉', '🥈', '🥇', '🏆', '🏅']);
+});
+
+test('garden values escape names, keep owned and dominated apart and hide the invitation from subscribers', () => {
+  const values = garden([season(72, 20)]);
+  assert.equal(values.season_rows, '🥉 C7T1: ███████░░░ 72/100');
+  assert.deepEqual([values.owned, values.dominated, values.total, values.season_name], [72, 20, 100, 'Temporada &lt;1&gt;']);
+  assert.match(fill(GARDEN_TEXT, values), /dominou 20 elementais[\s\S]*Clubinho/);
+  assert.doesNotMatch(fill(GARDEN_TEXT, garden([season(1)], { isVip: true })), /Clubinho|\n$/);
+  assert.equal(garden([]).season_rows, 'Nenhuma temporada cadastrada.');
+  assert.match(garden([season(0, 0, 0)]).season_rows, /░{10} 0\/0/);
+  // Nomes do bot antigo na linha personalizada.
+  assert.equal(garden([season(72)], {}, '{{short_sesson}} {{min_value}}-{{max_value}}').season_rows, 'C7T1 72-100');
+});
+
+test('command variables reach the panel text, and a text Telegram would refuse gives way to the native one', () => {
+  const session = (text) => ({ ...makeSession({ text }), variables: garden([season(72, 20)]) });
+  assert.match(resolveCommandText('padrão', session('{{season_name}}: {{dominated}} de {{owned}}')), /^Temporada &lt;1&gt;: 20 de 72$/);
+  assert.equal(resolveCommandText('padrão', session('<b>aberto {{owned}}')), 'padrão');
+  assert.equal(resolveCommandText('padrão', session('x'.repeat(1100)), true), 'padrão');
+  assert.equal(resolveCommandText('padrão', session('x'.repeat(1100))).length, 1100);
+});
+
+test('html is checked as Telegram does and the limit counts only visible text', () => {
+  assert.deepEqual(htmlIssues('<b>a <i>b</i></b> <a href="https://x.com">c</a> &lt;'), []);
+  for (const wrong of ['<b>a', '<b><i>a</b></i>', '<p>a</p>', '<a>b</a>', '1 < 2']) assert.equal(htmlIssues(wrong).length, 1, wrong);
+  assert.equal(visibleLength('<b>a&amp;b</b>'), 3);
+});
+
+test('a group text wins over the command response, which wins over the native text', () => {
+  const base = { variant: null, defaultText: 'nativo {{warns}}', values: { warns: 2 }, suffix: ' +' };
+  const of = (config, groupText) => { const { text, origin } = compose({ ...base, config, groupText }); return [text, origin]; };
+  assert.deepEqual(of({}), ['nativo 2 +', 'default']);
+  assert.deepEqual(of({ text: 'painel {{warns}} ({{default}})' }), ['painel 2 (nativo 2) +', 'command']);
+  assert.deepEqual(of({ text: 'painel' }, 'grupo {{warns}}'), ['grupo 2 +', 'group']);
+});
+
+test('replacing the keyboard keeps vote and duel buttons, and buttons written in the text are shown', () => {
+  const vote = [[{ text: '❤️', callback_data: 'fortme_heart_1' }], [{ text: 'Outro', callback_data: 'x' }]];
+  const extra = [{ text: 'Site', type: 'url', value: 'https://x.com' }];
+  assert.deepEqual(resolveCommandKeyboard(vote, makeSession({ buttonsMode: 'replace', buttons: extra })), [vote[0], [{ text: 'Site', url: 'https://x.com' }]]);
+  assert.deepEqual(resolveCommandKeyboard(vote, makeSession({ buttonsEnabled: false })), [vote[0]]);
+  const inline = makeSession({ text: 'Oi {{button:Regras|https://x.com}}' });
+  assert.equal(resolveCommandText('padrão', inline), 'Oi');
+  assert.deepEqual(resolveCommandKeyboard(undefined, inline), [[{ text: 'Regras', url: 'https://x.com' }]]);
+});

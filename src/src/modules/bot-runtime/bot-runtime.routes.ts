@@ -5,10 +5,13 @@ import { imageUpload } from '../../shared/middlewares/image-upload.middleware';
 import { storeImage } from '../../shared/storage/image-store';
 import { ensureTelegramUser } from '../../shared/telegram/telegram-identity';
 import { announcementsService } from '../announcements/announcements.service';
+import { botEventsService } from '../bots/bot-events.service';
+import { botGroupsService } from '../bots/bot-groups.service';
 import { botsService } from '../bots/bots.service';
 import { giveawaysService } from '../giveaways/giveaways.service';
 import { groupsService } from '../groups/groups.service';
 import { moderationService } from '../moderation/moderation.service';
+import { commandPreviewService } from '../resources/command-preview.service';
 import { resourcesService } from '../resources/resources.service';
 import { supportService } from '../support/support.service';
 import { vipsService } from '../vips/vips.service';
@@ -29,6 +32,17 @@ botRuntimeRoutes.post('/bot-deliveries/:announcementId/:communityId', route((req
 
 botRuntimeRoutes.post(`${base}/context`, bot((botId, { body }) => botContextService.resolve(botId, body.user, body.chat, body.command)));
 
+botRuntimeRoutes.post(`${base}/authorize`, bot(async (botId, { body }) => botContextService.authorize(
+  botId, await runtime.userId(body.userId), await runtime.optionalCommunityId(body.chatId), body.command)));
+botRuntimeRoutes.post(`${base}/events`, bot((botId, { body }) => botEventsService.record(botId, body)));
+
+// Presença do bot e vínculo das pessoas, conferidos no Telegram
+botRuntimeRoutes.get(`${base}/presence`, bot((botId) => botGroupsService.knownChats(botId)));
+botRuntimeRoutes.put(`${base}/communities/:chatId/presence`, bot(async (botId, { params, body }) => botGroupsService.reportPresence(
+  botId, await runtime.communityId(Number(params.chatId)), body)));
+botRuntimeRoutes.get(`${base}/memberships/pending`, bot((botId, { query }) => botGroupsService.membershipsToVerify(botId, Number(query.limit ?? 50))));
+botRuntimeRoutes.post(`${base}/memberships/report`, bot((_botId, { body }) => botGroupsService.reportMemberships(body.items)));
+
 // Comunidades, administradores, comandos e canais
 botRuntimeRoutes.get(`${base}/communities`, bot((botId) => runtime.communities(botId)));
 botRuntimeRoutes.put(`${base}/communities/:chatId`, bot((botId, { params, body }) => {
@@ -43,21 +57,31 @@ botRuntimeRoutes.post(`${base}/admins`, bot(async (botId, { body }) => {
 }, 201));
 botRuntimeRoutes.delete(`${base}/admins/:telegramUserId`, bot((botId, { params, query }) => runtime.removeAdmin(
   botId, Number(params.telegramUserId), Number(query.requestedBy))));
-botRuntimeRoutes.get(`${base}/commands`, bot((botId) => resourcesService.botCommands(botId)));
+botRuntimeRoutes.get(`${base}/commands`, bot(async (botId, { query }) => resourcesService.botCommands(
+  botId, query.chatId ? await runtime.communityId(Number(query.chatId)) : null)));
 botRuntimeRoutes.patch(`${base}/commands/:commandId`, bot((botId, { params, body }) => resourcesService.updateCommand(Number(params.commandId), body, botId)));
+botRuntimeRoutes.post(`${base}/commands/:trigger/response`, bot(async (botId, { params, body }) => commandPreviewService.compose(
+  botId, params.trigger, await runtime.optionalCommunityId(body.chatId), body)));
 botRuntimeRoutes.get(`${base}/channels`, bot((botId) => runtime.channels(botId)));
 botRuntimeRoutes.put(`${base}/channels/:purpose`, bot((botId, { params, body }) => runtime.saveChannel(botId, params.purpose, body)));
 
 // Moderação
-botRuntimeRoutes.post(`${base}/moderation`, bot(async (botId, { body }) => moderationService.record({
-  botId, userId: await telegramUser(body.user), communityId: await runtime.optionalCommunityId(body.chatId),
-  moderatorId: body.moderatorId ? await runtime.userId(body.moderatorId) : null,
-  type: body.type, source: body.source, reason: body.reason ?? null, durationHours: body.durationHours ?? null,
-}), 201));
-botRuntimeRoutes.post(`${base}/moderation/revoke`, bot(async (_botId, { body }) => ({
-  revoked: await moderationService.revoke(await telegramUser({ id: body.userId }), body.type, await runtime.optionalCommunityId(body.chatId),
-    body.moderatorId ? await runtime.userId(body.moderatorId) : null),
-})));
+botRuntimeRoutes.post(`${base}/moderation`, bot(async (botId, { body }) => {
+  const communityId = await runtime.optionalCommunityId(body.chatId);
+  const userId = await telegramUser(body.user);
+  // O nível do comando é editável no painel; o papel de quem pune é conferido aqui, sempre no grupo da punição.
+  const moderatorId = body.source === 'manual' || body.moderatorId ? await runtime.requireModerator(botId, body.moderatorId, communityId) : null;
+  if (moderatorId) await runtime.assertPunishable(botId, userId, communityId);
+  return moderationService.record({
+    botId, userId, communityId, moderatorId, type: body.type, source: body.source, reason: body.reason ?? null, durationHours: body.durationHours ?? null });
+}, 201));
+botRuntimeRoutes.post(`${base}/moderation/revoke`, bot(async (botId, { body }) => {
+  const communityId = await runtime.optionalCommunityId(body.chatId);
+  const userId = await telegramUser({ id: body.userId });
+  // Sem moderador, é o aceite das regras: só desfaz o silenciamento que o próprio canal de regras causou.
+  if (!body.moderatorId) return { revoked: body.type === 'mute' ? await moderationService.revoke(userId, 'mute', communityId, null, 'rules') : 0 };
+  return { revoked: await moderationService.revoke(userId, body.type, communityId, await runtime.requireModerator(botId, body.moderatorId, communityId)) };
+}));
 botRuntimeRoutes.post(`${base}/moderation/expired`, bot((botId) => moderationService.expire(botId)));
 botRuntimeRoutes.get(`${base}/moderation/members/:telegramUserId`, bot((_botId, { params }) => runtime.moderationStatus(Number(params.telegramUserId))));
 botRuntimeRoutes.get(`${base}/moderation/logs/:messageId`, bot((botId, { params }) => moderationService.findByLog(botId, Number(params.messageId))));
@@ -81,13 +105,14 @@ botRuntimeRoutes.post(`${base}/partner-posts`, bot(async (_botId, { body }) => s
   await runtime.userId(body.userId), await runtime.communityId(body.chatId), body.messageId), 201));
 botRuntimeRoutes.post(`${base}/tickets`, bot(async (botId, { body }) => {
   const userId = await telegramUser(body.user);
-  const { created, ticket } = await supportService.openTicket(userId, body.type);
+  const { created, ticket } = await supportService.openTicket(botId, userId, body.type);
   if (created && body.message) await supportService.addTicketMessage(ticket.id, userId, { fromStaff: false, text: body.message });
   const channel = (await runtime.channels(botId)).find((item) => item.purpose === `ticket:${ticket.type}`) ?? null;
   return { created, ticket, channel };
 }));
-botRuntimeRoutes.get(`${base}/tickets/open`, bot(async (_botId, { query }) => {
+botRuntimeRoutes.get(`${base}/tickets/open`, bot(async (botId, { query }) => {
   const ticket = await supportService.findOpenTicket({
+    botId,
     userId: query.userId ? await runtime.userId(Number(query.userId)) : undefined,
     serviceMessageId: query.serviceMessageId ? Number(query.serviceMessageId) : undefined,
     ticketId: query.ticketId as string | undefined,
@@ -106,7 +131,7 @@ botRuntimeRoutes.post(`${base}/broadcasts`, bot(async (botId, { body }) => annou
 botRuntimeRoutes.get(`${base}/giveaways`, bot((_botId, { query }) => giveawaysService.list(query.status as string | undefined, query.chatId as string | undefined)));
 botRuntimeRoutes.post(`${base}/giveaways`, bot(async (botId, { body: { chatId, requestedBy, ...input } }) => {
   const communityId = await runtime.communityId(chatId);
-  return giveawaysService.create({ ...input, communityId }, await runtime.requireRole(botId, requestedBy, ['owner', 'admin', 'moderator'], communityId));
+  return giveawaysService.create({ ...input, communityId, botId }, await runtime.requireRole(botId, requestedBy, ['owner', 'admin', 'moderator'], communityId));
 }, 201));
 botRuntimeRoutes.post(`${base}/giveaways/import`, bot(async (botId, { body: { chatId, requestedBy, ...input } }) => {
   const communityId = await runtime.communityId(chatId);
@@ -137,7 +162,11 @@ botRuntimeRoutes.put(`${base}/subscriptions/tag`, bot(async (_botId, { body }) =
   await vipsService.saveTag(userId, body.tag);
   return vipsService.get(userId);
 }));
-botRuntimeRoutes.get(`${base}/cash`, bot((_botId, { query }) => vipsService.cash(query.month as string | undefined)));
+botRuntimeRoutes.get(`${base}/cash`, bot(async (botId, { query }) => {
+  // Sem papel na equipe, a resposta não contém a parte da comunidade nem o total: o gateway não tem o que vazar.
+  const isStaff = query.requestedBy ? await botsService.role(pool, botId, await runtime.userId(Number(query.requestedBy)), null) !== null : false;
+  return isStaff ? { audience: 'staff', ...await vipsService.cash(query.month as string | undefined) } : { audience: 'member', ...await vipsService.publicCash() };
+}));
 botRuntimeRoutes.get(`${base}/cash/config`, bot(() => vipsService.cashConfig()));
 botRuntimeRoutes.patch(`${base}/cash/config`, bot((_botId, { body }) => vipsService.setCashValue(body.field, body.value)));
 

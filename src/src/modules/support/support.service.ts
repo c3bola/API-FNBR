@@ -7,7 +7,7 @@ import { personJson } from '../../shared/person';
 const TICKETS = `
   SELECT t.id_ticket AS id, t.fk_type AS type, tt.name AS "typeName", t.status, ${personJson('p')} AS user, a.name AS attendant, t.invite_link AS "inviteLink",
          t.service_chat_id::float8 AS "serviceChatId", t.service_thread_id::float8 AS "serviceThreadId", t.service_message_id::float8 AS "serviceMessageId",
-         t.created_at AS "createdAt", t.closed_at AS "closedAt"
+         t.created_at AS "createdAt", t.closed_at AS "closedAt", t.fk_id_bot AS "botId"
   FROM community.tb_ticket t JOIN community.tb_ticket_type tt ON tt.code = t.fk_type
   JOIN iam.vw_user_profile p ON p.id_user = t.fk_id_user
   LEFT JOIN iam.vw_user_profile a ON a.id_user = t.fk_id_attendant`;
@@ -45,22 +45,22 @@ class SupportService {
   }
 
   /** Cada pessoa tem no máximo um atendimento aberto. */
-  async openTicket(userId: string, type: string) {
+  async openTicket(botId: string, userId: string, type: string) {
     const result = await pool.query(
-      `INSERT INTO community.tb_ticket (fk_id_user, fk_type) SELECT $1, code FROM community.tb_ticket_type WHERE code = $2
-       ON CONFLICT (fk_id_user) WHERE status <> 'closed' DO NOTHING RETURNING id_ticket`, [userId, type]);
+      `INSERT INTO community.tb_ticket (fk_id_user, fk_type, fk_id_bot) SELECT $1, code, $3 FROM community.tb_ticket_type WHERE code = $2
+       ON CONFLICT (fk_id_user) WHERE status <> 'closed' DO NOTHING RETURNING id_ticket`, [userId, type, botId]);
     if (result.rows[0]) return { created: true, ticket: await this.ticket(result.rows[0].id_ticket) };
     const open = await this.findOpenTicket({ userId });
     if (!open) throw new HttpError(400, 'Tipo de atendimento inválido.');
     return { created: false, ticket: open };
   }
 
-  /** Localiza pela pessoa, pelo ID ou por qualquer mensagem do atendimento no grupo da equipe. */
-  async findOpenTicket(filter: { userId?: string; serviceMessageId?: number; ticketId?: string }) {
+  /** Com `botId`, só os atendimentos daquele bot: ele não alcança o grupo da equipe de outro. Localiza pela pessoa, pelo ID ou por qualquer mensagem do atendimento no grupo da equipe. */
+  async findOpenTicket(filter: { botId?: string; userId?: string; serviceMessageId?: number; ticketId?: string }) {
     const result = await pool.query(
-      `${TICKETS} WHERE t.status <> 'closed' AND (t.fk_id_user = $1 OR t.id_ticket = $2 OR t.service_message_id = $3
+      `${TICKETS} WHERE t.status <> 'closed' AND ($4::text IS NULL OR t.fk_id_bot = $4) AND (t.fk_id_user = $1 OR t.id_ticket = $2 OR t.service_message_id = $3
          OR EXISTS (SELECT 1 FROM community.tb_ticket_message m WHERE m.fk_id_ticket = t.id_ticket AND m.service_message_id = $3))
-       ORDER BY t.created_at DESC LIMIT 1`, [filter.userId ?? null, filter.ticketId?.toLowerCase() ?? null, filter.serviceMessageId ?? null]);
+       ORDER BY t.created_at DESC LIMIT 1`, [filter.userId ?? null, filter.ticketId?.toLowerCase() ?? null, filter.serviceMessageId ?? null, filter.botId ?? null]);
     return result.rows[0] ?? null;
   }
 

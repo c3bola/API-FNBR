@@ -10,6 +10,14 @@ export interface MemberFilters { search?: string; role?: string; status?: string
 const activeAction = (type: string) =>
   `EXISTS (SELECT 1 FROM community.tb_moderation_action a WHERE a.fk_id_user = p.id_user AND a.type = '${type}' AND ${inForce('a')})`;
 
+/**
+ * Onde a pessoa está agora. O grupo do Clubinho só conta com assinatura vigente ou cargo na equipe: ter assinado
+ * um dia, ou ter vindo da importação, não faz de ninguém membro.
+ */
+const currentMembership = (member: string, community: string, person: string) => `${member}.status = 'active' AND ${community}.status = 'active'
+  AND (NOT ${community}.is_vip OR ${person}.is_admin OR EXISTS (
+    SELECT 1 FROM economy.tb_subscription vs WHERE vs.fk_id_user = ${member}.fk_id_user AND vs.status = 'active' AND vs.end_date >= ${TODAY}))`;
+
 /** Papel e situação exibidos no painel, calculados a partir da conta, do Clubinho e das punições em vigor. */
 const MEMBERS = `
   SELECT p.id_user AS id, p.telegram_id::float8 AS "telegramId", p.name, p.username, p.avatar_url AS avatar, p.created_at AS "joinDate",
@@ -22,9 +30,10 @@ const MEMBERS = `
               ELSE 'Ativo' END AS status,
          (SELECT COUNT(*)::int FROM community.tb_moderation_action a WHERE a.fk_id_user = p.id_user AND a.type = 'warn' AND ${inForce('a')}) AS warns,
          (SELECT MAX(cm.last_interaction_at) FROM community.tb_comunidade_member cm WHERE cm.fk_id_user = p.id_user) AS "lastInteractionAt",
-         (SELECT COALESCE(json_agg(json_build_object('name', c.name, 'type', CASE WHEN c.type = 'channel' THEN 'channel' ELSE 'group' END) ORDER BY cm.created_at), '[]'::json)
+         (SELECT COALESCE(json_agg(json_build_object('id', c.id_comunidade, 'name', c.name, 'type', CASE WHEN c.type = 'channel' THEN 'channel' ELSE 'group' END,
+                                               'isVip', c.is_vip, 'verifiedAt', cm.verified_at) ORDER BY c.is_official DESC, c.name), '[]'::json)
           FROM community.tb_comunidade_member cm JOIN community.tb_comunidade c ON c.id_comunidade = cm.fk_id_comunidade
-          WHERE cm.fk_id_user = p.id_user AND cm.status = 'active') AS registrations
+          WHERE cm.fk_id_user = p.id_user AND ${currentMembership('cm', 'c', 'p')}) AS registrations
   FROM iam.vw_user_profile p`;
 
 class MembersService {
@@ -36,8 +45,9 @@ class MembersService {
       `WITH filtered AS (
          SELECT * FROM (${MEMBERS}
            WHERE ($1::text IS NULL OR p.name ILIKE '%' || $1 || '%' OR p.username ILIKE '%' || $1 || '%' OR p.telegram_id::text = $1)
-             AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM community.tb_comunidade_member cm
-                                              WHERE cm.fk_id_user = p.id_user AND cm.fk_id_comunidade = $4 AND cm.status = 'active'))
+             AND ($4::uuid IS NULL OR EXISTS (
+               SELECT 1 FROM community.tb_comunidade_member cm JOIN community.tb_comunidade c ON c.id_comunidade = cm.fk_id_comunidade
+               WHERE cm.fk_id_user = p.id_user AND cm.fk_id_comunidade = $4 AND ${currentMembership('cm', 'c', 'p')}))
          ) m WHERE ($2::text IS NULL OR m.role = $2) AND ($3::text IS NULL OR m.status = $3)
        )
        SELECT (SELECT COUNT(*)::int FROM filtered) AS total,

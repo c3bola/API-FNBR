@@ -1,0 +1,18 @@
+# cosmetics domain aggregator.
+paths:
+  /cosmetics:
+    $ref: ./paths/cosmetics.yaml#/~1cosmetics
+  /cosmetics/filters:
+    $ref: ./paths/cosmetics.yaml#/~1cosmetics~1filters
+  /cosmetics/{cosmeticId}:
+    $ref: ./paths/cosmetics.yaml#/~1cosmetics~1{cosmeticId}
+components:
+  schemas:
+    Cosmetic:
+      $ref: ./schemas/cosmetics.yaml#/Cosmetic
+    CosmeticPage:
+      $ref: ./schemas/cosmetics.yaml#/CosmeticPage
+    CosmeticDetail:
+      $ref: ./schemas/cosmetics.yaml#/CosmeticDetail
+    CosmeticFilters:
+      $ref: ./schemas/cosmetics.yaml#/CosmeticFilters

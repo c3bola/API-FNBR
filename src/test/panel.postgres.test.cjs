@@ -57,6 +57,7 @@ before(async () => {
   await once(gateway, 'listening');
   Object.assign(process.env, {
     NODE_ENV: 'development', JWT_SECRET: 'panel-test', FNBR_API_TOKEN: 'service-test', OPENAPI_VALIDATE_RESPONSES: '1',
+    TELEGRAM_API_ROOT: `http://127.0.0.1:${gateway.address().port}`,
     GATEWAY_URL: `http://127.0.0.1:${gateway.address().port}`, GATEWAY_SECRET: 'gateway-test', UPLOADS_DIR: uploads,
   });
   ({ pool } = require('../dist/infra/database/postgres.config.js'));
@@ -181,7 +182,8 @@ test('a punishment is stored only when Telegram accepts it, and warnings escalat
   assert.deepEqual([member.status, member.warns], ['Banido', 0]);
   const status = await bot(200, 'GET', `/bot-runtime/guardaoi/moderation/members/${telegramId}`);
   assert.deepEqual(status.actions.map((action) => action.type), ['ban']);
-  assert.deepEqual(await bot(200, 'POST', '/bot-runtime/guardaoi/moderation/revoke', { type: 'ban', userId: telegramId }), { revoked: 1 });
+  assert.deepEqual(await bot(200, 'POST', '/bot-runtime/guardaoi/moderation/revoke', { type: 'ban', userId: telegramId }), { revoked: 0 });
+  assert.deepEqual(await bot(200, 'POST', '/bot-runtime/guardaoi/moderation/revoke', { type: 'ban', userId: telegramId, moderatorId: OWNER }), { revoked: 1 });
 
   const note = await panel(201, 'POST', `/members/${userId}/notes`, { text: 'Conversado.' });
   await panel(204, 'DELETE', `/members/${userId}/notes/${note.id}`);
@@ -195,7 +197,7 @@ test('an expired punishment is returned once so the bot can release the member',
   const telegramId = unique();
   await bot(200, 'PUT', `/bot-runtime/guardaoi/communities/${chatId}`, { id: chatId, type: 'supergroup', title: 'Grupo' });
   const { action } = await bot(201, 'POST', '/bot-runtime/guardaoi/moderation', {
-    type: 'mute', user: { id: telegramId }, chatId, source: 'manual', durationHours: 1 });
+    type: 'mute', user: { id: telegramId }, chatId, source: 'manual', moderatorId: OWNER, durationHours: 1 });
   await bot(200, 'PATCH', `/bot-runtime/guardaoi/moderation/${action.id}`, { logChatId: -5, logMessageId: 901 });
   assert.equal((await bot(200, 'GET', '/bot-runtime/guardaoi/moderation/logs/901')).action.id, action.id);
   await pool.query(`UPDATE community.tb_moderation_action SET expires_at = NOW() - INTERVAL '1 second' WHERE id_action = $1`, [action.id]);
@@ -420,4 +422,65 @@ test('bot administrators are granted by administrators only, and broadcasts reac
   await bot(400, 'POST', `${runtime}/broadcasts`, { title: 'Aviso', requestedBy: OWNER });
   await bot(204, 'DELETE', `${runtime}/admins/${user.id}?requestedBy=${OWNER}`);
   await pool.query('DELETE FROM bot_engine.tb_announcement WHERE id_announcement = $1', [sent.id]);
+});
+
+const commandsOf = async (botId) => (await Promise.all((await panel(200, 'GET', `/modules?botId=${botId}`)).map((module) => panel(200, 'GET', `/modules/${module.id}/commands`)))).flat();
+
+test('a bot copy keeps its own identity and data, and only goes online after the gateway confirms', options, async () => {
+  const id = `copia${unique()}`; const token = `${unique()}:${'a'.repeat(35)}`;
+  const username = `Copia${unique()}Bot`;
+  const reply = gatewayReply; gatewayCalls.length = 0;
+  const jardim = (await commandsOf('fortme')).find((command) => command.commandTrigger === '/jardim');
+  await panel(200, 'PUT', `/commands/${jardim.id}`, { responseConfig: { text: 'Jardim de {{name}}' } });
+  await pool.query(`UPDATE bot_engine.tb_bot SET config_data = '{"mosaic":{"columns":5},"logChatId":-100}' WHERE id_bot = 'fortme'`);
+  try {
+    const input = { sourceBotId: 'fortme', id, name: 'FortMe Girls', token, responses: true, settings: true, templates: true };
+    gatewayReply = (url) => url.endsWith('/getMe') ? { status: 401, body: { ok: false } } : { status: 200, body: {} };
+    const refused = await panel(400, 'POST', '/bots', input);
+    assert.ok(!JSON.stringify(refused).includes(token));
+    gatewayReply = (url) => url.endsWith('/getMe')
+      ? { status: 200, body: { ok: true, result: { id: Number(token.split(':')[0]), is_bot: true, username, first_name: 'Cópia' } } } : { status: 200, body: {} };
+
+    const preview = await panel(200, 'GET', '/bots/fortme/copy-preview');
+    assert.deepEqual(preview.settings, ['mosaic']);
+    const created = await panel(201, 'POST', '/bots', input);
+    assert.ok(!JSON.stringify(created).includes(token));
+    assert.deepEqual([created.status, created.sourceBotId, created.username, created.config], ['offline', 'fortme', `@${username}`, { mosaic: { columns: 5 } }]);
+    await panel(409, 'POST', '/bots', { ...input, id: `${id}x` });
+
+    const commands = await commandsOf(id);
+    assert.equal(commands.length, preview.commands);
+    const copied = commands.find((command) => command.commandTrigger === '/jardim');
+    assert.equal(copied.responseConfig.text, 'Jardim de {{name}}');
+    assert.equal((await panel(200, 'GET', `/commands/${copied.id}/capabilities`)).defaultTemplate, 'garden_cover');
+    await panel(200, 'PUT', `/commands/${copied.id}`, { responseConfig: { text: 'Outro' } });
+    const original = (await commandsOf('fortme')).find((command) => command.id === jardim.id);
+    assert.equal(original.responseConfig.text, 'Jardim de {{name}}');
+    const templates = await panel(200, 'GET', `/render-templates?botId=${id}`);
+    assert.deepEqual([templates.length, templates.every((item) => item.publishedVersion === 1)], [preview.templates, true]);
+    assert.deepEqual([await panel(200, 'GET', `/bots/${id}/admins`), await panel(200, 'GET', `/bots/${id}/channels`)], [[], []]);
+
+    await panel(409, 'PATCH', `/bots/${id}`, { status: 'online' });
+    gatewayReply = () => ({ status: 502, body: { message: 'O Telegram recusou o webhook.' } });
+    await panel(502, 'POST', `/bots/${id}/activate`);
+    assert.equal((await panel(200, 'GET', `/bots/${id}`)).status, 'offline');
+    gatewayReply = () => ({ status: 200, body: {} });
+    assert.equal((await panel(200, 'POST', `/bots/${id}/activate`)).status, 'online');
+    assert.ok(gatewayCalls.some((call) => call.url === `/internal/bots/${id}/start`));
+  } finally {
+    gatewayReply = reply;
+    await pool.query('DELETE FROM bot_engine.tb_bot WHERE id_bot = $1', [id]);
+    await pool.query(`UPDATE bot_engine.tb_bot SET config_data = '{}' WHERE id_bot = 'fortme'`);
+    await panel(200, 'PUT', `/commands/${jardim.id}`, { responseConfig: {} });
+  }
+});
+
+test('a ticket belongs to the bot that opened it', options, async () => {
+  const user = { id: unique(), firstName: 'Ana' };
+  const { ticket } = await bot(200, 'POST', '/bot-runtime/guardaoi/tickets', { user, type: 'duvida' });
+  assert.equal(ticket.botId, 'guardaoi');
+  assert.equal((await bot(200, 'GET', `/bot-runtime/guardaoi/tickets/open?userId=${user.id}`)).id, ticket.id);
+  await bot(404, 'GET', `/bot-runtime/ioguard/tickets/open?userId=${user.id}`);
+  const again = await bot(200, 'POST', '/bot-runtime/ioguard/tickets', { user, type: 'duvida' });
+  assert.deepEqual([again.created, again.ticket.botId], [false, 'guardaoi']);
 });

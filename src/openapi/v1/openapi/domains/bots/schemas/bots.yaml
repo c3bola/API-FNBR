@@ -11,6 +11,7 @@ BotSummary:
   - status
   - isActive
   - activeGroups
+  - sourceBotId
   properties:
     id:
       type: string
@@ -35,6 +36,10 @@ BotSummary:
       type: boolean
     activeGroups:
       type: integer
+    sourceBotId:
+      type: string
+      nullable: true
+      description: Original bot whose code this copy runs.
 BotUpdate:
   type: object
   additionalProperties: false
@@ -65,6 +70,7 @@ BotDetail:
   - isActive
   - activeGroups
   - config
+  - sourceBotId
   properties:
     id:
       type: string
@@ -92,6 +98,10 @@ BotDetail:
     config:
       type: object
       additionalProperties: true
+    sourceBotId:
+      type: string
+      nullable: true
+      description: Original bot whose code this copy runs.
 BotAdmin:
   type: object
   required:
@@ -324,3 +334,459 @@ SaveBotChannelRequest:
       type: integer
       format: int64
       nullable: true
+BotGroupPresence:
+  type: object
+  required:
+  - id
+  - chatId
+  - name
+  - type
+  - isOfficial
+  - isVip
+  - isStaff
+  - status
+  - isEnabled
+  - presence
+  - botStatus
+  - missingRights
+  - customRules
+  - lastEventAt
+  - lastCheckedAt
+  - error
+  properties:
+    id:
+      type: string
+      format: uuid
+    chatId:
+      type: integer
+      format: int64
+    name:
+      type: string
+    type:
+      type: string
+    isOfficial:
+      type: boolean
+    isVip:
+      type: boolean
+    isStaff:
+      type: boolean
+    status:
+      type: string
+    isEnabled:
+      type: boolean
+    presence:
+      type: string
+      enum:
+      - present
+      - absent
+      - unknown
+    botStatus:
+      type: string
+      nullable: true
+    missingRights:
+      type: array
+      items:
+        type: string
+    customRules:
+      type: integer
+    lastEventAt:
+      type: string
+      format: date-time
+      nullable: true
+    lastCheckedAt:
+      type: string
+      format: date-time
+      nullable: true
+    error:
+      type: string
+      nullable: true
+BotGroupPresenceList:
+  type: object
+  required:
+  - groups
+  properties:
+    groups:
+      type: array
+      items:
+        $ref: '#/BotGroupPresence'
+    checked:
+      type: integer
+    present:
+      type: integer
+    absent:
+      type: integer
+    failed:
+      type: integer
+BotGroupReconcileRequest:
+  type: object
+  additionalProperties: false
+  properties:
+    groupId:
+      type: string
+      format: uuid
+BotGroupCommandRule:
+  type: object
+  required:
+  - id
+  - trigger
+  - aliases
+  - description
+  - isCustom
+  - accessLevel
+  - minAccessLevel
+  - isActive
+  - state
+  - blockMessage
+  - isLocked
+  - inheritedAllowed
+  - effectiveAllowed
+  - effectiveReason
+  properties:
+    id:
+      type: integer
+    trigger:
+      type: string
+    aliases:
+      type: array
+      items:
+        type: string
+    description:
+      type: string
+    isCustom:
+      type: boolean
+    accessLevel:
+      type: string
+      enum:
+      - community
+      - club
+      - admin
+    minAccessLevel:
+      type: string
+      enum:
+      - community
+      - club
+      - admin
+    isActive:
+      type: boolean
+    state:
+      type: string
+      enum:
+      - inherit
+      - allow
+      - block
+    blockMessage:
+      type: string
+      nullable: true
+    isLocked:
+      type: boolean
+    inheritedAllowed:
+      type: boolean
+    effectiveAllowed:
+      type: boolean
+    effectiveReason:
+      type: string
+BotGroupModuleRule:
+  type: object
+  required:
+  - id
+  - code
+  - name
+  - icon
+  - status
+  - state
+  - blockMessage
+  - commands
+  properties:
+    id:
+      type: integer
+    code:
+      type: string
+    name:
+      type: string
+    icon:
+      type: string
+    status:
+      type: string
+      enum:
+      - active
+      - testing
+      - inactive
+    state:
+      type: string
+      enum:
+      - inherit
+      - block
+    blockMessage:
+      type: string
+      nullable: true
+    commands:
+      type: array
+      items:
+        $ref: '#/BotGroupCommandRule'
+BotGroupPermissions:
+  type: object
+  required:
+  - groupId
+  - groupName
+  - isOfficial
+  - isEnabled
+  - presence
+  - revision
+  - updatedBy
+  - updatedAt
+  - modules
+  properties:
+    groupId:
+      type: string
+      format: uuid
+    groupName:
+      type: string
+    isOfficial:
+      type: boolean
+    isEnabled:
+      type: boolean
+    presence:
+      type: string
+      enum:
+      - present
+      - absent
+      - unknown
+    revision:
+      type: integer
+    updatedBy:
+      type: string
+      nullable: true
+    updatedAt:
+      type: string
+      format: date-time
+      nullable: true
+    modules:
+      type: array
+      items:
+        $ref: '#/BotGroupModuleRule'
+BotGroupPolicyInput:
+  type: object
+  additionalProperties: false
+  required:
+  - id
+  - state
+  properties:
+    id:
+      type: integer
+    state:
+      type: string
+      enum:
+      - inherit
+      - allow
+      - block
+    blockMessage:
+      type: string
+      maxLength: 500
+      nullable: true
+BotGroupPermissionsUpdate:
+  type: object
+  additionalProperties: false
+  required:
+  - revision
+  - modules
+  - commands
+  properties:
+    revision:
+      type: integer
+    modules:
+      type: array
+      items:
+        $ref: '#/BotGroupPolicyInput'
+    commands:
+      type: array
+      items:
+        $ref: '#/BotGroupPolicyInput'
+BotEvent:
+  type: object
+  required:
+  - id
+  - kind
+  - outcome
+  - summary
+  - delivery
+  - deliveryError
+  - reference
+  - createdAt
+  - groupName
+  - actorName
+  - targetName
+  properties:
+    id:
+      type: integer
+    kind:
+      type: string
+    outcome:
+      type: string
+    summary:
+      type: string
+    delivery:
+      type: string
+      enum:
+      - delivered
+      - no_channel
+      - failed
+      - skipped
+    deliveryError:
+      type: string
+      nullable: true
+    reference:
+      type: string
+      nullable: true
+    createdAt:
+      type: string
+      format: date-time
+    groupName:
+      type: string
+      nullable: true
+    actorName:
+      type: string
+      nullable: true
+    targetName:
+      type: string
+      nullable: true
+BotEventDestination:
+  type: object
+  required:
+  - purpose
+  - label
+  - status
+  - chatId
+  - threadId
+  properties:
+    purpose:
+      type: string
+    label:
+      type: string
+    status:
+      type: string
+      enum:
+      - configured
+      - fallback
+      - missing
+    chatId:
+      type: integer
+      format: int64
+      nullable: true
+    threadId:
+      type: integer
+      format: int64
+      nullable: true
+BotEventList:
+  type: object
+  required:
+  - events
+  - week
+  - destinations
+  properties:
+    events:
+      type: array
+      items:
+        $ref: '#/BotEvent'
+    week:
+      type: object
+      required:
+      - delivered
+      - failed
+      - noChannel
+      properties:
+        delivered:
+          type: integer
+        failed:
+          type: integer
+        noChannel:
+          type: integer
+    destinations:
+      type: array
+      items:
+        $ref: '#/BotEventDestination'
+BotLogTestRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - purpose
+  properties:
+    purpose:
+      type: string
+      minLength: 1
+      maxLength: 50
+BotLogTestResult:
+  type: object
+  required:
+  - chatId
+  - messageId
+  properties:
+    chatId:
+      type: integer
+      format: int64
+    messageId:
+      type: integer
+      format: int64
+BotCopyPreview:
+  type: object
+  required:
+  - sourceBotId
+  - name
+  - category
+  - modules
+  - commands
+  - responses
+  - templates
+  - settings
+  properties:
+    sourceBotId:
+      type: string
+    name:
+      type: string
+    category:
+      type: string
+    modules:
+      type: integer
+    commands:
+      type: integer
+    responses:
+      type: integer
+    templates:
+      type: integer
+    settings:
+      type: array
+      items:
+        type: string
+NewBot:
+  type: object
+  additionalProperties: false
+  required:
+  - sourceBotId
+  - id
+  - name
+  - token
+  - responses
+  - settings
+  - templates
+  properties:
+    sourceBotId:
+      type: string
+      minLength: 1
+      maxLength: 50
+    id:
+      type: string
+      pattern: ^[a-z][a-z0-9_-]{2,29}$
+    name:
+      type: string
+      minLength: 1
+      maxLength: 100
+    token:
+      type: string
+      pattern: ^\d{5,15}:[A-Za-z0-9_-]{20,80}$
+      writeOnly: true
+      description: Never returned by the API.
+    responses:
+      type: boolean
+    settings:
+      type: boolean
+    templates:
+      type: boolean

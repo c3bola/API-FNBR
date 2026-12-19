@@ -52,9 +52,11 @@ class VipsService {
       `SELECT COALESCE(SUM(amount_paid), 0)::float8 AS total FROM economy.tb_subscription_transaction
        WHERE DATE_TRUNC('month', payment_date AT TIME ZONE 'America/Sao_Paulo') = DATE_TRUNC('month', ${TODAY}::timestamp)`);
     const count = (status: string) => data.filter((vip) => vip.status === status).length;
+    const active = count('Ativo') + count('Expirando');
     return {
       data,
-      stats: { total: data.length, active: count('Ativo') + count('Expirando'), expiring: count('Expirando'), revenue: revenue.rows[0].total },
+      // Quem deixou de assinar continua na lista para renovar e consultar o histórico, mas não conta como membro.
+      stats: { total: active, active, expiring: count('Expirando'), former: count('Inativo'), revenue: revenue.rows[0].total },
     };
   }
 
@@ -235,6 +237,18 @@ class VipsService {
    * o que passa do base fica com a comunidade. O mês corrente é uma previsão: assinantes ativos vezes o valor base.
    * Os custos entram no mês da apuração do sorteio.
    */
+  /** Mês corrente como o assinante o vê: só o caixa de sorteio. Campos da comunidade não existem na resposta. */
+  async publicCash() {
+    const month = (await pool.query(`SELECT TO_CHAR(${TODAY}, 'YYYY-MM') AS month`)).rows[0].month as string;
+    const current = (await this.cash(month)).months[0];
+    return {
+      months: [{
+        month, subscribers: current?.subscribers ?? 0, raffleIncome: current?.raffleIncome ?? 0, raffleCosts: current?.raffleCosts ?? 0,
+        raffleBalance: current?.raffleBalance ?? 0,
+      }],
+    };
+  }
+
   async cash(month?: string) {
     if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError(400, 'Use o mês no formato AAAA-MM.');
     const result = await pool.query(

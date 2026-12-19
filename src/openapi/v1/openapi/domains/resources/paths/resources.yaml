@@ -328,3 +328,67 @@
         $ref: ../../../components/api-responses.yaml#/responses/Forbidden
       default:
         $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/commands/{commandId}/capabilities:
+  get:
+    summary: Gets the texts, variables and media that a command accepts.
+    operationId: getCommandCapabilities
+    tags:
+    - Resources
+    parameters:
+    - in: path
+      name: commandId
+      required: true
+      schema:
+        type: integer
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/resources.yaml#/CommandCapabilities
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/commands/{commandId}/preview:
+  post:
+    summary: Composes a draft response with anonymous samples. Nothing is sent, counted or changed.
+    operationId: previewCommand
+    tags:
+    - Resources
+    parameters:
+    - in: path
+      name: commandId
+      required: true
+      schema:
+        type: integer
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/resources.yaml#/CommandPreviewRequest
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/resources.yaml#/CommandPreview
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError

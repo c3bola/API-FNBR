@@ -14,7 +14,8 @@ import { FortmeAdmin } from './fortme.admin';
 import { FortmeError } from './fortme.errors';
 import { FortmeJobs } from './fortme.jobs';
 import { FortmeRankings } from './fortme.rankings';
-import { answer, applyCommandResponseConfig, close, CommandResponseConfigData, html, Notice, pick, Reply, Session, text } from './fortme.session';
+import { answer, applyCommandResponseConfig, close, html, Notice, pick, Reply, Session, text } from './fortme.session';
+import { ResponseConfig } from '../resources/command-response';
 import { SkinFeature, SkinService } from './skins/skin.service';
 import { UserConfig } from './elementals/elemental.catalog';
 import { DuelMove, X1Service } from './x1/x1.service';
@@ -161,7 +162,9 @@ export class FortmeService {
     if (!available(access)) return silent(context);
     const session = await this.session(access, context);
     const values = route.pattern.exec(data)!.slice(1);
+    const blocked = await this.blockedButton(context.botId, data, access);
     const reply = await this.run(() => {
+      if (blocked) throw new Notice(blocked);
       if (route.guard === 'admin' && !session.isAdmin) throw new Notice('🔒 Apenas administradores do bot podem usar este botão.');
       const owner = route.guard === 'owner' ? Number(values[values.length - 1]) : data.startsWith('el_') ? context.repliedUserId : undefined;
       if (owner && owner !== context.telegramUserId) throw new Notice('⚠️ Este menu é de outra pessoa. Envie o comando para abrir o seu!');
@@ -196,7 +199,20 @@ export class FortmeService {
     const chat = context.chatType === 'private' ? null : {
       id: context.telegramChatId, type: context.chatType, title: context.chatTitle, username: context.chatUsername, isForum: context.chatIsForum };
     return botContextService.resolve(
-      context.botId, { id: context.telegramUserId, firstName: context.displayName, username: context.username }, chat, command, false);
+      context.botId, { id: context.telegramUserId, firstName: context.displayName, username: context.username }, chat, command, 'native');
+  }
+
+  /** Motivo para um botão não agir: o comando que o criou foi desligado ou bloqueado depois que a mensagem saiu. */
+  private async blockedButton(botId: string, data: string, access: BotContext): Promise<string | null> {
+    const commands = commandsOf(data);
+    if (!commands.length) return null;
+    let message: string | null = null;
+    for (const command of commands) {
+      const result = await botContextService.evaluate(botId, command, access, 'none');
+      if (result.allowed || result.reason === 'unknown') return null;
+      message ??= result.blockMessage;
+    }
+    return message ?? '🚫 Este comando não está disponível aqui no momento.';
   }
 
   private async session(access: BotContext, context: FortmeTelegramContext): Promise<Session> {
@@ -205,7 +221,7 @@ export class FortmeService {
     return {
       context, userId: access.userId, communityId: access.communityId, isAdmin, isVip: isAdmin || access.isSubscriber,
       name: html(context.displayName || context.username || 'Colecionador'), argument: context.arguments?.trim() ?? '',
-      responseConfig: (access.command?.responseConfig ?? {}) as CommandResponseConfigData,
+      responseConfig: (access.command?.responseConfig ?? {}) as ResponseConfig,
     };
   }
 
@@ -236,7 +252,22 @@ function silent(context: FortmeTelegramContext): FortmeApiResponse {
   return { status: 'ok', correlationId: context.correlationId, response: { type: 'none' } };
 }
 
-function refusal({ reason }: CommandAccess): Reply {
+/** Comandos que abrem a tela do botão. Vazio para os que só fecham ou não fazem nada. */
+function commandsOf(data: string): string[] {
+  if (/^(noop|el_close|el_ignoraremosaic)$|^el_(hlp|agr)_cancel_/.test(data)) return [];
+  const feature = /^(fortme|fortgirl|jonesyme|x1)_/.exec(data);
+  if (feature) return [feature[1]];
+  if (/^el_c(nav|set)_/.test(data)) return ['addcapa'];
+  if (data.startsWith('el_hlp')) return ['ajuda'];
+  if (data.startsWith('el_agr_')) return ['agradecer'];
+  if (data === 'el_updatemosaic') return ['colecao', 'faltam'];
+  if (/^el_cfg_|^el_config$/.test(data)) return ['configsprites', 'elementais'];
+  return ['elementais', 'sprite'];
+}
+
+function refusal({ reason, blockMessage, blockSource }: CommandAccess): Reply {
+  if (reason === 'group_not_authorized' && blockMessage) return text(html(blockMessage));
+  if (reason === 'group_not_authorized' && blockSource !== 'list') return { status: 'ok', response: { type: 'none' } };
   if (reason === 'admin_only') return text('❌ Este comando é apenas para administradores!');
   if (reason === 'club_only') return text('💎 Este comando é exclusivo para membros do <b>Clubinho Fortnite Brasil</b>.');
   if (reason === 'group_not_authorized') return text('🚫 Este comando não está liberado neste grupo.');

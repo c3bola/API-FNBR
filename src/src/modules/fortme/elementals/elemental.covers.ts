@@ -1,9 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { pool } from '../../../infra/database/postgres.config';
 import { transaction } from '../../../infra/database/transaction';
-import { answer, button, html, markup, mediaSource, Notice, Reply, Session, text, withAnswer } from '../fortme.session';
+import { answer, button, html, markup, mediaSource, Notice, Reply, Session, text } from '../fortme.session';
 import { ElementalCatalog } from './elemental.catalog';
+import { fill } from '../../resources/command-response';
 import { closeRow, ElementalImages } from './elemental.images';
+import { GARDEN_TEXT, gardenValues } from './garden.response';
 
 interface Cover { id: string; name: string | null; telegram_file_id: string | null; source_url: string | null; is_default: boolean }
 
@@ -17,27 +19,23 @@ export class ElementalCovers {
   async garden(session: Session): Promise<Reply> {
     const [season, seasons, cover] = await Promise.all([this.catalog.season(), this.catalog.garden(session.userId), this.cover(session)]);
     const helps = await this.catalog.helpsGiven(session.userId, season.id);
-    const lines = seasons.map((row) => {
-      const filled = row.available ? Math.round((row.owned / row.available) * 10) : 0;
-      return `${seasonMedal(row)} ${html(row.code)}: ${'█'.repeat(filled)}${'░'.repeat(10 - filled)} ${row.owned}/${row.available}`;
-    });
-    const currentSeason = seasons.find((row) => row.code === season.code);
-    const dominated = currentSeason?.dominated ?? 0;
-    const caption = `Jardim dos elementais de <b>${session.name}</b>\n\n${lines.join('\n')}\n\n`
-      + `<b>${session.name}</b> dominou ${dominated} elementais e ajudou ${helps} vez(es) na temporada ${html(season.name)}.`
-      + (session.isVip ? '' : '\n\n<blockquote>Quer personalizar a capa do seu Jardim? Entre no Clubinho Fortnite Brasil!</blockquote>');
+    session.variables = gardenValues({ name: session.name, seasons, current: season, helps, isVip: session.isVip }, session.responseConfig?.rowText);
+    const { owned, total, dominated } = session.variables;
+    const caption = fill(GARDEN_TEXT, session.variables);
+    const media = cover && mediaSource(cover.telegram_file_id, cover.source_url);
+    // Uma foto guardada só no Telegram não pode ser desenhada no modelo: a capa escolhida pela pessoa vai como ela é.
+    if (media && 'fileId' in media && !cover.source_url) return coverPhoto(media, caption);
     const rendered = await this.images.renderPublishedTemplate(session, 'garden_cover', 'jardim', {
       fields: {
         'garden.user': session.context.displayName || session.context.username || 'Colecionador',
         'garden.season': season.name,
-        'garden.progress': `${currentSeason?.owned ?? 0}/${currentSeason?.available ?? 0}`,
-        'garden.stats': `${currentSeason?.owned ?? 0}/${currentSeason?.available ?? 0} · ${dominated} dominados · ${helps} ajudas`,
+        'garden.progress': `${owned}/${total}`,
+        'garden.stats': `${owned}/${total} · ${dominated} dominados · ${helps} ajudas`,
       },
       images: { 'garden.cover': cover?.source_url ?? null },
     }, { caption });
     if (rendered) return rendered;
-    const media = cover && mediaSource(cover.telegram_file_id, cover.source_url);
-    return media ? { status: 'ok', response: { type: 'photo', ...media, caption, parseMode: 'HTML' } } : text(caption);
+    return media ? coverPhoto(media, caption) : text(caption);
   }
 
   /** Respondendo a uma foto, ela vira a capa pessoal; sem foto, abre a galeria. */
@@ -79,7 +77,6 @@ export class ElementalCovers {
         replyMarkup: markup([
           [go('⏮️', 0), go('◀️', position - 1), button(`${position + 1}/${covers.length}`, 'noop'), go('▶️', position + 1), go('⏭️', last)],
           [button('✅ Definir', `el_cset_${cover.id}`)],
-          ...(session.isAdmin ? [[button('🌟 Definir como padrão', `el_cdef_${cover.id}`)]] : []),
           closeRow(),
         ]),
       },
@@ -92,16 +89,6 @@ export class ElementalCovers {
     if (!cover.rows[0]) throw new Notice('❌ Capa não encontrada.');
     await pool.query(SET_COVER, [session.userId, coverId]);
     return answer('✅ Capa do Jardim atualizada com sucesso!', true);
-  }
-
-  async setDefault(session: Session, coverId: string): Promise<Reply> {
-    await transaction(async (client) => {
-      await client.query('UPDATE gamification.tb_elemental_cover SET is_default = FALSE WHERE fk_id_user IS NULL AND is_default');
-      const updated = await client.query('UPDATE gamification.tb_elemental_cover SET is_default = TRUE WHERE id_cover = $1 AND fk_id_user IS NULL AND is_active', [coverId]);
-      if (!updated.rowCount) throw new Notice('❌ Capa não encontrada.');
-    });
-    // A capa padrão é sempre a primeira da galeria.
-    return withAnswer(await this.gallery(session, 0), '🌟 Capa definida como padrão do bot!');
   }
 
   /** A capa pessoal só vale enquanto a pessoa for assinante ou administradora. */
@@ -124,9 +111,5 @@ const SET_COVER = `
   INSERT INTO gamification.tb_elemental_user_config (fk_id_user, fk_id_cover) VALUES ($1, $2)
   ON CONFLICT (fk_id_user) DO UPDATE SET fk_id_cover = EXCLUDED.fk_id_cover, updated_at = NOW()`;
 
-function seasonMedal({ available, owned, dominated }: { available: number; owned: number; dominated: number }): string {
-  if (!available) return '🏅';
-  if (owned === available) return dominated === available ? '🏆' : '🥇';
-  const percentage = (owned / available) * 100;
-  return percentage >= 80 ? '🥈' : percentage >= 70 ? '🥉' : '🏅';
-}
+const coverPhoto = (media: { fileId: string } | { fileUrl: string }, caption: string): Reply => (
+  { status: 'ok', response: { type: 'photo', ...media, caption, parseMode: 'HTML' } });

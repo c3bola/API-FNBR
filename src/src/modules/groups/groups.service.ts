@@ -15,9 +15,11 @@ const GROUP_COLUMNS = `
   c.id_comunidade AS id, c.platform_id AS "platformId", c.name, c.description, c.cover_image_url AS "coverImageUrl", c.icon_name AS "iconName",
   c.theme_color AS "themeColor", c.type, c.visibility, c.badge_text AS "badgeText", c.badge_color AS "badgeColor", c.is_official AS "isOfficial",
   c.is_vip AS "isVip", c.language, m.name AS mode, c.created_at AS "createdAt",
-  COALESCE(c.member_count, (SELECT COUNT(*)::int FROM community.tb_comunidade_member cm WHERE cm.fk_id_comunidade = c.id_comunidade AND cm.status = 'active')) AS "memberCount",
+  COALESCE(c.member_count, (SELECT COUNT(*)::int FROM community.tb_comunidade_member cm WHERE cm.fk_id_comunidade = c.id_comunidade AND cm.status = 'active'
+            AND (NOT c.is_vip OR EXISTS (SELECT 1 FROM economy.tb_subscription vs WHERE vs.fk_id_user = cm.fk_id_user AND vs.status = 'active'
+                                         AND vs.end_date >= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Sao_Paulo')::date)))) AS "memberCount",
   link.other_id IS NOT NULL AS "isLinkedToChannel", link.other_id AS "linkedChannelId",
-  EXISTS (SELECT 1 FROM bot_engine.tb_comunidade_bot_setting s WHERE s.fk_id_comunidade = c.id_comunidade AND s.is_enabled) AS "botActive"`;
+  EXISTS (SELECT 1 FROM bot_engine.tb_comunidade_bot_setting s WHERE s.fk_id_comunidade = c.id_comunidade AND s.is_enabled AND s.presence <> 'absent') AS "botActive"`;
 
 /** O vínculo é visto dos dois lados: no grupo aponta para o canal, e no canal para o grupo. */
 const GROUP_FROM = `
@@ -37,7 +39,7 @@ class GroupsService {
       `SELECT ${GROUP_COLUMNS},
               (SELECT json_build_object('id', b.id_bot, 'name', b.name, 'iconName', b.icon, 'themeColor', b.theme_color)
                FROM bot_engine.tb_comunidade_bot_setting s JOIN bot_engine.tb_bot b ON b.id_bot = s.fk_id_bot AND b.category = 'Moderação'
-               WHERE s.fk_id_comunidade = c.id_comunidade AND s.is_enabled ORDER BY b.sort_order LIMIT 1) AS "moderatorBot"
+               WHERE s.fk_id_comunidade = c.id_comunidade AND s.is_enabled AND s.presence <> 'absent' ORDER BY b.sort_order LIMIT 1) AS "moderatorBot"
        ${GROUP_FROM} WHERE c.status = 'active' ORDER BY c.is_official DESC, c.name`,
     );
     return result.rows;

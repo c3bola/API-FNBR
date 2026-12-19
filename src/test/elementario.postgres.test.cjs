@@ -225,6 +225,32 @@ test('news and events written in the panel reach the site and the notifications'
   await expect(204, 'DELETE', `/elemental-events/${event.id}`, undefined, admin);
 });
 
+test('a season theme is drafted, published and reverted without activating the season', options, async () => {
+  const url = `/elemental-seasons/${season.id}/themes`;
+  const onSite = async () => (await expect(200, 'GET', '/elementario/seasons')).find((item) => item.id === season.id);
+  const before = await onSite();
+  assert.equal(before.siteTheme, null);
+
+  const neon = { preset: 'neon', tagline: ' Assuma o controle ', focus: 60, characters: true };
+  const draft = await expect(201, 'POST', url, neon, admin);
+  assert.deepEqual([draft.publishedVersion, draft.versions[0].version, draft.versions[0].config.tagline], [null, 1, 'Assuma o controle']);
+  assert.equal((await onSite()).siteTheme, null);
+  await expect(201, 'POST', url, { ...neon, preset: 'tesouro', tagline: null }, admin);
+
+  assert.equal((await expect(200, 'PUT', `${url}/published`, { version: 2 }, admin)).publishedVersion, 2);
+  await expect(404, 'PUT', `${url}/published`, { version: 99 }, admin);
+  const published = await onSite();
+  assert.deepEqual([published.siteTheme.preset, published.isActive, published.variants], ['tesouro', before.isActive, before.variants]);
+  await expect(200, 'PUT', `${url}/published`, { version: 1 }, admin);
+  assert.equal((await onSite()).siteTheme.preset, 'neon');
+  assert.equal((await expect(200, 'PUT', `${url}/published`, { version: null }, admin)).versions.length, 2);
+  assert.equal((await onSite()).siteTheme, null);
+
+  await expect(400, 'POST', url, { ...neon, preset: 'outro' }, admin);
+  await expect(404, 'GET', '/elemental-seasons/999999/themes', undefined, admin);
+  await expect(401, 'GET', url);
+});
+
 test('the season appearance is edited without changing the active season', options, async () => {
   const updated = await expect(200, 'PUT', `/elemental-seasons/${season.id}`, { name: 'Infinito', chapter: 9, seasonNumber: 1, themeColor: '#8B2CF5', description: 'Colecione todos' }, admin);
   assert.deepEqual([updated.isActive, updated.themeColor], [true, '#8B2CF5']);

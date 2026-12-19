@@ -14,6 +14,10 @@ paths:
     $ref: ./paths/resources.yaml#/~1commands~1{commandId}~1permissions
   /dynamic-variables:
     $ref: ./paths/resources.yaml#/~1dynamic-variables
+  /commands/{commandId}/capabilities:
+    $ref: ./paths/resources.yaml#/~1commands~1{commandId}~1capabilities
+  /commands/{commandId}/preview:
+    $ref: ./paths/resources.yaml#/~1commands~1{commandId}~1preview
 components:
   schemas:
     Module:
@@ -40,3 +44,13 @@ components:
       $ref: ./schemas/resources.yaml#/CommandPermissionsUpdate
     DynamicVariable:
       $ref: ./schemas/resources.yaml#/DynamicVariable
+    CommandResponseVariant:
+      $ref: ./schemas/resources.yaml#/CommandResponseVariant
+    CommandCapabilities:
+      $ref: ./schemas/resources.yaml#/CommandCapabilities
+    CommandPreviewRequest:
+      $ref: ./schemas/resources.yaml#/CommandPreviewRequest
+    InlineButton:
+      $ref: ./schemas/resources.yaml#/InlineButton
+    CommandPreview:
+      $ref: ./schemas/resources.yaml#/CommandPreview

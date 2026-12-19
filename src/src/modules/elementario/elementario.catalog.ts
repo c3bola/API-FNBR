@@ -27,6 +27,7 @@ class ElementarioCatalog {
     const result = await pool.query(
       `SELECT season.id_season AS id, season.code, season.name, season.chapter, season.season_number AS "seasonNumber", season.description,
               season.theme_color AS "themeColor", season.image_url AS "imageUrl", season.mosaic_config AS "mosaicConfig", season.is_active AS "isActive",
+              (SELECT t.config FROM gamification.tb_elemental_season_theme t WHERE t.fk_id_season = season.id_season AND t.is_published) AS "siteTheme",
               released.elementals, released.variants, released.artworks
        FROM gamification.tb_elemental_season season
        CROSS JOIN LATERAL (

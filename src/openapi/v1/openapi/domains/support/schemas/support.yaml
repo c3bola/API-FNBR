@@ -35,6 +35,7 @@ Ticket:
   - serviceMessageId
   - createdAt
   - closedAt
+  - botId
   properties:
     id:
       type: string
@@ -75,6 +76,8 @@ Ticket:
       type: string
       format: date-time
       nullable: true
+    botId:
+      type: string
 TicketDetail:
   type: object
   required:

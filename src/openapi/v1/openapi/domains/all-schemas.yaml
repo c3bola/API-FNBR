@@ -468,3 +468,83 @@ schemas:
     $ref: ./elementario/schemas/elementario.yaml#/SiteGoogleLogin
   SiteSession:
     $ref: ./elementario/schemas/elementario.yaml#/SiteSession
+  RuntimeAuthorizeRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeAuthorizeRequest
+  RuntimeAuthorization:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeAuthorization
+  RuntimeBotEvent:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeBotEvent
+  RuntimeKnownChat:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeKnownChat
+  RuntimePresenceReport:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimePresenceReport
+  RuntimePresenceResult:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimePresenceResult
+  RuntimeMembership:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeMembership
+  RuntimeMembershipReport:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeMembershipReport
+  RuntimeMembershipResult:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeMembershipResult
+  RuntimeCashReport:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeCashReport
+  BotGroupPresence:
+    $ref: ./bots/schemas/bots.yaml#/BotGroupPresence
+  BotGroupPresenceList:
+    $ref: ./bots/schemas/bots.yaml#/BotGroupPresenceList
+  BotGroupReconcileRequest:
+    $ref: ./bots/schemas/bots.yaml#/BotGroupReconcileRequest
+  BotGroupCommandRule:
+    $ref: ./bots/schemas/bots.yaml#/BotGroupCommandRule
+  BotGroupModuleRule:
+    $ref: ./bots/schemas/bots.yaml#/BotGroupModuleRule
+  BotGroupPermissions:
+    $ref: ./bots/schemas/bots.yaml#/BotGroupPermissions
+  BotGroupPolicyInput:
+    $ref: ./bots/schemas/bots.yaml#/BotGroupPolicyInput
+  BotGroupPermissionsUpdate:
+    $ref: ./bots/schemas/bots.yaml#/BotGroupPermissionsUpdate
+  BotEvent:
+    $ref: ./bots/schemas/bots.yaml#/BotEvent
+  BotEventDestination:
+    $ref: ./bots/schemas/bots.yaml#/BotEventDestination
+  BotEventList:
+    $ref: ./bots/schemas/bots.yaml#/BotEventList
+  BotLogTestRequest:
+    $ref: ./bots/schemas/bots.yaml#/BotLogTestRequest
+  BotLogTestResult:
+    $ref: ./bots/schemas/bots.yaml#/BotLogTestResult
+  CommandResponseVariant:
+    $ref: ./resources/schemas/resources.yaml#/CommandResponseVariant
+  CommandCapabilities:
+    $ref: ./resources/schemas/resources.yaml#/CommandCapabilities
+  CommandPreviewRequest:
+    $ref: ./resources/schemas/resources.yaml#/CommandPreviewRequest
+  InlineButton:
+    $ref: ./resources/schemas/resources.yaml#/InlineButton
+  CommandPreview:
+    $ref: ./resources/schemas/resources.yaml#/CommandPreview
+  RuntimeResponseRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeResponseRequest
+  RuntimeResponse:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeResponse
+  Cosmetic:
+    $ref: ./cosmetics/schemas/cosmetics.yaml#/Cosmetic
+  CosmeticPage:
+    $ref: ./cosmetics/schemas/cosmetics.yaml#/CosmeticPage
+  CosmeticDetail:
+    $ref: ./cosmetics/schemas/cosmetics.yaml#/CosmeticDetail
+  CosmeticFilters:
+    $ref: ./cosmetics/schemas/cosmetics.yaml#/CosmeticFilters
+  SeasonTheme:
+    $ref: ./contents/schemas/contents.yaml#/SeasonTheme
+  SeasonThemeVersion:
+    $ref: ./contents/schemas/contents.yaml#/SeasonThemeVersion
+  SeasonThemeHistory:
+    $ref: ./contents/schemas/contents.yaml#/SeasonThemeHistory
+  SeasonThemePublication:
+    $ref: ./contents/schemas/contents.yaml#/SeasonThemePublication
+  BotCopyPreview:
+    $ref: ./bots/schemas/bots.yaml#/BotCopyPreview
+  NewBot:
+    $ref: ./bots/schemas/bots.yaml#/NewBot

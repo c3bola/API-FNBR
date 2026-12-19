@@ -30,6 +30,10 @@ paths:
     $ref: ./paths/contents.yaml#/~1elemental-seasons~1{seasonId}~1activate
   /elemental-seasons/{seasonId}/variants/{variantId}:
     $ref: ./paths/contents.yaml#/~1elemental-seasons~1{seasonId}~1variants~1{variantId}
+  /elemental-seasons/{seasonId}/themes:
+    $ref: ./paths/contents.yaml#/~1elemental-seasons~1{seasonId}~1themes
+  /elemental-seasons/{seasonId}/themes/published:
+    $ref: ./paths/contents.yaml#/~1elemental-seasons~1{seasonId}~1themes~1published
 components:
   schemas:
     ContentSummary:
@@ -54,3 +58,11 @@ components:
       $ref: ./schemas/contents.yaml#/ElementalEvent
     SeasonVariantAvailability:
       $ref: ./schemas/contents.yaml#/SeasonVariantAvailability
+    SeasonTheme:
+      $ref: ./schemas/contents.yaml#/SeasonTheme
+    SeasonThemeVersion:
+      $ref: ./schemas/contents.yaml#/SeasonThemeVersion
+    SeasonThemeHistory:
+      $ref: ./schemas/contents.yaml#/SeasonThemeHistory
+    SeasonThemePublication:
+      $ref: ./schemas/contents.yaml#/SeasonThemePublication

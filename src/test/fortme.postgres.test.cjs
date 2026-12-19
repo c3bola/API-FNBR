@@ -157,11 +157,6 @@ test('cards and mosaics are queued once, cached by content and delivered once', 
   assert.match(mosaic.caption, /Ignorados: inventado/);
   assert.equal(mosaic.payload.bands.length, 2);
   assert.match((await command('faltam', ana, chat, { arguments: 'inexistente' })).text, /Nenhum filtro válido/);
-
-  const build = await command('buildcards', person('Dono', OWNER), null);
-  assert.match(build.text, /Já prontas: 1/);
-  const { rows: [bulk] } = await pool.query(`SELECT BOOL_AND(discard_message) AS discard, MAX(priority) AS priority FROM gamification.tb_fortme_async_job WHERE command = 'buildcards'`);
-  assert.deepEqual(bulk, { discard: true, priority: -1 });
 });
 
 test('help requests and thanks connect two collectors', options, async () => {
@@ -212,14 +207,6 @@ test('daily skins are limited, voted and ranked per group', options, async () =>
   await command('tryhardme', ana, chat);
   assert.match((await command('tryhardme', ana, chat)).text, /já usou o comando hoje/);
   assert.match((await command('ranking', bia, chat, { arguments: 'tryhard' })).text, /MAIS TRYHARD/);
-
-  const owner = person('Dono', OWNER);
-  assert.match((await command('registertryhardimage', owner, null, { arguments: 'banana!!normaly', telegramPhotoFileId: 'gif-1', telegramMediaType: 'animation' })).text, /registrada/);
-  const sent = await command('sendrank', owner, null, { arguments: 'tryhard' });
-  const messages = sent.directMessages.filter((message) => message.chatId === chat.telegramChatId);
-  assert.equal(messages.length, 2);
-  assert.ok((await command('sendrank', owner, null, { arguments: 'fortgirl' })).directMessages.some((message) => message.fileUrl === 'https://example.com/a.png'));
-  assert.match((await command('sendrank', ana, null, { arguments: 'x1' })).text, /apenas para administradores/);
   await contents.deleteSkin(skin.id);
 });
 

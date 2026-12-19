@@ -207,9 +207,9 @@ export class ElementalCatalog {
 
   // Jardim e capas ---------------------------------------------------------------------------------------------
 
-  async garden(userId: string): Promise<{ code: string; available: number; owned: number; dominated: number }[]> {
+  async garden(userId: string): Promise<{ code: string; name: string; available: number; owned: number; dominated: number }[]> {
     const result = await pool.query(
-      `SELECT s.code, COUNT(v.id_elemental_variant)::int AS available, COUNT(o.fk_id_variant)::int AS owned,
+      `SELECT s.code, s.name, COUNT(v.id_elemental_variant)::int AS available, COUNT(o.fk_id_variant)::int AS owned,
               COUNT(*) FILTER (WHERE o.is_dominated)::int AS dominated
        FROM gamification.tb_elemental_season s
        LEFT JOIN gamification.tb_elemental_season_variant sv ON sv.fk_id_season = s.id_season AND sv.is_available

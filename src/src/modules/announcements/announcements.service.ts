@@ -89,7 +89,7 @@ class AnnouncementsService {
       const targets = await client.query(
         `INSERT INTO bot_engine.tb_announcement_target (fk_id_announcement, fk_id_comunidade)
          SELECT $1, c.id_comunidade FROM community.tb_comunidade c
-         JOIN bot_engine.tb_comunidade_bot_setting s ON s.fk_id_comunidade = c.id_comunidade AND s.fk_id_bot = $2 AND s.is_enabled
+         JOIN bot_engine.tb_comunidade_bot_setting s ON s.fk_id_comunidade = c.id_comunidade AND s.fk_id_bot = $2 AND s.is_enabled AND s.presence <> 'absent'
          WHERE c.status = 'active' AND c.platform = 'telegram'`, [id, botId]);
       if (!targets.rowCount) throw new HttpError(409, 'O bot não está ativo em nenhum grupo.');
       return { id, targets: targets.rowCount };

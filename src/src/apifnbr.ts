@@ -7,6 +7,7 @@ import { groupsRoutes } from './modules/groups/groups.routes';
 import { botsRoutes } from './modules/bots/bots.routes';
 import { botRuntimeRoutes } from './modules/bot-runtime/bot-runtime.routes';
 import { announcementsRoutes } from './modules/announcements/announcements.routes';
+import { cosmeticsRoutes } from './modules/cosmetics/cosmetics.routes';
 import { contentsRoutes } from './modules/contents/contents.routes';
 import { elementarioRoutes } from './modules/elementario/elementario.routes';
 import { giveawaysRoutes } from './modules/giveaways/giveaways.routes';
@@ -30,7 +31,7 @@ const app: Application = express();
 /** Tudo o que o painel administra. Rotas novas do painel precisam entrar aqui para exigir login e validar o contrato. */
 export const PANEL_PREFIXES = [
   '/dashboard', '/bots', '/modules', '/commands', '/dynamic-variables', '/groups', '/members', '/vips', '/announcements', '/giveaways',
-  '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/partners', '/extras',
+  '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/partners', '/extras', '/cosmetics',
 ];
 /** Operações do bot_gateway, com o token de serviço. */
 export const SERVICE_PREFIXES = ['/bot-runtime', '/bot-deliveries'];
@@ -94,7 +95,7 @@ app.use('/api/v1/analytics', analyticsRoutes);
 app.use('/api/v1/admin/replays', replayDiagnosticsRoutes);
 app.use('/api/v1/matches', replayContainerRoutes);
 app.use(contractValidation([...PANEL_PREFIXES, ...SERVICE_PREFIXES, SITE_PREFIX]));
-app.use('/api/v1', botsRoutes, resourcesRoutes, groupsRoutes, membersRoutes, vipsRoutes, announcementsRoutes, giveawaysRoutes,
+app.use('/api/v1', botsRoutes, resourcesRoutes, cosmeticsRoutes, groupsRoutes, membersRoutes, vipsRoutes, announcementsRoutes, giveawaysRoutes,
   contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes);
 
 app.use(contractErrors);

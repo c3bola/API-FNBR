@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { route } from '../../shared/http';
+import { commandPreviewService } from './command-preview.service';
 import { resourcesService } from './resources.service';
 
 const resourcesRoutes = Router();
@@ -15,6 +16,8 @@ resourcesRoutes.put('/commands/:commandId', route((request) => resourcesService.
 resourcesRoutes.delete('/commands/:commandId', route((request) => resourcesService.deleteCommand(Number(request.params.commandId))));
 resourcesRoutes.put('/commands/:commandId/permissions', route((request) => resourcesService.setPermissions(
   Number(request.params.commandId), request.body.accessLevel, request.body.authorizedGroupIds)));
+resourcesRoutes.get('/commands/:commandId/capabilities', route((request) => commandPreviewService.capabilities(Number(request.params.commandId))));
+resourcesRoutes.post('/commands/:commandId/preview', route((request) => commandPreviewService.preview(Number(request.params.commandId), request.body)));
 resourcesRoutes.get('/dynamic-variables', route((request) => resourcesService.variables(request.query.scope as string | undefined)));
 
 export { resourcesRoutes };

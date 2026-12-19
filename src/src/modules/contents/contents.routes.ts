@@ -3,6 +3,7 @@ import { route } from '../../shared/http';
 import { currentUserId } from '../../shared/middlewares/admin.middleware';
 import { contentsService } from './contents.service';
 import { editorialService } from './editorial.service';
+import { seasonThemeService } from './season-theme.service';
 
 const contentsRoutes = Router();
 
@@ -31,6 +32,10 @@ contentsRoutes.post('/elemental-seasons', route((request) => contentsService.cre
 contentsRoutes.put('/elemental-seasons/:seasonId', route((request) => contentsService.updateSeason(
   Number(request.params.seasonId), request.body, currentUserId(request))));
 contentsRoutes.post('/elemental-seasons/:seasonId/activate', route((request) => contentsService.activateSeason(Number(request.params.seasonId))));
+contentsRoutes.get('/elemental-seasons/:seasonId/themes', route((request) => seasonThemeService.history(Number(request.params.seasonId))));
+contentsRoutes.post('/elemental-seasons/:seasonId/themes', route((request) => seasonThemeService.save(
+  Number(request.params.seasonId), request.body, currentUserId(request)), 201));
+contentsRoutes.put('/elemental-seasons/:seasonId/themes/published', route((request) => seasonThemeService.publish(Number(request.params.seasonId), request.body.version)));
 contentsRoutes.get('/elemental-seasons/:seasonId/variants', route((request) => contentsService.seasonVariants(Number(request.params.seasonId))));
 contentsRoutes.put('/elemental-seasons/:seasonId/variants/:variantId', route((request) => contentsService.setSeasonVariant(
   Number(request.params.seasonId), Number(request.params.variantId), request.body.isAvailable)));

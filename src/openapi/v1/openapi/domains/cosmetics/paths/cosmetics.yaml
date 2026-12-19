@@ -1,0 +1,116 @@
+# Operations of the cosmetics domain.
+/cosmetics:
+  get:
+    summary: Searches the cosmetics catalog.
+    operationId: searchCosmetics
+    tags:
+    - Cosmetics
+    parameters:
+    - in: query
+      name: search
+      schema:
+        type: string
+        maxLength: 100
+    - in: query
+      name: family
+      schema:
+        type: string
+        maxLength: 50
+    - in: query
+      name: type
+      schema:
+        type: string
+        maxLength: 50
+    - in: query
+      name: rarity
+      schema:
+        type: string
+        maxLength: 50
+    - in: query
+      name: image
+      schema:
+        type: string
+        enum:
+        - with
+        - without
+    - in: query
+      name: page
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100000
+    - in: query
+      name: limit
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/cosmetics.yaml#/CosmeticPage
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/cosmetics/filters:
+  get:
+    summary: Lists families, types and rarities of the catalog.
+    operationId: getCosmeticFilters
+    tags:
+    - Cosmetics
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/cosmetics.yaml#/CosmeticFilters
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/cosmetics/{cosmeticId}:
+  get:
+    summary: Gets a cosmetic with all its image addresses.
+    operationId: getCosmetic
+    tags:
+    - Cosmetics
+    parameters:
+    - in: path
+      name: cosmeticId
+      required: true
+      schema:
+        type: integer
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/cosmetics.yaml#/CosmeticDetail
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError

@@ -3,17 +3,21 @@ import { transaction } from '../../infra/database/transaction';
 import { invalidateGatewayCache } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { TODAY } from '../bots/bots.service';
+import { htmlIssues, MAX_CALLBACK_BYTES, ResponseConfig } from './command-response';
+import { GROUP_RULE_COLUMNS, groupDecision, groupRuleJoins, strictest } from '../bots/group-policy';
 
 interface NewCommand { commandTrigger: string; description?: string; accessLevel?: string }
 interface CommandChanges {
   commandTrigger?: string; aliases?: string[]; description?: string; categoryName?: string | null;
-  icon?: string; isActive?: boolean; responseConfig?: object; customConfig?: object;
+  icon?: string; isActive?: boolean; responseConfig?: ResponseConfig; customConfig?: object;
+  /** Versão aberta no editor: se outra pessoa salvou depois, a edição é recusada. */
+  expectedUpdatedAt?: string;
 }
 
 const COMMAND_COLUMNS = `
   c.id_command AS id, c.fk_id_module AS "moduleId", c.command_trigger AS "commandTrigger", c.aliases, c.description,
   c.category_name AS "categoryName", c.icon, c.is_active AS "isActive", c.response_config AS "responseConfig", c.custom_config AS "customConfig",
-  c.access_level AS "accessLevel", c.requires_worker AS "requiresWorker", c.is_custom AS "isCustom",
+  c.access_level AS "accessLevel", c.min_access_level AS "minAccessLevel", c.requires_worker AS "requiresWorker", c.is_custom AS "isCustom", c.updated_at AS "updatedAt",
   ARRAY(SELECT g.fk_id_comunidade::text FROM bot_engine.tb_command_authorized_group g WHERE g.fk_id_command = c.id_command) AS "authorizedGroupIds",
   (SELECT COALESCE(SUM(u.executions), 0)::int FROM bot_engine.tb_command_usage u
    WHERE u.fk_id_command = c.id_command AND u.usage_date > ${TODAY} - 7) AS "metricExecutions"`;
@@ -24,6 +28,26 @@ function trigger(value: string): string {
     throw new HttpError(400, 'O comando deve ter até 32 letras sem acento, números ou "_".');
   }
   return normalized;
+}
+
+/** O que faria o Telegram recusar a resposta, ou executar outra ação, é recusado ao salvar. */
+function assertResponse(config: ResponseConfig | undefined, current: ResponseConfig): void {
+  if (!config) return;
+  for (const { text, type, value } of config.buttons ?? []) {
+    const name = text?.trim();
+    const target = value?.trim() ?? '';
+    if (!name || !target) throw new HttpError(400, 'Todo botão precisa de um texto e de uma ação ou link.');
+    if (type === 'url' ? !/^(https?|tg):\/\/\S+$/i.test(target) : Buffer.byteLength(target) > MAX_CALLBACK_BYTES) {
+      throw new HttpError(400, type === 'url' ? `O link do botão "${name}" precisa começar com https://.` : `A ação do botão "${name}" passa de ${MAX_CALLBACK_BYTES} bytes, o limite do Telegram.`);
+    }
+  }
+  const known = [current.text, current.rowText, ...Object.values(current.variants ?? {})];
+  // Textos antigos com problema não impedem a edição do resto: só o que mudou é conferido.
+  for (const text of [config.text, config.rowText, ...Object.values(config.variants ?? {})]) {
+    if (!text || known.includes(text)) continue;
+    const [issue] = htmlIssues(text);
+    if (issue) throw new HttpError(400, issue);
+  }
 }
 
 class ResourcesService {
@@ -78,16 +102,18 @@ class ResourcesService {
     return result.rows;
   }
 
-  async botCommands(botId: string) {
+  /** Com grupo, devolve só o que está liberado nele: é a lista que a ajuda mostra. */
+  async botCommands(botId: string, communityId: string | null = null) {
     const result = await pool.query(
-      `SELECT ${COMMAND_COLUMNS},
-              CASE WHEN m.status = 'testing' THEN 'admin' ELSE c.access_level END AS "effectiveAccessLevel"
+      `SELECT ${COMMAND_COLUMNS}, m.status AS module_status, ${GROUP_RULE_COLUMNS}
        FROM bot_engine.tb_command c
-       JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module AND m.status <> 'inactive'
+       JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module AND m.status <> 'inactive' ${groupRuleJoins('$2')}
        WHERE m.fk_id_bot = $1 ORDER BY c.id_command`,
-      [botId],
+      [botId, communityId],
     );
-    return result.rows.map(({ effectiveAccessLevel, ...row }) => ({ ...row, accessLevel: effectiveAccessLevel }));
+    return result.rows.filter((row) => !communityId || groupDecision(row).allowed).map(({
+      module_status, command_trigger, is_custom, group_scope, module_allowed, module_message, command_allowed, command_message, is_listed, ...row
+    }) => ({ ...row, accessLevel: strictest(row.accessLevel, row.minAccessLevel, module_status === 'testing' ? 'admin' : 'community') }));
   }
 
   async command(commandId: number) {
@@ -104,6 +130,7 @@ class ResourcesService {
 
   async updateCommand(commandId: number, input: CommandChanges, botId?: string) {
     const current = await this.command(commandId);
+    assertResponse(input.responseConfig, current.responseConfig ?? {});
     const newTrigger = input.commandTrigger && trigger(input.commandTrigger);
     if (newTrigger && newTrigger !== current.commandTrigger && !current.isCustom) {
       throw new HttpError(409, 'O nome deste comando é usado pelo bot. Para atender por outro nome, adicione um apelido.');
@@ -118,11 +145,14 @@ class ResourcesService {
            response_config = COALESCE($9::jsonb, response_config), custom_config = COALESCE($10::jsonb, custom_config),
            updated_at = CURRENT_TIMESTAMP
        WHERE id_command = $1 AND ($11::text IS NULL OR EXISTS (
-         SELECT 1 FROM bot_engine.tb_module m WHERE m.id_module = c.fk_id_module AND m.fk_id_bot = $11))`,
+         SELECT 1 FROM bot_engine.tb_module m WHERE m.id_module = c.fk_id_module AND m.fk_id_bot = $11))
+         AND ($12::timestamptz IS NULL OR date_trunc('milliseconds', c.updated_at) = $12)`,
       [commandId, newTrigger || null, aliases ?? null,
         input.description ?? null, input.categoryName !== undefined, input.categoryName ?? null, input.icon ?? null, input.isActive ?? null,
-        input.responseConfig ? JSON.stringify(input.responseConfig) : null, input.customConfig ? JSON.stringify(input.customConfig) : null, botId ?? null],
+        input.responseConfig ? JSON.stringify(input.responseConfig) : null, input.customConfig ? JSON.stringify(input.customConfig) : null, botId ?? null,
+        input.expectedUpdatedAt ?? null],
     );
+    if (!result.rowCount && input.expectedUpdatedAt) throw new HttpError(409, 'Este comando foi alterado por outra pessoa. Abra-o de novo para ver a versão atual.');
     if (!result.rowCount) throw new HttpError(404, 'Comando não encontrado.');
     await this.invalidateModuleBot(current.moduleId);
     return this.command(commandId);
@@ -131,8 +161,12 @@ class ResourcesService {
   async setPermissions(commandId: number, accessLevel: string, groupIds: string[]) {
     const moduleId = await transaction(async (client) => {
       const result = await client.query(
-        'UPDATE bot_engine.tb_command SET access_level = $2, updated_at = CURRENT_TIMESTAMP WHERE id_command = $1 RETURNING fk_id_module', [commandId, accessLevel]);
-      if (!result.rowCount) throw new HttpError(404, 'Comando não encontrado.');
+        `UPDATE bot_engine.tb_command SET access_level = $2, group_scope = $3, updated_at = CURRENT_TIMESTAMP
+         WHERE id_command = $1 RETURNING fk_id_module, min_access_level, command_trigger`, [commandId, accessLevel, groupIds.length ? 'listed' : 'all']);
+      if (!result.rows[0]) throw new HttpError(404, 'Comando não encontrado.');
+      if (strictest(accessLevel, result.rows[0].min_access_level) !== accessLevel) {
+        throw new HttpError(409, `O ${result.rows[0].command_trigger} executa uma ação da equipe e não pode ser liberado para outros membros.`);
+      }
       await client.query('DELETE FROM bot_engine.tb_command_authorized_group WHERE fk_id_command = $1', [commandId]);
       await client.query(
         'INSERT INTO bot_engine.tb_command_authorized_group (fk_id_command, fk_id_comunidade) SELECT $1, UNNEST($2::uuid[])',

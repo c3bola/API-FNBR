@@ -1,7 +1,9 @@
+import path from 'node:path';
 import { Pool } from 'pg';
 import dotenv from 'dotenv';
 
-dotenv.config();
+// O PM2 pode iniciar a API fora da pasta que contém o package.json.
+dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 
 // Alterado de dbPool para pool para bater com o auth.repository.ts
 export const pool = new Pool({

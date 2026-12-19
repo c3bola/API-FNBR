@@ -53,6 +53,7 @@ Giveaway:
   - drawnAt
   - createdAt
   - participants
+  - botId
   properties:
     id:
       type: string
@@ -114,6 +115,9 @@ Giveaway:
       type: array
       items:
         $ref: '#/GiveawayParticipant'
+    botId:
+      type: string
+      nullable: true
 NewGiveaway:
   type: object
   additionalProperties: false
@@ -150,8 +154,8 @@ NewGiveaway:
       maximum: 50
     cost:
       type: number
-      minimum: 0.0
-      maximum: 1000000.0
+      minimum: 0
+      maximum: 1000000
     requiresSubscription:
       type: boolean
     imageUrl:
@@ -165,8 +169,8 @@ GiveawayUpdate:
   properties:
     cost:
       type: number
-      minimum: 0.0
-      maximum: 1000000.0
+      minimum: 0
+      maximum: 1000000
     telegramMessageId:
       type: integer
       format: int64

@@ -17,7 +17,7 @@ const RESETS = '\n\n💡 <i>Ranking reseta todo dia!</i>';
 /** Grupos em que o bot ($1) está ativo. */
 const GROUPS = `
   SELECT c.id_comunidade AS id, c.platform_id::bigint::float8 AS "chatId" FROM community.tb_comunidade c
-  JOIN bot_engine.tb_comunidade_bot_setting s ON s.fk_id_comunidade = c.id_comunidade AND s.fk_id_bot = $1 AND s.is_enabled
+  JOIN bot_engine.tb_comunidade_bot_setting s ON s.fk_id_comunidade = c.id_comunidade AND s.fk_id_bot = $1 AND s.is_enabled AND s.presence <> 'absent'
   WHERE c.status = 'active' AND c.platform = 'telegram'`;
 
 const person = (row: { telegramId: number; name: string }) => mention(row.telegramId, row.name);

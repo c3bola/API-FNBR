@@ -3,6 +3,7 @@ import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { ensureTelegramCommunity, ensureTelegramUser, TelegramChat } from '../../shared/telegram/telegram-identity';
 import { personJson } from '../../shared/person';
+import { botGroupsService } from '../bots/bot-groups.service';
 import { BotRole, botsService } from '../bots/bots.service';
 import { moderationConfig } from '../moderation/moderation-config';
 import { moderationService } from '../moderation/moderation.service';
@@ -40,6 +41,16 @@ class BotRuntimeService {
     return userId;
   }
 
+  /** Punir e liberar exige papel no grupo afetado, qualquer que seja o nível configurado para o comando. */
+  async requireModerator(botId: string, telegramId: number | null | undefined, communityId: string | null): Promise<string> {
+    if (!telegramId) throw new HttpError(403, 'Uma punição manual precisa identificar quem a aplicou.');
+    return this.requireRole(botId, telegramId, ['owner', 'admin', 'moderator'], communityId);
+  }
+
+  async assertPunishable(botId: string, userId: string, communityId: string | null): Promise<void> {
+    if (await botsService.role(pool, botId, userId, communityId)) throw new HttpError(403, 'Não é possível punir alguém da equipe.');
+  }
+
   async userId(telegramId: number): Promise<string> {
     const result = await pool.query('SELECT id_user FROM iam.vw_user_profile WHERE telegram_id = $1', [telegramId]);
     if (!result.rows[0]) throw new HttpError(404, 'Usuário não encontrado.');
@@ -57,7 +68,7 @@ class BotRuntimeService {
   }
 
   async communities(botId: string) {
-    const result = await pool.query(`${COMMUNITIES} WHERE s.fk_id_bot = $1 AND s.is_enabled AND c.status = 'active' ORDER BY c.name`, [botId]);
+    const result = await pool.query(`${COMMUNITIES} WHERE s.fk_id_bot = $1 AND s.is_enabled AND c.status <> 'inactive' AND s.presence <> 'absent' ORDER BY c.name`, [botId]);
     return result.rows.map(toCommunity);
   }
 
@@ -82,12 +93,14 @@ class BotRuntimeService {
          SET is_enabled = COALESCE($3, is_enabled), config_data = $4::jsonb, state_data = jsonb_strip_nulls(state_data || $5::jsonb), updated_at = NOW()
          WHERE fk_id_comunidade = $1 AND fk_id_bot = $2`,
         [communityId, botId, input.isEnabled ?? null, JSON.stringify(mergeDeep(current.rows[0].config_data, input.config ?? {})), JSON.stringify(input.state ?? {})]);
-      // O estado do chat no Telegram não reativa um grupo desativado no painel.
       await client.query(
-        `UPDATE community.tb_comunidade
-         SET status = CASE WHEN status = 'inactive' THEN status ELSE COALESCE($2, status) END, member_count = COALESCE($3, member_count), updated_at = NOW()
-         WHERE id_comunidade = $1`, [communityId, input.status ?? null, input.memberCount ?? null]);
+        'UPDATE community.tb_comunidade SET member_count = COALESCE($2, member_count), updated_at = NOW() WHERE id_comunidade = $1', [communityId, input.memberCount ?? null]);
     });
+    // Gateways antigos avisam a saída por aqui. Ela vale para este bot, e não para o grupo.
+    if (input.status) {
+      await botGroupsService.reportPresence(botId, communityId, {
+        source: 'event', at: new Date().toISOString(), presence: input.status === 'kicked' ? 'absent' : 'present' });
+    }
     return this.community(botId, communityId);
   }
 
@@ -119,16 +132,18 @@ class BotRuntimeService {
     return { user: row?.user ?? null, actions: row ? await moderationService.history(row.id_user, true) : [] };
   }
 
-  async updateMember(botId: string, telegramUserId: number, input: { chatId: number; customTag?: string | null; rulesAccepted?: boolean; status?: string }) {
-    const { userId } = await ensureTelegramUser(pool, { id: telegramUserId });
+  async updateMember(botId: string, telegramUserId: number, input: {
+    chatId: number; customTag?: string | null; rulesAccepted?: boolean; status?: string; firstName?: string | null; lastName?: string | null; username?: string | null;
+  }) {
+    const { userId } = await ensureTelegramUser(pool, { id: telegramUserId, firstName: input.firstName, lastName: input.lastName, username: input.username });
     const communityId = await this.communityId(input.chatId);
     const result = await pool.query(
-      `INSERT INTO community.tb_comunidade_member AS m (fk_id_user, fk_id_comunidade, registered_by_bot, registration_action, custom_tag, rules_accepted_at, status)
-       VALUES ($1, $2, $3, 'join', $5, CASE WHEN $6 THEN NOW() END, COALESCE($7, 'active'))
+      `INSERT INTO community.tb_comunidade_member AS m (fk_id_user, fk_id_comunidade, registered_by_bot, registration_action, custom_tag, rules_accepted_at, status, verified_at)
+       VALUES ($1, $2, $3, 'join', $5, CASE WHEN $6 THEN NOW() END, COALESCE($7, 'active'), CASE WHEN $7::text IS NOT NULL THEN NOW() END)
        ON CONFLICT (fk_id_user, fk_id_comunidade) DO UPDATE
        SET custom_tag = CASE WHEN $4 THEN $5 ELSE m.custom_tag END,
            rules_accepted_at = CASE WHEN $6 IS NULL THEN m.rules_accepted_at WHEN $6 THEN COALESCE(m.rules_accepted_at, NOW()) END,
-           status = COALESCE($7, m.status), last_interaction_at = NOW()
+           status = COALESCE($7, m.status), verified_at = COALESCE(EXCLUDED.verified_at, m.verified_at), last_interaction_at = NOW()
        RETURNING fk_id_user AS "userId", custom_tag AS "customTag", rules_accepted_at IS NOT NULL AS "rulesAccepted"`,
       [userId, communityId, botId, input.customTag !== undefined, input.customTag?.trim() || null, input.rulesAccepted ?? null, input.status ?? null]);
     const mutes = await moderationService.history(userId, true);

@@ -1,0 +1,192 @@
+# Schemas of the cosmetics domain.
+Cosmetic:
+  type: object
+  required:
+  - id
+  - gameId
+  - name
+  - family
+  - type
+  - rarity
+  - thumbnailUrl
+  - imageUrl
+  properties:
+    id:
+      type: integer
+    gameId:
+      type: string
+    name:
+      type: string
+    family:
+      type: string
+    type:
+      type: string
+      nullable: true
+    rarity:
+      type: string
+      nullable: true
+    thumbnailUrl:
+      type: string
+      nullable: true
+    imageUrl:
+      type: string
+      nullable: true
+CosmeticPage:
+  type: object
+  required:
+  - data
+  - pagination
+  properties:
+    data:
+      type: array
+      items:
+        $ref: '#/Cosmetic'
+    pagination:
+      type: object
+      required:
+      - page
+      - limit
+      - total
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+CosmeticDetail:
+  type: object
+  required:
+  - id
+  - gameId
+  - name
+  - family
+  - type
+  - rarity
+  - thumbnailUrl
+  - imageUrl
+  - description
+  - addedAt
+  - introChapter
+  - introSeason
+  - series
+  - set
+  - parent
+  - images
+  properties:
+    id:
+      type: integer
+    gameId:
+      type: string
+    name:
+      type: string
+    family:
+      type: string
+    type:
+      type: string
+      nullable: true
+    rarity:
+      type: string
+      nullable: true
+    thumbnailUrl:
+      type: string
+      nullable: true
+    imageUrl:
+      type: string
+      nullable: true
+    description:
+      type: string
+      nullable: true
+    addedAt:
+      type: string
+      format: date-time
+      nullable: true
+    introChapter:
+      type: integer
+      nullable: true
+    introSeason:
+      type: string
+      nullable: true
+    series:
+      type: string
+      nullable: true
+    set:
+      type: string
+      nullable: true
+    parent:
+      type: object
+      required:
+      - id
+      - name
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+      nullable: true
+    images:
+      type: array
+      items:
+        type: object
+        required:
+        - role
+        - url
+        properties:
+          role:
+            type: string
+          url:
+            type: string
+CosmeticFilters:
+  type: object
+  required:
+  - families
+  - types
+  - rarities
+  - importedAt
+  properties:
+    families:
+      type: array
+      items:
+        type: object
+        required:
+        - code
+        - name
+        - total
+        properties:
+          code:
+            type: string
+          name:
+            type: string
+          total:
+            type: integer
+    types:
+      type: array
+      items:
+        type: object
+        required:
+        - family
+        - code
+        - name
+        properties:
+          family:
+            type: string
+          code:
+            type: string
+          name:
+            type: string
+    rarities:
+      type: array
+      items:
+        type: object
+        required:
+        - code
+        - name
+        properties:
+          code:
+            type: string
+          name:
+            type: string
+    importedAt:
+      type: string
+      format: date-time
+      nullable: true

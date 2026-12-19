@@ -97,11 +97,12 @@ class ModerationService {
   }
 
   /** Sem grupo, revoga as punições do tipo em todos os grupos. */
-  async revoke(userId: string, type: ActionType, communityId: string | null, moderatorId: string | null): Promise<number> {
+  async revoke(userId: string, type: ActionType, communityId: string | null, moderatorId: string | null, onlySource?: string): Promise<number> {
     const result = await pool.query(
       `UPDATE community.tb_moderation_action SET status = 'revoked', revoked_at = NOW(), fk_id_revoked_by = $4
-       WHERE fk_id_user = $1 AND type = $2 AND status = 'active' AND ($3::uuid IS NULL OR fk_id_comunidade = $3 OR fk_id_comunidade IS NULL)`,
-      [userId, type, communityId, moderatorId],
+       WHERE fk_id_user = $1 AND type = $2 AND status = 'active' AND ($3::uuid IS NULL OR fk_id_comunidade = $3 OR fk_id_comunidade IS NULL)
+         AND ($5::text IS NULL OR source = $5)`,
+      [userId, type, communityId, moderatorId, onlySource ?? null],
     );
     return result.rowCount ?? 0;
   }
@@ -116,7 +117,7 @@ class ModerationService {
        )
        SELECT e.id_action AS id, e.type, p.telegram_id::float8 AS "telegramUserId",
               ARRAY(SELECT c.platform_id::float8 FROM community.tb_comunidade c
-                    JOIN bot_engine.tb_comunidade_bot_setting s ON s.fk_id_comunidade = c.id_comunidade AND s.fk_id_bot = $1 AND s.is_enabled
+                    JOIN bot_engine.tb_comunidade_bot_setting s ON s.fk_id_comunidade = c.id_comunidade AND s.fk_id_bot = $1 AND s.is_enabled AND s.presence <> 'absent'
                     WHERE c.status = 'active' AND (e.fk_id_comunidade IS NULL OR c.id_comunidade = e.fk_id_comunidade)) AS "chatIds"
        FROM ended e JOIN iam.vw_user_profile p ON p.id_user = e.fk_id_user
        WHERE e.type <> 'warn' AND p.telegram_id IS NOT NULL`,
@@ -131,10 +132,16 @@ class ModerationService {
     return result.rows;
   }
 
-  async update(botId: string, actionId: string, input: { reason?: string; logChatId?: number; logMessageId?: number }): Promise<ActionRecord> {
+  async update(botId: string, actionId: string, input: { reason?: string; logChatId?: number; logMessageId?: number; executionError?: string }): Promise<ActionRecord> {
     if (input.logChatId !== undefined && input.logMessageId !== undefined) await this.saveLog(pool, actionId, input.logChatId, input.logMessageId);
     if (input.reason) {
       await pool.query('UPDATE community.tb_moderation_action SET reason = $3 WHERE id_action = $1 AND fk_id_bot = $2', [actionId, botId, input.reason]);
+    }
+    // O Telegram recusou: a punição fica no histórico como falha e deixa de valer.
+    if (input.executionError) {
+      await pool.query(
+        `UPDATE community.tb_moderation_action SET status = 'failed', execution_error = $3 WHERE id_action = $1 AND fk_id_bot = $2 AND status = 'active'`,
+        [actionId, botId, input.executionError.slice(0, 300)]);
     }
     return this.find(pool, actionId);
   }
@@ -256,7 +263,7 @@ class ModerationService {
        FROM bot_engine.tb_comunidade_bot_setting s
        JOIN bot_engine.tb_bot b ON b.id_bot = s.fk_id_bot AND b.is_active AND b.category = 'Moderação'
        JOIN community.tb_comunidade c ON c.id_comunidade = s.fk_id_comunidade AND c.status = 'active' AND c.platform = 'telegram'
-       WHERE s.is_enabled AND ($1::uuid IS NULL OR c.id_comunidade = $1)
+       WHERE s.is_enabled AND s.presence <> 'absent' AND ($1::uuid IS NULL OR c.id_comunidade = $1)
        ORDER BY (s.fk_id_bot = $2) DESC NULLS LAST, b.sort_order`,
       [communityId, preferredBotId ?? null],
     );

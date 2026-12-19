@@ -140,6 +140,18 @@ CommandResponseConfig:
       maxItems: 30
       items:
         $ref: '#/CommandResponseButton'
+    variants:
+      type: object
+      maxProperties: 10
+      additionalProperties:
+        type: string
+        maxLength: 4096
+      description: Texts of the other situations of the command, by variant code. The main one is in text.
+    rowText:
+      type: string
+      maxLength: 255
+      nullable: true
+      description: Template of each line of a list, such as the seasons of /jardim.
 Command:
   type: object
   required:
@@ -158,6 +170,8 @@ Command:
   - isCustom
   - authorizedGroupIds
   - metricExecutions
+  - minAccessLevel
+  - updatedAt
   properties:
     id:
       type: integer
@@ -202,6 +216,16 @@ Command:
         format: uuid
     metricExecutions:
       type: integer
+    minAccessLevel:
+      type: string
+      enum:
+      - community
+      - club
+      - admin
+      description: The access level can never be set below this one.
+    updatedAt:
+      type: string
+      format: date-time
 NewCommand:
   type: object
   required:
@@ -279,6 +303,10 @@ CommandUpdate:
     customConfig:
       type: object
       additionalProperties: true
+    expectedUpdatedAt:
+      type: string
+      format: date-time
+      description: Version that was open in the editor. The update is refused with 409 when somebody else saved after it.
 CommandPermissionsUpdate:
   type: object
   additionalProperties: false
@@ -331,3 +359,165 @@ DynamicVariable:
       items:
         type: object
         additionalProperties: true
+CommandResponseVariant:
+  type: object
+  required:
+  - code
+  - name
+  - defaultText
+  - variables
+  - scenarios
+  properties:
+    code:
+      type: string
+    name:
+      type: string
+    defaultText:
+      type: string
+    variables:
+      type: array
+      items:
+        type: object
+        required:
+        - tag
+        - name
+        - example
+        properties:
+          tag:
+            type: string
+          name:
+            type: string
+          example:
+            type: string
+    scenarios:
+      type: array
+      items:
+        type: object
+        required:
+        - code
+        - name
+        properties:
+          code:
+            type: string
+          name:
+            type: string
+CommandCapabilities:
+  type: object
+  description: What the bot really uses from the response configuration of this command.
+  required:
+  - text
+  - image
+  - fabric
+  - buttons
+  - rows
+  - defaultTemplate
+  - variants
+  properties:
+    text:
+      type: boolean
+    image:
+      type: boolean
+    fabric:
+      type: boolean
+    buttons:
+      type: boolean
+    rows:
+      type: boolean
+    defaultTemplate:
+      type: string
+      nullable: true
+    variants:
+      type: array
+      items:
+        $ref: '#/CommandResponseVariant'
+CommandPreviewRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - responseConfig
+  properties:
+    responseConfig:
+      $ref: '#/CommandResponseConfig'
+    variant:
+      type: string
+      maxLength: 50
+    scenario:
+      type: string
+      maxLength: 50
+    groupId:
+      type: string
+      format: uuid
+InlineButton:
+  type: object
+  required:
+  - text
+  properties:
+    text:
+      type: string
+    url:
+      type: string
+    callback_data:
+      type: string
+    style:
+      type: string
+CommandPreview:
+  type: object
+  required:
+  - text
+  - image
+  - buttons
+  - origin
+  - originLabel
+  - scenario
+  - variant
+  - length
+  - limit
+  - errors
+  properties:
+    text:
+      type: string
+    image:
+      type: object
+      nullable: true
+      required:
+      - kind
+      - url
+      - templateCode
+      properties:
+        kind:
+          type: string
+          enum:
+          - fixed
+          - template
+        url:
+          type: string
+          nullable: true
+        templateCode:
+          type: string
+          nullable: true
+    buttons:
+      type: array
+      items:
+        type: array
+        items:
+          $ref: '#/InlineButton'
+    origin:
+      type: string
+      enum:
+      - group
+      - command
+      - default
+    originLabel:
+      type: string
+    scenario:
+      type: string
+    variant:
+      type: string
+    length:
+      type: integer
+    limit:
+      type: integer
+    errors:
+      type: array
+      items:
+        type: string
