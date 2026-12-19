@@ -10,6 +10,12 @@ paths:
     $ref: ./paths/render.yaml#/~1render-templates~1{templateId}~1versions
   /render-templates/{templateId}/publish:
     $ref: ./paths/render.yaml#/~1render-templates~1{templateId}~1publish
+  /render-templates/{templateId}/copy:
+    $ref: ./paths/render.yaml#/~1render-templates~1{templateId}~1copy
+  /render-templates/{templateId}/preview:
+    $ref: ./paths/render.yaml#/~1render-templates~1{templateId}~1preview
+  /render-assets/from-cosmetic:
+    $ref: ./paths/render.yaml#/~1render-assets~1from-cosmetic
   /render-assets:
     $ref: ./paths/render.yaml#/~1render-assets
 components:
@@ -30,3 +36,15 @@ components:
       $ref: ./schemas/render.yaml#/NewRenderTemplateVersion
     PublishRenderTemplate:
       $ref: ./schemas/render.yaml#/PublishRenderTemplate
+    RenderTemplateCopy:
+      $ref: ./schemas/render.yaml#/RenderTemplateCopy
+    RenderPreviewRequest:
+      $ref: ./schemas/render.yaml#/RenderPreviewRequest
+    RenderPreview:
+      $ref: ./schemas/render.yaml#/RenderPreview
+    CosmeticAssetImport:
+      $ref: ./schemas/render.yaml#/CosmeticAssetImport
+    LibraryAsset:
+      $ref: ./schemas/render.yaml#/LibraryAsset
+    RenderAssetPage:
+      $ref: ./schemas/render.yaml#/RenderAssetPage

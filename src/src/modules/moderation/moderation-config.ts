@@ -16,6 +16,8 @@ export interface ModerationConfig {
   messages: Record<'welcome' | 'welcomeNight' | 'leave' | 'warn' | 'ban' | 'open' | 'close', string>;
   welcome: { status: boolean; deletePrevious: boolean };
   nightMode: { status: boolean; start: string; end: string };
+  /** Membros do Clubinho decidem um banimento. `votes` não conta quem pediu. */
+  banVote: { status: boolean; minutes: number; votes: number };
   buttons: { text: string; url: string }[];
   topics: { id: number; name: string; status: 'open' | 'close' }[];
 }
@@ -48,6 +50,7 @@ export const DEFAULT_MODERATION_CONFIG: ModerationConfig = {
   },
   welcome: { status: true, deletePrevious: true },
   nightMode: { status: false, start: '00:30', end: '05:30' },
+  banVote: { status: false, minutes: 10, votes: 3 },
   buttons: [
     { text: '👑Clubinho FNBR👑', url: 'https://t.me/CentralFortnite/49' },
     { text: '⚠️REGRAS⚠️', url: 'https://t.me/regrasfnbr' },

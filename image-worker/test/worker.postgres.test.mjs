@@ -118,3 +118,28 @@ test('permanent problems and abandoned jobs end with a notice', options, async (
   await first.next();
   assert.deepEqual([(await read(abandoned)).status, received.at(-1).metadata.status], ['failed', 'failed']);
 });
+
+test('a preview is drawn before the queue and never reaches the gateway', options, async () => {
+  const ask = async (kind, canvas, payload) => (await pool.query(
+    `INSERT INTO bot_engine.tb_render_preview (kind, width, height, canvas_json, payload) VALUES ($1, 800, 600, $2, $3) RETURNING id_preview AS id`,
+    [kind, JSON.stringify(canvas), JSON.stringify(payload)])).rows[0].id;
+  const result = async (id) => (await pool.query('SELECT status, image, cell_size AS size, error_message AS error FROM bot_engine.tb_render_preview WHERE id_preview = $1', [id])).rows[0];
+  const job = await create();
+  const card = await ask('card', { objects: [{ type: 'Rect', width: 100, height: 100, fill: '#ff0000' }] }, { fields: {}, images: {} });
+  await first.next();
+  assert.deepEqual([(await result(card)).status, (await result(card)).image[0], (await read(job)).status], ['done', 0x89, 'queued']);
+
+  const theme = { backgroundDarken: 5, gradientIntensity: 90, missingDarken: 20, missingOpacity: 0.4, finalScale: 1, spriteScale: 0.85, margin: 50, itemGap: 15,
+    categoryGap: 35, rowGap: 15, paddingLeft: 15, paddingRight: 20, maxColumns: 12 };
+  const items = Array.from({ length: 24 }, () => ({ imageUrl: null, isOwned: true, isDominated: false }));
+  const payload = { layout: 'categories', title: null, theme, backgroundUrl: null, bands: [{ name: 'Básico', cardColor: null, panelColor: null, borderColor: null, progressColor: null, items }] };
+  const grid = (mosaicTheme) => ({ objects: [{ type: 'Image', src: '', bindField: 'mosaic.grid', left: 0, top: 0, width: 800, height: 600, mosaicTheme }] });
+  const inherited = await ask('mosaic', grid(undefined), payload);
+  const automatic = await ask('mosaic', grid({ autoColumns: true }), payload);
+  const broken = await ask('mosaic', grid(undefined), { ...payload, bands: [] });
+  for (let count = 0; count < 3; count++) await first.next();
+  assert.ok((await result(automatic)).size > (await result(inherited)).size, 'as colunas automáticas aproveitam melhor a área');
+  assert.match((await result(broken)).error, /não tem elementais/);
+  assert.equal(received.length, 0);
+  await pool.query('DELETE FROM bot_engine.tb_render_preview');
+});

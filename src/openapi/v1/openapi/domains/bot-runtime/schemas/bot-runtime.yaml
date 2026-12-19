@@ -309,6 +309,7 @@ RuntimeModerationRequest:
       - auto-detection
       - auto-ban-elsewhere
       - rules
+      - vip-vote
     reason:
       type: string
       maxLength: 500
@@ -630,54 +631,6 @@ RuntimeBlacklistRequest:
     requestedBy:
       type: integer
       format: int64
-RuntimePartnerRequest:
-  type: object
-  additionalProperties: false
-  required:
-  - user
-  - name
-  properties:
-    user:
-      $ref: ../../common/schemas/common.yaml#/TelegramUserInput
-    name:
-      type: string
-      minLength: 1
-      maxLength: 100
-    description:
-      type: string
-      maxLength: 1000
-      nullable: true
-    inviteLink:
-      type: string
-      maxLength: 512
-      nullable: true
-RuntimePartnerPost:
-  type: object
-  additionalProperties: false
-  required:
-  - userId
-  - chatId
-  - messageId
-  properties:
-    userId:
-      type: integer
-      format: int64
-    chatId:
-      type: integer
-      format: int64
-    messageId:
-      type: integer
-      format: int64
-RuntimePartnerPostResult:
-  type: object
-  required:
-  - partner
-  - postsToday
-  properties:
-    partner:
-      $ref: ../../support/schemas/support.yaml#/Partner
-    postsToday:
-      type: integer
 RuntimeTicketRequest:
   type: object
   additionalProperties: false
@@ -1418,3 +1371,469 @@ RuntimeResponse:
       type: array
       items:
         type: string
+RuntimeClubRights:
+  type: object
+  required:
+  - rights
+  properties:
+    rights:
+      $ref: ../../vips/schemas/vips.yaml#/ClubRights
+RuntimeGroupPromotion:
+  type: object
+  additionalProperties: false
+  required:
+  - user
+  - chatId
+  - messageId
+  - caption
+  properties:
+    user:
+      $ref: ../../common/schemas/common.yaml#/TelegramUserInput
+    chatId:
+      type: integer
+      format: int64
+    messageId:
+      type: integer
+      format: int64
+    caption:
+      type: string
+      maxLength: 1024
+RuntimeChannelPromotion:
+  type: object
+  additionalProperties: false
+  required:
+  - user
+  - chatId
+  - messageId
+  - caption
+  - fileId
+  - captionEntities
+  properties:
+    user:
+      $ref: ../../common/schemas/common.yaml#/TelegramUserInput
+    chatId:
+      type: integer
+      format: int64
+    messageId:
+      type: integer
+      format: int64
+    caption:
+      type: string
+      maxLength: 1024
+    fileId:
+      type: string
+      minLength: 1
+      maxLength: 1024
+    captionEntities:
+      type: array
+      maxItems: 100
+      items:
+        type: object
+        additionalProperties: true
+RuntimePromotionReserve:
+  type: object
+  required:
+  - outcome
+  - promotionId
+  - rights
+  properties:
+    outcome:
+      type: string
+      enum:
+      - reserved
+      - duplicate
+      - not_official
+      - not_subscriber
+      - benefit_off
+      - not_in_plan
+      - no_balance
+    promotionId:
+      type: string
+      format: uuid
+      nullable: true
+    rights:
+      $ref: ../../vips/schemas/vips.yaml#/ClubRights
+RuntimePromotionReview:
+  type: object
+  additionalProperties: false
+  required:
+  - chatId
+  - messageId
+  properties:
+    chatId:
+      type: integer
+      format: int64
+    threadId:
+      type: integer
+      format: int64
+      nullable: true
+    messageId:
+      type: integer
+      format: int64
+RuntimePromotionFinish:
+  type: object
+  additionalProperties: false
+  required:
+  - result
+  properties:
+    result:
+      type: string
+      enum:
+      - consumed
+      - failed
+      - uncertain
+    chatId:
+      type: integer
+      format: int64
+      nullable: true
+    messageId:
+      type: integer
+      format: int64
+      nullable: true
+    reason:
+      type: string
+      maxLength: 300
+      nullable: true
+    checkedBy:
+      type: integer
+      format: int64
+      description: Administrator who checked an uncertain post.
+RuntimePromotionApproval:
+  type: object
+  additionalProperties: false
+  required:
+  - reviewerId
+  properties:
+    reviewerId:
+      type: integer
+      format: int64
+RuntimePromotionRejection:
+  type: object
+  additionalProperties: false
+  required:
+  - reviewerId
+  - reason
+  properties:
+    reviewerId:
+      type: integer
+      format: int64
+    reason:
+      type: string
+      minLength: 1
+      maxLength: 300
+RuntimePromotionApproved:
+  type: object
+  required:
+  - eligible
+  - promotion
+  properties:
+    eligible:
+      type: boolean
+    promotion:
+      $ref: ../../vips/schemas/vips.yaml#/Promotion
+RuntimePromotionRejected:
+  type: object
+  required:
+  - promotion
+  - ticketId
+  - ticketCreated
+  properties:
+    promotion:
+      $ref: ../../vips/schemas/vips.yaml#/Promotion
+    ticketId:
+      type: string
+    ticketCreated:
+      type: boolean
+RuntimePromotionsDue:
+  type: object
+  required:
+  - pins
+  - uncertain
+  - expired
+  properties:
+    pins:
+      type: array
+      items:
+        $ref: ../../vips/schemas/vips.yaml#/Promotion
+    uncertain:
+      type: array
+      items:
+        $ref: ../../vips/schemas/vips.yaml#/Promotion
+    expired:
+      type: array
+      items:
+        $ref: ../../vips/schemas/vips.yaml#/Promotion
+BanVote:
+  type: object
+  required:
+  - id
+  - status
+  - chatId
+  - groupName
+  - author
+  - target
+  - messageId
+  - text
+  - required
+  - count
+  - voterIds
+  - expiresAt
+  - restricted
+  - priorPermissions
+  - releasable
+  - topicChatId
+  - topicThreadId
+  - topicMessageId
+  - closedBy
+  - closeReason
+  - createdAt
+  - closedAt
+  - notices
+  properties:
+    id:
+      type: string
+    status:
+      type: string
+      enum:
+      - opening
+      - open
+      - executing
+      - approved
+      - failed
+      - expired
+      - vetoed
+      - cancelled
+    chatId:
+      type: integer
+      format: int64
+    groupName:
+      type: string
+    author:
+      $ref: ../../common/schemas/common.yaml#/PersonSummary
+    target:
+      $ref: ../../common/schemas/common.yaml#/PersonSummary
+    messageId:
+      type: integer
+      format: int64
+    text:
+      type: string
+      nullable: true
+    required:
+      type: integer
+    count:
+      type: integer
+    voterIds:
+      type: array
+      items:
+        type: integer
+        format: int64
+    expiresAt:
+      type: string
+      format: date-time
+    restricted:
+      type: boolean
+      description: This vote muted the target and the mute was not undone yet.
+    priorPermissions:
+      type: object
+      additionalProperties: true
+      nullable: true
+    releasable:
+      type: boolean
+      description: False while another ban or mute is in force.
+    topicChatId:
+      type: integer
+      format: int64
+      nullable: true
+    topicThreadId:
+      type: integer
+      format: int64
+      nullable: true
+    topicMessageId:
+      type: integer
+      format: int64
+      nullable: true
+    closedBy:
+      type: string
+      nullable: true
+    closeReason:
+      type: string
+      nullable: true
+    createdAt:
+      type: string
+      format: date-time
+    closedAt:
+      type: string
+      format: date-time
+      nullable: true
+    notices:
+      type: array
+      items:
+        type: object
+        required:
+        - telegramUserId
+        - messageId
+        properties:
+          telegramUserId:
+            type: integer
+            format: int64
+          messageId:
+            type: integer
+            format: int64
+RuntimeBanVoteRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - author
+  - target
+  - chatId
+  - messageId
+  properties:
+    author:
+      $ref: ../../common/schemas/common.yaml#/TelegramUserInput
+    target:
+      $ref: ../../common/schemas/common.yaml#/TelegramUserInput
+    chatId:
+      type: integer
+      format: int64
+    messageId:
+      type: integer
+      format: int64
+    text:
+      type: string
+      maxLength: 500
+      nullable: true
+RuntimeBanVoteCreated:
+  type: object
+  required:
+  - vote
+  - voterIds
+  properties:
+    vote:
+      $ref: '#/BanVote'
+    voterIds:
+      type: array
+      items:
+        type: integer
+        format: int64
+RuntimeBanVoteUpdate:
+  type: object
+  additionalProperties: false
+  properties:
+    topic:
+      $ref: '#/RuntimePromotionReview'
+    restricted:
+      type: boolean
+    priorPermissions:
+      type: object
+      additionalProperties: true
+      nullable: true
+    open:
+      type: boolean
+    notices:
+      type: array
+      maxItems: 500
+      items:
+        type: object
+        additionalProperties: false
+        required:
+        - telegramUserId
+        properties:
+          telegramUserId:
+            type: integer
+            format: int64
+          messageId:
+            type: integer
+            format: int64
+            nullable: true
+          error:
+            type: string
+            maxLength: 300
+            nullable: true
+RuntimeBallotRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - user
+  properties:
+    user:
+      $ref: ../../common/schemas/common.yaml#/TelegramUserInput
+RuntimeBallotResult:
+  type: object
+  required:
+  - counted
+  - vote
+  - isReady
+  properties:
+    counted:
+      type: boolean
+      description: False when the person had already voted.
+    vote:
+      $ref: '#/BanVote'
+    isReady:
+      type: boolean
+RuntimeBanVoteExecution:
+  type: object
+  additionalProperties: false
+  required:
+  - presentIds
+  properties:
+    presentIds:
+      type: array
+      maxItems: 500
+      items:
+        type: integer
+        format: int64
+      description: Voters confirmed in the Clubinho group.
+RuntimeBanVoteExecutionResult:
+  type: object
+  required:
+  - execute
+  - vote
+  properties:
+    execute:
+      type: boolean
+      description: True for a single caller.
+    vote:
+      $ref: '#/BanVote'
+RuntimeBanVoteClose:
+  type: object
+  additionalProperties: false
+  required:
+  - status
+  properties:
+    status:
+      type: string
+      enum:
+      - approved
+      - failed
+      - expired
+      - vetoed
+      - cancelled
+    reason:
+      type: string
+      maxLength: 300
+      nullable: true
+    actionId:
+      type: string
+      format: uuid
+      nullable: true
+    moderatorId:
+      type: integer
+      format: int64
+      description: Required for a veto.
+RuntimeBanVoteDue:
+  type: object
+  required:
+  - step
+  - vote
+  properties:
+    step:
+      type: string
+      enum:
+      - abort
+      - execute
+      - expire
+      - disable
+      - restore
+    vote:
+      $ref: '#/BanVote'

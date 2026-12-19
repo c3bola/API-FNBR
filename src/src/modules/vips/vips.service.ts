@@ -4,6 +4,9 @@ import { Queryable, transaction } from '../../infra/database/transaction';
 import { callGateway } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { TODAY } from '../bots/bots.service';
+import { ALL_BENEFITS, BenefitKey, clubPlansService } from './club-plans.service';
+import { clubRightsService } from './club-rights.service';
+import { promotionsService } from './promotions.service';
 
 const EXPIRING_DAYS = 7;
 const NOTICE_DAYS = 3;
@@ -17,6 +20,8 @@ export interface NewPayment {
   startDate?: string;
   endDate?: string;
   paymentMethod?: string;
+  /** Sem plano, vale o da última assinatura ou o padrão. */
+  planId?: number;
   receiptFileId?: string;
   receiptUniqueId?: string;
 }
@@ -32,11 +37,13 @@ const VIPS = `
   SELECT p.id_user AS id, p.telegram_id::float8 AS "telegramId", p.name, p.username, p.avatar_url AS avatar, s.id_subscription AS "subscriptionId",
          ROUND(COALESCE(last.amount_paid / last.months_added, 0), 2)::float8 AS "monthlyAmount",
          ${SUBSCRIPTION_STATUS} AS status, s.start_date::text AS "startedAt", s.end_date::text AS "expiresAt", v.custom_tag AS "customTag",
-         '{"acoesPromocionais":true,"tagCustomizada":true,"bypassSlowMode":true,"falarGrupoFechado":true,"opinarDecisoes":true}'::jsonb
-           || COALESCE(v.benefits, '{}'::jsonb) AS benefits
+         json_build_object('id', plan.fk_id_plan, 'name', plan.name) AS plan,
+         '${ALL_BENEFITS}'::jsonb || plan.benefits || COALESCE(v.benefits, '{}'::jsonb) AS benefits
   FROM (SELECT DISTINCT ON (fk_id_user) * FROM economy.tb_subscription ORDER BY fk_id_user, (status = 'active') DESC, end_date DESC, id_subscription DESC) s
   JOIN iam.vw_user_profile p ON p.id_user = s.fk_id_user
   LEFT JOIN economy.tb_vip_profile v ON v.fk_id_user = s.fk_id_user
+  JOIN LATERAL (SELECT pv.fk_id_plan, pv.benefits, pl.name FROM economy.tb_club_plan_version pv JOIN economy.tb_club_plan pl ON pl.id_plan = pv.fk_id_plan
+                WHERE pv.id_plan_version = s.fk_id_plan_version OR (s.fk_id_plan_version IS NULL AND pl.is_default) ORDER BY pv.version DESC LIMIT 1) plan ON TRUE
   LEFT JOIN LATERAL (SELECT amount_paid, months_added FROM economy.tb_subscription_transaction t
                      WHERE t.fk_id_subscription = s.id_subscription ORDER BY id_transaction DESC LIMIT 1) last ON TRUE`;
 
@@ -91,20 +98,25 @@ class VipsService {
       const { start, end, days } = period.rows[0];
       if (days <= 0) throw new HttpError(400, 'O fim da assinatura deve ser depois do início.');
       const months = requested ?? Math.ceil(days / DAYS_PER_MONTH);
-      const amount = input.amount ?? (await this.cashConfig(client)).baseValue * months;
+      const plan = await clubPlansService.forPayment(client, input.userId, input.planId);
+      const amount = input.amount ?? (plan.monthlyPrice === null ? null : plan.monthlyPrice * months);
+      if (amount === null) throw new HttpError(400, `O plano ${plan.name} ainda não tem preço. Informe o valor pago.`);
+      const before = await clubRightsService.of(input.userId, client);
 
       const saved = subscriptionId
         ? await client.query(
-          `UPDATE economy.tb_subscription SET end_date = GREATEST(end_date, $2::date), expiry_notified_at = NULL, updated_at = NOW()
-           WHERE id_subscription = $1 RETURNING id_subscription`, [subscriptionId, end])
+          `UPDATE economy.tb_subscription SET end_date = GREATEST(end_date, $2::date), fk_id_plan_version = $3, expiry_notified_at = NULL, updated_at = NOW()
+           WHERE id_subscription = $1 RETURNING id_subscription`, [subscriptionId, end, plan.versionId])
         : await client.query(
-          'INSERT INTO economy.tb_subscription (fk_id_user, start_date, end_date) VALUES ($1, $2, $3) RETURNING id_subscription', [input.userId, start, end]);
+          'INSERT INTO economy.tb_subscription (fk_id_user, start_date, end_date, fk_id_plan_version) VALUES ($1, $2, $3, $4) RETURNING id_subscription',
+          [input.userId, start, end, plan.versionId]);
+      if (before && before.planId !== plan.id) await this.recordChange(client, input.userId, 'plan', plan.name, null, input.registeredBy, 'Troca no pagamento');
       const payment = await client.query(
         `INSERT INTO economy.tb_subscription_transaction
-           (fk_id_subscription, fk_id_registered_by, amount_paid, months_added, start_date, end_date, payment_method, receipt_file_id, receipt_file_unique_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (receipt_file_unique_id) DO NOTHING RETURNING id_transaction`,
+           (fk_id_subscription, fk_id_registered_by, amount_paid, months_added, start_date, end_date, payment_method, receipt_file_id, receipt_file_unique_id, fk_id_plan_version)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (receipt_file_unique_id) DO NOTHING RETURNING id_transaction`,
         [saved.rows[0].id_subscription, input.registeredBy, amount, months, start, end, input.paymentMethod || 'pix',
-          input.receiptFileId ?? null, input.receiptUniqueId ?? null]);
+          input.receiptFileId ?? null, input.receiptUniqueId ?? null, plan.versionId]);
       if (!payment.rows[0]) throw new HttpError(409, 'Este comprovante já foi registrado.');
       return this.get(input.userId, client);
     });
@@ -113,8 +125,9 @@ class VipsService {
   async payments(userId: string) {
     const result = await pool.query(
       `SELECT t.id_transaction AS id, t.amount_paid::float8 AS amount, t.months_added AS months, t.start_date::text AS "startDate",
-              t.end_date::text AS "endDate", t.payment_method AS "paymentMethod", t.payment_date AS "paidAt"
+              t.end_date::text AS "endDate", t.payment_method AS "paymentMethod", t.payment_date AS "paidAt", p.name AS "planName"
        FROM economy.tb_subscription_transaction t JOIN economy.tb_subscription s ON s.id_subscription = t.fk_id_subscription
+       LEFT JOIN economy.tb_club_plan_version v ON v.id_plan_version = t.fk_id_plan_version LEFT JOIN economy.tb_club_plan p ON p.id_plan = v.fk_id_plan
        WHERE s.fk_id_user = $1 ORDER BY t.payment_date DESC`, [userId]);
     return result.rows;
   }
@@ -139,7 +152,8 @@ class VipsService {
     return vip;
   }
 
-  async updateFromPanel(userId: string, input: { expiresAt?: string; customTag?: string | null }) {
+  async updateFromPanel(userId: string, { planId, ...input }: { expiresAt?: string; customTag?: string | null; planId?: number }, changedBy: string) {
+    if (planId) await this.changePlan(userId, planId, changedBy);
     const vip = await this.update(userId, input);
     if (input.customTag !== undefined && vip.telegramId && vip.status !== 'Inativo') {
       await callGateway('/internal/subscriptions/apply', { telegramUserId: vip.telegramId, customTag: vip.customTag })
@@ -158,8 +172,38 @@ class VipsService {
        ON CONFLICT (fk_id_user) DO UPDATE SET custom_tag = EXCLUDED.custom_tag, updated_at = NOW()`, [userId, tag?.trim() || null]);
   }
 
-  async setBenefit(userId: string, benefit: string, isActive: boolean) {
+  /** Troca o plano sem pagamento. O ciclo continua: o que já foi usado conta no novo limite. */
+  private async changePlan(userId: string, planId: number, changedBy: string): Promise<void> {
+    await transaction(async (client) => {
+      const plan = await clubPlansService.forPayment(client, userId, planId);
+      const result = await client.query(
+        `UPDATE economy.tb_subscription SET fk_id_plan_version = $2, updated_at = NOW() WHERE fk_id_user = $1 AND status = 'active'`, [userId, plan.versionId]);
+      if (!result.rowCount) throw new HttpError(409, 'Não há assinatura ativa para trocar de plano.');
+      await this.recordChange(client, userId, 'plan', plan.name, null, changedBy, null);
+    });
+  }
+
+  private async recordChange(
+    db: Queryable, userId: string, kind: 'plan' | 'benefit', item: string, isActive: boolean | null, changedBy: string | null, reason: string | null,
+  ): Promise<void> {
+    await db.query('INSERT INTO economy.tb_club_change (fk_id_user, kind, item, is_active, fk_id_changed_by, reason) VALUES ($1, $2, $3, $4, $5, $6)',
+      [userId, kind, item, isActive, changedBy, reason]);
+  }
+
+  /** Plano, saldo, divulgações e alterações de uma pessoa, para o painel. */
+  async usage(userId: string) {
+    const [rights, promotions, changes] = await Promise.all([
+      clubRightsService.of(userId), promotionsService.list({ userId }),
+      pool.query(
+        `SELECT c.id_change::int AS id, c.kind, c.item, c.is_active AS "isActive", c.reason, p.name AS "changedBy", c.created_at AS "createdAt"
+         FROM economy.tb_club_change c LEFT JOIN iam.vw_user_profile p ON p.id_user = c.fk_id_changed_by
+         WHERE c.fk_id_user = $1 ORDER BY c.created_at DESC LIMIT 50`, [userId])]);
+    return { rights, promotions, changes: changes.rows };
+  }
+
+  async setBenefit(userId: string, benefit: BenefitKey, isActive: boolean, changedBy: string, reason?: string | null) {
     await this.get(userId);
+    await this.recordChange(pool, userId, 'benefit', benefit, isActive, changedBy, reason?.trim() || null);
     await pool.query(
       `INSERT INTO economy.tb_vip_profile (fk_id_user, benefits) VALUES ($1, jsonb_build_object($2::text, $3::boolean))
        ON CONFLICT (fk_id_user) DO UPDATE SET benefits = tb_vip_profile.benefits || EXCLUDED.benefits, updated_at = NOW()`, [userId, benefit, isActive]);
@@ -214,9 +258,12 @@ class VipsService {
 
   async saveCashConfig(input: CashConfig): Promise<CashConfig> {
     if (Math.abs(input.rafflePercent + input.communityPercent - 100) > 0.001) throw new HttpError(400, 'Os percentuais devem somar 100.');
-    await pool.query(
-      `UPDATE economy.tb_cash_config SET base_value = $1, raffle_percent = $2, community_percent = $3, pix_key = $4, pix_holder = $5, updated_at = NOW()`,
-      [input.baseValue, input.rafflePercent, 100 - input.rafflePercent, input.pixKey || null, input.pixHolder || null]);
+    await transaction(async (client) => {
+      await client.query(
+        `UPDATE economy.tb_cash_config SET base_value = $1, raffle_percent = $2, community_percent = $3, pix_key = $4, pix_holder = $5, updated_at = NOW()`,
+        [input.baseValue, input.rafflePercent, 100 - input.rafflePercent, input.pixKey || null, input.pixHolder || null]);
+      await clubPlansService.syncDefaultPrice(client, input.baseValue);
+    });
     return this.cashConfig();
   }
 

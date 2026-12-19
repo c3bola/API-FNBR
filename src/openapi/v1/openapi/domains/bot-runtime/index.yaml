@@ -44,12 +44,6 @@ paths:
     $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1cleanup
   /bot-runtime/{botId}/cleanup/due:
     $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1cleanup~1due
-  /bot-runtime/{botId}/partners:
-    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1partners
-  /bot-runtime/{botId}/partners/{telegramUserId}:
-    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1partners~1{telegramUserId}
-  /bot-runtime/{botId}/partner-posts:
-    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1partner-posts
   /bot-runtime/{botId}/tickets:
     $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1tickets
   /bot-runtime/{botId}/tickets/open:
@@ -106,6 +100,38 @@ paths:
     $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1memberships~1report
   /bot-runtime/{botId}/commands/{trigger}/response:
     $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1commands~1{trigger}~1response
+  /bot-runtime/{botId}/club/plans:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1club~1plans
+  /bot-runtime/{botId}/club/rights/{telegramUserId}:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1club~1rights~1{telegramUserId}
+  /bot-runtime/{botId}/promotions/group:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1promotions~1group
+  /bot-runtime/{botId}/promotions/channel:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1promotions~1channel
+  /bot-runtime/{botId}/promotions/due:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1promotions~1due
+  /bot-runtime/{botId}/promotions/{promotionId}/review:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1promotions~1{promotionId}~1review
+  /bot-runtime/{botId}/promotions/{promotionId}/finish:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1promotions~1{promotionId}~1finish
+  /bot-runtime/{botId}/promotions/{promotionId}/approve:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1promotions~1{promotionId}~1approve
+  /bot-runtime/{botId}/promotions/{promotionId}/reject:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1promotions~1{promotionId}~1reject
+  /bot-runtime/{botId}/ban-votes:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1ban-votes
+  /bot-runtime/{botId}/ban-votes/due:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1ban-votes~1due
+  /bot-runtime/{botId}/ban-votes/{voteId}:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1ban-votes~1{voteId}
+  /bot-runtime/{botId}/ban-votes/{voteId}/ballots:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1ban-votes~1{voteId}~1ballots
+  /bot-runtime/{botId}/ban-votes/{voteId}/execute:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1ban-votes~1{voteId}~1execute
+  /bot-runtime/{botId}/ban-votes/{voteId}/close:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1ban-votes~1{voteId}~1close
+  /bot-runtime/{botId}/ban-votes/{voteId}/restored:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1ban-votes~1{voteId}~1restored
 components:
   schemas:
     RuntimeContextRequest:
@@ -152,12 +178,6 @@ components:
       $ref: ./schemas/bot-runtime.yaml#/RuntimeCleanupItem
     RuntimeBlacklistRequest:
       $ref: ./schemas/bot-runtime.yaml#/RuntimeBlacklistRequest
-    RuntimePartnerRequest:
-      $ref: ./schemas/bot-runtime.yaml#/RuntimePartnerRequest
-    RuntimePartnerPost:
-      $ref: ./schemas/bot-runtime.yaml#/RuntimePartnerPost
-    RuntimePartnerPostResult:
-      $ref: ./schemas/bot-runtime.yaml#/RuntimePartnerPostResult
     RuntimeTicketRequest:
       $ref: ./schemas/bot-runtime.yaml#/RuntimeTicketRequest
     RuntimeTicketResult:
@@ -220,3 +240,45 @@ components:
       $ref: ./schemas/bot-runtime.yaml#/RuntimeResponseRequest
     RuntimeResponse:
       $ref: ./schemas/bot-runtime.yaml#/RuntimeResponse
+    RuntimeClubRights:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeClubRights
+    RuntimeGroupPromotion:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeGroupPromotion
+    RuntimeChannelPromotion:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeChannelPromotion
+    RuntimePromotionReserve:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimePromotionReserve
+    RuntimePromotionReview:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimePromotionReview
+    RuntimePromotionFinish:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimePromotionFinish
+    RuntimePromotionApproval:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimePromotionApproval
+    RuntimePromotionRejection:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimePromotionRejection
+    RuntimePromotionApproved:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimePromotionApproved
+    RuntimePromotionRejected:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimePromotionRejected
+    RuntimePromotionsDue:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimePromotionsDue
+    BanVote:
+      $ref: ./schemas/bot-runtime.yaml#/BanVote
+    RuntimeBanVoteRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeBanVoteRequest
+    RuntimeBanVoteCreated:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeBanVoteCreated
+    RuntimeBanVoteUpdate:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeBanVoteUpdate
+    RuntimeBallotRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeBallotRequest
+    RuntimeBallotResult:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeBallotResult
+    RuntimeBanVoteExecution:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeBanVoteExecution
+    RuntimeBanVoteExecutionResult:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeBanVoteExecutionResult
+    RuntimeBanVoteClose:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeBanVoteClose
+    RuntimeBanVoteDue:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeBanVoteDue

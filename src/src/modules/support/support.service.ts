@@ -12,12 +12,10 @@ const TICKETS = `
   JOIN iam.vw_user_profile p ON p.id_user = t.fk_id_user
   LEFT JOIN iam.vw_user_profile a ON a.id_user = t.fk_id_attendant`;
 
-const PARTNERS = `
-  SELECT pt.id_partner AS id, ${personJson('p')} AS user, pt.name, pt.description, pt.invite_link AS "inviteLink", pt.created_at AS "createdAt",
-         (SELECT COUNT(*)::int FROM community.tb_partner_post po WHERE po.fk_id_partner = pt.id_partner AND po.created_at > NOW() - INTERVAL '30 days') AS posts
-  FROM community.tb_partner pt JOIN iam.vw_user_profile p ON p.id_user = pt.fk_id_user`;
-
 const extraColumns = 'keyword, text, media_type AS "mediaType", telegram_file_id AS "telegramFileId", fk_id_comunidade AS "groupId", updated_at AS "updatedAt"';
+
+/** Marcam uma divulgação do Clubinho, por isso não podem ser respostas rápidas. */
+const RESERVED_KEYWORDS = ['div', 'divulgacao', 'pub'];
 
 export interface ExtraInput { text?: string | null; mediaType?: string | null; telegramFileId?: string | null }
 export interface TicketChanges {
@@ -112,52 +110,6 @@ class SupportService {
     return message;
   }
 
-  async partnerPosts(partnerId: number) {
-    const exists = await pool.query('SELECT 1 FROM community.tb_partner WHERE id_partner = $1', [partnerId]);
-    if (!exists.rows[0]) throw new HttpError(404, 'Parceiro não encontrado.');
-    const result = await pool.query(
-      `SELECT po.id_post AS id, c.name AS "groupName", c.platform_id::float8 AS "chatId",
-              po.telegram_message_id::float8 AS "messageId", po.created_at AS "createdAt"
-       FROM community.tb_partner_post po
-       JOIN community.tb_comunidade c ON c.id_comunidade = po.fk_id_comunidade
-       WHERE po.fk_id_partner = $1
-       ORDER BY po.created_at DESC LIMIT 50`,
-      [partnerId],
-    );
-    return result.rows;
-  }
-
-  async partners() {
-    return (await pool.query(`${PARTNERS} WHERE pt.is_active ORDER BY pt.name`)).rows;
-  }
-
-  async savePartner(userId: string, input: { name: string; description?: string | null; inviteLink?: string | null }) {
-    await pool.query(
-      `INSERT INTO community.tb_partner (fk_id_user, name, description, invite_link) VALUES ($1, $2, $3, $4)
-       ON CONFLICT (fk_id_user) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description,
-         invite_link = COALESCE(EXCLUDED.invite_link, tb_partner.invite_link), is_active = TRUE`,
-      [userId, input.name, input.description ?? null, input.inviteLink ?? null]);
-    return (await pool.query(`${PARTNERS} WHERE pt.fk_id_user = $1`, [userId])).rows[0];
-  }
-
-  async removePartner(filter: { id?: number; userId?: string }): Promise<void> {
-    const result = await pool.query(
-      'UPDATE community.tb_partner SET is_active = FALSE WHERE is_active AND (id_partner = $1 OR fk_id_user = $2)', [filter.id ?? null, filter.userId ?? null]);
-    if (!result.rowCount) throw new HttpError(404, 'Parceiro não encontrado.');
-  }
-
-  async recordPartnerPost(userId: string, communityId: string, messageId: number) {
-    const partner = (await pool.query(`${PARTNERS} WHERE pt.fk_id_user = $1 AND pt.is_active`, [userId])).rows[0];
-    if (!partner) throw new HttpError(404, 'Parceiro não encontrado.');
-    await pool.query(
-      'INSERT INTO community.tb_partner_post (fk_id_partner, fk_id_comunidade, telegram_message_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
-      [partner.id, communityId, messageId]);
-    const today = await pool.query(
-      `SELECT COUNT(*)::int AS total FROM community.tb_partner_post
-       WHERE fk_id_partner = $1 AND (created_at AT TIME ZONE 'America/Sao_Paulo')::date = (NOW() AT TIME ZONE 'America/Sao_Paulo')::date`, [partner.id]);
-    return { partner, postsToday: today.rows[0].total };
-  }
-
   async extras() {
     return (await pool.query(`SELECT ${extraColumns} FROM community.tb_message_extra ORDER BY keyword`)).rows;
   }
@@ -165,6 +117,7 @@ class SupportService {
   async saveExtra(keyword: string, input: ExtraInput, userId: string | null) {
     const normalized = keyword.trim().replace(/^#/, '').toLowerCase();
     if (!/^[\p{L}\p{N}_-]{1,50}$/u.test(normalized)) throw new HttpError(400, 'A palavra aceita letras, números, "_" e "-".');
+    if (RESERVED_KEYWORDS.includes(normalized)) throw new HttpError(409, `#${normalized} é reservada para as divulgações do Clubinho.`);
     if (!input.text?.trim() && !input.telegramFileId) throw new HttpError(400, 'Informe o texto ou a mídia da resposta.');
     if (Boolean(input.mediaType) !== Boolean(input.telegramFileId)) throw new HttpError(400, 'A mídia da resposta está incompleta.');
     const result = await pool.query(

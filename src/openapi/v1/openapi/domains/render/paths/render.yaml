@@ -85,6 +85,103 @@
         $ref: ../../../components/api-responses.yaml#/responses/NotFound
       default:
         $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  delete:
+    summary: Deletes a copy that no command uses.
+    operationId: deleteRenderTemplate
+    tags:
+    - Render Templates
+    parameters:
+    - in: path
+      name: templateId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '204':
+        description: Deleted.
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/render-templates/{templateId}/copy:
+  post:
+    summary: Creates an unpublished copy that receives the same data as its source.
+    operationId: copyRenderTemplate
+    tags:
+    - Render Templates
+    parameters:
+    - in: path
+      name: templateId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/render.yaml#/RenderTemplateCopy
+    responses:
+      '201':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/render.yaml#/RenderTemplateDetail
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/render-templates/{templateId}/preview:
+  post:
+    summary: Draws a draft with sample data in the image worker. Nothing is saved or sent.
+    operationId: previewRenderTemplate
+    tags:
+    - Render Templates
+    parameters:
+    - in: path
+      name: templateId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/render.yaml#/RenderPreviewRequest
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/render.yaml#/RenderPreview
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
 /render-templates/{templateId}/versions/{version}:
   get:
     summary: Gets one version.
@@ -221,7 +318,75 @@
         $ref: ../../../components/api-responses.yaml#/responses/NotFound
       default:
         $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/render-assets/from-cosmetic:
+  post:
+    summary: Stores a catalogue image in the library.
+    operationId: importCosmeticAsset
+    tags:
+    - Render Templates
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/render.yaml#/CosmeticAssetImport
+    responses:
+      '201':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/render.yaml#/RenderAsset
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
 /render-assets:
+  get:
+    summary: Lists the uploaded images, newest first.
+    operationId: listRenderAssets
+    tags:
+    - Render Templates
+    parameters:
+    - in: query
+      name: search
+      schema:
+        type: string
+        maxLength: 100
+    - in: query
+      name: page
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    - in: query
+      name: limit
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 40
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/render.yaml#/RenderAssetPage
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
   post:
     summary: Uploads a PNG, JPEG or WebP image of up to 10 MB. Identical files are stored once.
     operationId: uploadRenderAsset

@@ -80,7 +80,7 @@ test('every read endpoint of the panel answers with the documented format', opti
     '/modules?botId=sorteio', '/dynamic-variables', '/groups', '/groups/modes', '/groups/channels/available', '/groups/available-groups',
     '/members', '/members?role=Admin&status=Ativo&search=c3bola&page=1&pageSize=5', '/members/roles', '/vips', '/vips/cash', '/vips/cash?month=2026-01',
     '/vips/cash/config', '/announcements', '/giveaways', '/contents', '/contents?type=skin', '/elemental-categories', '/elemental-seasons',
-    '/render-templates', '/tickets', '/tickets?status=open', '/partners', '/extras']) {
+    '/render-templates', '/tickets', '/tickets?status=open', '/extras', '/club-plans', '/vips/promotions']) {
     await panel(200, 'GET', url);
   }
   await panel(400, 'GET', '/members?pageSize=5000');
@@ -364,7 +364,7 @@ test('image templates accept only uploaded assets and keep immutable versions', 
   await panel(404, 'POST', `/render-templates/${template.id}/publish`, { version: 9 });
 });
 
-test('tickets, partners, keyword replies, cleanup and channels serve the moderation bot', options, async () => {
+test('tickets, keyword replies, cleanup and channels serve the moderation bot', options, async () => {
   const runtime = '/bot-runtime/guardaoi';
   const place = await group();
   const chatId = Number(place.platformId);
@@ -380,11 +380,6 @@ test('tickets, partners, keyword replies, cleanup and channels serve the moderat
   assert.equal((await panel(200, 'GET', `/tickets/${opened.ticket.id}`)).messages.length, 2);
   await panel(200, 'POST', `/tickets/${opened.ticket.id}/close`);
   await bot(404, 'GET', `${runtime}/tickets/open?userId=${user.id}`);
-
-  const partner = await bot(200, 'POST', `${runtime}/partners`, { user, name: 'Loja', description: 'Teste' });
-  assert.equal((await bot(201, 'POST', `${runtime}/partner-posts`, { userId: user.id, chatId, messageId: 1 })).postsToday, 1);
-  await panel(204, 'DELETE', `/partners/${partner.id}`);
-  await bot(404, 'POST', `${runtime}/partner-posts`, { userId: user.id, chatId, messageId: 2 });
 
   const keyword = `k${unique()}`;
   await bot(200, 'PUT', `${runtime}/extras/${keyword}`, { text: 'Resposta' });

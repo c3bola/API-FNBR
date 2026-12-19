@@ -2,7 +2,7 @@ import { renderCard, type CardPayload } from './card.js';
 import { env } from './env.js';
 import { PermanentError } from './errors.js';
 import { deliver, reportFailure } from './gateway.js';
-import { renderMosaic, type MosaicPayload } from './mosaic.js';
+import { renderMosaic, type MosaicPayload, type MosaicReport } from './mosaic.js';
 import { Queue, type Job } from './queue.js';
 
 const IDLE_MS = 700;
@@ -25,8 +25,25 @@ export class Worker {
     await this.queue.close();
   }
 
-  /** Processa um job, se houver. */
+  /** Alguém espera a prévia com a tela aberta, então ela passa na frente da fila. */
+  private async preview(): Promise<boolean> {
+    const preview = await this.queue.claimPreview();
+    if (!preview) return false;
+    try {
+      const report: MosaicReport = { cellSize: null };
+      const image = preview.kind === 'mosaic' ? await renderMosaic(preview.payload as MosaicPayload, preview.template, report)
+        : await renderCard(preview.template, preview.payload as CardPayload);
+      await this.queue.finishPreview(preview.id, { image, cellSize: report.cellSize });
+    } catch (error) {
+      console.warn('[Worker] A prévia falhou.', { message: error instanceof Error ? error.message : error });
+      await this.queue.finishPreview(preview.id, { error: error instanceof PermanentError ? error.message : 'uma das imagens não pôde ser carregada.' });
+    }
+    return true;
+  }
+
+  /** Processa uma prévia ou um job, se houver. */
   async next(): Promise<boolean> {
+    if (await this.preview()) return true;
     const job = await this.queue.claim();
     if (!job) return false;
     const startedAt = Date.now();

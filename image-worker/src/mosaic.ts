@@ -17,6 +17,10 @@ interface Theme {
   backgroundDarken: number; gradientIntensity: number; missingDarken: number; missingOpacity: number; finalScale: number; spriteScale: number;
   margin: number; itemGap: number; categoryGap: number; rowGap: number; paddingLeft: number; paddingRight: number; maxColumns: number;
 }
+/** Ajustes guardados na área da grade do modelo. Valem sobre os da temporada e do bot. */
+type GridTheme = Partial<Theme> & { autoColumns?: boolean };
+/** Preenchido durante o desenho, para a prévia avisar quando as cartas ficam pequenas. */
+export interface MosaicReport { cellSize: number | null }
 export interface MosaicPayload {
   layout: 'categories' | 'sprite';
   title: string | null;
@@ -28,6 +32,7 @@ export interface MosaicPayload {
 }
 
 const CARD = 140;
+const SPRITE_CARD = 280;
 const INFO_WIDTH = 280;
 const HEADER = 200;
 const ROW_PADDING = 20;
@@ -39,11 +44,11 @@ const MAX_RATIO = 19;
 let crown: Promise<Image> | undefined;
 const loadCrown = () => crown ??= loadImage(path.join(ROOT, 'assets/crown.png'));
 
-export async function renderMosaic(payload: MosaicPayload, template?: Template | null): Promise<Buffer> {
+export async function renderMosaic(payload: MosaicPayload, template?: Template | null, report?: MosaicReport): Promise<Buffer> {
   const items = payload.bands.flatMap((band) => band.items);
   if (!items.length) throw new PermanentError('O mosaico não tem elementais.');
   const pictures = await loadPictures(items);
-  if (template) return encode(await fabricMosaicLayout(payload, template, pictures));
+  if (template) return encode(await fabricMosaicLayout(payload, template, pictures, report));
   return encode(payload.layout === 'sprite' ? await spriteLayout(payload, pictures) : await categoryLayout(payload, pictures));
 }
 
@@ -60,7 +65,7 @@ function nodeBox(node: FabricNode): { x: number; y: number; width: number; heigh
 }
 
 /** Renderiza o mosaico usando fielmente o modelo criado no Fabric, encaixando a grade na área `mosaic.grid`. */
-async function fabricMosaicLayout(payload: MosaicPayload, template: Template, pictures: Map<string, Image>): Promise<Canvas> {
+async function fabricMosaicLayout(payload: MosaicPayload, template: Template, pictures: Map<string, Image>, report?: MosaicReport): Promise<Canvas> {
   const allNodes = (template.canvas.objects ?? []) as FabricNode[];
   const gridIndex = allNodes.findIndex(isGridPlaceholder);
   const gridNode = gridIndex >= 0 ? allNodes[gridIndex] : null;
@@ -84,11 +89,14 @@ async function fabricMosaicLayout(payload: MosaicPayload, template: Template, pi
       height: Math.round(template.height * 0.77),
     };
 
-  const gridCanvas = payload.layout === 'sprite'
-    ? await spriteContentCanvas(payload, pictures)
-    : await categoryContentCanvas(payload, pictures);
+  const { autoColumns, ...overrides } = (gridNode?.mosaicTheme ?? {}) as GridTheme;
+  const theme = { ...payload.theme, ...overrides };
+  if (autoColumns) theme.maxColumns = bestColumns(payload.bands, theme, box);
+  const isSprite = payload.layout === 'sprite';
+  const gridCanvas = isSprite ? await spriteContentCanvas({ ...payload, theme }, pictures) : await categoryContentCanvas({ ...payload, theme }, pictures);
 
   const scale = Math.min(box.width / gridCanvas.width, box.height / gridCanvas.height);
+  if (report) report.cellSize = Math.round((isSprite ? SPRITE_CARD : CARD) * scale);
   const drawW = gridCanvas.width * scale;
   const drawH = gridCanvas.height * scale;
   const drawX = box.x + (box.width - drawW) / 2;
@@ -103,8 +111,7 @@ async function fabricMosaicLayout(payload: MosaicPayload, template: Template, pi
   return base;
 }
 
-/** Faixas por categoria sem fundo/cabeçalho fixo: usado dentro da área `mosaic.grid` do modelo Fabric. */
-async function categoryContentCanvas({ bands, theme }: MosaicPayload, pictures: Map<string, Image>): Promise<Canvas> {
+function categoryGrid(bands: Band[], theme: Theme) {
   const columns = Math.min(theme.maxColumns, Math.max(...bands.map((band) => band.items.length)));
   const rowWidth = INFO_WIDTH + theme.paddingLeft + columns * CARD + (columns - 1) * theme.itemGap + theme.paddingRight;
   let height = 0;
@@ -115,6 +122,21 @@ async function categoryContentCanvas({ bands, theme }: MosaicPayload, pictures: 
     height += rowHeight + (idx < bands.length - 1 ? theme.categoryGap : 0);
     return { band, y, height: rowHeight };
   });
+  return { columns, rowWidth, height, rows };
+}
+
+/** Quantidade de colunas que deixa as cartas maiores dentro da área. */
+function bestColumns(bands: Band[], theme: Theme, box: { width: number; height: number }): number {
+  const scaleOf = (maxColumns: number) => {
+    const { rowWidth, height } = categoryGrid(bands, { ...theme, maxColumns });
+    return Math.min(box.width / rowWidth, box.height / height);
+  };
+  return Array.from({ length: 24 }, (_, index) => index + 1).reduce((best, columns) => scaleOf(columns) > scaleOf(best) ? columns : best);
+}
+
+/** Faixas por categoria sem fundo/cabeçalho fixo: usado dentro da área `mosaic.grid` do modelo Fabric. */
+async function categoryContentCanvas({ bands, theme }: MosaicPayload, pictures: Map<string, Image>): Promise<Canvas> {
+  const { columns, rowWidth, height, rows } = categoryGrid(bands, theme);
   const canvas = createCanvas(Math.max(1, Math.round(rowWidth)), Math.max(1, Math.round(height)));
   const context = canvas.getContext('2d');
   for (const { band, y, height: rowHeight } of rows) {
@@ -152,7 +174,7 @@ async function categoryContentCanvas({ bands, theme }: MosaicPayload, pictures: 
 async function spriteContentCanvas({ bands, theme }: MosaicPayload, pictures: Map<string, Image>): Promise<Canvas> {
   const cards = bands.flatMap((band) => band.items.map((item) => ({ band, item })));
   const cols = Math.min(3, Math.max(1, cards.length));
-  const [size, gapX, gapY] = [280, 56, 110];
+  const [size, gapX, gapY] = [SPRITE_CARD, 56, 110];
   const rowsCount = Math.ceil(cards.length / cols);
   const width = cols * size + (cols - 1) * gapX + 40;
   const height = rowsCount * (size + gapY) + 20;

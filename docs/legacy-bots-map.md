@@ -34,7 +34,7 @@ Comandos inativos no legado e não portados: `manageFortGirls`, `manageJonesy`, 
 | `ban`, `unban`, `mute`, `unmute`, `warn` | Atalhos operacionais no chat (só administradores do bot). O banimento apaga a mensagem do alvo, registra o motivo e publica no tópico de log com botão para desfazer. `warn` bane ao atingir o limite do grupo (padrão 3). Edição de motivo (`editban`) e lista negra (`blacklist`/`rmblacklist`) gerenciadas pelo Dashboard |
 | `open`, `close` | Atalhos operacionais para abrir/fechar grupo no chat. Agendamento de modo noturno (`agendarnoturno`, `nightmode*`, `openmessage`, `closemessage`) gerenciado pelo Dashboard |
 | `atendimento`, `fecharticket`, `link` | Um atendimento aberto por usuário. As mensagens são repassadas nos dois sentidos e a equipe também pode responder/encerrar pelo Dashboard. Vínculo de tópicos (`rgatendimento`) gerenciado pelo Dashboard |
-| `parceiro` | Mídia com `#parceiro`/`#parceira` enviada por parceiro é fixada e contada. Cadastro, remoção e histórico de parceiros (`addpartner`, `rmpartner`, `listpartners`, `partnerposts`) gerenciados pelo Dashboard |
+| `parceiro` | No legado, mídia com `#parceiro`/`#parceira` enviada por parceiro era fixada e contada. O programa acabou: o comando agora é `/divulgar`, com as cotas do plano do Clubinho (ver `auditoria-implementacao.md`) |
 | `extralist` | Lista `#palavras` disponíveis; resposta automática a `#palavra` com `{{user}}`, `{{username}}`, `{{userid}}` e botões. Cadastro e exclusão (`extra`, `extradel`) gerenciados pelo Dashboard |
 | `livre` | Exige participar do canal de regras. Silenciamento manual não é liberado |
 | `tag` | Título personalizado de até 16 caracteres para assinantes do Clubinho |

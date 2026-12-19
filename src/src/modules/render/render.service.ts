@@ -2,12 +2,13 @@ import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { defaultTemplateByCode, FORTME_DEFAULT_TEMPLATES } from './default-templates';
+import { MOSAIC_PROPERTIES } from './mosaic-theme';
 
 const MAX_CANVAS_BYTES = 1024 * 1024;
 const ASSET_REFERENCE = /^asset:\/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
 const TEMPLATES = `
-  SELECT t.id_template AS id, t.fk_id_bot AS "botId", t.code, t.name, p.version AS "publishedVersion",
+  SELECT t.id_template AS id, t.fk_id_bot AS "botId", t.code, COALESCE(t.base_code, t.code) AS "baseCode", t.name, p.version AS "publishedVersion",
          (SELECT MAX(v.version) FROM bot_engine.tb_render_template_version v WHERE v.fk_id_template = t.id_template) AS "latestVersion",
          t.updated_at AS "updatedAt"
   FROM bot_engine.tb_render_template t
@@ -61,7 +62,7 @@ class RenderService {
 
   async resetDefault(templateId: string, userId: string) {
     const current = await this.get(templateId);
-    const preset = defaultTemplateByCode(current.code);
+    const preset = defaultTemplateByCode(current.baseCode);
     if (!preset) throw new HttpError(404, 'Este modelo não possui um formato padrão cadastrado.');
     return this.createVersion(templateId, {
       width: preset.width,
@@ -93,6 +94,38 @@ class RenderService {
     return this.get(result.rows[0].id_template);
   }
 
+  /** Cópia independente: nasce sem publicação e recebe os mesmos dados do modelo de origem. */
+  async copy(templateId: string, input: { name: string; source: 'latest' | 'default' }, userId: string) {
+    const origin = await this.get(templateId);
+    const preset = input.source === 'default' ? defaultTemplateByCode(origin.baseCode) : undefined;
+    const content = preset ? { width: preset.width, height: preset.height, fabricVersion: '7.4.0', canvas: preset.canvas } : origin.latest;
+    if (!content) throw new HttpError(409, 'O modelo de origem ainda não tem conteúdo.');
+    const name = input.name.trim();
+    if (!name) throw new HttpError(400, 'Informe o nome do modelo.');
+    const created = await pool.query(
+      `INSERT INTO bot_engine.tb_render_template (fk_id_bot, code, name, base_code)
+       VALUES ($1, LEFT($2, 41) || '_' || SUBSTRING(MD5(public.uuid_generate_v4()::text) FROM 1 FOR 8), $3, $2) RETURNING id_template AS id`,
+      [origin.botId, origin.baseCode, name]);
+    const { width, height, fabricVersion, canvas } = content;
+    await this.createVersion(created.rows[0].id, { width, height, fabricVersion, canvas }, userId);
+    return this.get(created.rows[0].id);
+  }
+
+  /** Só cópias podem ser excluídas, e só quando nenhum comando as usa. */
+  async remove(templateId: string): Promise<void> {
+    const template = await this.get(templateId);
+    if (template.baseCode === template.code) throw new HttpError(409, 'Os modelos originais não podem ser excluídos.');
+    const used = await pool.query(
+      `SELECT c.command_trigger AS trigger FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module
+       WHERE m.fk_id_bot = $1 AND c.response_config->>'fabricTemplateCode' = $2 ORDER BY c.command_trigger`, [template.botId, template.code]);
+    if (used.rowCount) throw new HttpError(409, `Este modelo é usado por ${used.rows.map((row) => row.trigger).join(', ')}. Troque o modelo do comando antes.`);
+    await transaction(async (client) => {
+      // A versão publicada e o modelo apontam um para o outro.
+      await client.query('UPDATE bot_engine.tb_render_template SET fk_id_published_version = NULL WHERE id_template = $1', [templateId]);
+      await client.query('DELETE FROM bot_engine.tb_render_template WHERE id_template = $1', [templateId]);
+    });
+  }
+
   async version(templateId: string, version: number) {
     const result = await pool.query(`${VERSION} WHERE v.fk_id_template = $1 AND v.version = $2`, [templateId, version]);
     if (!result.rows[0]) throw new HttpError(404, 'Versão não encontrada.');
@@ -100,11 +133,7 @@ class RenderService {
   }
 
   async createVersion(templateId: string, input: VersionInput, userId: string) {
-    const canvas = JSON.stringify(input.canvas);
-    if (Buffer.byteLength(canvas) > MAX_CANVAS_BYTES) throw new HttpError(413, 'O modelo é grande demais. Envie as imagens como arquivos.');
-    const assets = collectAssets(input.canvas);
-    const known = await pool.query('SELECT COUNT(*)::int AS total FROM bot_engine.tb_render_asset WHERE id_asset = ANY($1::uuid[])', [[...assets]]);
-    if (known.rows[0].total !== assets.size) throw new HttpError(400, 'O modelo usa uma imagem que não foi enviada.');
+    const canvas = await checkCanvas(input.canvas);
     const version = await transaction(async (client) => {
       // A trava no modelo impede que dois salvamentos simultâneos recebam o mesmo número.
       const template = await client.query(
@@ -125,6 +154,31 @@ class RenderService {
        FROM bot_engine.tb_render_template_version v WHERE t.id_template = $1 AND v.fk_id_template = t.id_template AND v.version = $2`, [templateId, version]);
     if (!result.rowCount) throw new HttpError(404, 'Versão não encontrada.');
     return this.get(templateId);
+  }
+}
+
+/** Confere um desenho antes de salvar ou de mandar para a prévia e devolve o JSON pronto para o banco. */
+export async function checkCanvas(input: object): Promise<string> {
+  const canvas = JSON.stringify(input);
+  if (Buffer.byteLength(canvas) > MAX_CANVAS_BYTES) throw new HttpError(413, 'O modelo é grande demais. Envie as imagens como arquivos.');
+  const { objects } = input as { objects?: unknown };
+  if (Array.isArray(objects)) for (const node of objects) checkMosaicTheme(node?.mosaicTheme);
+  const assets = collectAssets(input);
+  const known = await pool.query('SELECT COUNT(*)::int AS total FROM bot_engine.tb_render_asset WHERE id_asset = ANY($1::uuid[])', [[...assets]]);
+  if (known.rows[0].total !== assets.size) throw new HttpError(400, 'O modelo usa uma imagem que não foi enviada.');
+  return canvas;
+}
+
+/** Ajustes da grade guardados no próprio modelo. O worker confia neles, então só entram valores dentro dos limites. */
+function checkMosaicTheme(theme: unknown): void {
+  if (theme === undefined || theme === null) return;
+  const limits = new Map(Object.entries(MOSAIC_PROPERTIES));
+  for (const [key, value] of Object.entries(theme)) {
+    if (key === 'autoColumns' && typeof value === 'boolean') continue;
+    const property = limits.get(key);
+    if (!property) throw new HttpError(400, 'O modelo tem um ajuste de mosaico desconhecido.');
+    const { min, max, label } = property;
+    if (typeof value !== 'number' || !(value >= min && value <= max)) throw new HttpError(400, `Mosaico, ${label}: use de ${min} a ${max}.`);
   }
 }
 

@@ -95,6 +95,7 @@ RenderTemplate:
   - id
   - botId
   - code
+  - baseCode
   - name
   - publishedVersion
   - latestVersion
@@ -107,6 +108,9 @@ RenderTemplate:
       type: string
     code:
       type: string
+    baseCode:
+      type: string
+      description: Code of the original template, which defines the available fields.
     name:
       type: string
     publishedVersion:
@@ -124,6 +128,7 @@ RenderTemplateDetail:
   - id
   - botId
   - code
+  - baseCode
   - name
   - publishedVersion
   - latestVersion
@@ -138,6 +143,9 @@ RenderTemplateDetail:
       type: string
     code:
       type: string
+    baseCode:
+      type: string
+      description: Code of the original template, which defines the available fields.
     name:
       type: string
     publishedVersion:
@@ -239,3 +247,146 @@ PublishRenderTemplate:
     version:
       type: integer
       minimum: 1
+RenderTemplateCopy:
+  type: object
+  additionalProperties: false
+  required:
+  - name
+  - source
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 100
+    source:
+      type: string
+      enum:
+      - latest
+      - default
+      description: Latest version of the source, or the built-in layout.
+RenderPreviewRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - width
+  - height
+  - canvas
+  properties:
+    width:
+      type: integer
+      minimum: 1
+      maximum: 4096
+    height:
+      type: integer
+      minimum: 1
+      maximum: 4096
+    canvas:
+      type: object
+      additionalProperties: true
+    scenario:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: integer
+          minimum: 1
+          maximum: 200
+        ownedPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+        isSingle:
+          type: boolean
+          description: Only the variations of one elemental.
+        variantId:
+          type: integer
+RenderPreview:
+  type: object
+  required:
+  - image
+  - width
+  - height
+  - sizeBytes
+  - warnings
+  properties:
+    image:
+      type: string
+      description: Data URL drawn by the image worker.
+    width:
+      type: integer
+    height:
+      type: integer
+    sizeBytes:
+      type: integer
+    warnings:
+      type: array
+      items:
+        type: string
+CosmeticAssetImport:
+  type: object
+  additionalProperties: false
+  required:
+  - cosmeticId
+  properties:
+    cosmeticId:
+      type: integer
+      minimum: 1
+    role:
+      type: string
+      maxLength: 30
+LibraryAsset:
+  type: object
+  required:
+  - id
+  - url
+  - reference
+  - fileName
+  - mimeType
+  - width
+  - height
+  - sizeBytes
+  - createdAt
+  properties:
+    id:
+      type: string
+      format: uuid
+    url:
+      type: string
+    reference:
+      type: string
+    fileName:
+      type: string
+    mimeType:
+      type: string
+    width:
+      type: integer
+    height:
+      type: integer
+    sizeBytes:
+      type: integer
+    createdAt:
+      type: string
+      format: date-time
+RenderAssetPage:
+  type: object
+  required:
+  - data
+  - pagination
+  properties:
+    data:
+      type: array
+      items:
+        $ref: '#/LibraryAsset'
+    pagination:
+      type: object
+      required:
+      - page
+      - limit
+      - total
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer

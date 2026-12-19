@@ -30,8 +30,8 @@ const app: Application = express();
 
 /** Tudo o que o painel administra. Rotas novas do painel precisam entrar aqui para exigir login e validar o contrato. */
 export const PANEL_PREFIXES = [
-  '/dashboard', '/bots', '/modules', '/commands', '/dynamic-variables', '/groups', '/members', '/vips', '/announcements', '/giveaways',
-  '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/partners', '/extras', '/cosmetics',
+  '/dashboard', '/bots', '/modules', '/commands', '/dynamic-variables', '/groups', '/members', '/vips', '/club-plans', '/announcements', '/giveaways',
+  '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/extras', '/cosmetics',
 ];
 /** Operações do bot_gateway, com o token de serviço. */
 export const SERVICE_PREFIXES = ['/bot-runtime', '/bot-deliveries'];

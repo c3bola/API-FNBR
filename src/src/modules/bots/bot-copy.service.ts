@@ -72,14 +72,14 @@ class BotCopyService {
   /** Só a versão publicada vai junto; ela vira a versão 1 do modelo novo. */
   private async copyTemplates(db: Queryable, sourceBotId: string, botId: string, actorId: string): Promise<void> {
     const published = await db.query(
-      `SELECT t.code, t.name, v.width, v.height, v.fabric_version, v.canvas_json FROM bot_engine.tb_render_template t
+      `SELECT t.code, t.base_code, t.name, v.width, v.height, v.fabric_version, v.canvas_json FROM bot_engine.tb_render_template t
        JOIN bot_engine.tb_render_template_version v ON v.id_version = t.fk_id_published_version WHERE t.fk_id_bot = $1 ORDER BY t.created_at, t.code`, [sourceBotId]);
     for (const template of published.rows) {
       await db.query(
-        `WITH created AS (INSERT INTO bot_engine.tb_render_template (fk_id_bot, code, name) VALUES ($1, $2, $3) RETURNING id_template)
+        `WITH created AS (INSERT INTO bot_engine.tb_render_template (fk_id_bot, code, name, base_code) VALUES ($1, $2, $3, $9) RETURNING id_template)
          INSERT INTO bot_engine.tb_render_template_version (fk_id_template, version, width, height, fabric_version, canvas_json, fk_id_created_by)
          SELECT id_template, 1, $4, $5, $6, $7::jsonb, $8 FROM created`,
-        [botId, template.code, template.name, template.width, template.height, template.fabric_version, JSON.stringify(template.canvas_json), actorId]);
+        [botId, template.code, template.name, template.width, template.height, template.fabric_version, JSON.stringify(template.canvas_json), actorId, template.base_code]);
     }
     await db.query(
       `UPDATE bot_engine.tb_render_template t SET fk_id_published_version = v.id_version

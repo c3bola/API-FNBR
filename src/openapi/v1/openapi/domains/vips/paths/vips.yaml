@@ -277,3 +277,160 @@
         $ref: ../../../components/api-responses.yaml#/responses/NotFound
       default:
         $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/club-plans:
+  get:
+    summary: Lists the plans with their latest version.
+    operationId: listClubPlans
+    tags:
+    - VIPs
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/vips.yaml#/ClubPlan
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+  post:
+    summary: Creates a plan.
+    operationId: createClubPlan
+    tags:
+    - VIPs
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/vips.yaml#/NewClubPlan
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/vips.yaml#/ClubPlan
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/club-plans/{planId}:
+  put:
+    summary: Edits a plan, publishing a new version when price, quotas, cycle or benefits change.
+    operationId: updateClubPlan
+    tags:
+    - VIPs
+    parameters:
+    - in: path
+      name: planId
+      required: true
+      schema:
+        type: integer
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/vips.yaml#/ClubPlanUpdate
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/vips.yaml#/ClubPlan
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/vips/promotions:
+  get:
+    summary: Lists the latest promotional posts.
+    operationId: listPromotions
+    tags:
+    - VIPs
+    parameters:
+    - in: query
+      name: status
+      schema:
+        type: string
+        enum:
+        - reserved
+        - in_review
+        - publishing
+        - uncertain
+        - consumed
+        - released
+        - rejected
+        - expired
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/vips.yaml#/Promotion
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+/vips/{memberId}/usage:
+  get:
+    summary: Plan, balance, promotional posts and changes of one person.
+    operationId: getVipUsage
+    tags:
+    - VIPs
+    parameters:
+    - in: path
+      name: memberId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/vips.yaml#/VipUsage
+      '400':
+        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError

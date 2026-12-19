@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { pool } from '../../../infra/database/postgres.config';
-import { mosaicTheme } from '../../render/mosaic-theme';
 import { cacheKeyOf, FortmeJobs } from '../fortme.jobs';
 import {
   button,
@@ -14,7 +13,8 @@ import {
   Session,
   text,
 } from '../fortme.session';
-import { categoryEmoji, groupByCategory, Variant } from './elemental.catalog';
+import { categoryEmoji, Variant } from './elemental.catalog';
+import { mosaicPayload } from './mosaic-payload';
 
 const CARD_TEMPLATE = 'elemental_card';
 const MOSAIC_TEMPLATE = 'elemental_mosaic';
@@ -111,55 +111,11 @@ export class ElementalImages {
     }
 
     const templateCode = cfg?.imageMode === 'fabric' && cfg.fabricTemplateCode ? cfg.fabricTemplateCode : MOSAIC_TEMPLATE;
-    const [bot, activeSeason, templateVersionId] = await Promise.all([
-      pool.query('SELECT config_data FROM bot_engine.tb_bot WHERE id_bot = $1', [context.botId]),
-      pool.query('SELECT code, name, mosaic_config FROM gamification.tb_elemental_season WHERE is_active LIMIT 1'),
+    const [templateVersionId, payload] = await Promise.all([
       this.publishedTemplate(context.botId, templateCode),
+      mosaicPayload(context.botId, variants, {
+        single: Boolean(options.single), isMissing: command === 'faltam', collector: context.displayName || context.username || 'Colecionador' }),
     ]);
-    const seasonRow = activeSeason.rows[0] as { code?: string; name?: string; mosaic_config?: Record<string, unknown> } | undefined;
-    const seasonRaw = (seasonRow?.mosaic_config ?? {}) as Record<string, unknown>;
-    const botMosaic = (bot.rows[0]?.config_data?.mosaic ?? {}) as Record<string, unknown>;
-    const mergedTheme = mosaicTheme({
-      ...botMosaic,
-      ...(typeof seasonRaw.columns === 'number' ? { maxColumns: seasonRaw.columns } : {}),
-      ...(typeof seasonRaw.gap === 'number' ? { itemGap: seasonRaw.gap } : {}),
-      ...(typeof seasonRaw.missingOpacity === 'number' ? { missingOpacity: seasonRaw.missingOpacity / 100 } : {}),
-      ...(typeof seasonRaw.spriteScale === 'number' ? { spriteScale: seasonRaw.spriteScale } : {}),
-    });
-    const seasonBg = typeof seasonRaw.backgroundImageUrl === 'string' && seasonRaw.backgroundImageUrl.trim()
-      ? seasonRaw.backgroundImageUrl.trim()
-      : null;
-    const backgroundUrl = seasonBg ?? bot.rows[0]?.config_data?.mosaicBackgroundUrl ?? await this.publishedMosaicBackground(context.botId);
-
-    const ownedCount = variants.filter((variant) => variant.isOwned).length;
-    const totalCount = variants.length;
-    const pct = totalCount ? Math.round((ownedCount / totalCount) * 100) : 0;
-    const collectorName = context.displayName || context.username || 'Colecionador';
-    const seasonLabel = seasonRow?.name ? `${seasonRow.name}${seasonRow.code ? ` (${seasonRow.code})` : ''}` : 'Temporada ativa';
-
-    const payload = {
-      layout: options.single ? 'sprite' : 'categories',
-      title: options.single ? variants[0].spriteName : null,
-      theme: mergedTheme,
-      backgroundUrl,
-      fields: {
-        'mosaic.title': options.single
-          ? variants[0].spriteName.toUpperCase()
-          : command === 'faltam' ? 'ELEMENTAIS QUE FALTAM' : 'COLEÇÃO DE ELEMENTAIS',
-        'mosaic.subtitle': `${seasonLabel} · ${collectorName}`,
-        'mosaic.user': collectorName,
-        'mosaic.season': seasonLabel,
-        'mosaic.progress': command === 'faltam'
-          ? `Faltam ${totalCount}`
-          : `${ownedCount}/${totalCount} · ${pct}%`,
-      },
-      images: {},
-      bands: groupByCategory(variants).map((items) => ({
-        name: items[0].categoryName,
-        cardColor: items[0].cardColor, panelColor: items[0].panelColor, borderColor: items[0].borderColor, progressColor: items[0].progressColor,
-        items: items.map(({ imageUrl, isOwned, isDominated }) => ({ imageUrl, isOwned, isDominated })),
-      })),
-    };
     const cacheKey = cacheKeyOf([templateVersionId ?? 'legacy', payload]);
     const cached = (await this.jobs.cachedFileIds(context.botId, [cacheKey])).get(cacheKey);
     if (cached) return photo({ fileId: cached }, options);
@@ -213,19 +169,6 @@ export class ElementalImages {
     return result.rows[0]?.id ?? null;
   }
 
-  private async publishedMosaicBackground(botId: string): Promise<string | null> {
-    const result = await pool.query(
-      `SELECT v.canvas_json AS canvas FROM bot_engine.tb_render_template t
-       JOIN bot_engine.tb_render_template_version v ON v.id_version = t.fk_id_published_version
-       WHERE t.fk_id_bot = $1 AND t.code = 'elemental_mosaic'`,
-      [botId],
-    );
-    const objects = result.rows[0]?.canvas?.objects;
-    if (!Array.isArray(objects)) return null;
-    const bg = objects.find((node: { customType?: string; src?: string }) => node?.customType === 'background_layer' && typeof node.src === 'string' && node.src.startsWith('asset://'));
-    return bg?.src ?? null;
-  }
-
   private async enqueue(session: Session, command: string, job: { kind: 'card' | 'mosaic'; payload: object; cacheKey: string; templateVersionId?: string },
     options: ImageOptions, waiting: string): Promise<Reply> {
     const { context } = session;
@@ -253,10 +196,9 @@ function photo(media: { fileId: string } | { fileUrl: string }, options: ImageOp
   };
 }
 
-/** Sem arte original não há o que desenhar. O card não leva dados do jogador, então serve para todos. */
-function cardJob(templateVersionId: string, variant: Variant): { payload: object; cacheKey: string } | null {
-  if (!variant.imageUrl) return null;
-  const payload = {
+/** O card não leva dados do jogador, então o mesmo desenho serve para todos. */
+export function cardPayload(variant: Variant): object {
+  return {
     fields: {
       'elemental.name': variant.spriteName,
       'elemental.category': variant.categoryName,
@@ -267,6 +209,12 @@ function cardJob(templateVersionId: string, variant: Variant): { payload: object
     },
     images: { 'elemental.sprite': variant.imageUrl, 'elemental.background': variant.backgroundUrl },
   };
+}
+
+/** Sem arte original não há o que desenhar. */
+function cardJob(templateVersionId: string, variant: Variant): { payload: object; cacheKey: string } | null {
+  if (!variant.imageUrl) return null;
+  const payload = cardPayload(variant);
   return { payload, cacheKey: cacheKeyOf([templateVersionId, payload]) };
 }
 

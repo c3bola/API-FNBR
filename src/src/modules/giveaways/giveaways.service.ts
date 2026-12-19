@@ -4,7 +4,7 @@ import { Queryable, transaction } from '../../infra/database/transaction';
 import { callGateway } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { ensureTelegramUser, TelegramProfile } from '../../shared/telegram/telegram-identity';
-import { vipsService } from '../vips/vips.service';
+import { clubRightsService } from '../vips/club-rights.service';
 
 /** Cada vitória anterior no grupo reduz a chance: 1 / (1 + vitórias * 0,3). */
 const WIN_PENALTY = 0.3;
@@ -97,7 +97,7 @@ class GiveawaysService {
       const total = async () => (await client.query(
         'SELECT COUNT(*)::int AS total FROM economy.tb_giveaway_participant WHERE fk_id_giveaway = $1', [id])).rows[0].total as number;
       if (giveaway.rows[0].status !== 'open') return { result: 'closed' as const, total: await total() };
-      if (giveaway.rows[0].requires_subscription && !await vipsService.isSubscriber(userId, client)) {
+      if (giveaway.rows[0].requires_subscription && !await clubRightsService.has(userId, 'acoesPromocionais', client)) {
         return { result: 'subscription_required' as const, total: await total() };
       }
       const entry = await client.query(

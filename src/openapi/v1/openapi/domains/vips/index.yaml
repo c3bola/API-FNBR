@@ -16,6 +16,14 @@ paths:
     $ref: ./paths/vips.yaml#/~1vips~1{memberId}~1cancel
   /vips/{memberId}/benefits:
     $ref: ./paths/vips.yaml#/~1vips~1{memberId}~1benefits
+  /club-plans:
+    $ref: ./paths/vips.yaml#/~1club-plans
+  /club-plans/{planId}:
+    $ref: ./paths/vips.yaml#/~1club-plans~1{planId}
+  /vips/promotions:
+    $ref: ./paths/vips.yaml#/~1vips~1promotions
+  /vips/{memberId}/usage:
+    $ref: ./paths/vips.yaml#/~1vips~1{memberId}~1usage
 components:
   schemas:
     VipBenefits:
@@ -42,3 +50,21 @@ components:
       $ref: ./schemas/vips.yaml#/CashMonth
     CashReport:
       $ref: ./schemas/vips.yaml#/CashReport
+    VipPlanSummary:
+      $ref: ./schemas/vips.yaml#/VipPlanSummary
+    ClubPlan:
+      $ref: ./schemas/vips.yaml#/ClubPlan
+    NewClubPlan:
+      $ref: ./schemas/vips.yaml#/NewClubPlan
+    ClubPlanUpdate:
+      $ref: ./schemas/vips.yaml#/ClubPlanUpdate
+    QuotaBalance:
+      $ref: ./schemas/vips.yaml#/QuotaBalance
+    ClubRights:
+      $ref: ./schemas/vips.yaml#/ClubRights
+    Promotion:
+      $ref: ./schemas/vips.yaml#/Promotion
+    ClubChange:
+      $ref: ./schemas/vips.yaml#/ClubChange
+    VipUsage:
+      $ref: ./schemas/vips.yaml#/VipUsage

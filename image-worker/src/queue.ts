@@ -15,6 +15,9 @@ export interface Job {
   maxAttempts: number;
 }
 
+/** Pedido do painel: o rascunho vem junto e a imagem volta pelo banco, sem passar pelo Telegram. */
+export interface Preview { id: string; kind: 'card' | 'mosaic'; template: Template; payload: unknown }
+
 export interface Destination {
   jobId: string; botId: string; chatId: number; userId: number; commandMessageId: number | null; temporaryMessageId: number | null;
   caption: string | null; buttons: object[][]; ephemeral: boolean; discardMessage: boolean;
@@ -73,6 +76,22 @@ export class Queue {
               completed_at = NOW(), updated_at = NOW()
        WHERE id_job = $1 AND attempt_count = $2 AND status IN ('processing', 'ready') RETURNING ${DESTINATION}`, [job.id, job.attempt, error.slice(0, 500)]);
     return result.rows[0] ?? null;
+  }
+
+  async claimPreview(): Promise<Preview | null> {
+    const result = await this.pool.query(
+      `UPDATE bot_engine.tb_render_preview SET status = 'processing'
+       WHERE id_preview = (SELECT id_preview FROM bot_engine.tb_render_preview WHERE status = 'queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+       RETURNING id_preview AS id, kind, canvas_json AS canvas, width, height, payload`);
+    const row = result.rows[0];
+    return row ? { id: row.id, kind: row.kind, template: { canvas: row.canvas, width: row.width, height: row.height }, payload: row.payload } : null;
+  }
+
+  async finishPreview(id: string, result: { image: Buffer; cellSize: number | null } | { error: string }): Promise<void> {
+    const [image, cellSize, error] = 'error' in result ? [null, null, result.error.slice(0, 500)] : [result.image, result.cellSize, null];
+    await this.pool.query(
+      `UPDATE bot_engine.tb_render_preview SET status = CASE WHEN $4::text IS NULL THEN 'done' ELSE 'failed' END, image = $2, cell_size = $3, error_message = $4
+       WHERE id_preview = $1`, [id, image, cellSize, error]);
   }
 
   /** Versões não mudam depois de salvas, então ficam na memória. */

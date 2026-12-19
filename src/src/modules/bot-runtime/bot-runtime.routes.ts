@@ -10,10 +10,14 @@ import { botGroupsService } from '../bots/bot-groups.service';
 import { botsService } from '../bots/bots.service';
 import { giveawaysService } from '../giveaways/giveaways.service';
 import { groupsService } from '../groups/groups.service';
+import { banVotesService } from '../moderation/ban-votes.service';
 import { moderationService } from '../moderation/moderation.service';
 import { commandPreviewService } from '../resources/command-preview.service';
 import { resourcesService } from '../resources/resources.service';
 import { supportService } from '../support/support.service';
+import { clubPlansService } from '../vips/club-plans.service';
+import { clubRightsService } from '../vips/club-rights.service';
+import { promotionsService } from '../vips/promotions.service';
 import { vipsService } from '../vips/vips.service';
 import { botContextService } from './bot-context.service';
 import { botRuntimeService as runtime } from './bot-runtime.service';
@@ -93,16 +97,10 @@ botRuntimeRoutes.delete(`${base}/blacklist`, bot((_botId, { query }) => groupsSe
 botRuntimeRoutes.post(`${base}/cleanup`, bot((botId, { body }) => runtime.scheduleCleanup(botId, body)));
 botRuntimeRoutes.post(`${base}/cleanup/due`, bot((botId) => runtime.dueCleanup(botId)));
 
-// Respostas rápidas, parceiros e atendimento
+// Respostas rápidas e atendimento
 botRuntimeRoutes.get(`${base}/extras`, bot(() => supportService.extras()));
 botRuntimeRoutes.put(`${base}/extras/:keyword`, bot((_botId, { params, body }) => supportService.saveExtra(params.keyword, body, null)));
 botRuntimeRoutes.delete(`${base}/extras/:keyword`, bot((_botId, { params }) => supportService.deleteExtra(params.keyword)));
-botRuntimeRoutes.get(`${base}/partners`, bot(() => supportService.partners()));
-botRuntimeRoutes.post(`${base}/partners`, bot(async (_botId, { body }) => supportService.savePartner(await telegramUser(body.user), body)));
-botRuntimeRoutes.delete(`${base}/partners/:telegramUserId`, bot(async (_botId, { params }) => supportService.removePartner({
-  userId: await runtime.userId(Number(params.telegramUserId)) })));
-botRuntimeRoutes.post(`${base}/partner-posts`, bot(async (_botId, { body }) => supportService.recordPartnerPost(
-  await runtime.userId(body.userId), await runtime.communityId(body.chatId), body.messageId), 201));
 botRuntimeRoutes.post(`${base}/tickets`, bot(async (botId, { body }) => {
   const userId = await telegramUser(body.user);
   const { created, ticket } = await supportService.openTicket(botId, userId, body.type);
@@ -162,6 +160,40 @@ botRuntimeRoutes.put(`${base}/subscriptions/tag`, bot(async (_botId, { body }) =
   await vipsService.saveTag(userId, body.tag);
   return vipsService.get(userId);
 }));
+botRuntimeRoutes.get(`${base}/club/plans`, bot(() => clubPlansService.list(true)));
+botRuntimeRoutes.get(`${base}/club/rights/:telegramUserId`, bot(async (_botId, { params }) => ({
+  rights: await clubRightsService.of(await runtime.userId(Number(params.telegramUserId))) })));
+
+// Divulgações. Aprovar e recusar é decisão de administrador, conferida aqui e não só no botão.
+const reviewer = (botId: string, telegramId: number) => runtime.requireRole(botId, telegramId, ['owner', 'admin']);
+botRuntimeRoutes.post(`${base}/promotions/group`, bot(async (botId, { body: { user, ...source } }) => promotionsService.reserveGroup(
+  await runtime.communityId(source.chatId), { ...source, botId, userId: await telegramUser(user) })));
+botRuntimeRoutes.post(`${base}/promotions/channel`, bot(async (botId, { body: { user, ...source } }) => promotionsService.reserveChannel(
+  { ...source, botId, userId: await telegramUser(user) })));
+botRuntimeRoutes.post(`${base}/promotions/due`, bot((botId) => promotionsService.due(botId)));
+botRuntimeRoutes.put(`${base}/promotions/:promotionId/review`, bot((_botId, { params, body }) => promotionsService.sentToReview(params.promotionId, body)));
+botRuntimeRoutes.post(`${base}/promotions/:promotionId/finish`, bot(async (botId, { params, body: { checkedBy, ...input } }) => {
+  if (checkedBy) await reviewer(botId, checkedBy);
+  return promotionsService.finish(params.promotionId, input);
+}));
+botRuntimeRoutes.post(`${base}/promotions/:promotionId/approve`, bot(async (botId, { params, body }) => promotionsService.approve(
+  params.promotionId, await reviewer(botId, body.reviewerId))));
+botRuntimeRoutes.post(`${base}/promotions/:promotionId/reject`, bot(async (botId, { params, body }) => promotionsService.reject(
+  params.promotionId, await reviewer(botId, body.reviewerId), body.reason)));
+
+// Votação de banimento do Clubinho
+botRuntimeRoutes.post(`${base}/ban-votes`, bot(async (botId, { body }) => banVotesService.create(botId, await runtime.communityId(body.chatId), {
+  authorId: await telegramUser(body.author), targetId: await telegramUser(body.target), messageId: body.messageId, text: body.text }), 201));
+botRuntimeRoutes.post(`${base}/ban-votes/due`, bot((botId) => banVotesService.due(botId)));
+botRuntimeRoutes.patch(`${base}/ban-votes/:voteId`, bot((botId, { params, body }) => banVotesService.update(botId, params.voteId, body)));
+botRuntimeRoutes.post(`${base}/ban-votes/:voteId/ballots`, bot(async (botId, { params, body }) => banVotesService.ballot(
+  botId, params.voteId, await telegramUser(body.user))));
+botRuntimeRoutes.post(`${base}/ban-votes/:voteId/execute`, bot((botId, { params, body }) => banVotesService.execute(botId, params.voteId, body.presentIds)));
+botRuntimeRoutes.post(`${base}/ban-votes/:voteId/close`, bot(async (botId, { params, body: { moderatorId, ...input } }) => banVotesService.close(
+  botId, params.voteId, input,
+  input.status === 'vetoed' ? await runtime.requireModerator(botId, moderatorId, await banVotesService.communityOf(botId, params.voteId)) : null)));
+botRuntimeRoutes.post(`${base}/ban-votes/:voteId/restored`, bot((botId, { params }) => banVotesService.restored(botId, params.voteId)));
+
 botRuntimeRoutes.get(`${base}/cash`, bot(async (botId, { query }) => {
   // Sem papel na equipe, a resposta não contém a parte da comunidade nem o total: o gateway não tem o que vazar.
   const isStaff = query.requestedBy ? await botsService.role(pool, botId, await runtime.userId(Number(query.requestedBy)), null) !== null : false;

@@ -147,9 +147,11 @@ class BotRuntimeService {
        RETURNING fk_id_user AS "userId", custom_tag AS "customTag", rules_accepted_at IS NOT NULL AS "rulesAccepted"`,
       [userId, communityId, botId, input.customTag !== undefined, input.customTag?.trim() || null, input.rulesAccepted ?? null, input.status ?? null]);
     const mutes = await moderationService.history(userId, true);
+    const underVote = (await pool.query(
+      `SELECT 1 FROM community.tb_ban_vote WHERE fk_id_target = $1 AND fk_id_comunidade = $2 AND status IN ('opening', 'open', 'executing')`, [userId, communityId])).rowCount;
     return {
       ...result.rows[0],
-      isMutedManually: mutes.some((action) => action.type === 'mute' && action.source !== 'rules' && (action.groupId === null || action.groupId === communityId)),
+      isMutedManually: Boolean(underVote) || mutes.some((action) => action.type === 'mute' && action.source !== 'rules' && (action.groupId === null || action.groupId === communityId)),
     };
   }
 

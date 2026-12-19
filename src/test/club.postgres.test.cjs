@@ -1,0 +1,319 @@
+// Planos, cotas de divulgação e votação de banimento. Requer o mesmo banco local descartável de panel.postgres.test.cjs.
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const { once } = require('node:events');
+const { after, before, test } = require('node:test');
+
+const enabled = Boolean(process.env.CORE_TEST_DATABASE)
+  && process.env.CORE_TEST_DATABASE === process.env.DB_NAME
+  && ['127.0.0.1', 'localhost'].includes(process.env.DB_HOST);
+const options = { skip: !enabled && 'CORE_TEST_DATABASE não configurado' };
+const OWNER = 121823278;
+const unique = () => 800000000 + crypto.randomInt(90_000_000);
+const runtime = '/bot-runtime/guardaoi';
+
+let server; let base; let pool; let adminToken;
+
+async function call(method, url, body, token) {
+  const response = await fetch(base + url, {
+    method, headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
+  const text = await response.text();
+  return { status: response.status, body: text ? JSON.parse(text) : undefined };
+}
+async function expect(status, promise) {
+  const result = await promise;
+  assert.equal(result.status, status, JSON.stringify(result.body));
+  return result.body;
+}
+const panel = (status, method, url, body) => expect(status, call(method, url, body, adminToken));
+const bot = (status, method, url, body) => expect(status, call(method, runtime + url, body, process.env.FNBR_API_TOKEN));
+
+const plans = async () => Object.fromEntries((await panel(200, 'GET', '/club-plans')).map((plan) => [plan.code, plan]));
+const editable = ({ name, monthlyPrice, groupQuota, channelQuota, cycleDays, benefits, isActive }) => (
+  { name, monthlyPrice, groupQuota, channelQuota, cycleDays, benefits, isActive, applyToCurrent: false });
+
+async function subscriber(code = 'simples') {
+  const telegramId = unique();
+  const vip = await panel(201, 'POST', '/vips/payments', { telegramId, amount: 10, months: 2, planId: (await plans())[code].id });
+  return { ...vip, telegramId };
+}
+async function place(isOfficial = true, banVote = null) {
+  const group = await panel(201, 'POST', '/groups', { name: `Grupo ${unique()}`, platformId: `-100${unique()}`, type: 'supergroup', isOfficial });
+  await panel(204, 'PUT', `/groups/${group.id}/moderation-bots/guardaoi/status`, { isEnabled: true });
+  const chatId = Number(group.platformId);
+  if (banVote) await bot(200, 'PATCH', `/communities/${chatId}`, { config: { banVote } });
+  return { ...group, chatId };
+}
+let lastMessage = 0;
+const pin = (person, group, messageId = ++lastMessage) => bot(200, 'POST', '/promotions/group', {
+  user: { id: person.telegramId }, chatId: group.chatId, messageId, caption: 'Meu canal #div' });
+const ask = (person, messageId = ++lastMessage) => bot(200, 'POST', '/promotions/channel', {
+  user: { id: person.telegramId }, chatId: person.telegramId, messageId, caption: 'Meu canal #div', fileId: 'foto', captionEntities: [{ type: 'bold', offset: 0, length: 3 }] });
+const finish = (id, result, extra = {}) => bot(200, 'POST', `/promotions/${id}/finish`, { result, ...extra });
+
+before(async () => {
+  if (!enabled) return;
+  Object.assign(process.env, { NODE_ENV: 'development', JWT_SECRET: 'club-test', FNBR_API_TOKEN: 'service-test', OPENAPI_VALIDATE_RESPONSES: '1' });
+  ({ pool } = require('../dist/infra/database/postgres.config.js'));
+  server = require('../dist/apifnbr.js').default.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  base = `http://127.0.0.1:${server.address().port}/api/v1`;
+  adminToken = (await call('POST', '/auth/mock')).body.token;
+});
+after(async () => {
+  if (!enabled) return;
+  await new Promise((resolve) => server.close(resolve));
+  await pool.end();
+});
+
+test('plans are versioned, editable and keep what was already contracted', options, async () => {
+  const { simples, elite, lendas, surreal } = await plans();
+  assert.deepEqual([simples, elite, lendas, surreal].map((plan) => [plan.groupQuota, plan.channelQuota]), [[0, 0], [3, 0], [6, 0], [12, 1]]);
+  assert.ok(simples.isDefault && simples.monthlyPrice > 0);
+
+  const name = `Teste ${unique()}`;
+  const plan = await panel(201, 'POST', '/club-plans', { name, monthlyPrice: null, groupQuota: 2, channelQuota: 0, cycleDays: 30, benefits: simples.benefits });
+  await panel(409, 'POST', '/club-plans', { name, monthlyPrice: null, groupQuota: 2, channelQuota: 0, cycleDays: 30, benefits: simples.benefits });
+  // Sem preço definido, o pagamento precisa trazer o valor.
+  const person = await panel(201, 'POST', '/vips/payments', { telegramId: unique(), amount: 8, planId: plan.id });
+  assert.equal(person.plan.name, name);
+
+  const later = await panel(200, 'PUT', `/club-plans/${plan.id}`, { ...editable(plan), groupQuota: 5, monthlyPrice: 8 });
+  assert.equal(later.version, 2);
+  assert.equal((await panel(200, 'GET', `/vips/${person.id}/usage`)).rights.group.limit, 2, 'a assinatura continua na versão contratada');
+  assert.equal((await panel(200, 'PUT', `/club-plans/${plan.id}`, { ...editable(later), name: `${name} B` })).version, 2, 'mudar só o nome não cria versão');
+  await panel(200, 'PUT', `/club-plans/${plan.id}`, { ...editable(later), applyToCurrent: true });
+  assert.equal((await panel(200, 'GET', `/vips/${person.id}/usage`)).rights.group.limit, 5);
+
+  await panel(409, 'PUT', `/club-plans/${simples.id}`, { ...editable(simples), isActive: false });
+  await panel(400, 'PUT', `/club-plans/${simples.id}`, { ...editable(simples), monthlyPrice: null });
+  // O preço do plano padrão e o valor base do caixa são um número só, editável nos dois lugares.
+  await panel(200, 'PUT', `/club-plans/${simples.id}`, { ...editable(simples), monthlyPrice: 4 });
+  const cash = await panel(200, 'GET', '/vips/cash/config');
+  assert.equal(cash.baseValue, 4);
+  await panel(200, 'PUT', '/vips/cash/config', { ...cash, baseValue: 3 });
+  assert.equal((await plans()).simples.monthlyPrice, 3);
+
+  await panel(200, 'PUT', `/club-plans/${plan.id}`, { ...editable(later), isActive: false });
+  await panel(409, 'POST', '/vips/payments', { telegramId: unique(), amount: 8, planId: plan.id });
+  assert.equal((await panel(201, 'POST', '/vips/payments', { telegramId: person.telegramId, amount: 8 })).plan.id, plan.id, 'quem já tinha o plano pode renovar');
+});
+
+test('each plan accepts its limit of group posts and refuses the next one', options, async () => {
+  const group = await place();
+  const other = await place();
+  for (const [code, limit] of [['elite', 3], ['lendas', 6], ['surreal', 12]]) {
+    const person = await subscriber(code);
+    for (let index = 0; index < limit; index++) {
+      const reserved = await pin(person, index % 2 ? other : group);
+      assert.equal(reserved.outcome, 'reserved', `${code} ${index}`);
+      await finish(reserved.promotionId, 'consumed');
+    }
+    const refused = await pin(person, group);
+    assert.deepEqual([refused.outcome, refused.rights.group.available], ['no_balance', 0], 'o saldo é um só para todos os grupos');
+  }
+  assert.equal((await pin(await subscriber('simples'), group)).outcome, 'not_in_plan');
+});
+
+test('group posts need an official group, a subscription and the benefit, and count once', options, async () => {
+  const group = await place();
+  const person = await subscriber('elite');
+  assert.equal((await pin(person, await place(false))).outcome, 'not_official');
+  assert.equal((await pin({ telegramId: unique() }, group)).outcome, 'not_subscriber');
+
+  const first = await pin(person, group, 9001);
+  assert.equal((await pin(person, group, 9001)).outcome, 'duplicate');
+  assert.equal(first.rights.group.reserved, 1);
+  // Fixação recusada devolve a unidade; resultado incerto a mantém presa.
+  await finish(first.promotionId, 'failed', { reason: 'sem permissão' });
+  await expect(409, call('POST', `${runtime}/promotions/${first.promotionId}/finish`, { result: 'consumed' }, 'service-test'));
+  const second = await pin(person, group);
+  assert.equal(second.rights.group.available, 2);
+  await finish(second.promotionId, 'uncertain');
+  assert.equal((await bot(200, 'GET', `/club/rights/${person.telegramId}`)).rights.group.reserved, 1);
+  await pool.query(`UPDATE economy.tb_promotion SET updated_at = NOW() - INTERVAL '10 minutes' WHERE id_promotion = $1`, [second.promotionId]);
+  assert.ok((await bot(200, 'POST', '/promotions/due')).pins.some((item) => item.id === second.promotionId));
+  await finish(second.promotionId, 'consumed');
+
+  await panel(200, 'PATCH', `/vips/${person.id}/benefits`, { benefitKey: 'divulgacao', isActive: false, reason: 'Uso indevido' });
+  assert.equal((await pin(person, group)).outcome, 'benefit_off');
+  const usage = await panel(200, 'GET', `/vips/${person.id}/usage`);
+  assert.deepEqual([usage.changes[0].item, usage.changes[0].isActive, usage.changes[0].reason], ['divulgacao', false, 'Uso indevido']);
+  assert.equal(usage.promotions.length, 2);
+});
+
+test('two messages dispute the last unit and only one wins', options, async () => {
+  const group = await place();
+  const person = await subscriber('elite');
+  for (let index = 0; index < 2; index++) await finish((await pin(person, group)).promotionId, 'consumed');
+  const outcomes = (await Promise.all([pin(person, group), pin(person, group), pin(person, group)])).map((item) => item.outcome).sort();
+  assert.deepEqual(outcomes, ['no_balance', 'no_balance', 'reserved']);
+});
+
+test('the balance returns in the next cycle and a plan change keeps what was used', options, async () => {
+  const group = await place();
+  const person = await subscriber('elite');
+  await finish((await pin(person, group)).promotionId, 'consumed');
+  await panel(200, 'PUT', `/vips/${person.id}`, { planId: (await plans()).lendas.id });
+  let { rights } = await panel(200, 'GET', `/vips/${person.id}/usage`);
+  assert.deepEqual([rights.group.limit, rights.group.used], [6, 1]);
+  // 31 dias depois do início, a divulgação ficou no ciclo anterior.
+  await pool.query(`UPDATE economy.tb_subscription SET start_date = start_date - 31 WHERE fk_id_user = $1`, [person.id]);
+  await pool.query(`UPDATE economy.tb_promotion SET created_at = created_at - INTERVAL '10 days' WHERE fk_id_user = $1`, [person.id]);
+  ({ rights } = await panel(200, 'GET', `/vips/${person.id}/usage`));
+  assert.deepEqual([rights.group.used, rights.group.available], [0, 6]);
+});
+
+test('channel posts are decided once by an administrator and only then use the quota', options, async () => {
+  assert.equal((await ask(await subscriber('lendas'))).outcome, 'not_in_plan');
+  const person = await subscriber('surreal');
+  const { promotionId } = await ask(person);
+  assert.equal((await ask(person)).outcome, 'no_balance', 'a unidade fica reservada durante a análise');
+  const review = { chatId: -900, threadId: 4, messageId: unique() };
+  assert.equal((await bot(200, 'PUT', `/promotions/${promotionId}/review`, review)).status, 'in_review');
+
+  await bot(403, 'POST', `/promotions/${promotionId}/approve`, { reviewerId: person.telegramId });
+  const decisions = await Promise.all([1, 2].map(() => call('POST', `${runtime}/promotions/${promotionId}/approve`, { reviewerId: OWNER }, 'service-test')));
+  assert.deepEqual(decisions.map((item) => item.status).sort(), [200, 409]);
+  const approved = decisions.find((item) => item.status === 200).body;
+  assert.deepEqual([approved.eligible, approved.promotion.caption, approved.promotion.fileId, approved.promotion.captionEntities.length], [true, 'Meu canal #div', 'foto', 1]);
+
+  // O canal recusou: volta para análise, sem gastar. Aprovada de novo, é publicada.
+  assert.equal((await finish(promotionId, 'failed', { reason: 'bot sem permissão' })).status, 'in_review');
+  await bot(200, 'POST', `/promotions/${promotionId}/approve`, { reviewerId: OWNER });
+  // Publicação interrompida não é repetida sozinha: alguém confere antes.
+  await pool.query(`UPDATE economy.tb_promotion SET updated_at = NOW() - INTERVAL '10 minutes' WHERE id_promotion = $1`, [promotionId]);
+  assert.ok((await bot(200, 'POST', '/promotions/due')).uncertain.some((item) => item.id === promotionId));
+  await bot(403, 'POST', `/promotions/${promotionId}/finish`, { result: 'consumed', checkedBy: person.telegramId });
+  assert.equal((await finish(promotionId, 'consumed', { checkedBy: OWNER, chatId: -5, messageId: 7 })).status, 'consumed');
+  assert.equal((await bot(200, 'GET', `/club/rights/${person.telegramId}`)).rights.channel.used, 1);
+});
+
+test('a rejected or forgotten request returns the unit and opens or reuses a ticket', options, async () => {
+  const request = async (person) => {
+    const { promotionId } = await ask(person);
+    const review = { chatId: -900, threadId: 4, messageId: unique() };
+    await bot(200, 'PUT', `/promotions/${promotionId}/review`, review);
+    return { promotionId, review };
+  };
+  const person = await subscriber('surreal');
+  const first = await request(person);
+  const rejected = await bot(200, 'POST', `/promotions/${first.promotionId}/reject`, { reviewerId: OWNER, reason: 'Fora do tema' });
+  assert.deepEqual([rejected.ticketCreated, rejected.promotion.status, rejected.promotion.reason], [true, 'rejected', 'Fora do tema']);
+  assert.equal((await bot(200, 'GET', `/tickets/open?serviceMessageId=${first.review.messageId}`)).id, rejected.ticketId);
+  await bot(409, 'POST', `/promotions/${first.promotionId}/approve`, { reviewerId: OWNER });
+
+  const second = await request(person);
+  const again = await bot(200, 'POST', `/promotions/${second.promotionId}/reject`, { reviewerId: OWNER, reason: 'Imagem ruim' });
+  assert.deepEqual([again.ticketCreated, again.ticketId], [false, rejected.ticketId]);
+  assert.equal((await bot(200, 'GET', `/tickets/open?serviceMessageId=${second.review.messageId}`)).id, rejected.ticketId);
+
+  const third = await request(person);
+  await pool.query(`UPDATE economy.tb_promotion SET expires_at = NOW() WHERE id_promotion = $1`, [third.promotionId]);
+  assert.ok((await bot(200, 'POST', '/promotions/due')).expired.some((item) => item.id === third.promotionId));
+  const fourth = await request(person);
+  // Quem perdeu a assinatura durante a análise não publica.
+  await panel(200, 'POST', `/vips/${person.id}/cancel`, {});
+  const late = await bot(200, 'POST', `/promotions/${fourth.promotionId}/approve`, { reviewerId: OWNER });
+  assert.deepEqual([late.eligible, late.promotion.status], [false, 'released']);
+  for (const keyword of ['div', 'Divulgacao', 'pub']) await panel(409, 'PUT', `/extras/${keyword}`, { text: 'x' });
+});
+
+const open = async (group, author, target) => {
+  const created = await bot(201, 'POST', '/ban-votes', {
+    author: { id: author.telegramId }, target: { id: target.telegramId }, chatId: group.chatId, messageId: ++lastMessage, text: 'golpe' });
+  await bot(200, 'PATCH', `/ban-votes/${created.vote.id}`, { topic: { chatId: -1, threadId: 2, messageId: 3 }, restricted: true, open: true });
+  return created;
+};
+const ballot = (status, id, person) => bot(status, 'POST', `/ban-votes/${id}/ballots`, { user: { id: person.telegramId } });
+const execute = (id, people) => bot(200, 'POST', `/ban-votes/${id}/execute`, { presentIds: people.map((person) => person.telegramId) });
+const ON = { status: true, minutes: 10, votes: 3 };
+
+test('the vote is off by default and protects the staff, the requester and repeated cases', options, async () => {
+  const author = await subscriber();
+  const target = { telegramId: unique() };
+  const body = (group, who = target, by = author) => ({ author: { id: by.telegramId }, target: { id: who.telegramId }, chatId: group.chatId, messageId: ++lastMessage });
+  await Promise.all([1, 2, 3].map(() => subscriber()));
+  await bot(409, 'POST', '/ban-votes', body(await place()));
+
+  const group = await place(true, ON);
+  await bot(403, 'POST', '/ban-votes', body(group, target, { telegramId: unique() }));
+  await bot(409, 'POST', '/ban-votes', body(group, author));
+  await bot(403, 'POST', '/ban-votes', body(group, { telegramId: OWNER }));
+  const simultaneous = await Promise.all([author, await subscriber()].map((by) => call('POST', `${runtime}/ban-votes`, body(group, target, by), 'service-test')));
+  assert.deepEqual(simultaneous.map((item) => item.status).sort(), [201, 409]);
+  // Benefício retirado de quem usou mal: não pede nem vota.
+  const misuser = await subscriber();
+  await panel(200, 'PATCH', `/vips/${misuser.id}/benefits`, { benefitKey: 'votarBan', isActive: false });
+  await bot(403, 'POST', '/ban-votes', body(group, { telegramId: unique() }, misuser));
+});
+
+test('the requester plus two does not ban; plus three bans once', options, async () => {
+  const group = await place(true, ON);
+  const [author, a, b, c, d] = await Promise.all([1, 2, 3, 4, 5].map(() => subscriber()));
+  const target = await subscriber();
+  const { vote } = await open(group, author, target);
+  await ballot(409, vote.id, author);
+  await ballot(403, vote.id, target);
+  await ballot(403, vote.id, { telegramId: unique() });
+  await ballot(200, vote.id, a);
+  const repeated = await ballot(200, vote.id, a);
+  assert.deepEqual([repeated.counted, repeated.vote.count], [false, 1]);
+  assert.equal((await ballot(200, vote.id, b)).isReady, false);
+  assert.equal((await execute(vote.id, [a, b])).execute, false);
+
+  // A assinatura de `a` acabou depois do voto: com `c` são só dois válidos.
+  await panel(200, 'POST', `/vips/${a.id}/cancel`, {});
+  assert.equal((await ballot(200, vote.id, c)).isReady, false);
+  assert.equal((await ballot(200, vote.id, d)).isReady, true);
+  assert.equal((await execute(vote.id, [b, c])).execute, false, 'quem não está mais no grupo do Clubinho não conta');
+  const winners = await Promise.all([1, 2, 3].map(() => execute(vote.id, [b, c, d])));
+  assert.equal(winners.filter((item) => item.execute).length, 1);
+
+  const { action } = await bot(201, 'POST', '/moderation', { type: 'ban', user: { id: target.telegramId }, chatId: group.chatId, source: 'vip-vote', reason: 'Votação do Clubinho' });
+  assert.equal(action.expiresAt, null, 'sem prazo: a revisão é pelo atendimento');
+  const closed = await bot(200, 'POST', `/ban-votes/${vote.id}/close`, { status: 'approved', actionId: action.id });
+  assert.deepEqual([closed.status, closed.restricted], ['approved', false]);
+  await bot(409, 'POST', `/ban-votes/${vote.id}/close`, { status: 'vetoed', moderatorId: OWNER });
+});
+
+test('a promoted target, the deadline, a veto and a restart end the vote safely', options, async () => {
+  const group = await place(true, ON);
+  const [author, a, b, c] = await Promise.all([1, 2, 3, 4].map(() => subscriber()));
+  const voted = async (target) => {
+    const { vote } = await open(group, author, target);
+    for (const person of [a, b, c]) await ballot(200, vote.id, person);
+    return vote;
+  };
+  const stepOf = async (id) => (await bot(200, 'POST', '/ban-votes/due')).find((item) => item.vote.id === id)?.step;
+
+  const promoted = await subscriber();
+  const first = await voted(promoted);
+  await pool.query(`INSERT INTO bot_engine.tb_bot_admin (fk_id_bot, fk_id_user, role) VALUES ('guardaoi', $1, 'moderator')`, [promoted.id]);
+  await bot(403, 'POST', `/ban-votes/${first.id}/execute`, { presentIds: [a, b, c].map((person) => person.telegramId) });
+  await bot(403, 'POST', `/ban-votes/${first.id}/close`, { status: 'vetoed', moderatorId: a.telegramId });
+  assert.equal((await bot(200, 'POST', `/ban-votes/${first.id}/close`, { status: 'vetoed', moderatorId: OWNER })).status, 'vetoed');
+  // O bot caiu antes de desfazer o silêncio: a rotina lembra.
+  await pool.query(`UPDATE community.tb_ban_vote SET updated_at = NOW() - INTERVAL '3 minutes' WHERE id_vote = $1`, [first.id]);
+  assert.equal(await stepOf(first.id), 'restore');
+  await bot(204, 'POST', `/ban-votes/${first.id}/restored`);
+  assert.equal(await stepOf(first.id), undefined);
+
+  const person = { telegramId: unique() };
+  const second = await voted(person);
+  await bot(409, 'POST', `/ban-votes/${second.id}/close`, { status: 'expired' });
+  await pool.query(`UPDATE community.tb_ban_vote SET expires_at = NOW() WHERE id_vote = $1`, [second.id]);
+  await ballot(409, second.id, a);
+  assert.equal((await execute(second.id, [a, b, c])).execute, false);
+  assert.equal(await stepOf(second.id), 'expire');
+  // Um silêncio dado por um administrador no meio do caminho não é desfeito.
+  await bot(201, 'POST', '/moderation', { type: 'mute', user: { id: person.telegramId }, chatId: group.chatId, source: 'manual', moderatorId: OWNER });
+  assert.equal((await bot(200, 'POST', `/ban-votes/${second.id}/close`, { status: 'expired' })).releasable, false);
+  await bot(409, 'POST', '/ban-votes', { author: { id: author.telegramId }, target: { id: person.telegramId }, chatId: group.chatId, messageId: 1 });
+
+  const third = await voted({ telegramId: unique() });
+  assert.equal((await execute(third.id, [a, b, c])).execute, true);
+  await pool.query(`UPDATE community.tb_ban_vote SET updated_at = NOW() - INTERVAL '3 minutes' WHERE id_vote = $1`, [third.id]);
+  assert.equal(await stepOf(third.id), 'execute');
+  await bot(409, 'POST', '/ban-votes', { author: { id: author.telegramId }, target: { id: unique() }, chatId: group.chatId, messageId: 1 }); // quarto pedido do dia
+});

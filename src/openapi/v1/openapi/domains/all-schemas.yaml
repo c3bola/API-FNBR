@@ -308,14 +308,24 @@ schemas:
     $ref: ./render/schemas/render.yaml#/NewRenderTemplateVersion
   PublishRenderTemplate:
     $ref: ./render/schemas/render.yaml#/PublishRenderTemplate
+  RenderTemplateCopy:
+    $ref: ./render/schemas/render.yaml#/RenderTemplateCopy
+  RenderPreviewRequest:
+    $ref: ./render/schemas/render.yaml#/RenderPreviewRequest
+  RenderPreview:
+    $ref: ./render/schemas/render.yaml#/RenderPreview
+  CosmeticAssetImport:
+    $ref: ./render/schemas/render.yaml#/CosmeticAssetImport
+  LibraryAsset:
+    $ref: ./render/schemas/render.yaml#/LibraryAsset
+  RenderAssetPage:
+    $ref: ./render/schemas/render.yaml#/RenderAssetPage
   TicketMessage:
     $ref: ./support/schemas/support.yaml#/TicketMessage
   Ticket:
     $ref: ./support/schemas/support.yaml#/Ticket
   TicketDetail:
     $ref: ./support/schemas/support.yaml#/TicketDetail
-  Partner:
-    $ref: ./support/schemas/support.yaml#/Partner
   MessageExtra:
     $ref: ./support/schemas/support.yaml#/MessageExtra
   NewMessageExtra:
@@ -364,12 +374,6 @@ schemas:
     $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeCleanupItem
   RuntimeBlacklistRequest:
     $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeBlacklistRequest
-  RuntimePartnerRequest:
-    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimePartnerRequest
-  RuntimePartnerPost:
-    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimePartnerPost
-  RuntimePartnerPostResult:
-    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimePartnerPostResult
   RuntimeTicketRequest:
     $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeTicketRequest
   RuntimeTicketResult:
@@ -548,3 +552,63 @@ schemas:
     $ref: ./bots/schemas/bots.yaml#/BotCopyPreview
   NewBot:
     $ref: ./bots/schemas/bots.yaml#/NewBot
+  VipPlanSummary:
+    $ref: ./vips/schemas/vips.yaml#/VipPlanSummary
+  ClubPlan:
+    $ref: ./vips/schemas/vips.yaml#/ClubPlan
+  NewClubPlan:
+    $ref: ./vips/schemas/vips.yaml#/NewClubPlan
+  ClubPlanUpdate:
+    $ref: ./vips/schemas/vips.yaml#/ClubPlanUpdate
+  QuotaBalance:
+    $ref: ./vips/schemas/vips.yaml#/QuotaBalance
+  ClubRights:
+    $ref: ./vips/schemas/vips.yaml#/ClubRights
+  Promotion:
+    $ref: ./vips/schemas/vips.yaml#/Promotion
+  ClubChange:
+    $ref: ./vips/schemas/vips.yaml#/ClubChange
+  VipUsage:
+    $ref: ./vips/schemas/vips.yaml#/VipUsage
+  RuntimeClubRights:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeClubRights
+  RuntimeGroupPromotion:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeGroupPromotion
+  RuntimeChannelPromotion:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeChannelPromotion
+  RuntimePromotionReserve:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimePromotionReserve
+  RuntimePromotionReview:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimePromotionReview
+  RuntimePromotionFinish:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimePromotionFinish
+  RuntimePromotionApproval:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimePromotionApproval
+  RuntimePromotionRejection:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimePromotionRejection
+  RuntimePromotionApproved:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimePromotionApproved
+  RuntimePromotionRejected:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimePromotionRejected
+  RuntimePromotionsDue:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimePromotionsDue
+  BanVote:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/BanVote
+  RuntimeBanVoteRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeBanVoteRequest
+  RuntimeBanVoteCreated:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeBanVoteCreated
+  RuntimeBanVoteUpdate:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeBanVoteUpdate
+  RuntimeBallotRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeBallotRequest
+  RuntimeBallotResult:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeBallotResult
+  RuntimeBanVoteExecution:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeBanVoteExecution
+  RuntimeBanVoteExecutionResult:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeBanVoteExecutionResult
+  RuntimeBanVoteClose:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeBanVoteClose
+  RuntimeBanVoteDue:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeBanVoteDue

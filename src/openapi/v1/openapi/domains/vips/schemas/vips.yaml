@@ -7,6 +7,8 @@ VipBenefits:
   - bypassSlowMode
   - falarGrupoFechado
   - opinarDecisoes
+  - divulgacao
+  - votarBan
   properties:
     acoesPromocionais:
       type: boolean
@@ -17,6 +19,10 @@ VipBenefits:
     falarGrupoFechado:
       type: boolean
     opinarDecisoes:
+      type: boolean
+    divulgacao:
+      type: boolean
+    votarBan:
       type: boolean
 VipMember:
   type: object
@@ -33,6 +39,7 @@ VipMember:
   - expiresAt
   - customTag
   - benefits
+  - plan
   properties:
     id:
       type: string
@@ -71,6 +78,8 @@ VipMember:
       nullable: true
     benefits:
       $ref: '#/VipBenefits'
+    plan:
+      $ref: '#/VipPlanSummary'
 VipStats:
   type: object
   required:
@@ -116,6 +125,9 @@ VipUpdate:
       type: string
       maxLength: 16
       nullable: true
+    planId:
+      type: integer
+      description: Changes the plan without a payment; the current cycle continues.
 VipBenefitPatch:
   type: object
   additionalProperties: false
@@ -131,8 +143,14 @@ VipBenefitPatch:
       - bypassSlowMode
       - falarGrupoFechado
       - opinarDecisoes
+      - divulgacao
+      - votarBan
     isActive:
       type: boolean
+    reason:
+      type: string
+      maxLength: 300
+      nullable: true
 NewVipPayment:
   type: object
   additionalProperties: false
@@ -161,6 +179,9 @@ NewVipPayment:
       type: string
       minLength: 1
       maxLength: 50
+    planId:
+      type: integer
+      description: Defaults to the plan of the last subscription.
 VipPayment:
   type: object
   required:
@@ -171,6 +192,7 @@ VipPayment:
   - endDate
   - paymentMethod
   - paidAt
+  - planName
   properties:
     id:
       type: integer
@@ -189,6 +211,9 @@ VipPayment:
     paidAt:
       type: string
       format: date-time
+    planName:
+      type: string
+      nullable: true
 VipCancellation:
   type: object
   additionalProperties: false
@@ -277,3 +302,352 @@ VipTelegramSyncResult:
       type: integer
     failed:
       type: integer
+VipPlanSummary:
+  type: object
+  required:
+  - id
+  - name
+  properties:
+    id:
+      type: integer
+    name:
+      type: string
+ClubPlan:
+  type: object
+  required:
+  - id
+  - versionId
+  - version
+  - code
+  - isDefault
+  - isActive
+  - subscribers
+  - name
+  - monthlyPrice
+  - groupQuota
+  - channelQuota
+  - cycleDays
+  - benefits
+  properties:
+    id:
+      type: integer
+    versionId:
+      type: integer
+    version:
+      type: integer
+    code:
+      type: string
+    isDefault:
+      type: boolean
+    isActive:
+      type: boolean
+    subscribers:
+      type: integer
+    name:
+      type: string
+      minLength: 2
+      maxLength: 60
+    monthlyPrice:
+      type: number
+      minimum: 0.01
+      maximum: 100000
+      nullable: true
+      description: Null while the price is not decided.
+    groupQuota:
+      type: integer
+      minimum: 0
+      maximum: 1000
+      description: Posts per cycle, shared by every official group.
+    channelQuota:
+      type: integer
+      minimum: 0
+      maximum: 1000
+      description: Posts in the news channel per cycle.
+    cycleDays:
+      type: integer
+      minimum: 1
+      maximum: 366
+    benefits:
+      $ref: '#/VipBenefits'
+NewClubPlan:
+  type: object
+  additionalProperties: false
+  required:
+  - name
+  - monthlyPrice
+  - groupQuota
+  - channelQuota
+  - cycleDays
+  - benefits
+  properties:
+    name:
+      type: string
+      minLength: 2
+      maxLength: 60
+    monthlyPrice:
+      type: number
+      minimum: 0.01
+      maximum: 100000
+      nullable: true
+      description: Null while the price is not decided.
+    groupQuota:
+      type: integer
+      minimum: 0
+      maximum: 1000
+      description: Posts per cycle, shared by every official group.
+    channelQuota:
+      type: integer
+      minimum: 0
+      maximum: 1000
+      description: Posts in the news channel per cycle.
+    cycleDays:
+      type: integer
+      minimum: 1
+      maximum: 366
+    benefits:
+      $ref: '#/VipBenefits'
+ClubPlanUpdate:
+  type: object
+  additionalProperties: false
+  required:
+  - name
+  - monthlyPrice
+  - groupQuota
+  - channelQuota
+  - cycleDays
+  - benefits
+  - isActive
+  - applyToCurrent
+  properties:
+    name:
+      type: string
+      minLength: 2
+      maxLength: 60
+    monthlyPrice:
+      type: number
+      minimum: 0.01
+      maximum: 100000
+      nullable: true
+      description: Null while the price is not decided.
+    groupQuota:
+      type: integer
+      minimum: 0
+      maximum: 1000
+      description: Posts per cycle, shared by every official group.
+    channelQuota:
+      type: integer
+      minimum: 0
+      maximum: 1000
+      description: Posts in the news channel per cycle.
+    cycleDays:
+      type: integer
+      minimum: 1
+      maximum: 366
+    benefits:
+      $ref: '#/VipBenefits'
+    isActive:
+      type: boolean
+    applyToCurrent:
+      type: boolean
+      description: Also moves current subscriptions to the new version.
+QuotaBalance:
+  type: object
+  required:
+  - limit
+  - used
+  - reserved
+  - available
+  properties:
+    limit:
+      type: integer
+    used:
+      type: integer
+    reserved:
+      type: integer
+    available:
+      type: integer
+ClubRights:
+  type: object
+  nullable: true
+  description: What a subscriber can do now; null for who does not subscribe. The balance does not accumulate.
+  required:
+  - subscriptionId
+  - planId
+  - planName
+  - planVersionId
+  - expiresAt
+  - cycleStart
+  - renewsAt
+  - benefits
+  - group
+  - channel
+  properties:
+    subscriptionId:
+      type: integer
+    planId:
+      type: integer
+    planName:
+      type: string
+    planVersionId:
+      type: integer
+    expiresAt:
+      type: string
+      format: date
+    cycleStart:
+      type: string
+      format: date
+    renewsAt:
+      type: string
+      format: date
+    benefits:
+      $ref: '#/VipBenefits'
+    group:
+      $ref: '#/QuotaBalance'
+    channel:
+      $ref: '#/QuotaBalance'
+Promotion:
+  type: object
+  required:
+  - id
+  - kind
+  - status
+  - user
+  - chatId
+  - messageId
+  - groupName
+  - caption
+  - fileId
+  - captionEntities
+  - reviewChatId
+  - reviewThreadId
+  - reviewMessageId
+  - decidedBy
+  - reason
+  - publishedChatId
+  - publishedMessageId
+  - expiresAt
+  - createdAt
+  properties:
+    id:
+      type: string
+      format: uuid
+    kind:
+      type: string
+      enum:
+      - group
+      - channel
+    status:
+      type: string
+      enum:
+      - reserved
+      - in_review
+      - publishing
+      - uncertain
+      - consumed
+      - released
+      - rejected
+      - expired
+    user:
+      $ref: ../../common/schemas/common.yaml#/PersonSummary
+    chatId:
+      type: integer
+      format: int64
+    messageId:
+      type: integer
+      format: int64
+    groupName:
+      type: string
+      nullable: true
+    caption:
+      type: string
+      nullable: true
+    fileId:
+      type: string
+      nullable: true
+    captionEntities:
+      type: array
+      items:
+        type: object
+        additionalProperties: true
+    reviewChatId:
+      type: integer
+      format: int64
+      nullable: true
+    reviewThreadId:
+      type: integer
+      format: int64
+      nullable: true
+    reviewMessageId:
+      type: integer
+      format: int64
+      nullable: true
+    decidedBy:
+      type: string
+      nullable: true
+    reason:
+      type: string
+      nullable: true
+    publishedChatId:
+      type: integer
+      format: int64
+      nullable: true
+    publishedMessageId:
+      type: integer
+      format: int64
+      nullable: true
+    expiresAt:
+      type: string
+      format: date-time
+      nullable: true
+    createdAt:
+      type: string
+      format: date-time
+ClubChange:
+  type: object
+  required:
+  - id
+  - kind
+  - item
+  - isActive
+  - reason
+  - changedBy
+  - createdAt
+  properties:
+    id:
+      type: integer
+    kind:
+      type: string
+      enum:
+      - plan
+      - benefit
+    item:
+      type: string
+    isActive:
+      type: boolean
+      nullable: true
+    reason:
+      type: string
+      nullable: true
+    changedBy:
+      type: string
+      nullable: true
+    createdAt:
+      type: string
+      format: date-time
+VipUsage:
+  type: object
+  required:
+  - rights
+  - promotions
+  - changes
+  properties:
+    rights:
+      $ref: '#/ClubRights'
+    promotions:
+      type: array
+      items:
+        $ref: '#/Promotion'
+    changes:
+      type: array
+      items:
+        $ref: '#/ClubChange'

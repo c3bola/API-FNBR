@@ -1,0 +1,99 @@
+// Cópias de modelos, prévia e biblioteca de imagens. Requer o mesmo banco local descartável de panel.postgres.test.cjs.
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const { after, before, test } = require('node:test');
+
+const enabled = Boolean(process.env.CORE_TEST_DATABASE) && process.env.CORE_TEST_DATABASE === process.env.DB_NAME
+  && ['127.0.0.1', 'localhost'].includes(process.env.DB_HOST);
+const options = { skip: !enabled && 'CORE_TEST_DATABASE não configurado' };
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+
+let server; let base; let pool; let token;
+async function call(status, method, url, body) {
+  const isForm = body instanceof FormData;
+  const response = await fetch(base + url, {
+    method, headers: { authorization: `Bearer ${token}`, ...(body && !isForm ? { 'content-type': 'application/json' } : {}) }, body: isForm ? body : body && JSON.stringify(body) });
+  const text = await response.text();
+  assert.equal(response.status, status, text.slice(0, 400));
+  return text ? JSON.parse(text) : undefined;
+}
+const template = async (code) => (await call(200, 'GET', '/render-templates?botId=fortme')).find((item) => item.code === code);
+const grid = (mosaicTheme) => ({ objects: [{ type: 'Image', src: '', customType: 'mosaic_grid', bindField: 'mosaic.grid', width: 400, height: 300, mosaicTheme }] });
+
+before(async () => {
+  if (!enabled) return;
+  Object.assign(process.env, { NODE_ENV: 'development', JWT_SECRET: 'render-test', FNBR_API_TOKEN: 'service-test', OPENAPI_VALIDATE_RESPONSES: '1' });
+  ({ pool } = require('../dist/infra/database/postgres.config.js'));
+  server = require('../dist/apifnbr.js').default.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  base = `http://127.0.0.1:${server.address().port}/api/v1`;
+  token = (await (await fetch(`${base}/auth/mock`, { method: 'POST' })).json()).token;
+});
+after(async () => {
+  if (!enabled) return;
+  await new Promise((resolve) => server.close(resolve));
+  await pool.end();
+});
+
+test('a copy keeps the data of its source, stays unpublished and can only be deleted when unused', options, async () => {
+  const origin = await template('garden_cover');
+  assert.equal(origin.baseCode, 'garden_cover');
+  const copy = await call(201, 'POST', `/render-templates/${origin.id}/copy`, { name: 'Capa de Natal', source: 'latest' });
+  assert.deepEqual([copy.baseCode, copy.publishedVersion, copy.latest.version, copy.name], ['garden_cover', null, 1, 'Capa de Natal']);
+  assert.notEqual(copy.code, 'garden_cover');
+  // A cópia de uma cópia continua ligada ao modelo original.
+  const second = await call(201, 'POST', `/render-templates/${copy.id}/copy`, { name: 'Outra', source: 'default' });
+  assert.equal(second.baseCode, 'garden_cover');
+  await call(201, 'POST', `/render-templates/${copy.id}/reset-default`);
+  await call(200, 'POST', `/render-templates/${copy.id}/publish`, { version: 1 });
+
+  const { rows: [command] } = await pool.query(
+    `SELECT c.id_command AS id, c.response_config AS config FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module
+     WHERE m.fk_id_bot = 'fortme' AND c.command_trigger = '/jardim'`);
+  await pool.query('UPDATE bot_engine.tb_command SET response_config = $2 WHERE id_command = $1', [command.id, JSON.stringify({ imageMode: 'fabric', fabricTemplateCode: copy.code })]);
+  assert.match((await call(409, 'DELETE', `/render-templates/${copy.id}`)).message, /\/jardim/);
+  await pool.query('UPDATE bot_engine.tb_command SET response_config = $2 WHERE id_command = $1', [command.id, JSON.stringify(command.config)]);
+  await call(204, 'DELETE', `/render-templates/${copy.id}`);
+  await call(204, 'DELETE', `/render-templates/${second.id}`);
+  await call(409, 'DELETE', `/render-templates/${origin.id}`);
+});
+
+test('the grid settings saved in a template stay inside their limits', options, async () => {
+  const { id } = await template('elemental_mosaic');
+  const save = (status, theme) => call(status, 'POST', `/render-templates/${id}/versions`, { width: 800, height: 600, fabricVersion: '7.4.0', canvas: grid(theme) });
+  const saved = await save(201, { autoColumns: true, itemGap: 10, spriteScale: 1.1 });
+  assert.deepEqual(saved.canvas.objects[0].mosaicTheme, { autoColumns: true, itemGap: 10, spriteScale: 1.1 });
+  await save(400, { maxColumns: 500 });
+  await save(400, { itemGap: 'muito' });
+  await save(400, { constructor: 1 });
+});
+
+test('the preview waits for the worker, saves nothing and reports problems', options, async () => {
+  const { id, latestVersion } = await template('garden_cover');
+  const draft = { width: 400, height: 10, canvas: { objects: [{ type: 'Rect', width: 10, height: 10 }] } };
+  const answer = async (sql) => {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const { rowCount } = await pool.query(`UPDATE bot_engine.tb_render_preview SET ${sql} WHERE status = 'queued' AND payload->'fields'->>'garden.user' = 'Colecionador'`);
+      if (rowCount) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
+  const [preview] = await Promise.all([call(200, 'POST', `/render-templates/${id}/preview`, draft), answer(`status = 'done', cell_size = 20, image = '\\x${PNG.toString('hex')}'`)]);
+  assert.equal(preview.image, `data:image/png;base64,${PNG.toString('base64')}`);
+  assert.equal(preview.warnings.length, 2);
+  const [failed] = await Promise.all([call(409, 'POST', `/render-templates/${id}/preview`, draft), answer(`status = 'failed', error_message = 'arte perdida'`)]);
+  assert.match(failed.message, /arte perdida/);
+  await call(400, 'POST', `/render-templates/${id}/preview`, { ...draft, canvas: { objects: [{ type: 'Image', src: 'https://example.com/a.png' }] } });
+  assert.equal((await pool.query('SELECT 1 FROM bot_engine.tb_render_preview')).rowCount, 0);
+  assert.equal((await template('garden_cover')).latestVersion, latestVersion);
+});
+
+test('the library lists uploads and only imports images of the catalogue', options, async () => {
+  const form = new FormData();
+  form.append('file', new Blob([PNG], { type: 'image/png' }), 'Arte de teste.png');
+  const asset = await call(201, 'POST', '/render-assets', form);
+  const page = await call(200, 'GET', '/render-assets?search=arte%20de%20TESTE&limit=5');
+  assert.ok(page.data.some((item) => item.id === asset.id && item.reference === `asset://${asset.id}`));
+  assert.equal((await call(200, 'GET', '/render-assets?search=inexistente-zzz')).pagination.total, 0);
+  await call(404, 'POST', '/render-assets/from-cosmetic', { cosmeticId: 2000000000 });
+});
