@@ -42,6 +42,12 @@ test('every managed operation refuses anonymous requests, except the public page
   }
 });
 
+test('every panel route says who can open it', () => {
+  const { panelRule } = require('../dist/shared/middlewares/panel-access.js');
+  const without = documented.filter(({ path }) => belongs(PANEL_PREFIXES, path)).filter(({ method, path }) => !panelRule(method, path.replace(/\{\w+\}/g, 'x')));
+  assert.deepEqual(without.map(({ method, path }) => `${method} ${path}`), [], 'sem regra, a rota fica só com o SuperAdmin');
+});
+
 test('service operations declare the service token', () => {
   for (const { path, operation } of documented.filter(({ path }) => belongs(SERVICE_PREFIXES, path))) {
     assert.deepEqual(operation.security, [{ serviceToken: [] }], path);

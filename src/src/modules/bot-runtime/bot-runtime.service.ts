@@ -1,10 +1,13 @@
 import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
+import { invalidateGatewayConfig } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { ensureTelegramCommunity, ensureTelegramUser, TelegramChat } from '../../shared/telegram/telegram-identity';
 import { personJson } from '../../shared/person';
 import { botGroupsService } from '../bots/bot-groups.service';
 import { BotRole, botsService } from '../bots/bots.service';
+import { groupsService } from '../groups/groups.service';
+import { globalChats } from '../moderation/in-force';
 import { moderationConfig } from '../moderation/moderation-config';
 import { moderationService } from '../moderation/moderation.service';
 
@@ -47,6 +50,14 @@ class BotRuntimeService {
     return this.requireRole(botId, telegramId, ['owner', 'admin', 'moderator'], communityId);
   }
 
+  /** Banir direto, sem votação, é só do SuperAdmin da aplicação: ser administrador do grupo ou do bot não basta. */
+  async requireSuperAdmin(telegramId: number | null | undefined): Promise<string> {
+    if (!telegramId) throw new HttpError(403, 'Um banimento direto precisa identificar quem o aplicou.');
+    const userId = await this.userId(telegramId);
+    await botsService.requirePanelOwner(userId, 'Só um Super Admin pode banir diretamente. Membros do Clubinho podem abrir uma votação.');
+    return userId;
+  }
+
   async assertPunishable(botId: string, userId: string, communityId: string | null): Promise<void> {
     if (await botsService.role(pool, botId, userId, communityId)) throw new HttpError(403, 'Não é possível punir alguém da equipe.');
   }
@@ -73,12 +84,18 @@ class BotRuntimeService {
   }
 
   async registerCommunity(botId: string, chat: TelegramChat) {
-    await botsService.get(botId);
+    const { category } = await botsService.get(botId);
     const { communityId } = await ensureTelegramCommunity(pool, chat);
     await pool.query(`UPDATE community.tb_comunidade SET status = 'active', updated_at = NOW() WHERE id_comunidade = $1 AND status <> 'active'`, [communityId]);
     await pool.query(
       `INSERT INTO bot_engine.tb_comunidade_bot_setting (fk_id_comunidade, fk_id_bot, is_enabled) VALUES ($1, $2, TRUE)
        ON CONFLICT (fk_id_comunidade, fk_id_bot) DO UPDATE SET is_enabled = TRUE, updated_at = NOW()`, [communityId, botId]);
+    if (category === 'Moderação') {
+      for (const id of await groupsService.releaseOtherModerators(pool, communityId, botId)) {
+        await invalidateGatewayConfig(id, String(chat.id), false);
+      }
+      await groupsService.syncClubPromotions(Number(chat.id));
+    }
     return this.community(botId, communityId);
   }
 
@@ -126,10 +143,14 @@ class BotRuntimeService {
     return result.rows[0];
   }
 
-  async moderationStatus(telegramUserId: number) {
+  async moderationStatus(botId: string, telegramUserId: number) {
     const result = await pool.query(`SELECT p.id_user, ${personJson('p')} AS user FROM iam.vw_user_profile p WHERE p.telegram_id = $1`, [telegramUserId]);
     const row = result.rows[0];
-    return { user: row?.user ?? null, actions: row ? await moderationService.history(row.id_user, true) : [] };
+    const [actions, bans, mutes] = await Promise.all([
+      row ? moderationService.history(row.id_user, true) : [], globalChats(botId, 'ban'), globalChats(botId, 'mute')]);
+    const ids = (chats: { platform_id: string }[]) => chats.map((chat) => Number(chat.platform_id));
+    // Onde o bot precisa liberar a pessoa quando a punição vale para todos os grupos.
+    return { user: row?.user ?? null, actions, globalChatIds: { ban: ids(bans), mute: ids(mutes) } };
   }
 
   async updateMember(botId: string, telegramUserId: number, input: {
@@ -147,11 +168,13 @@ class BotRuntimeService {
        RETURNING fk_id_user AS "userId", custom_tag AS "customTag", rules_accepted_at IS NOT NULL AS "rulesAccepted"`,
       [userId, communityId, botId, input.customTag !== undefined, input.customTag?.trim() || null, input.rulesAccepted ?? null, input.status ?? null]);
     const mutes = await moderationService.history(userId, true);
+    // O silêncio de um assinante vale em todos os grupos, menos no do Clubinho.
+    const isVip = (await pool.query('SELECT is_vip FROM community.tb_comunidade WHERE id_comunidade = $1', [communityId])).rows[0]?.is_vip === true;
     const underVote = (await pool.query(
       `SELECT 1 FROM community.tb_ban_vote WHERE fk_id_target = $1 AND fk_id_comunidade = $2 AND status IN ('opening', 'open', 'executing')`, [userId, communityId])).rowCount;
     return {
       ...result.rows[0],
-      isMutedManually: Boolean(underVote) || mutes.some((action) => action.type === 'mute' && action.source !== 'rules' && (action.groupId === null || action.groupId === communityId)),
+      isMutedManually: Boolean(underVote) || mutes.some((action) => action.type === 'mute' && action.source !== 'rules' && ((action.groupId === null && !isVip) || action.groupId === communityId)),
     };
   }
 

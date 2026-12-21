@@ -172,7 +172,8 @@ test('a punishment is stored only when Telegram accepts it, and warnings escalat
   assert.equal((await panel(200, 'GET', `/members/${userId}`)).status, 'Suspenso');
   await panel(200, 'DELETE', `/members/${userId}/actions/${mute.action.id}`);
   await panel(404, 'DELETE', `/members/${userId}/actions/${mute.action.id}`);
-  assert.equal(gatewayCalls.at(-1).body.operation, 'revoke');
+  assert.equal(gatewayCalls.at(-2).body.operation, 'revoke');
+  assert.deepEqual([gatewayCalls.at(-1).url, gatewayCalls.at(-1).body], ['/internal/club/sync-member', { telegramUserId: telegramId }]);
 
   await punish(201, { actionType: 'warn', groupId: place.id });
   const warn = () => bot(201, 'POST', '/bot-runtime/guardaoi/moderation', {
@@ -327,8 +328,21 @@ test('elementals, skins, categories and seasons are edited without losing collec
   assert.deepEqual(updated.variants.map((variant) => [variant.id, variant.isActive, variant.isAvailable]),
     [[created.variants[0].id, true, false], [created.variants[1].id, false, true]]);
   await panel(204, 'PUT', `/elemental-seasons/${season.id}/variants/${created.variants[0].id}`, { isAvailable: true });
+  // Cada variação tem a própria raridade.
+  const rare = await panel(200, 'PUT', `/contents/elementals/${created.id}`, { name, imageUrl: 'https://example.com/a.png', variants: [
+    { ...updated.variants[0], rarity: 'mitico', imageUrl: 'https://example.com/v.png' }, { ...updated.variants[1], rarity: 'comum' }] });
+  assert.deepEqual(rare.variants.map((variant) => variant.rarity), ['mitico', 'comum']);
+  const changed = await panel(200, 'PUT', `/contents/elementals/${created.id}`, { name, imageUrl: rare.imageUrl, variants: [{ ...rare.variants[0], rarity: 'raro' }, rare.variants[1]] });
+  assert.deepEqual(changed.variants.map((variant) => variant.rarity), ['raro', 'comum']);
+  const without = await panel(200, 'DELETE', `/contents/elementals/${created.id}/image?variantId=${rare.variants[0].id}`);
+  assert.deepEqual([without.imageUrl, without.variants[0].imageUrl], ['https://example.com/a.png', null]);
+  assert.equal((await panel(200, 'DELETE', `/contents/elementals/${created.id}/image`)).imageUrl, null);
+
   await panel(204, 'DELETE', `/contents/elementals/${created.id}`);
-  assert.equal((await panel(200, 'GET', '/contents?type=elemental')).find((item) => item.id === String(created.id)).isActive, false);
+  const isActive = async () => (await panel(200, 'GET', '/contents?type=elemental')).find((item) => item.id === String(created.id)).isActive;
+  assert.equal(await isActive(), false);
+  await panel(200, 'POST', `/contents/elementals/${created.id}/activate`);
+  assert.equal(await isActive(), true);
 
   const category = await panel(200, 'PUT', `/elemental-categories/${first.id}`, { ...first, backgroundUrl: 'https://example.com/fundo.png' });
   assert.equal(category.backgroundUrl, 'https://example.com/fundo.png');

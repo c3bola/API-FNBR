@@ -71,13 +71,16 @@ export class AuthRepository {
                         'id', b.id_bot, 'name', b.name, 'username', b.username, 'category', b.category,
                         'status', b.status, 'is_active', b.is_active, 'route', b.route,
                         'icon', b.icon, 'theme_color', b.theme_color) ORDER BY b.sort_order), '[]'::json)
-               FROM bot_engine.tb_bot b WHERE b.is_active AND r.is_admin) AS bots,
+               FROM bot_engine.tb_bot b WHERE b.is_active AND r.is_admin AND (r.is_owner OR EXISTS (
+                 SELECT 1 FROM iam.tb_user_permission g JOIN iam.tb_permission p ON p.id_permission = g.fk_id_permission AND p.code = 'bots.manage'
+                 WHERE g.fk_id_user = u.id_user AND g.target_type = 'bot' AND g.target_id = b.id_bot))) AS bots,
               (SELECT COALESCE(json_agg(json_build_object(
                         'code', p.code, 'label', p.label, 'section', p.section,
                         'route', p.route, 'icon', p.icon) ORDER BY p.sort_order), '[]'::json)
                FROM iam.tb_permission p
-               JOIN iam.tb_role_permission rp ON rp.fk_id_permission = p.id_permission
-               WHERE rp.fk_id_role = u.fk_id_role) AS permissions
+               WHERE p.section <> 'BOTS' AND r.is_admin AND (r.is_owner OR EXISTS (
+                 SELECT 1 FROM iam.tb_user_permission g
+                 WHERE g.fk_id_user = u.id_user AND g.fk_id_permission = p.id_permission AND g.target_type = 'global'))) AS permissions
        FROM iam.tb_user u
        JOIN iam.tb_role r ON r.id_role = u.fk_id_role
        LEFT JOIN LATERAL (

@@ -2,8 +2,8 @@ import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 
-/** As artes e as cores de cada conjunto ficam no site (`public/art/themes` e `styles.css`). */
-export interface SeasonTheme { preset: 'neon' | 'tesouro'; tagline: string | null; focus: number; characters: boolean }
+/** As artes e as cores de cada conjunto ficam no site (`public/art/themes` e `src/season-themes.css`). */
+export interface SeasonTheme { preset: 'neon' | 'tesouro' | 'praia'; tagline: string | null; focus: number; characters: boolean }
 
 /** Versões do tema visual de uma temporada. Publicar não ativa a temporada nem mexe em elementais ou coleções. */
 class SeasonThemeService {

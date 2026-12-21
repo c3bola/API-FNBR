@@ -10,7 +10,19 @@ ApiError:
       type: integer
     message:
       type: string
-      description: Message in Portuguese, safe to show to the user.
+      description: Human-readable error message safe to return to the client.
+    error:
+      type: string
+ServiceError:
+  type: object
+  required:
+  - status
+  - error
+  properties:
+    status:
+      type: string
+      enum:
+      - error
     error:
       type: string
 PageInfo:

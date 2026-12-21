@@ -37,7 +37,7 @@ EliminationActor:
       type: object
       nullable: true
       allOf:
-        - $ref: ./matchPlayer.yaml#/Vector3
+        - $ref: ./map.yaml#/Vector3
     rotation:
       type: object
       additionalProperties: false
@@ -50,7 +50,7 @@ EliminationActor:
       type: object
       nullable: true
       allOf:
-        - $ref: ./matchPlayer.yaml#/Vector3
+        - $ref: ./map.yaml#/Vector3
 
 KillFeedEntry:
   type: object
@@ -75,7 +75,7 @@ KillFeedEntry:
       type: object
       nullable: true
       allOf:
-        - $ref: ./matchPlayer.yaml#/Vector3
+        - $ref: ./map.yaml#/Vector3
     death_tags:
       type: array
       nullable: true

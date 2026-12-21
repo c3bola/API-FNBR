@@ -52,7 +52,7 @@ MatchPlayer:
       type: object
       nullable: true
       allOf:
-        - $ref: '#/Vector3'
+        - $ref: './map.yaml#/Vector3'
     death_tags:
       type: array
       nullable: true
@@ -73,11 +73,3 @@ PlayerMatchStats:
     placement: {type: integer, format: int32, nullable: true}
     kills: {type: integer, format: int64, nullable: true, minimum: 0}
     team_kills: {type: integer, format: int64, nullable: true, minimum: 0}
-
-Vector3:
-  type: object
-  additionalProperties: false
-  properties:
-    x: {type: number, format: double, nullable: true}
-    y: {type: number, format: double, nullable: true}
-    z: {type: number, format: double, nullable: true}

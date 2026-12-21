@@ -78,6 +78,7 @@ SiteSeason:
           enum:
           - neon
           - tesouro
+          - praia
         tagline:
           type: string
           maxLength: 60
@@ -98,6 +99,7 @@ SiteVariant:
   - categoryId
   - categoryName
   - color
+  - rarity
   - imageUrl
   - location
   - summonCost
@@ -112,6 +114,17 @@ SiteVariant:
     color:
       type: string
       pattern: ^#[0-9A-Fa-f]{6}$
+      nullable: true
+    rarity:
+      type: string
+      enum:
+      - comum
+      - incomum
+      - raro
+      - epico
+      - lendario
+      - mitico
+      - null
       nullable: true
     imageUrl:
       type: string
@@ -132,7 +145,6 @@ SiteElemental:
   - slug
   - name
   - description
-  - rarity
   - imageUrl
   - variants
   properties:
@@ -144,17 +156,6 @@ SiteElemental:
       type: string
     description:
       type: string
-      nullable: true
-    rarity:
-      type: string
-      enum:
-      - comum
-      - incomum
-      - raro
-      - epico
-      - lendario
-      - mitico
-      - null
       nullable: true
     imageUrl:
       type: string

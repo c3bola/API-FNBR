@@ -677,6 +677,19 @@ ModerationConfig:
           type: boolean
         deletePrevious:
           type: boolean
+        deleteNative:
+          type: boolean
+          description: Deletes the join notice of Telegram.
+        mediaType:
+          type: string
+          enum:
+          - photo
+          - video
+          - animation
+        media:
+          type: string
+          maxLength: 1024
+          description: Image of the library or Telegram file id. Empty sends text only.
     nightMode:
       type: object
       required:

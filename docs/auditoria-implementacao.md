@@ -1,6 +1,6 @@
 # Implementação da auditoria
 
-Situação do plano em `AUDITORIA_E_PLANO_FNBR_CLAUDE.md` em 19/12/2026. Os comandos e regras do legado estão em `legacy-bots-map.md`.
+Situação do plano em `AUDITORIA_E_PLANO_FNBR_CLAUDE.md` em 20/12/2026. Os comandos e regras do legado estão em `legacy-bots-map.md`.
 
 ## Situação por etapa
 
@@ -10,10 +10,11 @@ Situação do plano em `AUDITORIA_E_PLANO_FNBR_CLAUDE.md` em 19/12/2026. Os coma
 | 2 · Permissões e logs | Feita: telas **Permissões** e **Logs** em cada bot, com resultado de entrega |
 | 3 · Respostas | Pilotos `/jardim`, `/warn` e `/caixa` com prévia. Os demais comandos do FortMe aceitam texto, imagem e botões, sem variáveis próprias |
 | 4 · Ferramentas | Feita, menos o que está em "Ficou de fora" |
-| 5 · Elementário | Feita: dois temas, com rascunho, prévia, publicação e volta de versão |
+| 5 · Elementário | Feita: três temas (No Corre, Assuma o Controle, Caçadores de Tesouro), com rascunho, prévia, publicação e volta de versão |
 | 6 · Cópia de bot | Feita. Falta o teste com um bot real do Telegram |
 | 7 · VIP e divulgação | Feita: planos com versões, cotas, divulgação nos grupos e no canal. Falta o teste no Telegram |
 | 8 · Votação VIP | Feita, desligada por padrão em todos os grupos. Falta o teste no Telegram |
+| Correções da equipe (20/12) | Feitas, descritas abaixo. Falta publicar o código |
 | 9 · Liberação | Falta publicar o código e acompanhar em um bot e um grupo por vez |
 
 ## Regras do Clubinho
@@ -30,9 +31,27 @@ Situação do plano em `AUDITORIA_E_PLANO_FNBR_CLAUDE.md` em 19/12/2026. Os coma
 
 **Parceiros.** O programa acabou. O histórico continua no banco e `/parceiro` virou apelido de `/divulgar`.
 
+## Correções de 20/12/2026
+
+**Elementais.** A raridade é de cada variação, no painel e no site (a coluna do elemental continua só para a versão anterior da API). A arte pode ser excluída e um elemental desativado pode voltar. No bot antigo 95 variações eram "Special", que não é raridade do jogo: elas começam com a raridade do elemental.
+
+**Temas.** Cada temporada publicada traz banner e rodapé próprios. O Capítulo 8 usa o visual geral do site, porque não há arte dele.
+
+**Acesso ao painel.** SuperAdmin vê tudo. Os demais veem só o que foi liberado para eles em **Membros**, por área e por bot. Quem já era Admin começou com o que tinha; um Admin novo começa sem nada. O papel Admin continua valendo nos comandos do Telegram.
+
+**Moderação.** Um moderador promove sozinho no Clubinho. Banir direto é só de SuperAdmin; os demais abrem votação. Banimento ou silêncio de assinante vale em todos os grupos (o silêncio, menos no Clubinho) e suspende os benefícios enquanto durar. Denúncia entre dois assinantes silencia os dois até a decisão da equipe. Uma liberação só é registrada depois que o Telegram confirma.
+
+**Comandos de volta.** `/sub`, `/extra` e `/extradel`, só para administradores; `/extralist` também voltou a ser da equipe.
+
+**Logs.** A equipe pode editar pelo painel a mensagem de log já enviada.
+
+**Bloqueios.** Um endereço cadastrado alcança subdomínios e tudo abaixo dele, e `https://t.me/+` barra qualquer convite, como no bot antigo.
+
+**Histórico do GuardaOi antigo.** Já importado: 1.946 banimentos, 1.314 silenciamentos, 14 advertências, 89 atendimentos (9 abertos), entradas, aceites das regras, 20 bloqueios e os destinos do atendimento. As punições entram encerradas, com o selo "Histórico do bot antigo", porque o registro não prova que ainda valem. Em **Membros**, **Liberar no Telegram** desfaz uma delas. A importação cadastrou 4.180 pessoas, com a data do primeiro registro, por isso o total de membros do painel subiu. Repetir não duplica: `npm run db:import-guardaoi -- --only=historico,atendimento,bloqueios,canais`.
+
 ## Publicação
 
-As seis migrações, os extras, os nomes, os canais do GuardaOi antigo e o catálogo de cosméticos já estão no banco de produção. A versão antiga da API continua funcionando com eles; no gateway antigo, `/parceiro` deixa de responder até a publicação.
+As sete migrações, o histórico, os extras, os nomes, os canais do GuardaOi antigo e o catálogo de cosméticos já estão no banco de produção. A versão antiga da API continua funcionando com eles; no gateway antigo, `/parceiro` deixa de responder até a publicação.
 
 1. Publicar a API e reiniciar o processo.
 2. Publicar e reiniciar o `image-worker`. Sem ele, **Ver imagem final** não responde.
@@ -48,7 +67,8 @@ As seis migrações, os extras, os nomes, os canais do GuardaOi antigo e o catá
 | Planos | Definir o preço de Elite, Lendas e Surreal |
 | Votação | Colocar o GuardaOi no grupo do Clubinho como administrador com permissão de gerenciar tópicos e ligá-lo lá. O bot cria o tópico no primeiro pedido e o registra. Depois, ligar a votação em cada grupo, na aba Moderação |
 | Divulgação nos grupos | GuardaOi com permissão de fixar mensagens |
-| Divulgação no canal | Registrar o tópico `ticket:divulgacao` no grupo de atendimento e o canal `noticias`, com o GuardaOi podendo publicar nele |
+| Atendimento | Confirmar que o GuardaOi é administrador do grupo de atendimento; os tópicos já estão registrados |
+| Divulgação no canal | Registrar o canal `noticias`, com o GuardaOi podendo publicar nele |
 | Logs | Opcional: registrar `log:votacao` |
 
 Começar por um grupo de teste: nada disso rodou ainda contra o Telegram real.

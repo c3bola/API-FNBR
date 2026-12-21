@@ -4,6 +4,9 @@ import { Queryable, transaction } from '../../infra/database/transaction';
 import { callGateway } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { personJson } from '../../shared/person';
+import { botEventsService } from '../bots/bot-events.service';
+import { botsService, TODAY } from '../bots/bots.service';
+import { clubSuspended, globalChats, globalScope, inForce, TargetChat } from './in-force';
 import { moderationConfig } from './moderation-config';
 
 export type ActionType = 'ban' | 'mute' | 'warn';
@@ -22,22 +25,27 @@ export interface NewAction {
 export interface ActionRecord {
   id: string; type: ActionType; source: string; reason: string | null; status: string;
   groupId: string | null; groupName: string | null; moderator: string | null; expiresAt: Date | null; createdAt: Date;
+  /** Registro do bot antigo: não prova que a punição ainda vale no Telegram. */
+  isLegacy: boolean;
 }
 
-interface Outcome { action: ActionRecord; warnCount: number; warnLimit: number; escalation: ActionRecord | null }
+interface Outcome {
+  action: ActionRecord; warnCount: number; warnLimit: number; escalation: ActionRecord | null;
+  /** Onde o banimento ou silenciamento vale; vazio numa advertência sem consequência. */
+  chatIds: number[];
+  /** A pessoa assina o Clubinho e perdeu os benefícios com esta punição. */
+  clubSuspended: boolean;
+}
 interface GatewayResult { failedChatIds?: (string | number)[]; log?: { chatId: number; messageId: number } | null }
-interface TargetChat { platform_id: string; name: string }
 
 const RECORD = `
   SELECT a.id_action AS id, a.type, a.source, a.reason,
          CASE WHEN a.status = 'active' AND a.expires_at <= NOW() THEN 'expired' ELSE a.status END AS status,
-         a.fk_id_comunidade AS "groupId", c.name AS "groupName", m.name AS moderator, a.expires_at AS "expiresAt", a.created_at AS "createdAt"
+         a.fk_id_comunidade AS "groupId", c.name AS "groupName", m.name AS moderator, a.expires_at AS "expiresAt", a.created_at AS "createdAt",
+         a.is_legacy AS "isLegacy"
   FROM community.tb_moderation_action a
   LEFT JOIN community.tb_comunidade c ON c.id_comunidade = a.fk_id_comunidade
   LEFT JOIN iam.vw_user_profile m ON m.id_user = a.fk_id_moderator`;
-
-/** Condição de punição em vigor; o vencimento vale mesmo antes da rotina que muda o status. */
-export const inForce = (alias: string) => `${alias}.status = 'active' AND (${alias}.expires_at IS NULL OR ${alias}.expires_at > NOW())`;
 
 class ModerationService {
   record(input: NewAction): Promise<Outcome> {
@@ -59,26 +67,41 @@ class ModerationService {
     if (target?.is_admin && !actor?.is_owner) throw new HttpError(403, 'Somente um SuperAdmin pode moderar administradores.');
 
     const { botId, chats } = await this.targets(input.communityId);
+    let telegramUserId: number | null = null;
     return transaction(async (client) => {
-      const telegramUserId = await this.telegramId(client, input.userId);
+      telegramUserId = await this.telegramId(client, input.userId);
       const outcome = await this.apply(client, { ...input, botId, source: 'panel' });
+      // A punição de um assinante vale em todos os grupos, mesmo pedida para um só.
+      const punished = outcome.escalation ?? outcome.action;
+      const affected = punished.type !== 'warn' && !punished.groupId ? await globalChats(botId, punished.type, client) : chats;
       const result = await callGateway<GatewayResult>(`/internal/bots/${encodeURIComponent(botId)}/moderate`, {
-        operation: 'apply', telegramUserId, chatIds: chats.map((chat) => Number(chat.platform_id)), ...outcome,
+        operation: 'apply', telegramUserId, ...outcome, chatIds: affected.map((chat) => Number(chat.platform_id)),
       });
       if (result.log) await this.saveLog(client, outcome.action.id, result.log.chatId, result.log.messageId);
       const failed = new Set((result.failedChatIds ?? []).map(String));
-      return { ...outcome, failedGroups: chats.filter((chat) => failed.has(chat.platform_id)).map((chat) => chat.name) };
+      return { ...outcome, failedGroups: affected.filter((chat) => failed.has(chat.platform_id)).map((chat) => chat.name) };
+    }).catch(async (error) => {
+      // A pessoa pode já ter perdido o cargo do Clubinho por uma punição que não chegou a valer.
+      if (telegramUserId) await this.syncClubTitle(telegramUserId);
+      throw error;
     });
   }
 
   async revokeFromPanel(userId: string, actionId: string, moderatorId: string): Promise<ActionRecord> {
-    return transaction(async (client) => {
+    const { action, telegramUserId } = await transaction(async (client) => {
       const current = await client.query(
-        `SELECT a.type, a.fk_id_comunidade, a.fk_id_bot FROM community.tb_moderation_action a
-         WHERE a.id_action = $1 AND a.fk_id_user = $2 AND ${inForce('a')} FOR UPDATE`,
+        `SELECT a.type, a.fk_id_comunidade, a.fk_id_bot, a.is_legacy FROM community.tb_moderation_action a
+         WHERE a.id_action = $1 AND a.fk_id_user = $2 AND (${inForce('a')} OR (a.is_legacy AND a.status = 'expired' AND a.type <> 'warn')) FOR UPDATE`,
         [actionId, userId],
       );
       const row = current.rows[0];
+      // O registro antigo não prova que a punição vale, mas a equipe precisa poder liberar a pessoa no Telegram a partir dele.
+      if (row?.is_legacy) {
+        const newer = await client.query(
+          `SELECT 1 FROM community.tb_moderation_action a WHERE a.fk_id_user = $1 AND a.type = $2 AND ${inForce('a')}
+             AND (a.fk_id_comunidade IS NULL OR $3::uuid IS NULL OR a.fk_id_comunidade = $3)`, [userId, row.type, row.fk_id_comunidade]);
+        if (newer.rowCount) throw new HttpError(409, 'Há uma punição mais recente em vigor. Retire-a em vez do registro antigo.');
+      }
       if (!row) throw new HttpError(404, 'Punição ativa não encontrada.');
       await client.query(
         `UPDATE community.tb_moderation_action SET status = 'revoked', revoked_at = NOW(), fk_id_revoked_by = $2 WHERE id_action = $1`,
@@ -87,13 +110,23 @@ class ModerationService {
       const action = await this.find(client, actionId);
       if (row.type !== 'warn') {
         const { botId, chats } = await this.targets(row.fk_id_comunidade, row.fk_id_bot);
+        const affected = row.fk_id_comunidade ? chats : await globalChats(botId, row.type, client);
+        const id = await this.telegramId(client, userId);
         await callGateway(`/internal/bots/${encodeURIComponent(botId)}/moderate`, {
-          operation: 'revoke', telegramUserId: await this.telegramId(client, userId),
-          chatIds: chats.map((chat) => Number(chat.platform_id)), action,
+          operation: 'revoke', telegramUserId: id, chatIds: affected.map((chat) => Number(chat.platform_id)), action,
         });
+        return { action, telegramUserId: id };
       }
-      return action;
+      return { action, telegramUserId: null };
     });
+    // Só depois de gravada a liberação os direitos do Clubinho voltam a constar.
+    if (telegramUserId) await this.syncClubTitle(telegramUserId);
+    return action;
+  }
+
+  private async syncClubTitle(telegramUserId: number): Promise<void> {
+    await callGateway('/internal/club/sync-member', { telegramUserId })
+      .catch((error) => console.warn('[Moderation] O cargo do Clubinho não foi conferido:', error instanceof Error ? error.message : error));
   }
 
   /** Sem grupo, revoga as punições do tipo em todos os grupos. */
@@ -117,8 +150,13 @@ class ModerationService {
        )
        SELECT e.id_action AS id, e.type, p.telegram_id::float8 AS "telegramUserId",
               ARRAY(SELECT c.platform_id::float8 FROM community.tb_comunidade c
-                    JOIN bot_engine.tb_comunidade_bot_setting s ON s.fk_id_comunidade = c.id_comunidade AND s.fk_id_bot = $1 AND s.is_enabled AND s.presence <> 'absent'
-                    WHERE c.status = 'active' AND (e.fk_id_comunidade IS NULL OR c.id_comunidade = e.fk_id_comunidade)) AS "chatIds"
+                    JOIN bot_engine.tb_comunidade_bot_setting s ON s.fk_id_comunidade = c.id_comunidade AND s.fk_id_bot = $1 AND s.presence <> 'absent'
+                    WHERE c.status = 'active' AND CASE WHEN e.fk_id_comunidade IS NULL THEN ${globalScope('c', 'e.type::text')}
+                                                       ELSE c.id_comunidade = e.fk_id_comunidade AND s.is_enabled END
+                      -- Outra punição igual, ainda em vigor no grupo, mantém a pessoa como está.
+                      AND NOT EXISTS (SELECT 1 FROM community.tb_moderation_action o WHERE o.fk_id_user = e.fk_id_user AND o.type = e.type
+                                        AND (o.fk_id_comunidade = c.id_comunidade OR (o.fk_id_comunidade IS NULL AND NOT (c.is_vip AND o.type = 'mute')))
+                                        AND ${inForce('o')})) AS "chatIds"
        FROM ended e JOIN iam.vw_user_profile p ON p.id_user = e.fk_id_user
        WHERE e.type <> 'warn' AND p.telegram_id IS NOT NULL`,
       [botId],
@@ -162,15 +200,39 @@ class ModerationService {
     const action = await this.find(pool, actionId);
     if (row.fk_id_bot && row.logChatId && row.logMessageId) {
       const person = await pool.query(`SELECT ${personJson('p')} AS user FROM iam.vw_user_profile p WHERE p.id_user = $1`, [userId]);
-      await callGateway(`/internal/bots/${encodeURIComponent(row.fk_id_bot)}/moderate`, {
+      await callGateway<{ html?: string }>(`/internal/bots/${encodeURIComponent(row.fk_id_bot)}/moderate`, {
         operation: 'edit_reason',
         action,
         user: person.rows[0]?.user ?? null,
         logChatId: row.logChatId,
         logMessageId: row.logMessageId,
-      }).catch((error) => console.warn('[Moderation] Não foi possível atualizar o log no Telegram:', error instanceof Error ? error.message : error));
+      }).then(({ html }) => html ? botEventsService.rewritten(row.fk_id_bot, row.logChatId, row.logMessageId, html, null) : undefined).catch((error) => console.warn('[Moderation] Não foi possível atualizar o log no Telegram:', error instanceof Error ? error.message : error));
     }
     return action;
+  }
+
+  /**
+   * Denúncia entre dois assinantes: os dois ficam silenciados até o atendimento resolver. A API confere quem são; o bot só executa.
+   */
+  async clubConflict(botId: string, authorId: string, targetId: string, communityId: string) {
+    if (authorId === targetId) throw new HttpError(409, 'Você não pode denunciar a si mesmo.');
+    return transaction(async (client) => {
+      const people = [authorId, targetId].sort();
+      // Sempre na mesma ordem, para duas denúncias cruzadas não travarem uma à outra.
+      for (const id of people) await client.query('SELECT 1 FROM iam.tb_user WHERE id_user = $1 FOR UPDATE', [id]);
+      const active = await client.query(
+        `SELECT s.fk_id_user FROM economy.tb_subscription s WHERE s.fk_id_user = ANY($1::uuid[]) AND s.status = 'active' AND s.end_date >= ${TODAY}
+           AND NOT ${clubSuspended('s.fk_id_user')}`, [people]);
+      const roles = await Promise.all(people.map((id) => botsService.role(client, botId, id, communityId)));
+      if (active.rows.length < 2 || roles.some(Boolean)) return { isConflict: false, outcomes: [] };
+      const outcomes = [];
+      for (const userId of [authorId, targetId]) {
+        outcomes.push(await this.apply(client, {
+          botId, userId, communityId, moderatorId: null, type: 'mute', source: 'club-conflict',
+          reason: 'Denúncia entre membros do Clubinho: aguardando atendimento.', durationHours: null }));
+      }
+      return { isConflict: true, outcomes };
+    });
   }
 
   /** Punição publicada numa mensagem de log e a pessoa punida, para o bot reescrever essa mensagem. */
@@ -189,10 +251,23 @@ class ModerationService {
     const setting = await client.query(
       'SELECT config_data FROM bot_engine.tb_comunidade_bot_setting WHERE fk_id_bot = $1 AND fk_id_comunidade = $2', [input.botId, input.communityId]);
     const { punishments } = moderationConfig(setting.rows[0]?.config_data);
+    const isSubscriber = Boolean((await client.query(
+      `SELECT 1 FROM economy.tb_subscription WHERE fk_id_user = $1 AND status = 'active' AND end_date >= ${TODAY}`, [input.userId])).rows[0]);
+    // Quem assina o Clubinho é punido em toda a comunidade e perde os benefícios; o silêncio das regras não é punição.
+    const isClubPunishment = isSubscriber && input.source !== 'rules';
+    const scope = isClubPunishment ? null : input.communityId;
+    const outcome = async (partial: Omit<Outcome, 'chatIds' | 'clubSuspended'>): Promise<Outcome> => {
+      const punished = partial.escalation ?? partial.action;
+      if (punished.type === 'warn') return { ...partial, chatIds: [], clubSuspended: false };
+      const chats = punished.groupId
+        ? (await client.query('SELECT platform_id FROM community.tb_comunidade WHERE id_comunidade = $1', [punished.groupId])).rows as TargetChat[]
+        : await globalChats(input.botId, punished.type, client);
+      return { ...partial, chatIds: chats.map((chat) => Number(chat.platform_id)), clubSuspended: isClubPunishment };
+    };
     // Serializa punições simultâneas da mesma pessoa para a contagem de advertências não se perder.
     await client.query('SELECT 1 FROM iam.tb_user WHERE id_user = $1 FOR UPDATE', [input.userId]);
-    const action = await this.insert(client, input);
-    if (input.type !== 'warn') return { action, warnCount: 0, warnLimit: punishments.warnLimit, escalation: null };
+    const action = await this.insert(client, input.type === 'warn' ? input : { ...input, communityId: scope });
+    if (input.type !== 'warn') return outcome({ action, warnCount: 0, warnLimit: punishments.warnLimit, escalation: null });
 
     const count = await client.query(
       `SELECT COUNT(*)::int AS total FROM community.tb_moderation_action a
@@ -203,7 +278,7 @@ class ModerationService {
     let escalation: ActionRecord | null = null;
     if (warnCount >= punishments.warnLimit) {
       escalation = await this.insert(client, {
-        ...input, type: 'ban', source: 'auto-warn', reason: `Limite de ${punishments.warnLimit} advertências atingido.`,
+        ...input, communityId: scope, type: 'ban', source: 'auto-warn', reason: `Limite de ${punishments.warnLimit} advertências atingido.`,
         durationHours: punishments.banType === 'temporario' ? punishments.banTimeHours : null,
       });
       // O ciclo recomeça do zero se a pessoa voltar ao grupo.
@@ -214,11 +289,11 @@ class ModerationService {
       );
     } else if (warnCount === punishments.warnLimit - 1 && punishments.preWarnAction !== 'nada') {
       escalation = await this.insert(client, {
-        ...input, type: 'mute', source: 'auto-warn', reason: 'Última advertência antes do banimento.',
+        ...input, communityId: scope, type: 'mute', source: 'auto-warn', reason: 'Última advertência antes do banimento.',
         durationHours: punishments.preWarnAction === 'silenciar_temp' ? punishments.preWarnTimeHours : null,
       });
     }
-    return { action, warnCount, warnLimit: punishments.warnLimit, escalation };
+    return outcome({ action, warnCount, warnLimit: punishments.warnLimit, escalation });
   }
 
   private async insert(client: PoolClient, input: NewAction): Promise<ActionRecord> {

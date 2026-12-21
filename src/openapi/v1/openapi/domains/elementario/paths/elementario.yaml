@@ -14,7 +14,7 @@
             schema:
               $ref: ../schemas/elementario.yaml#/SiteSettings
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /elementario/seasons:
   get:
     summary: Lists the seasons, newest first.
@@ -32,7 +32,7 @@
               items:
                 $ref: ../schemas/elementario.yaml#/SiteSeason
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /elementario/seasons/{seasonId}/elementals:
   get:
     summary: Lists the elementals released in a season.
@@ -56,11 +56,11 @@
               items:
                 $ref: ../schemas/elementario.yaml#/SiteElemental
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /elementario/ranking:
   get:
     summary: Community ranking. Who opted out is left out.
@@ -96,9 +96,9 @@
             schema:
               $ref: ../schemas/elementario.yaml#/SiteRanking
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /elementario/events:
   get:
     summary: Release calendar. Without dates, lists from today on.
@@ -127,9 +127,9 @@
               items:
                 $ref: ../schemas/elementario.yaml#/SiteEvent
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /elementario/news:
   get:
     summary: Lists the published news, newest first.
@@ -172,9 +172,9 @@
             schema:
               $ref: ../schemas/elementario.yaml#/SiteNewsPage
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /elementario/news/{slug}:
   get:
     summary: Gets a published article and counts the view.
@@ -198,11 +198,11 @@
             schema:
               $ref: ../schemas/elementario.yaml#/SiteNews
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /elementario/collectors/{handle}:
   get:
     summary: Gets a public collector. Private ones answer 404.
@@ -226,11 +226,11 @@
             schema:
               $ref: ../schemas/elementario.yaml#/SiteCollector
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /elementario/collectors/{handle}/collection:
   get:
     summary: Collection of a public collector.
@@ -261,11 +261,11 @@
               items:
                 $ref: ../schemas/elementario.yaml#/SiteCollectionItem
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /elementario/me:
   get:
     summary: Gets the signed-in member.
@@ -280,11 +280,11 @@
             schema:
               $ref: ../schemas/elementario.yaml#/SiteMember
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
   patch:
     summary: Changes the profile and the preferences.
     operationId: siteMemberUpdate
@@ -304,13 +304,13 @@
             schema:
               $ref: ../schemas/elementario.yaml#/SiteMember
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
   delete:
     summary: Deletes the collection and the profile of the member.
     operationId: siteMemberDelete
@@ -320,11 +320,11 @@
       '204':
         description: Done.
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /elementario/me/collection:
   get:
     summary: Collection of the member in a season.
@@ -347,13 +347,13 @@
               items:
                 $ref: ../schemas/elementario.yaml#/SiteCollectionItem
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /elementario/me/collection/{seasonId}/{variantId}:
   put:
     summary: Adds a variant to the collection, or changes its domination.
@@ -385,15 +385,15 @@
             schema:
               $ref: ../schemas/elementario.yaml#/SiteCollectionItem
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
   delete:
     summary: Removes a variant from the collection.
     operationId: siteCollectionUnmark
@@ -414,15 +414,15 @@
       '204':
         description: Done.
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /elementario/me/notifications:
   get:
     summary: Recent news, upcoming events and thanks received.
@@ -439,11 +439,11 @@
               items:
                 $ref: ../schemas/elementario.yaml#/SiteNotification
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /elementario/me/notifications/read:
   post:
     summary: Marks every notification as read.
@@ -454,11 +454,11 @@
       '204':
         description: Done.
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /elementario/me/identities/telegram:
   post:
     summary: Links a Telegram account to the member.
@@ -479,13 +479,13 @@
             schema:
               $ref: ../schemas/elementario.yaml#/SiteSession
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /elementario/me/identities/google:
   post:
     summary: Links a Google account to the member.
@@ -506,10 +506,10 @@
             schema:
               $ref: ../schemas/elementario.yaml#/SiteSession
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError

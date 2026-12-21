@@ -16,10 +16,6 @@ schemas:
     $ref: ./auth/schemas/navItem.yaml#/NavItem
   ReplayFile:
     $ref: ./replay/schemas/replayFile.yaml#/ReplayFile
-  ReplayError:
-    $ref: ./replay/schemas/replayError.yaml#/ReplayError
-  ReplayErrorResponse:
-    $ref: ./replay/schemas/responses.yaml#/ReplayErrorResponse
   Pagination:
     $ref: ./replay/schemas/responses.yaml#/Pagination
   ReplayPage:
@@ -136,6 +132,8 @@ schemas:
     $ref: ./fortme/index.yaml#/schemas/FortmeExpiredDuels
   ApiError:
     $ref: ./common/schemas/common.yaml#/ApiError
+  ServiceError:
+    $ref: ./common/schemas/common.yaml#/ServiceError
   PageInfo:
     $ref: ./common/schemas/common.yaml#/PageInfo
   PersonSummary:
@@ -612,3 +610,17 @@ schemas:
     $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeBanVoteClose
   RuntimeBanVoteDue:
     $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeBanVoteDue
+  PanelAccess:
+    $ref: ./members/schemas/members.yaml#/PanelAccess
+  PanelAccessSection:
+    $ref: ./members/schemas/members.yaml#/PanelAccessSection
+  PanelAccessBot:
+    $ref: ./members/schemas/members.yaml#/PanelAccessBot
+  PanelAccessUpdate:
+    $ref: ./members/schemas/members.yaml#/PanelAccessUpdate
+  RuntimeClubConflictRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeClubConflictRequest
+  RuntimeClubConflict:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeClubConflict
+  BotEventEdit:
+    $ref: ./bots/schemas/bots.yaml#/BotEventEdit

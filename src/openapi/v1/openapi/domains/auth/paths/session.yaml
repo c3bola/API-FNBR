@@ -13,4 +13,8 @@
             schema:
               $ref: ../schemas/sessionContext.yaml#/SessionContext
       '401':
-        description: Missing or invalid token.
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '500':
+        $ref: ../../../components/responses.yaml#/responses/InternalServerError

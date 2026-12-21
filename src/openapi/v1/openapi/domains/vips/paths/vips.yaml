@@ -13,11 +13,11 @@
             schema:
               $ref: ../schemas/vips.yaml#/VipList
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /vips/payments:
   post:
     summary: Registers a payment, starting or extending the subscription.
@@ -38,13 +38,13 @@
             schema:
               $ref: ../schemas/vips.yaml#/VipMember
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /vips/sync-telegram:
   post:
     summary: Synchronizes Telegram Clubinho titles and VIP group access with active subscriptions.
@@ -59,11 +59,11 @@
             schema:
               $ref: ../schemas/vips.yaml#/VipTelegramSyncResult
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /vips/cash:
   get:
     summary: Cash report by subscription month.
@@ -85,13 +85,13 @@
             schema:
               $ref: ../schemas/vips.yaml#/CashReport
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /vips/cash/config:
   get:
     summary: Gets the values used by the cash report and the payment message.
@@ -106,11 +106,11 @@
             schema:
               $ref: ../schemas/vips.yaml#/CashConfig
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
   put:
     summary: Replaces the cash configuration.
     operationId: updateVipCashConfig
@@ -130,13 +130,13 @@
             schema:
               $ref: ../schemas/vips.yaml#/CashConfig
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /vips/{memberId}/payments:
   get:
     summary: Lists the payments of a subscriber.
@@ -160,15 +160,15 @@
               items:
                 $ref: ../schemas/vips.yaml#/VipPayment
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /vips/{memberId}:
   put:
     summary: Changes the expiration date or the tag of the active subscription.
@@ -196,15 +196,15 @@
             schema:
               $ref: ../schemas/vips.yaml#/VipMember
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /vips/{memberId}/cancel:
   post:
     summary: Cancels the active subscription and removes the Telegram title.
@@ -232,15 +232,15 @@
             schema:
               $ref: ../schemas/vips.yaml#/VipMember
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /vips/{memberId}/benefits:
   patch:
     summary: Enables or disables one benefit.
@@ -268,15 +268,15 @@
             schema:
               $ref: ../schemas/vips.yaml#/VipMember
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /club-plans:
   get:
     summary: Lists the plans with their latest version.
@@ -293,15 +293,15 @@
               items:
                 $ref: ../schemas/vips.yaml#/ClubPlan
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
   post:
     summary: Creates a plan.
     operationId: createClubPlan
@@ -321,15 +321,15 @@
             schema:
               $ref: ../schemas/vips.yaml#/ClubPlan
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /club-plans/{planId}:
   put:
     summary: Edits a plan, publishing a new version when price, quotas, cycle or benefits change.
@@ -356,15 +356,15 @@
             schema:
               $ref: ../schemas/vips.yaml#/ClubPlan
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /vips/promotions:
   get:
     summary: Lists the latest promotional posts.
@@ -395,15 +395,15 @@
               items:
                 $ref: ../schemas/vips.yaml#/Promotion
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /vips/{memberId}/usage:
   get:
     summary: Plan, balance, promotional posts and changes of one person.
@@ -425,12 +425,12 @@
             schema:
               $ref: ../schemas/vips.yaml#/VipUsage
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError

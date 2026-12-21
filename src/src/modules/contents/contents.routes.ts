@@ -13,6 +13,9 @@ contentsRoutes.get('/contents/elementals/:elementalId', route((request) => conte
 contentsRoutes.put('/contents/elementals/:elementalId', route((request) => contentsService.saveElemental(
   Number(request.params.elementalId), request.body, currentUserId(request))));
 contentsRoutes.delete('/contents/elementals/:elementalId', route((request) => contentsService.deactivateElemental(Number(request.params.elementalId))));
+contentsRoutes.post('/contents/elementals/:elementalId/activate', route((request) => contentsService.reactivateElemental(Number(request.params.elementalId))));
+contentsRoutes.delete('/contents/elementals/:elementalId/image', route((request) => contentsService.deleteElementalImage(
+  Number(request.params.elementalId), request.query.variantId === undefined ? null : Number(request.query.variantId))));
 contentsRoutes.post('/contents/skins', route((request) => contentsService.saveSkin(null, request.body, currentUserId(request)), 201));
 contentsRoutes.get('/contents/skins/:skinId', route((request) => contentsService.skin(request.params.skinId)));
 contentsRoutes.put('/contents/skins/:skinId', route((request) => contentsService.saveSkin(request.params.skinId, request.body, currentUserId(request))));

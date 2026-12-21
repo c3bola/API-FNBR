@@ -38,8 +38,7 @@ test('diagnostic APIs require an administrator and return a durable attempt time
   pool.query = async (sql, values) => {
     if (sql.includes('FROM iam.tb_user')) {
       const sub = values?.[0];
-      if (sub === adminId) return { rows: [{ is_admin: true }] };
-      return { rows: [{ is_admin: false }] };
+      return { rows: sub === adminId ? [{ isOwner: false, permissions: [], bots: [] }] : [] };
     }
     if (sql.includes('FROM fortnite_replay.processing_stage')) {
       return {

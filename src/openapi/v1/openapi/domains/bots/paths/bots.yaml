@@ -13,11 +13,11 @@
             schema:
               $ref: ../schemas/bots.yaml#/Dashboard
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /bots:
   get:
     summary: Lists the registered bots. Tokens are never returned.
@@ -34,11 +34,11 @@
               items:
                 $ref: ../schemas/bots.yaml#/BotSummary
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
   post:
     summary: Creates a disabled copy of a bot with its own Telegram identity.
     operationId: copyBot
@@ -58,15 +58,15 @@
             schema:
               $ref: ../schemas/bots.yaml#/BotDetail
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /bots/moderation:
   get:
     summary: Lists the active moderation bots.
@@ -83,11 +83,11 @@
               items:
                 $ref: ../schemas/bots.yaml#/BotSummary
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /bots/{botId}:
   get:
     summary: Gets a bot and its global configuration.
@@ -110,15 +110,15 @@
             schema:
               $ref: ../schemas/bots.yaml#/BotDetail
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
   patch:
     summary: Updates the bot and replaces the informed configuration keys.
     operationId: updateBot
@@ -146,15 +146,15 @@
             schema:
               $ref: ../schemas/bots.yaml#/BotDetail
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /bots/{botId}/dashboard:
   get:
     summary: Usage of the bot in the last seven days.
@@ -177,15 +177,15 @@
             schema:
               $ref: ../schemas/bots.yaml#/BotDashboard
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /bots/{botId}/admins:
   get:
     summary: Lists who manages the bot through Telegram.
@@ -210,15 +210,15 @@
               items:
                 $ref: ../schemas/bots.yaml#/BotAdmin
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
   post:
     summary: Grants bot administration to a Telegram user.
     operationId: addBotAdmin
@@ -246,15 +246,15 @@
             schema:
               $ref: ../schemas/bots.yaml#/BotAdmin
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /bots/{botId}/admins/{adminId}:
   delete:
     summary: Revokes a bot administrator.
@@ -278,15 +278,15 @@
       '204':
         description: Done.
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /bots/{botId}/channels:
   get:
     summary: Lists the Telegram channels and forum topics configured for the bot.
@@ -311,13 +311,13 @@
               items:
                 $ref: ../schemas/bots.yaml#/BotChannel
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /bots/{botId}/channels/{purpose}:
   put:
     summary: Saves a bot channel or forum topic binding.
@@ -353,15 +353,15 @@
             schema:
               $ref: ../schemas/bots.yaml#/BotChannel
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
   delete:
     summary: Removes a bot channel or forum topic binding.
     operationId: deleteBotChannel
@@ -386,13 +386,13 @@
       '204':
         description: Done.
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /bots/{botId}/groups/presence:
   get:
     summary: Lists the groups of the bot and what Telegram confirmed about each one.
@@ -415,15 +415,15 @@
             schema:
               $ref: ../schemas/bots.yaml#/BotGroupPresenceList
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /bots/{botId}/groups/reconcile:
   post:
     summary: Asks Telegram for the presence of the bot in one or all known groups.
@@ -452,15 +452,15 @@
             schema:
               $ref: ../schemas/bots.yaml#/BotGroupPresenceList
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /bots/{botId}/groups/{groupId}/permissions:
   get:
     summary: Gets modules and commands with their inherited and effective state in a group.
@@ -489,15 +489,15 @@
             schema:
               $ref: ../schemas/bots.yaml#/BotGroupPermissions
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
   put:
     summary: Replaces the rules of the bot in a group. The revision prevents lost updates.
     operationId: saveBotGroupPermissions
@@ -531,15 +531,15 @@
             schema:
               $ref: ../schemas/bots.yaml#/BotGroupPermissions
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /bots/{botId}/events:
   get:
     summary: Lists recent events, their delivery and the configured destinations.
@@ -581,15 +581,15 @@
             schema:
               $ref: ../schemas/bots.yaml#/BotEventList
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /bots/{botId}/events/test:
   post:
     summary: Sends a test message to a destination.
@@ -618,15 +618,53 @@
             schema:
               $ref: ../schemas/bots.yaml#/BotLogTestResult
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/bots/{botId}/events/{eventId}:
+  patch:
+    summary: Rewrites a log message already published on Telegram.
+    operationId: editBotEvent
+    tags:
+    - Bots
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: eventId
+      required: true
+      schema:
+        type: integer
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bots.yaml#/BotEventEdit
+    responses:
+      '204':
+        description: No content.
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /bots/{botId}/copy-preview:
   get:
     summary: Counts what a copy of the bot would receive.
@@ -649,15 +687,15 @@
             schema:
               $ref: ../schemas/bots.yaml#/BotCopyPreview
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /bots/{botId}/activate:
   post:
     summary: Loads the bot in the gateway, registers its webhook and only then marks it online.
@@ -680,12 +718,12 @@
             schema:
               $ref: ../schemas/bots.yaml#/BotDetail
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError

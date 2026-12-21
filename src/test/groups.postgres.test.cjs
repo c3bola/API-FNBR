@@ -108,14 +108,18 @@ test('only staff of the group can punish, and staff cannot be punished', options
   const [target, moderator, stranger] = [unique(), unique(), unique()];
   for (const id of [target, moderator, stranger]) await context('guardaoi', place, { id, firstName: 'P' });
   await bot(201, 'POST', '/bot-runtime/guardaoi/admins', { user: { id: moderator }, role: 'moderator', chatId: Number(place.platformId), requestedBy: OWNER });
-  const punish = (status, where, moderatorId, id = target) => bot(status, 'POST', '/bot-runtime/guardaoi/moderation', {
-    type: 'ban', user: { id }, chatId: Number(where.platformId), source: 'manual', moderatorId });
+  const punish = (status, where, moderatorId, id = target, type = 'mute') => bot(status, 'POST', '/bot-runtime/guardaoi/moderation', {
+    type, user: { id }, chatId: Number(where.platformId), source: 'manual', moderatorId });
   await punish(403, place, stranger);
   await punish(403, place, undefined);
   await punish(403, other, moderator);
   await punish(403, place, moderator, OWNER);
+  // Banir direto pelo bot é só do SuperAdmin da aplicação.
+  for (const by of [moderator, stranger, undefined]) await punish(403, place, by, target, 'ban');
+  await punish(201, place, OWNER, target, 'ban');
+  await bot(200, 'POST', '/bot-runtime/guardaoi/moderation/revoke', { type: 'ban', userId: target, chatId: Number(place.platformId), moderatorId: moderator });
   const { action } = await punish(201, place, moderator);
-  await bot(403, 'POST', '/bot-runtime/guardaoi/moderation/revoke', { type: 'ban', userId: target, chatId: Number(place.platformId), moderatorId: stranger });
+  await bot(403, 'POST', '/bot-runtime/guardaoi/moderation/revoke', { type: 'mute', userId: target, chatId: Number(place.platformId), moderatorId: stranger });
 
   // O Telegram recusou: a punição não pode continuar valendo só no banco.
   await bot(200, 'PATCH', `/bot-runtime/guardaoi/moderation/${action.id}`, { executionError: 'not enough rights' });

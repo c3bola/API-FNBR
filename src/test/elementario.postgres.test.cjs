@@ -67,8 +67,8 @@ before(async () => {
   season = await expect(201, 'POST', '/elemental-seasons', { code: `S${unique()}`, name: 'Infinito', chapter: 9, seasonNumber: 1 }, admin);
   const categories = await expect(200, 'GET', '/elemental-categories', undefined, admin);
   elemental = await expect(201, 'POST', '/contents/elementals', {
-    name: `Nox ${unique()}`, rarity: 'epico', imageUrl: PNG,
-    variants: categories.slice(0, 3).map((category, index) => ({ categoryId: category.id, name: category.name, isAvailable: index < 2 })),
+    name: `Nox ${unique()}`, imageUrl: PNG,
+    variants: categories.slice(0, 3).map((category, index) => ({ categoryId: category.id, name: category.name, rarity: ['comum', 'epico', 'raro'][index], isAvailable: index < 2 })),
   }, admin);
 });
 
@@ -87,7 +87,7 @@ test('the catalogue is public and hides what is in the vault', options, async ()
   assert.equal(seasons[0].id, season.id);
   assert.deepEqual([seasons[0].elementals, seasons[0].variants, seasons[0].artworks.length], [1, 2, 1]);
   const [item] = await expect(200, 'GET', `/elementario/seasons/${season.id}/elementals`);
-  assert.equal(item.rarity, 'epico');
+  assert.deepEqual(item.variants.map(({ rarity }) => rarity), ['comum', 'epico']);
   assert.deepEqual(item.variants.map(({ id }) => id), elemental.variants.slice(0, 2).map(({ id }) => id));
   await expect(404, 'GET', '/elementario/seasons/999999/elementals');
   await expect(401, 'GET', '/elementario/me');

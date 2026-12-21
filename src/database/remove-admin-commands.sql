@@ -20,7 +20,7 @@ WHERE c.fk_id_module = m.id_module
       '/agendarnoturno', '/listagendamentos', '/nightmodeon', '/nightmodeoff', '/nightmodestatus',
       '/openmessage', '/closemessage', '/rgatendimento',
       '/addpartner', '/rmpartner', '/listpartners', '/partnerposts',
-      '/getidmsg', '/groupstatus', '/extra', '/extradel',
+      '/getidmsg', '/groupstatus',
       '/settag', '/listclub', '/rmclub', '/config', '/logoi',
       '/registergroup', '/unregistergroup', '/listgroups',
       '/addadmin', '/rmadmin', '/listadmins'
@@ -28,7 +28,7 @@ WHERE c.fk_id_module = m.id_module
     OR
     (m.fk_id_bot = 'sorteio' AND c.command_trigger IN (
       '/novosorteio', '/sorteios', '/participantes', '/register', '/setcusto',
-      '/sub', '/assinaturas', '/suspend', '/setbase', '/sincronizarsub', '/revogesub',
+      '/assinaturas', '/suspend', '/setbase', '/sincronizarsub', '/revogesub',
       '/adduser', '/newadm', '/admins', '/log'
     ))
   );

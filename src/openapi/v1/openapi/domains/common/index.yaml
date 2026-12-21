@@ -3,6 +3,8 @@ components:
   schemas:
     ApiError:
       $ref: ./schemas/common.yaml#/ApiError
+    ServiceError:
+      $ref: ./schemas/common.yaml#/ServiceError
     PageInfo:
       $ref: ./schemas/common.yaml#/PageInfo
     PersonSummary:

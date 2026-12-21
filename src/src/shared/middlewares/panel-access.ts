@@ -1,0 +1,107 @@
+import { NextFunction, Request, Response } from 'express';
+import { pool } from '../../infra/database/postgres.config';
+import { HttpError } from '../http';
+
+/** O que a pessoa pode abrir no painel. SuperAdmin vê tudo; os demais, só o que foi liberado para eles. */
+export interface PanelGrants { isOwner: boolean; permissions: string[]; bots: { id: string; category: string }[] }
+
+/**
+ * Quem pode chamar cada rota do painel. A primeira regra que combina decide e o que não está aqui fica só com o SuperAdmin.
+ *   'x.y'      permissão da seção         '@bot'     acesso ao bot do endereço, do módulo ou do comando
+ *   '@any'     qualquer liberação         '@owner'   só SuperAdmin
+ *   '@<cat>'   algum bot desta categoria
+ * As leituras com '@any' servem às listas de escolha usadas em várias telas.
+ */
+const RULES: [methods: string, path: RegExp, allowed: string[]][] = [
+  ['GET', /^\/dashboard$/, ['dashboard.view']],
+  ['GET', /^\/bots$/, ['@any']],
+  ['GET', /^\/bots\/moderation$/, ['groups.view']],
+  ['*', /^\/bots(\/[^/]+\/(copy-preview|activate))?$/, ['@owner']],
+  ['*', /^\/(bots\/|modules|commands\/)/, ['@bot']],
+  ['GET', /^\/dynamic-variables$/, ['@any']],
+  ['GET', /^\/groups$/, ['@any']],
+  ['*', /^\/groups(\/|$)/, ['groups.view']],
+  ['*', /^\/members\/[^/]+\/access$/, ['@owner']],
+  ['GET', /^\/members$/, ['members.view', 'vip.view', '@bots']],
+  ['*', /^\/members(\/|$)/, ['members.view']],
+  ['*', /^\/(vips|club-plans)(\/|$)/, ['vip.view']],
+  ['*', /^\/announcements(\/|$)/, ['announcements.manage']],
+  ['*', /^\/giveaways(\/|$)/, ['giveaways.view']],
+  ['*', /^\/contents\/skins(\/|$)/, ['elementario.manage', '@Engajamento']],
+  ['GET', /^\/(contents(\/elementals\/[^/]+|\/covers)?|elemental-categories)$/, ['elementario.manage', 'tools.fabric', '@Engajamento']],
+  ['*', /^\/(contents|elemental-[a-z]+)(\/|$)/, ['elementario.manage']],
+  ['GET', /^\/render-templates(\/|$)/, ['tools.fabric', '@bots']],
+  ['*', /^\/render-templates(\/|$)/, ['tools.fabric']],
+  ['*', /^\/render-assets(\/|$)/, ['@any']],
+  ['GET', /^\/cosmetics(\/|$)/, ['@any']],
+  ['*', /^\/tickets(\/|$)/, ['support.view']],
+  ['*', /^\/extras(\/|$)/, ['support.view', '@Moderação']],
+];
+
+/** Regra de uma rota. O teste de contrato usa isto para garantir que nenhuma ficou sem regra. */
+export function panelRule(method: string, path: string): string[] | null {
+  return RULES.find(([methods, pattern]) => (methods === '*' || methods === method.toUpperCase()) && pattern.test(path))?.[2] ?? null;
+}
+
+export async function panelGrants(userId: string): Promise<PanelGrants | null> {
+  const result = await pool.query(
+    `SELECT r.is_owner AS "isOwner",
+            ARRAY(SELECT p.code::text FROM iam.tb_user_permission g JOIN iam.tb_permission p ON p.id_permission = g.fk_id_permission
+                  WHERE g.fk_id_user = u.id_user AND g.target_type = 'global') AS permissions,
+            (SELECT COALESCE(json_agg(json_build_object('id', b.id_bot, 'category', b.category)), '[]'::json) FROM bot_engine.tb_bot b
+             WHERE b.is_active AND EXISTS (
+               SELECT 1 FROM iam.tb_user_permission g JOIN iam.tb_permission p ON p.id_permission = g.fk_id_permission AND p.code = 'bots.manage'
+               WHERE g.fk_id_user = u.id_user AND g.target_type = 'bot' AND g.target_id = b.id_bot)) AS bots
+     FROM iam.tb_user u JOIN iam.tb_role r ON r.id_role = u.fk_id_role WHERE u.id_user = $1 AND u.status = 'active' AND r.is_admin`, [userId]);
+  return result.rows[0] ?? null;
+}
+
+/** Bot dono do recurso pedido em /bots, /modules ou /commands. */
+async function targetBot(path: string, request: Request): Promise<string | null> {
+  const [, name, id] = path.split('/');
+  const resource = name.toLowerCase();
+  if (resource === 'bots') return decodeURIComponent(id);
+  if (!id) return String(request.query.botId ?? request.body?.botId ?? '') || null;
+  if (!/^\d{1,9}$/.test(id)) return null;
+  const result = await pool.query(resource === 'modules'
+    ? 'SELECT fk_id_bot AS bot FROM bot_engine.tb_module WHERE id_module = $1'
+    : 'SELECT m.fk_id_bot AS bot FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module WHERE c.id_command = $1', [id]);
+  return result.rows[0]?.bot ?? null;
+}
+
+async function isAllowed(rule: string[], grants: PanelGrants, path: string, request: Request): Promise<boolean> {
+  for (const item of rule) {
+    if (item === '@owner') continue;
+    if (item === '@any') { if (grants.permissions.length || grants.bots.length) return true; continue; }
+    if (item === '@bots') { if (grants.bots.length) return true; continue; }
+    if (item === '@bot') {
+      const botId = await targetBot(path, request);
+      if (grants.bots.some((bot) => bot.id === botId)) return true;
+      continue;
+    }
+    if (item.startsWith('@') ? grants.bots.some((bot) => bot.category === item.slice(1)) : grants.permissions.includes(item)) return true;
+  }
+  return false;
+}
+
+/** Vem depois do adminAuth e da leitura do corpo: criar um módulo informa o bot nele. */
+export function panelAccess(prefixes: string[]) {
+  return async (request: Request, _response: Response, next: NextFunction): Promise<void> => {
+    try {
+      const path = request.path.replace(/^\/api\/v1/i, '').replace(/(.)\/+$/, '$1');
+      // O Express ignora maiúsculas nas rotas; as regras precisam ignorar também.
+      const normalized = path.toLowerCase();
+      if (!prefixes.some((prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`))) return next();
+      const grants = Reflect.get(request, 'panelGrants') as PanelGrants | undefined;
+      if (!grants) throw new HttpError(403, 'Acesso restrito a administradores.');
+      if (grants.isOwner) return next();
+      const rule = panelRule(request.method === 'HEAD' ? 'GET' : request.method, normalized);
+      if (!rule || !await isAllowed(rule, grants, path, request)) {
+        throw new HttpError(403, 'Esta parte do painel não foi liberada para você. Peça a um SuperAdmin.');
+      }
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+}

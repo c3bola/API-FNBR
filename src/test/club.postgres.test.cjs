@@ -251,7 +251,7 @@ test('the vote is off by default and protects the staff, the requester and repea
 test('the requester plus two does not ban; plus three bans once', options, async () => {
   const group = await place(true, ON);
   const [author, a, b, c, d] = await Promise.all([1, 2, 3, 4, 5].map(() => subscriber()));
-  const target = await subscriber();
+  const target = { telegramId: unique() };
   const { vote } = await open(group, author, target);
   await ballot(409, vote.id, author);
   await ballot(403, vote.id, target);
@@ -287,8 +287,9 @@ test('a promoted target, the deadline, a veto and a restart end the vote safely'
   };
   const stepOf = async (id) => (await bot(200, 'POST', '/ban-votes/due')).find((item) => item.vote.id === id)?.step;
 
-  const promoted = await subscriber();
+  const promoted = { telegramId: unique() };
   const first = await voted(promoted);
+  promoted.id = (await pool.query('SELECT id_user FROM iam.vw_user_profile WHERE telegram_id = $1', [promoted.telegramId])).rows[0].id_user;
   await pool.query(`INSERT INTO bot_engine.tb_bot_admin (fk_id_bot, fk_id_user, role) VALUES ('guardaoi', $1, 'moderator')`, [promoted.id]);
   await bot(403, 'POST', `/ban-votes/${first.id}/execute`, { presentIds: [a, b, c].map((person) => person.telegramId) });
   await bot(403, 'POST', `/ban-votes/${first.id}/close`, { status: 'vetoed', moderatorId: a.telegramId });
@@ -316,4 +317,71 @@ test('a promoted target, the deadline, a veto and a restart end the vote safely'
   await pool.query(`UPDATE community.tb_ban_vote SET updated_at = NOW() - INTERVAL '3 minutes' WHERE id_vote = $1`, [third.id]);
   assert.equal(await stepOf(third.id), 'execute');
   await bot(409, 'POST', '/ban-votes', { author: { id: author.telegramId }, target: { id: unique() }, chatId: group.chatId, messageId: 1 }); // quarto pedido do dia
+});
+
+test('a punished subscriber loses every benefit in the whole community, and recovers them when it ends', options, async () => {
+  const [group, other] = [await place(true), await place(true)];
+  const vip = await place(true);
+  await pool.query('UPDATE community.tb_comunidade SET is_vip = TRUE WHERE platform_id = $1', [String(vip.chatId)]);
+  try {
+    const person = await subscriber('elite');
+    const punish = (type) => bot(201, 'POST', '/moderation', { type, user: { id: person.telegramId }, chatId: group.chatId, source: 'manual', moderatorId: OWNER });
+    const rights = async () => (await bot(200, 'GET', `/club/rights/${person.telegramId}`)).rights;
+    const revoke = (type) => bot(200, 'POST', '/moderation/revoke', { type, userId: person.telegramId, chatId: other.chatId, moderatorId: OWNER });
+
+    const mute = await punish('mute');
+    assert.deepEqual([mute.clubSuspended, mute.action.groupId], [true, null]);
+    assert.ok([group, other].every((item) => mute.chatIds.includes(item.chatId)) && !mute.chatIds.includes(vip.chatId), 'o silêncio não vale no Clubinho');
+    const suspended = await rights();
+    assert.deepEqual([suspended.isSuspended, Object.values(suspended.benefits).some(Boolean), suspended.group.available], [true, false, 0]);
+    assert.equal((await bot(200, 'POST', '/context', { user: { id: person.telegramId } })).isSubscriber, false);
+    await bot(409, 'PUT', '/subscriptions/tag', { userId: person.telegramId, tag: 'x' });
+    assert.equal((await pin(person, group)).promotionId, null);
+    // Silenciado em todo lugar, menos no Clubinho.
+    const state = (chatId) => bot(200, 'PATCH', `/members/${person.telegramId}`, { chatId });
+    assert.deepEqual([(await state(other.chatId)).isMutedManually, (await state(vip.chatId)).isMutedManually], [true, false]);
+
+    await revoke('mute');
+    const restored = await rights();
+    assert.deepEqual([restored.isSuspended, restored.benefits.votarBan, restored.group.available > 0], [false, true, true]);
+
+    const ban = await punish('ban');
+    assert.ok([group, other, vip].every((item) => ban.chatIds.includes(item.chatId)), 'o banimento vale também no Clubinho');
+    assert.deepEqual((await bot(200, 'GET', `/moderation/members/${person.telegramId}`)).globalChatIds.ban.includes(vip.chatId), true);
+    await pool.query(`UPDATE community.tb_moderation_action SET expires_at = NOW() WHERE id_action = $1`, [ban.action.id]);
+    assert.ok((await bot(200, 'POST', '/moderation/expired')).find((item) => item.id === ban.action.id).chatIds.includes(vip.chatId));
+    assert.equal((await rights()).isSuspended, false);
+
+    // Quem não assina continua punido só no grupo do pedido.
+    const local = await bot(201, 'POST', '/moderation', { type: 'mute', user: { id: unique() }, chatId: group.chatId, source: 'manual', moderatorId: OWNER });
+    assert.deepEqual([local.chatIds, local.clubSuspended], [[group.chatId], false]);
+  } finally {
+    await pool.query('UPDATE community.tb_comunidade SET is_vip = FALSE WHERE platform_id = $1', [String(vip.chatId)]);
+  }
+});
+
+test('a report between two subscribers mutes both and never opens a vote', options, async () => {
+  const group = await place(true, ON);
+  const [author, target] = [await subscriber(), await subscriber()];
+  await Promise.all([1, 2, 3].map(() => subscriber()));
+  const body = (by, who) => ({ author: { id: by.telegramId }, target: { id: who.telegramId }, chatId: group.chatId });
+  await bot(409, 'POST', '/ban-votes', { ...body(author, target), messageId: 1 });
+  assert.deepEqual(await bot(200, 'POST', '/club-conflicts', body(author, { telegramId: unique() })), { isConflict: false, outcomes: [] });
+  assert.equal((await bot(200, 'POST', '/club-conflicts', body(author, { telegramId: OWNER }))).isConflict, false);
+  const both = await Promise.all([bot(200, 'POST', '/club-conflicts', body(author, target)), bot(200, 'POST', '/club-conflicts', body(target, author))]);
+  assert.deepEqual(both.map((item) => item.isConflict).sort(), [false, true], 'denúncias cruzadas contam uma vez');
+  const { outcomes } = both.find((item) => item.isConflict);
+  assert.deepEqual(outcomes.map((item) => [item.action.type, item.action.source, item.clubSuspended]), [['mute', 'club-conflict', true], ['mute', 'club-conflict', true]]);
+});
+
+test('a group has one moderator bot, and turning another on turns the previous off', options, async () => {
+  const group = await place(true);
+  await pool.query(`INSERT INTO bot_engine.tb_bot (id_bot, name, category, bot_token, username, route, fk_id_source_bot) VALUES ('guarda_copia', 'Cópia', 'Moderação', 'x', 'copia_teste', '/bots/guarda_copia', 'guardaoi') ON CONFLICT DO NOTHING`);
+  const id = (await pool.query('SELECT id_comunidade FROM community.tb_comunidade WHERE platform_id = $1', [String(group.chatId)])).rows[0].id_comunidade;
+  const enabled = async () => (await panel(200, 'GET', `/groups/${id}/moderation-bots`)).filter((item) => item.isEnabled).map((item) => item.id);
+  assert.deepEqual(await enabled(), ['guardaoi']);
+  await panel(204, 'PUT', `/groups/${id}/moderation-bots/guarda_copia/status`, { isEnabled: true });
+  assert.deepEqual(await enabled(), ['guarda_copia']);
+  await panel(204, 'PUT', `/groups/${id}/moderation-bots/guardaoi/status`, { isEnabled: true });
+  assert.deepEqual(await enabled(), ['guardaoi']);
 });

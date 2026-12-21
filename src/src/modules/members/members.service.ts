@@ -3,7 +3,7 @@ import { transaction } from '../../infra/database/transaction';
 import { invalidateGatewayCache } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { TODAY } from '../bots/bots.service';
-import { inForce } from '../moderation/moderation.service';
+import { inForce } from '../moderation/in-force';
 
 export interface MemberFilters { search?: string; role?: string; status?: string; groupId?: string; page?: number; pageSize?: number }
 
@@ -124,6 +124,45 @@ class MembersService {
       await invalidateGatewayCache({ scopes: ['admins'] });
     }
     return this.get(memberId);
+  }
+
+  /** Seções e bots que podem ser liberados, com o que esta pessoa já tem. */
+  async access(memberId: string) {
+    const member = await this.get(memberId);
+    const [sections, bots] = await Promise.all([
+      pool.query(
+        `SELECT p.code, p.label, p.section, p.description,
+                EXISTS (SELECT 1 FROM iam.tb_user_permission g WHERE g.fk_id_user = $1 AND g.fk_id_permission = p.id_permission AND g.target_type = 'global') AS "isGranted"
+         FROM iam.tb_permission p WHERE p.section <> 'BOTS' ORDER BY p.sort_order, p.id_permission`, [memberId]),
+      pool.query(
+        `SELECT b.id_bot AS id, b.name, EXISTS (
+                  SELECT 1 FROM iam.tb_user_permission g JOIN iam.tb_permission p ON p.id_permission = g.fk_id_permission AND p.code = 'bots.manage'
+                  WHERE g.fk_id_user = $1 AND g.target_type = 'bot' AND g.target_id = b.id_bot) AS "isGranted"
+         FROM bot_engine.tb_bot b WHERE b.is_active ORDER BY b.sort_order`, [memberId]),
+    ]);
+    return { role: member.role, sections: sections.rows, bots: bots.rows };
+  }
+
+  /** Substitui as liberações. Só valem para quem tem um papel que abre o painel. */
+  async saveAccess(memberId: string, input: { permissions: string[]; bots: string[] }) {
+    await transaction(async (client) => {
+      const member = await client.query('SELECT r.is_owner, r.is_admin FROM iam.tb_user u JOIN iam.tb_role r ON r.id_role = u.fk_id_role WHERE u.id_user = $1 FOR UPDATE OF u', [memberId]);
+      if (!member.rows[0]) throw new HttpError(404, 'Membro não encontrado.');
+      if (member.rows[0].is_owner) throw new HttpError(409, 'Um SuperAdmin já vê todo o painel.');
+      if (!member.rows[0].is_admin) throw new HttpError(409, 'Dê primeiro o papel Admin a esta pessoa.');
+      await client.query(`DELETE FROM iam.tb_user_permission WHERE fk_id_user = $1 AND target_type IN ('global', 'bot')`, [memberId]);
+      const sections = await client.query(
+        `INSERT INTO iam.tb_user_permission (fk_id_user, fk_id_permission, target_type)
+         SELECT $1, id_permission, 'global' FROM iam.tb_permission WHERE code = ANY($2::text[]) AND section <> 'BOTS'`, [memberId, input.permissions]);
+      const bots = await client.query(
+        `INSERT INTO iam.tb_user_permission (fk_id_user, fk_id_permission, target_type, target_id)
+         SELECT $1, p.id_permission, 'bot', b.id_bot FROM bot_engine.tb_bot b JOIN iam.tb_permission p ON p.code = 'bots.manage'
+         WHERE b.id_bot = ANY($2::text[]) AND b.is_active`, [memberId, input.bots]);
+      if (sections.rowCount !== new Set(input.permissions).size || bots.rowCount !== new Set(input.bots).size) {
+        throw new HttpError(400, 'Há uma seção ou um bot que não existe na lista.');
+      }
+    });
+    return this.access(memberId);
   }
 
   async timeline(memberId: string) {

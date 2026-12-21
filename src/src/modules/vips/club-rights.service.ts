@@ -1,6 +1,7 @@
 import { pool } from '../../infra/database/postgres.config';
 import { Queryable } from '../../infra/database/transaction';
 import { TODAY } from '../bots/bots.service';
+import { clubSuspended } from '../moderation/in-force';
 import { ALL_BENEFITS, BenefitKey, Benefits } from './club-plans.service';
 
 export type PromotionKind = 'group' | 'channel';
@@ -9,6 +10,8 @@ export interface ClubRights {
   subscriptionId: number; planId: number; planName: string; planVersionId: number; expiresAt: string;
   /** O saldo não acumula: volta ao limite em `renewsAt`. */
   cycleStart: string; renewsAt: string; benefits: Benefits; group: QuotaBalance; channel: QuotaBalance;
+  /** Punição em vigor: a assinatura continua, mas nenhum benefício vale. */
+  isSuspended: boolean;
 }
 
 /** Estados que ocupam uma unidade sem ainda tê-la gasto. */
@@ -23,6 +26,13 @@ const VERSION = `
 const balance = (limit: number, used: number, reserved: number): QuotaBalance => ({ limit, used, reserved, available: Math.max(0, limit - used - reserved) });
 
 class ClubRightsService {
+  /** Assina e não está suspenso por uma punição. */
+  async isActive(userId: string, db: Queryable = pool): Promise<boolean> {
+    return Boolean((await db.query(
+      `SELECT 1 FROM economy.tb_subscription s WHERE s.fk_id_user = $1 AND s.status = 'active' AND s.end_date >= ${TODAY} AND NOT ${clubSuspended('s.fk_id_user')}`,
+      [userId])).rows[0]);
+  }
+
   /** O que a pessoa pode fazer agora: vigência, plano contratado, exceções individuais e saldo. Nulo para quem não assina. */
   async of(userId: string, db: Queryable = pool): Promise<ClubRights | null> {
     const result = await db.query(
@@ -33,7 +43,7 @@ class ClubRightsService {
          LEFT JOIN economy.tb_vip_profile vp ON vp.fk_id_user = s.fk_id_user
          WHERE s.fk_id_user = $1 AND s.status = 'active' AND s.end_date >= ${TODAY}
        )
-       SELECT c.*, c.end_date::text AS ends, c.cycle_start::text AS starts, (c.cycle_start + c.cycle_days)::text AS renews,
+       SELECT c.*, ${clubSuspended('$1')} AS suspended, c.end_date::text AS ends, c.cycle_start::text AS starts, (c.cycle_start + c.cycle_days)::text AS renews,
               COUNT(*) FILTER (WHERE p.kind = 'group' AND p.status = 'consumed')::int AS group_used,
               COUNT(*) FILTER (WHERE p.kind = 'group' AND p.status IN ${HELD})::int AS group_held,
               COUNT(*) FILTER (WHERE p.kind = 'channel' AND p.status = 'consumed')::int AS channel_used,
@@ -44,10 +54,14 @@ class ClubRightsService {
                 c.benefits, c.fk_id_created_by, c.created_at, c.plan_name, c.effective, c.cycle_start`, [userId]);
     const row = result.rows[0];
     if (!row) return null;
+    const suspended = row.suspended as boolean;
+    const quota = (limit: number, used: number, held: number) => ({ ...balance(limit, used, held), ...(suspended && { available: 0 }) });
     return {
+      isSuspended: suspended,
       subscriptionId: row.id_subscription, planId: row.fk_id_plan, planName: row.plan_name, planVersionId: row.id_plan_version, expiresAt: row.ends,
-      cycleStart: row.starts, renewsAt: row.renews, benefits: row.effective,
-      group: balance(row.group_quota, row.group_used, row.group_held), channel: balance(row.channel_quota, row.channel_used, row.channel_held),
+      cycleStart: row.starts, renewsAt: row.renews,
+      benefits: suspended ? Object.fromEntries(Object.keys(row.effective).map((key) => [key, false])) as unknown as Benefits : row.effective,
+      group: quota(row.group_quota, row.group_used, row.group_held), channel: quota(row.channel_quota, row.channel_used, row.channel_held),
     };
   }
 
@@ -55,14 +69,14 @@ class ClubRightsService {
     return Boolean((await this.of(userId, db))?.benefits[benefit]);
   }
 
-  /** Assinantes vigentes com Telegram e com o benefício ligado. */
+  /** Assinantes vigentes, sem punição, com Telegram e com o benefício ligado. */
   async holders(benefit: BenefitKey, db: Queryable = pool): Promise<{ userId: string; telegramId: number }[]> {
     return (await db.query(
       `SELECT s.fk_id_user AS "userId", p.telegram_id::float8 AS "telegramId"
        FROM economy.tb_subscription s ${VERSION}
        JOIN iam.vw_user_profile p ON p.id_user = s.fk_id_user AND p.telegram_id IS NOT NULL AND p.status = 'active'
        LEFT JOIN economy.tb_vip_profile vp ON vp.fk_id_user = s.fk_id_user
-       WHERE s.status = 'active' AND s.end_date >= ${TODAY}
+       WHERE s.status = 'active' AND s.end_date >= ${TODAY} AND NOT ${clubSuspended('s.fk_id_user')}
          AND COALESCE((vp.benefits->>$1)::boolean, (pv.benefits->>$1)::boolean, TRUE)`, [benefit])).rows;
   }
 }

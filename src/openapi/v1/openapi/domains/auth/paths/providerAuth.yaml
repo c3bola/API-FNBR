@@ -38,6 +38,10 @@
                 user:
                   $ref: ../schemas/userContext.yaml#/UserContext
       '400':
-        description: Payload inválido ou token ausente.
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        description: Falha na validação do token junto ao provedor.
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '500':
+        $ref: ../../../components/responses.yaml#/responses/InternalServerError

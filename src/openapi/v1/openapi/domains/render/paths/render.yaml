@@ -22,13 +22,13 @@
               items:
                 $ref: ../schemas/render.yaml#/RenderTemplate
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
   post:
     summary: Creates an empty template.
     operationId: createRenderTemplate
@@ -48,13 +48,13 @@
             schema:
               $ref: ../schemas/render.yaml#/RenderTemplateDetail
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /render-templates/{templateId}:
   get:
     summary: Gets a template with its latest version.
@@ -76,15 +76,15 @@
             schema:
               $ref: ../schemas/render.yaml#/RenderTemplateDetail
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
   delete:
     summary: Deletes a copy that no command uses.
     operationId: deleteRenderTemplate
@@ -101,15 +101,15 @@
       '204':
         description: Deleted.
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /render-templates/{templateId}/copy:
   post:
     summary: Creates an unpublished copy that receives the same data as its source.
@@ -137,15 +137,15 @@
             schema:
               $ref: ../schemas/render.yaml#/RenderTemplateDetail
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /render-templates/{templateId}/preview:
   post:
     summary: Draws a draft with sample data in the image worker. Nothing is saved or sent.
@@ -173,15 +173,15 @@
             schema:
               $ref: ../schemas/render.yaml#/RenderPreview
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /render-templates/{templateId}/versions/{version}:
   get:
     summary: Gets one version.
@@ -209,15 +209,15 @@
             schema:
               $ref: ../schemas/render.yaml#/RenderTemplateVersion
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /render-templates/{templateId}/versions:
   post:
     summary: Saves a new version. Versions are immutable.
@@ -245,15 +245,15 @@
             schema:
               $ref: ../schemas/render.yaml#/RenderTemplateVersion
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /render-templates/{templateId}/publish:
   post:
     summary: Chooses the version used by the bots.
@@ -281,15 +281,15 @@
             schema:
               $ref: ../schemas/render.yaml#/RenderTemplateDetail
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /render-templates/{templateId}/reset-default:
   post:
     summary: Creates a new version loaded from the built-in default template layout.
@@ -311,13 +311,13 @@
             schema:
               $ref: ../schemas/render.yaml#/RenderTemplateVersion
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /render-assets/from-cosmetic:
   post:
     summary: Stores a catalogue image in the library.
@@ -338,15 +338,15 @@
             schema:
               $ref: ../schemas/render.yaml#/RenderAsset
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /render-assets:
   get:
     summary: Lists the uploaded images, newest first.
@@ -380,13 +380,13 @@
             schema:
               $ref: ../schemas/render.yaml#/RenderAssetPage
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
   post:
     summary: Uploads a PNG, JPEG or WebP image of up to 10 MB. Identical files are stored once.
     operationId: uploadRenderAsset
@@ -412,10 +412,10 @@
             schema:
               $ref: ../schemas/render.yaml#/RenderAsset
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError

@@ -19,6 +19,7 @@ import { resourcesRoutes } from './modules/resources/resources.routes';
 import { analyticsRoutes } from './modules/analytics/analytics.routes';
 import { adminAuth, memberAuth } from './shared/middlewares/admin.middleware';
 import { authMiddleware } from './shared/middlewares/auth.middleware';
+import { panelAccess } from './shared/middlewares/panel-access';
 import { contractErrors, contractValidation } from './shared/middlewares/contract.middleware';
 import { findAssetFile, uploadsDirectory } from './shared/storage/image-store';
 import { HttpError } from './shared/http';
@@ -28,7 +29,7 @@ import { replayContainerRoutes, replayDiagnosticsRoutes } from './modules/replay
 
 const app: Application = express();
 
-/** Tudo o que o painel administra. Rotas novas do painel precisam entrar aqui para exigir login e validar o contrato. */
+/** Tudo o que o painel administra. Rotas novas do painel precisam entrar aqui para exigir login e validar o contrato, e em panel-access.ts. */
 export const PANEL_PREFIXES = [
   '/dashboard', '/bots', '/modules', '/commands', '/dynamic-variables', '/groups', '/members', '/vips', '/club-plans', '/announcements', '/giveaways',
   '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/extras', '/cosmetics',
@@ -94,6 +95,7 @@ app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/analytics', analyticsRoutes);
 app.use('/api/v1/admin/replays', replayDiagnosticsRoutes);
 app.use('/api/v1/matches', replayContainerRoutes);
+app.use(panelAccess(PANEL_PREFIXES));
 app.use(contractValidation([...PANEL_PREFIXES, ...SERVICE_PREFIXES, SITE_PREFIX]));
 app.use('/api/v1', botsRoutes, resourcesRoutes, cosmeticsRoutes, groupsRoutes, membersRoutes, vipsRoutes, announcementsRoutes, giveawaysRoutes,
   contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes);

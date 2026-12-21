@@ -15,7 +15,7 @@
       '401':
         $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        description: An administrator role is required.
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '500':
         $ref: ../../../components/responses.yaml#/responses/InternalServerError
 
@@ -36,7 +36,7 @@
       '401':
         $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        description: An administrator role is required.
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '500':
         $ref: ../../../components/responses.yaml#/responses/InternalServerError
 
@@ -78,7 +78,7 @@
       '401':
         $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        description: An administrator role is required.
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '500':
         $ref: ../../../components/responses.yaml#/responses/InternalServerError
 
@@ -101,10 +101,12 @@
           application/json:
             schema:
               $ref: ../schemas/diagnostics.yaml#/ReplayDiagnosticAttemptDetail
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
         $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        description: An administrator role is required.
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
         $ref: ../../../components/responses.yaml#/responses/NotFound
       '500':
@@ -129,10 +131,12 @@
           application/json:
             schema:
               $ref: ../schemas/diagnostics.yaml#/ReplayContainerDiagnostics
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
         $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        description: An administrator role is required.
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
         $ref: ../../../components/responses.yaml#/responses/NotFound
       '500':

@@ -127,7 +127,7 @@ test('imports both dumps into the current structure', { skip: !enabled && 'CORE_
     [[11, 'Ana', null, false], [12, 'Bia Souza', 'bia', false], [13, 'Caio', null, false]]);
   assert.deepEqual(await all('SELECT platform_id, is_vip FROM community.tb_comunidade ORDER BY 1'), [['-100777', false], ['-100888', true]]);
   assert.deepEqual(await all('SELECT fk_id_bot, role FROM bot_engine.tb_bot_admin ORDER BY 1'), [['fortme', 'admin'], ['sorteio', 'admin']]);
-  assert.deepEqual(await all('SELECT rarity FROM gamification.tb_elemental_sprite'), [['raro']]);
+  assert.deepEqual(await all('SELECT id_elemental_variant, rarity FROM gamification.tb_elemental_variant ORDER BY 1'), [[50, 'raro'], [51, 'comum'], [52, 'raro']]);
   assert.deepEqual(await all('SELECT id_elemental_variant, telegram_file_id FROM gamification.tb_elemental_variant ORDER BY 1'), [[50, null], [51, 'FILE_ID'], [52, null]]);
   assert.deepEqual( // Encerrada: tudo visível. Atual: Dourado ativado; outra categoria desligada continua oculta.
     await all('SELECT fk_id_season, fk_id_variant, is_available FROM gamification.tb_elemental_season_variant ORDER BY 1, 2'),

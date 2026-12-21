@@ -163,11 +163,21 @@ class BotsService {
     if (!result.rows[0]?.is_owner) throw new HttpError(403, message);
   }
 
-  async addAdminFromPanel(botId: string, profile: TelegramProfile, role: BotRole, communityId: string | null, addedBy: string) {
+  /** Pelo ID do Telegram ou pelo @. O Telegram não informa quem é dono de um @ a um bot: ele só é encontrado se já falou com algum. */
+  async addAdminFromPanel(botId: string, person: { telegramId?: number; username?: string }, role: BotRole, communityId: string | null, addedBy: string) {
+    const username = person.username?.trim().replace(/^@/, '').toLowerCase();
+    if (!person.telegramId && !username) throw new HttpError(400, 'Informe o ID do Telegram ou o @ da pessoa.');
+    if (communityId && !(await pool.query('SELECT 1 FROM community.tb_comunidade WHERE id_comunidade = $1', [communityId])).rowCount) {
+      throw new HttpError(404, 'Grupo não encontrado.');
+    }
+    const telegramId = person.telegramId ?? (await pool.query(
+      `SELECT provider_user_id::float8 AS id FROM iam.tb_user_identity
+       WHERE provider = 'telegram' AND LOWER(provider_data->>'username') = $1 ORDER BY updated_at DESC LIMIT 1`, [username])).rows[0]?.id as number | undefined;
+    if (!telegramId) throw new HttpError(404, `Ninguém com o @${username} falou com os bots ainda. Peça para a pessoa enviar /start ou informe o ID do Telegram.`);
     if (role === 'owner') {
       await this.requirePanelOwner(addedBy, 'Somente um SuperAdmin pode conceder o papel de dono de um bot.');
     }
-    return this.addAdmin(botId, profile, role, communityId, addedBy);
+    return this.addAdmin(botId, { id: telegramId }, role, communityId, addedBy);
   }
 
   async removeAdminFromPanel(botId: string, adminId: number, actorId: string): Promise<void> {

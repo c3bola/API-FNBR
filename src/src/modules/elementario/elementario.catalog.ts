@@ -43,10 +43,10 @@ class ElementarioCatalog {
     const season = await pool.query('SELECT 1 FROM gamification.tb_elemental_season WHERE id_season = $1', [seasonId]);
     if (!season.rows.length) throw new HttpError(404, 'Temporada não encontrada.');
     const result = await pool.query(
-      `SELECT s.id_elemental_sprite AS id, s.slug, s.name, s.description, s.rarity,
+      `SELECT s.id_elemental_sprite AS id, s.slug, s.name, s.description,
               COALESCE(s.image_url, (ARRAY_AGG(v.image_url ORDER BY c.display_order) FILTER (WHERE v.image_url IS NOT NULL))[1]) AS "imageUrl",
               JSON_AGG(JSON_BUILD_OBJECT(
-                'id', v.id_elemental_variant, 'categoryId', c.id_elemental_category, 'categoryName', c.name, 'color', c.card_color,
+                'id', v.id_elemental_variant, 'categoryId', c.id_elemental_category, 'categoryName', c.name, 'color', c.card_color, 'rarity', v.rarity,
                 'imageUrl', COALESCE(v.image_url, s.image_url), 'location', v.location, 'summonCost', v.summon_cost, 'dropChance', v.drop_chance)
                 ORDER BY c.display_order, c.id_elemental_category) AS variants
        FROM ${RELEASED} WHERE sv.fk_id_season = $1 AND sv.is_available

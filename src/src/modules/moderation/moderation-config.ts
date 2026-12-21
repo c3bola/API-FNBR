@@ -14,7 +14,8 @@ export interface ModerationConfig {
     preWarnAction: 'nada' | 'silenciar_perm' | 'silenciar_temp'; preWarnTimeHours: number;
   };
   messages: Record<'welcome' | 'welcomeNight' | 'leave' | 'warn' | 'ban' | 'open' | 'close', string>;
-  welcome: { status: boolean; deletePrevious: boolean };
+  /** `media` é a imagem da biblioteca ou o arquivo enviado ao bot; vazio não envia mídia. `deleteNative` apaga o aviso de entrada do Telegram. */
+  welcome: { status: boolean; deletePrevious: boolean; deleteNative: boolean; mediaType: 'photo' | 'video' | 'animation'; media: string };
   nightMode: { status: boolean; start: string; end: string };
   /** Membros do Clubinho decidem um banimento. `votes` não conta quem pediu. */
   banVote: { status: boolean; minutes: number; votes: number };
@@ -48,7 +49,7 @@ export const DEFAULT_MODERATION_CONFIG: ModerationConfig = {
     open: '🚌 O ônibus de batalha voltou a rodar! O grupo está aberto, boas partidas.',
     close: '🚌💤 O ônibus de batalha encerrou as atividades por hoje!\nA partir das {{start}}, o grupo entra em modo fechado para recarregar as energias antes da próxima partida e volta às {{end}}.\n\n👑 Exceção: membros do Clubinho FNBR não precisam ir descansar com o ônibus e podem continuar ativos normalmente.',
   },
-  welcome: { status: true, deletePrevious: true },
+  welcome: { status: true, deletePrevious: true, deleteNative: true, mediaType: 'photo', media: '' },
   nightMode: { status: false, start: '00:30', end: '05:30' },
   banVote: { status: false, minutes: 10, votes: 3 },
   buttons: [

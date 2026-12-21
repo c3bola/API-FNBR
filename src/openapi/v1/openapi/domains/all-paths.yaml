@@ -346,6 +346,10 @@ paths:
     $ref: ./contents/paths/contents.yaml#/~1contents~1elementals
   /contents/elementals/{elementalId}:
     $ref: ./contents/paths/contents.yaml#/~1contents~1elementals~1{elementalId}
+  /contents/elementals/{elementalId}/activate:
+    $ref: ./contents/paths/contents.yaml#/~1contents~1elementals~1{elementalId}~1activate
+  /contents/elementals/{elementalId}/image:
+    $ref: ./contents/paths/contents.yaml#/~1contents~1elementals~1{elementalId}~1image
   /contents/skins:
     $ref: ./contents/paths/contents.yaml#/~1contents~1skins
   /contents/skins/{skinId}:
@@ -502,3 +506,9 @@ paths:
     $ref: ./bot-runtime/paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1ban-votes~1{voteId}~1close
   /bot-runtime/{botId}/ban-votes/{voteId}/restored:
     $ref: ./bot-runtime/paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1ban-votes~1{voteId}~1restored
+  /members/{memberId}/access:
+    $ref: ./members/paths/members.yaml#/~1members~1{memberId}~1access
+  /bot-runtime/{botId}/club-conflicts:
+    $ref: ./bot-runtime/paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1club-conflicts
+  /bots/{botId}/events/{eventId}:
+    $ref: ./bots/paths/bots.yaml#/~1bots~1{botId}~1events~1{eventId}

@@ -13,11 +13,11 @@
             schema:
               $ref: ../schemas/announcements.yaml#/AnnouncementList
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
   post:
     summary: Sends, schedules or saves an announcement as draft.
     operationId: announcementsPost
@@ -37,13 +37,13 @@
             schema:
               $ref: ../schemas/announcements.yaml#/Announcement
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /announcements/{id}:
   put:
     summary: Replaces an announcement that was not sent yet.
@@ -71,15 +71,15 @@
             schema:
               $ref: ../schemas/announcements.yaml#/Announcement
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
   delete:
     summary: Deletes an announcement. Messages already sent stay on Telegram.
     operationId: announcementsIdDelete
@@ -96,12 +96,12 @@
       '204':
         description: Done.
       '400':
-        $ref: ../../../components/api-responses.yaml#/responses/BadRequest
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
       '401':
-        $ref: ../../../components/api-responses.yaml#/responses/Unauthorized
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':
-        $ref: ../../../components/api-responses.yaml#/responses/Forbidden
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        $ref: ../../../components/api-responses.yaml#/responses/NotFound
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
-        $ref: ../../../components/api-responses.yaml#/responses/UnexpectedError
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError

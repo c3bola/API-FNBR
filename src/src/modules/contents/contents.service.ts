@@ -6,10 +6,10 @@ import { resolveImageField } from '../../shared/storage/image-store';
 import { normalizeSeasonMosaic, SeasonMosaicConfig } from './season-mosaic';
 
 export interface VariantInput {
-  id?: number; categoryId: number; name: string; location?: string | null; summonCost?: number | null; dropChance?: number | null;
+  id?: number; categoryId: number; name: string; rarity?: string | null; location?: string | null; summonCost?: number | null; dropChance?: number | null;
   imageUrl?: string | null; isActive?: boolean; isAvailable?: boolean;
 }
-export interface ElementalInput { name: string; slug?: string; description?: string | null; rarity?: string | null; imageUrl?: string | null; isActive?: boolean; variants: VariantInput[] }
+export interface ElementalInput { name: string; slug?: string; description?: string | null; imageUrl?: string | null; isActive?: boolean; variants: VariantInput[] }
 interface SkinInput {
   feature: string; name: string; text?: string; tag?: string | null; mediaType?: string; imageUrl?: string | null; telegramFileId?: string | null; isActive?: boolean;
 }
@@ -96,9 +96,9 @@ class ContentsService {
 
   async elemental(id: number, db: Queryable = pool) {
     const result = await db.query(
-      `SELECT s.id_elemental_sprite AS id, s.name, s.slug, s.description, s.rarity, s.image_url AS "imageUrl", s.is_active AS "isActive",
+      `SELECT s.id_elemental_sprite AS id, s.name, s.slug, s.description, s.image_url AS "imageUrl", s.is_active AS "isActive",
               (SELECT COALESCE(json_agg(json_build_object(
-                        'id', v.id_elemental_variant, 'categoryId', c.id_elemental_category, 'categoryName', c.name, 'name', v.name, 'location', v.location,
+                        'id', v.id_elemental_variant, 'categoryId', c.id_elemental_category, 'categoryName', c.name, 'name', v.name, 'rarity', v.rarity, 'location', v.location,
                         'summonCost', v.summon_cost, 'dropChance', v.drop_chance, 'imageUrl', v.image_url, 'isActive', v.is_active,
                         'isAvailable', COALESCE(sv.is_available, FALSE)) ORDER BY c.display_order, v.id_elemental_variant), '[]'::json)
                FROM gamification.tb_elemental_variant v
@@ -121,15 +121,15 @@ class ContentsService {
     return transaction(async (client) => {
       const sprite = id === null
         ? await client.query(
-          `INSERT INTO gamification.tb_elemental_sprite (slug, name, description, image_url, is_active, rarity) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id_elemental_sprite`,
-          [slug, input.name, input.description ?? null, imageUrl, input.isActive ?? true, input.rarity ?? null])
+          `INSERT INTO gamification.tb_elemental_sprite (slug, name, description, image_url, is_active) VALUES ($1, $2, $3, $4, $5) RETURNING id_elemental_sprite`,
+          [slug, input.name, input.description ?? null, imageUrl, input.isActive ?? true])
         // Trocar a imagem descarta o file_id antigo; manter a mesma preserva o envio rápido.
         : await client.query(
           `UPDATE gamification.tb_elemental_sprite
            SET slug = $2, name = $3, description = $4, telegram_file_id = CASE WHEN image_url IS DISTINCT FROM $5 THEN NULL ELSE telegram_file_id END,
-               image_url = $5, is_active = $6, rarity = $7, updated_at = NOW()
+               image_url = $5, is_active = $6, updated_at = NOW()
            WHERE id_elemental_sprite = $1 RETURNING id_elemental_sprite`,
-          [id, slug, input.name, input.description ?? null, imageUrl, input.isActive ?? true, input.rarity ?? null]);
+          [id, slug, input.name, input.description ?? null, imageUrl, input.isActive ?? true]);
       if (!sprite.rows[0]) throw new HttpError(404, 'Elemental não encontrado.');
       const spriteId = sprite.rows[0].id_elemental_sprite as number;
       for (const [index, variant] of input.variants.entries()) await this.saveVariant(client, spriteId, variant, images[index] ?? null, index);
@@ -144,6 +144,32 @@ class ContentsService {
   async deactivateElemental(id: number): Promise<void> {
     const result = await pool.query('UPDATE gamification.tb_elemental_sprite SET is_active = FALSE, updated_at = NOW() WHERE id_elemental_sprite = $1', [id]);
     if (!result.rowCount) throw new HttpError(404, 'Elemental não encontrado.');
+  }
+
+  /** Volta com o elemental. Se todas as variações dele estavam desligadas, elas voltam junto: sem nenhuma, ele não apareceria. */
+  reactivateElemental(id: number) {
+    return transaction(async (client) => {
+      const sprite = await client.query('UPDATE gamification.tb_elemental_sprite SET is_active = TRUE, updated_at = NOW() WHERE id_elemental_sprite = $1', [id]);
+      if (!sprite.rowCount) throw new HttpError(404, 'Elemental não encontrado.');
+      await client.query(
+        `UPDATE gamification.tb_elemental_variant SET is_active = TRUE, updated_at = NOW()
+         WHERE fk_id_sprite = $1 AND NOT EXISTS (SELECT 1 FROM gamification.tb_elemental_variant v WHERE v.fk_id_sprite = $1 AND v.is_active)`, [id]);
+      return this.elemental(id, client);
+    });
+  }
+
+  /** Tira a imagem do elemental ou de uma variação dele. O arquivo continua na biblioteca, onde outro conteúdo pode usá-lo. */
+  deleteElementalImage(id: number, variantId: number | null) {
+    return transaction(async (client) => {
+      const result = variantId === null
+        ? await client.query(
+          'UPDATE gamification.tb_elemental_sprite SET image_url = NULL, telegram_file_id = NULL, updated_at = NOW() WHERE id_elemental_sprite = $1', [id])
+        : await client.query(
+          `UPDATE gamification.tb_elemental_variant SET image_url = NULL, telegram_file_id = NULL, updated_at = NOW()
+           WHERE id_elemental_variant = $2 AND fk_id_sprite = $1`, [id, variantId]);
+      if (!result.rowCount) throw new HttpError(404, variantId === null ? 'Elemental não encontrado.' : 'Variação não encontrada neste elemental.');
+      return this.elemental(id, client);
+    });
   }
 
   async skin(id: string) {
@@ -539,14 +565,16 @@ class ContentsService {
 
   private async saveVariant(client: PoolClient, spriteId: number, variant: VariantInput, imageUrl: string | null, order: number): Promise<void> {
     const saved = await client.query(
-      `INSERT INTO gamification.tb_elemental_variant AS v (fk_id_sprite, fk_id_category, name, location, summon_cost, drop_chance, image_url, is_active, display_order)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      `INSERT INTO gamification.tb_elemental_variant AS v (fk_id_sprite, fk_id_category, name, location, summon_cost, drop_chance, image_url, is_active, display_order, rarity)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        ON CONFLICT (fk_id_sprite, fk_id_category) DO UPDATE
        SET name = EXCLUDED.name, location = EXCLUDED.location, summon_cost = EXCLUDED.summon_cost, drop_chance = EXCLUDED.drop_chance,
            telegram_file_id = CASE WHEN v.image_url IS DISTINCT FROM EXCLUDED.image_url THEN NULL ELSE v.telegram_file_id END,
-           image_url = EXCLUDED.image_url, is_active = EXCLUDED.is_active, display_order = EXCLUDED.display_order, updated_at = NOW()
+           image_url = EXCLUDED.image_url, is_active = EXCLUDED.is_active, display_order = EXCLUDED.display_order,
+           rarity = EXCLUDED.rarity, updated_at = NOW()
        RETURNING id_elemental_variant`,
-      [spriteId, variant.categoryId, variant.name, variant.location ?? null, variant.summonCost ?? null, variant.dropChance ?? null, imageUrl, variant.isActive ?? true, order]);
+      [spriteId, variant.categoryId, variant.name, variant.location ?? null, variant.summonCost ?? null, variant.dropChance ?? null, imageUrl, variant.isActive ?? true, order,
+        variant.rarity ?? null]);
     await client.query(
       `INSERT INTO gamification.tb_elemental_season_variant (fk_id_season, fk_id_variant, is_available)
        SELECT id_season, $1, COALESCE($2, TRUE) FROM gamification.tb_elemental_season WHERE is_active

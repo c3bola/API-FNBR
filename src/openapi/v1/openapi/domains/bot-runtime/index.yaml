@@ -118,6 +118,8 @@ paths:
     $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1promotions~1{promotionId}~1approve
   /bot-runtime/{botId}/promotions/{promotionId}/reject:
     $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1promotions~1{promotionId}~1reject
+  /bot-runtime/{botId}/club-conflicts:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1club-conflicts
   /bot-runtime/{botId}/ban-votes:
     $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1ban-votes
   /bot-runtime/{botId}/ban-votes/due:
@@ -154,6 +156,10 @@ components:
       $ref: ./schemas/bot-runtime.yaml#/RuntimeModerationRequest
     RuntimeModerationResult:
       $ref: ./schemas/bot-runtime.yaml#/RuntimeModerationResult
+    RuntimeClubConflictRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeClubConflictRequest
+    RuntimeClubConflict:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeClubConflict
     RuntimeRevokeRequest:
       $ref: ./schemas/bot-runtime.yaml#/RuntimeRevokeRequest
     RuntimeRevokeResult:

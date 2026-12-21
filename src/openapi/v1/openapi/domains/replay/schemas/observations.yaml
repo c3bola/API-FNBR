@@ -14,7 +14,7 @@ MovementSample:
       type: object
       nullable: true
       allOf:
-        - $ref: ./matchPlayer.yaml#/Vector3
+        - $ref: ./map.yaml#/Vector3
     rotation:
       type: object
       additionalProperties: false
@@ -26,17 +26,17 @@ MovementSample:
       type: object
       nullable: true
       allOf:
-        - $ref: ./matchPlayer.yaml#/Vector3
+        - $ref: ./map.yaml#/Vector3
     angular_velocity:
       type: object
       nullable: true
       allOf:
-        - $ref: ./matchPlayer.yaml#/Vector3
+        - $ref: ./map.yaml#/Vector3
     acceleration:
       type: object
       nullable: true
       allOf:
-        - $ref: ./matchPlayer.yaml#/Vector3
+        - $ref: ./map.yaml#/Vector3
     is_simulated_physics_sleep: {type: boolean, nullable: true}
     is_replicating_physics: {type: boolean, nullable: true}
     is_replicating_acceleration: {type: boolean, nullable: true}
@@ -166,22 +166,22 @@ DroppedItemObservation:
       type: object
       nullable: true
       allOf:
-        - $ref: ./matchPlayer.yaml#/Vector3
+        - $ref: ./map.yaml#/Vector3
     loot_initial_position:
       type: object
       nullable: true
       allOf:
-        - $ref: ./matchPlayer.yaml#/Vector3
+        - $ref: ./map.yaml#/Vector3
     loot_final_position:
       type: object
       nullable: true
       allOf:
-        - $ref: ./matchPlayer.yaml#/Vector3
+        - $ref: ./map.yaml#/Vector3
     final_toss_rest_location:
       type: object
       nullable: true
       allOf:
-        - $ref: ./matchPlayer.yaml#/Vector3
+        - $ref: ./map.yaml#/Vector3
     fly_time: {type: number, format: double, nullable: true}
     toss_state: {type: integer, format: int32, nullable: true}
     picked_up: {type: boolean, nullable: true}

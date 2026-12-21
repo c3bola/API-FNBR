@@ -10,6 +10,8 @@ membersRoutes.get('/members', route((request) => membersService.list(request.que
 membersRoutes.get('/members/roles', route(() => membersService.roles()));
 membersRoutes.get('/members/:memberId', route((request) => membersService.get(request.params.memberId)));
 membersRoutes.patch('/members/:memberId', route((request) => membersService.update(request.params.memberId, request.body, currentUserId(request))));
+membersRoutes.get('/members/:memberId/access', route((request) => membersService.access(request.params.memberId)));
+membersRoutes.put('/members/:memberId/access', route((request) => membersService.saveAccess(request.params.memberId, request.body)));
 membersRoutes.get('/members/:memberId/timeline', route((request) => membersService.timeline(request.params.memberId)));
 
 membersRoutes.get('/members/:memberId/actions', route((request) => moderationService.history(request.params.memberId)));

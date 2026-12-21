@@ -326,6 +326,8 @@ RuntimeModerationResult:
   - warnCount
   - warnLimit
   - escalation
+  - chatIds
+  - clubSuspended
   properties:
     action:
       $ref: ../../members/schemas/members.yaml#/ModerationRecord
@@ -333,6 +335,15 @@ RuntimeModerationResult:
       type: integer
     warnLimit:
       type: integer
+    chatIds:
+      type: array
+      description: Groups where the ban or mute applies; empty for a warning without consequence.
+      items:
+        type: integer
+        format: int64
+    clubSuspended:
+      type: boolean
+      description: The person subscribes to the Clubinho and lost every benefit with this punishment.
     escalation:
       type: object
       required:
@@ -385,6 +396,35 @@ RuntimeModerationResult:
           type: string
           format: date-time
       nullable: true
+RuntimeClubConflictRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - author
+  - target
+  - chatId
+  properties:
+    author:
+      $ref: ../../common/schemas/common.yaml#/TelegramUserInput
+    target:
+      $ref: ../../common/schemas/common.yaml#/TelegramUserInput
+    chatId:
+      type: integer
+      format: int64
+RuntimeClubConflict:
+  type: object
+  required:
+  - isConflict
+  - outcomes
+  properties:
+    isConflict:
+      type: boolean
+      description: False when one of them does not subscribe, is already suspended or belongs to the staff. Nothing is recorded then.
+    outcomes:
+      type: array
+      description: Mutes to apply, the author first.
+      items:
+        $ref: '#/RuntimeModerationResult'
 RuntimeRevokeRequest:
   type: object
   additionalProperties: false
@@ -440,7 +480,25 @@ RuntimeModerationStatus:
   required:
   - user
   - actions
+  - globalChatIds
   properties:
+    globalChatIds:
+      type: object
+      description: Groups reached by a punishment without a group.
+      required:
+      - ban
+      - mute
+      properties:
+        ban:
+          type: array
+          items:
+            type: integer
+            format: int64
+        mute:
+          type: array
+          items:
+            type: integer
+            format: int64
     user:
       type: object
       required:
@@ -1151,6 +1209,15 @@ RuntimeBotEvent:
       type: string
       maxLength: 1000
       nullable: true
+    messageHtml:
+      type: string
+      maxLength: 8192
+      nullable: true
+      description: Text as sent, so the staff can edit it in the panel.
+    messageMarkup:
+      type: object
+      additionalProperties: true
+      nullable: true
 RuntimeKnownChat:
   type: object
   required:
@@ -1577,6 +1644,7 @@ BanVote:
   - required
   - count
   - voterIds
+  - voters
   - expiresAt
   - restricted
   - priorPermissions
@@ -1627,6 +1695,11 @@ BanVote:
       items:
         type: integer
         format: int64
+    voters:
+      type: array
+      description: Who voted for the ban, in order.
+      items:
+        $ref: ../../common/schemas/common.yaml#/PersonSummary
     expiresAt:
       type: string
       format: date-time

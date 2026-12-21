@@ -11,6 +11,7 @@ paths:
   $ref: ../openapi/v1/openapi/domains/fortme/index.yaml#/paths
 components:
   securitySchemes:
-    $ref: ../openapi/v1/openapi/components/security.yaml
+    serviceToken:
+      $ref: ../openapi/v1/openapi/components/security.yaml#/serviceToken
   schemas:
     $ref: ../openapi/v1/openapi/domains/fortme/index.yaml#/schemas

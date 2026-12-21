@@ -136,13 +136,18 @@ BotAdmin:
 NewBotAdmin:
   type: object
   additionalProperties: false
+  description: The person is identified by telegramId or username.
   required:
-  - telegramId
   - role
   properties:
     telegramId:
       type: integer
       format: int64
+      minimum: 1
+    username:
+      type: string
+      minLength: 1
+      maxLength: 64
     role:
       type: string
       enum:
@@ -615,7 +620,24 @@ BotEvent:
   - groupName
   - actorName
   - targetName
+  - messageHtml
+  - isEditable
+  - editedAt
+  - editedBy
   properties:
+    messageHtml:
+      type: string
+      nullable: true
+      description: Text published on Telegram. Null in older records.
+    isEditable:
+      type: boolean
+    editedAt:
+      type: string
+      format: date-time
+      nullable: true
+    editedBy:
+      type: string
+      nullable: true
     id:
       type: integer
     kind:
@@ -704,6 +726,16 @@ BotEventList:
       type: array
       items:
         $ref: '#/BotEventDestination'
+BotEventEdit:
+  type: object
+  additionalProperties: false
+  required:
+  - messageHtml
+  properties:
+    messageHtml:
+      type: string
+      minLength: 1
+      maxLength: 4096
 BotLogTestRequest:
   type: object
   additionalProperties: false

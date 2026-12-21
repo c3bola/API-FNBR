@@ -61,7 +61,10 @@ test('a new Telegram login is a common member, and only the stored role opens th
 
   // O papel é lido a cada requisição: o mesmo token passa a valer depois da promoção.
   await pool.query(`UPDATE iam.tb_user SET fk_id_role = (SELECT id_role FROM iam.tb_role WHERE name = 'Admin') WHERE id_user = $1`, [login.body.user.id]);
+  assert.equal((await request('/groups', { token })).status, 403, 'administrador novo não vê nada até alguém liberar');
+  await pool.query(`INSERT INTO iam.tb_user_permission (fk_id_user, fk_id_permission) SELECT $1, id_permission FROM iam.tb_permission WHERE code = 'groups.view'`, [login.body.user.id]);
   assert.equal((await request('/groups', { token })).status, 200);
+  assert.equal((await request('/tickets', { token })).status, 403);
   await pool.query(`UPDATE iam.tb_user SET status = 'suspended' WHERE id_user = $1`, [login.body.user.id]);
   assert.equal((await request('/groups', { token })).status, 403);
   assert.equal((await request('/auth/telegram', { method: 'POST', body: telegramLogin({ id }) })).status, 403);

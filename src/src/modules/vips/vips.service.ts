@@ -4,6 +4,7 @@ import { Queryable, transaction } from '../../infra/database/transaction';
 import { callGateway } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { TODAY } from '../bots/bots.service';
+import { clubSuspended } from '../moderation/in-force';
 import { ALL_BENEFITS, BenefitKey, clubPlansService } from './club-plans.service';
 import { clubRightsService } from './club-rights.service';
 import { promotionsService } from './promotions.service';
@@ -38,7 +39,8 @@ const VIPS = `
          ROUND(COALESCE(last.amount_paid / last.months_added, 0), 2)::float8 AS "monthlyAmount",
          ${SUBSCRIPTION_STATUS} AS status, s.start_date::text AS "startedAt", s.end_date::text AS "expiresAt", v.custom_tag AS "customTag",
          json_build_object('id', plan.fk_id_plan, 'name', plan.name) AS plan,
-         '${ALL_BENEFITS}'::jsonb || plan.benefits || COALESCE(v.benefits, '{}'::jsonb) AS benefits
+         '${ALL_BENEFITS}'::jsonb || plan.benefits || COALESCE(v.benefits, '{}'::jsonb) AS benefits,
+         ${clubSuspended('s.fk_id_user')} AS "isSuspended"
   FROM (SELECT DISTINCT ON (fk_id_user) * FROM economy.tb_subscription ORDER BY fk_id_user, (status = 'active') DESC, end_date DESC, id_subscription DESC) s
   JOIN iam.vw_user_profile p ON p.id_user = s.fk_id_user
   LEFT JOIN economy.tb_vip_profile v ON v.fk_id_user = s.fk_id_user
@@ -73,10 +75,9 @@ class VipsService {
     return result.rows[0];
   }
 
-  async isSubscriber(userId: string, db: Queryable = pool): Promise<boolean> {
-    const result = await db.query(
-      `SELECT 1 FROM economy.tb_subscription WHERE fk_id_user = $1 AND status = 'active' AND end_date >= ${TODAY}`, [userId]);
-    return Boolean(result.rows[0]);
+  /** Assinatura vigente e sem punição: é o que abre comandos e benefícios. */
+  isSubscriber(userId: string, db: Queryable = pool): Promise<boolean> {
+    return clubRightsService.isActive(userId, db);
   }
 
   /** Sem período informado, soma 30 dias por mês pago ao fim da assinatura vigente ou a partir de hoje. */

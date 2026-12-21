@@ -48,6 +48,17 @@ ElementalVariant:
       type: string
       minLength: 1
       maxLength: 100
+    rarity:
+      type: string
+      enum:
+      - comum
+      - incomum
+      - raro
+      - epico
+      - lendario
+      - mitico
+      - null
+      nullable: true
     location:
       type: string
       maxLength: 255
@@ -89,17 +100,6 @@ Elemental:
     description:
       type: string
       maxLength: 1000
-      nullable: true
-    rarity:
-      type: string
-      enum:
-      - comum
-      - incomum
-      - raro
-      - epico
-      - lendario
-      - mitico
-      - null
       nullable: true
     imageUrl:
       type: string
@@ -722,6 +722,7 @@ SeasonTheme:
       enum:
       - neon
       - tesouro
+      - praia
     tagline:
       type: string
       maxLength: 60

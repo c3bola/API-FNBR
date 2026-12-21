@@ -39,8 +39,12 @@ VipMember:
   - expiresAt
   - customTag
   - benefits
+  - isSuspended
   - plan
   properties:
+    isSuspended:
+      type: boolean
+      description: Banned or muted now. The subscription goes on, but no benefit applies.
     id:
       type: string
       format: uuid
@@ -481,7 +485,11 @@ ClubRights:
   - benefits
   - group
   - channel
+  - isSuspended
   properties:
+    isSuspended:
+      type: boolean
+      description: Banned or muted now. Every benefit is off and the balances are zero.
     subscriptionId:
       type: integer
     planId:

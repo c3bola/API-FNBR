@@ -1,43 +1,92 @@
+# Shared HTTP error responses across all API domains.
 responses:
-  Unauthorized:
-    description: Missing or invalid authentication token.
-    content:
-      application/json:
-        schema:
-          $ref: ../domains/replay/schemas/responses.yaml#/ReplayErrorResponse
   BadRequest:
     description: The request is invalid.
     content:
       application/json:
         schema:
-          $ref: ../domains/replay/schemas/responses.yaml#/ReplayErrorResponse
+          $ref: ../domains/common/schemas/common.yaml#/ApiError
+  Unauthorized:
+    description: Missing or invalid authentication token.
+    content:
+      application/json:
+        schema:
+          $ref: ../domains/common/schemas/common.yaml#/ApiError
+  Forbidden:
+    description: The account does not have access to the operation.
+    content:
+      application/json:
+        schema:
+          $ref: ../domains/common/schemas/common.yaml#/ApiError
   NotFound:
     description: The requested resource was not found.
     content:
       application/json:
         schema:
-          $ref: ../domains/replay/schemas/responses.yaml#/ReplayErrorResponse
+          $ref: ../domains/common/schemas/common.yaml#/ApiError
   Conflict:
     description: The request conflicts with the current state of the resource.
     content:
       application/json:
         schema:
-          $ref: ../domains/replay/schemas/responses.yaml#/ReplayErrorResponse
-  InternalServerError:
-    description: The server could not complete the request.
-    content:
-      application/json:
-        schema:
-          $ref: ../domains/replay/schemas/responses.yaml#/ReplayErrorResponse
-  ServiceUnavailable:
-    description: Durable persistence is unavailable; the request was not accepted.
-    content:
-      application/json:
-        schema:
-          $ref: ../domains/replay/schemas/responses.yaml#/ReplayErrorResponse
+          $ref: ../domains/common/schemas/common.yaml#/ApiError
   PayloadTooLarge:
     description: The request body exceeds the configured maximum size.
     content:
       application/json:
         schema:
-          $ref: ../domains/replay/schemas/responses.yaml#/ReplayErrorResponse
+          $ref: ../domains/common/schemas/common.yaml#/ApiError
+  InternalServerError:
+    description: The server could not complete the request.
+    content:
+      application/json:
+        schema:
+          $ref: ../domains/common/schemas/common.yaml#/ApiError
+  ServiceUnavailable:
+    description: The required service or persistence layer is unavailable.
+    content:
+      application/json:
+        schema:
+          $ref: ../domains/common/schemas/common.yaml#/ApiError
+  UnexpectedError:
+    description: Conflict with the current state, Telegram failure or internal error.
+    content:
+      application/json:
+        schema:
+          $ref: ../domains/common/schemas/common.yaml#/ApiError
+  ServiceBadRequest:
+    description: The service request payload or arguments are invalid.
+    content:
+      application/json:
+        schema:
+          $ref: ../domains/common/schemas/common.yaml#/ServiceError
+  ServiceUnauthorized:
+    description: Missing or invalid service authentication token.
+    content:
+      application/json:
+        schema:
+          $ref: ../domains/common/schemas/common.yaml#/ServiceError
+  ServiceNotFound:
+    description: The requested command, job or entity was not found.
+    content:
+      application/json:
+        schema:
+          $ref: ../domains/common/schemas/common.yaml#/ServiceError
+  ServiceConflict:
+    description: Duplicate, stale or conflicting service operation.
+    content:
+      application/json:
+        schema:
+          $ref: ../domains/common/schemas/common.yaml#/ServiceError
+  ServiceUnprocessableEntity:
+    description: Invalid participant or business state for the requested operation.
+    content:
+      application/json:
+        schema:
+          $ref: ../domains/common/schemas/common.yaml#/ServiceError
+  ServiceBadGateway:
+    description: Upstream delivery or processing failure.
+    content:
+      application/json:
+        schema:
+          $ref: ../domains/common/schemas/common.yaml#/ServiceError

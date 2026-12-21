@@ -5,8 +5,8 @@ import { HttpError } from '../../shared/http';
 import { personJson } from '../../shared/person';
 import { botsService } from '../bots/bots.service';
 import { clubRightsService } from '../vips/club-rights.service';
+import { inForce } from './in-force';
 import { moderationConfig } from './moderation-config';
-import { inForce } from './moderation.service';
 
 /** Limites para o pedido não virar arma: por autor e por alvo. */
 const REQUESTS_PER_DAY = 3;
@@ -27,6 +27,8 @@ const VOTES = `
          (SELECT COUNT(*)::int FROM community.tb_ban_vote_ballot b WHERE b.fk_id_vote = v.id_vote) AS count,
          ARRAY(SELECT p.telegram_id::float8 FROM community.tb_ban_vote_ballot b JOIN iam.vw_user_profile p ON p.id_user = b.fk_id_user
                WHERE b.fk_id_vote = v.id_vote) AS "voterIds",
+         COALESCE((SELECT json_agg(${personJson('bp')} ORDER BY b.created_at, bp.name) FROM community.tb_ban_vote_ballot b
+                   JOIN iam.vw_user_profile bp ON bp.id_user = b.fk_id_user WHERE b.fk_id_vote = v.id_vote), '[]'::json) AS voters,
          v.expires_at AS "expiresAt", v.restriction_active AS restricted, v.prior_permissions AS "priorPermissions",
          NOT EXISTS (SELECT 1 FROM community.tb_moderation_action a
                      WHERE a.fk_id_user = v.fk_id_target AND a.type IN ('ban', 'mute') AND (a.fk_id_comunidade IS NULL OR a.fk_id_comunidade = v.fk_id_comunidade)
@@ -62,6 +64,9 @@ class BanVotesService {
         throw new HttpError(403, 'Só quem tem assinatura ativa do Clubinho, com este benefício ligado, pode pedir uma votação.');
       }
       await this.assertNotStaff(client, botId, targetId, communityId);
+      if (await clubRightsService.isActive(targetId, client)) {
+        throw new HttpError(409, 'Entre membros do Clubinho não há votação: o caso vai para o atendimento.');
+      }
       const state = (await client.query(
         `SELECT EXISTS (SELECT 1 FROM community.tb_moderation_action a WHERE a.fk_id_user = $1 AND a.type = 'ban'
                           AND (a.fk_id_comunidade IS NULL OR a.fk_id_comunidade = $2) AND ${inForce('a')}) AS banned,

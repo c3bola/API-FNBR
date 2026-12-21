@@ -6,6 +6,10 @@ paths:
     $ref: ./paths/contents.yaml#/~1contents~1elementals
   /contents/elementals/{elementalId}:
     $ref: ./paths/contents.yaml#/~1contents~1elementals~1{elementalId}
+  /contents/elementals/{elementalId}/activate:
+    $ref: ./paths/contents.yaml#/~1contents~1elementals~1{elementalId}~1activate
+  /contents/elementals/{elementalId}/image:
+    $ref: ./paths/contents.yaml#/~1contents~1elementals~1{elementalId}~1image
   /contents/skins:
     $ref: ./paths/contents.yaml#/~1contents~1skins
   /contents/skins/{skinId}:

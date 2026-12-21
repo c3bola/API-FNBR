@@ -102,13 +102,13 @@ export class ElementalAdmin {
 
     const existing = await pool.query('SELECT id_elemental_sprite AS id FROM gamification.tb_elemental_sprite WHERE slug = $1', [slugify(name)]);
     const current = existing.rows[0] ? await contentsService.elemental(existing.rows[0].id) : null;
-    const variants = (current?.variants ?? []) as { categoryId: number; isActive: boolean; name: string }[];
+    const variants = (current?.variants ?? []) as { categoryId: number; isActive: boolean; name: string; rarity: string | null }[];
     const isNew = !variants.some((variant) => variant.categoryId === category.id && variant.isActive);
     const saved = await contentsService.saveElemental(current?.id ?? null, {
-      name, description: field('Dica') ?? current?.description ?? null, rarity: current?.rarity ?? null, imageUrl: current?.imageUrl ?? null, isActive: true,
+      name, description: field('Dica') ?? current?.description ?? null, imageUrl: current?.imageUrl ?? null, isActive: true,
       variants: [
         ...variants.filter((variant) => variant.categoryId !== category.id),
-        { categoryId: category.id, name: `${name} ${category.name}`, location: field('Local') ?? null, summonCost: summonCost === null ? null : Math.round(summonCost), dropChance, imageUrl, isActive: true, isAvailable: true },
+        { categoryId: category.id, name: `${name} ${category.name}`, rarity: variants.find((variant) => variant.categoryId === category.id)?.rarity ?? null, location: field('Local') ?? null, summonCost: summonCost === null ? null : Math.round(summonCost), dropChance, imageUrl, isActive: true, isAvailable: true },
       ],
     }, session.userId);
     const variantId = saved.variants.find((variant: { categoryId: number; id: number }) => variant.categoryId === category.id).id as number;

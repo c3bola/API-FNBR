@@ -1,5 +1,5 @@
 import { pool } from '../../infra/database/postgres.config';
-import { transaction } from '../../infra/database/transaction';
+import { Queryable, transaction } from '../../infra/database/transaction';
 import { callGateway, invalidateGatewayCache, invalidateGatewayConfig } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { resolveImageField } from '../../shared/storage/image-store';
@@ -193,10 +193,33 @@ class GroupsService {
 
   async setModerationBot(groupId: string, botId: string, isEnabled: boolean): Promise<void> {
     const chatId = await this.moderationTarget(groupId, botId);
-    await pool.query(
-      `INSERT INTO bot_engine.tb_comunidade_bot_setting (fk_id_comunidade, fk_id_bot, is_enabled) VALUES ($1, $2, $3)
-       ON CONFLICT (fk_id_comunidade, fk_id_bot) DO UPDATE SET is_enabled = EXCLUDED.is_enabled, updated_at = NOW()`, [groupId, botId, isEnabled]);
+    const previous = await transaction(async (client) => {
+      await client.query(
+        `INSERT INTO bot_engine.tb_comunidade_bot_setting (fk_id_comunidade, fk_id_bot, is_enabled) VALUES ($1, $2, $3)
+         ON CONFLICT (fk_id_comunidade, fk_id_bot) DO UPDATE SET is_enabled = EXCLUDED.is_enabled, updated_at = NOW()`, [groupId, botId, isEnabled]);
+      return isEnabled ? this.releaseOtherModerators(client, groupId, botId) : [];
+    });
+    for (const id of previous) await invalidateGatewayConfig(id, chatId, false);
     await invalidateGatewayConfig(botId, chatId, isEnabled);
+    await this.syncClubPromotions(Number(chatId));
+  }
+
+  /** Um grupo tem um moderador só: ligar um bot desliga os outros. */
+  async releaseOtherModerators(db: Queryable, groupId: string, botId: string): Promise<string[]> {
+    return (await db.query(
+      `UPDATE bot_engine.tb_comunidade_bot_setting s SET is_enabled = FALSE, updated_at = NOW()
+       FROM bot_engine.tb_bot b WHERE b.id_bot = s.fk_id_bot AND b.category = 'Moderação' AND s.fk_id_comunidade = $1 AND s.fk_id_bot <> $2 AND s.is_enabled
+       RETURNING s.fk_id_bot AS id`, [groupId, botId])).rows.map((row) => row.id);
+  }
+
+  /**
+   * Passa os cargos do Clubinho para o moderador atual: o gateway faz o bot anterior despromover e o novo promover. Se ele estiver fora do
+   * ar, a rotina diária de assinaturas repete a conferência.
+   */
+  async syncClubPromotions(chatId: number): Promise<void> {
+    if (!process.env.GATEWAY_SECRET) return;
+    await callGateway('/internal/club/sync-group', { chatId })
+      .catch((error) => console.warn('[Groups] Os cargos do Clubinho serão conferidos pela rotina diária:', error instanceof Error ? error.message : error));
   }
 
   async moderationConfig(groupId: string, botId: string) {

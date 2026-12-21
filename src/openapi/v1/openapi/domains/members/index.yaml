@@ -6,6 +6,8 @@ paths:
     $ref: ./paths/members.yaml#/~1members~1roles
   /members/{memberId}:
     $ref: ./paths/members.yaml#/~1members~1{memberId}
+  /members/{memberId}/access:
+    $ref: ./paths/members.yaml#/~1members~1{memberId}~1access
   /members/{memberId}/timeline:
     $ref: ./paths/members.yaml#/~1members~1{memberId}~1timeline
   /members/{memberId}/actions:
@@ -18,6 +20,14 @@ paths:
     $ref: ./paths/members.yaml#/~1members~1{memberId}~1notes~1{noteId}
 components:
   schemas:
+    PanelAccess:
+      $ref: ./schemas/members.yaml#/PanelAccess
+    PanelAccessSection:
+      $ref: ./schemas/members.yaml#/PanelAccessSection
+    PanelAccessBot:
+      $ref: ./schemas/members.yaml#/PanelAccessBot
+    PanelAccessUpdate:
+      $ref: ./schemas/members.yaml#/PanelAccessUpdate
     MemberRegistration:
       $ref: ./schemas/members.yaml#/MemberRegistration
     Member:

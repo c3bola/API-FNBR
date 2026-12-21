@@ -25,7 +25,13 @@
                 user:
                   $ref: ../schemas/userContext.yaml#/UserContext
       '401':
-        description: Invalid Telegram hash or unauthorized user.
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '500':
+        $ref: ../../../components/responses.yaml#/responses/InternalServerError
+      '503':
+        $ref: ../../../components/responses.yaml#/responses/ServiceUnavailable
 /auth/google:
   post:
     summary: Signs in to the Elementário site with a Google ID token.
@@ -52,9 +58,13 @@
                 user:
                   $ref: ../schemas/userContext.yaml#/UserContext
       '401':
-        description: The Google token is invalid or expired.
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '500':
+        $ref: ../../../components/responses.yaml#/responses/InternalServerError
       '503':
-        description: The Google login is not configured.
+        $ref: ../../../components/responses.yaml#/responses/ServiceUnavailable
 /auth/mock:
   post:
     summary: Signs in with the seeded account. Available only when NODE_ENV is development.
@@ -76,5 +86,9 @@
                   type: string
                 user:
                   $ref: ../schemas/userContext.yaml#/UserContext
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
-        description: The seeded account does not exist or the route is disabled.
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '500':
+        $ref: ../../../components/responses.yaml#/responses/InternalServerError

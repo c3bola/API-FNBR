@@ -166,7 +166,11 @@ ModerationRecord:
   - moderator
   - expiresAt
   - createdAt
+  - isLegacy
   properties:
+    isLegacy:
+      type: boolean
+      description: Record of the old bot. It does not prove that the punishment is in force.
     id:
       type: string
       format: uuid
@@ -212,8 +216,19 @@ ModerationResult:
   - warnCount
   - warnLimit
   - escalation
+  - chatIds
+  - clubSuspended
   - failedGroups
   properties:
+    chatIds:
+      type: array
+      description: Groups where the ban or mute applies; empty for a warning without consequence.
+      items:
+        type: integer
+        format: int64
+    clubSuspended:
+      type: boolean
+      description: The person subscribes to the Clubinho and lost every benefit with this punishment.
     action:
       $ref: '#/ModerationRecord'
     warnCount:
@@ -359,3 +374,72 @@ ModerationReasonUpdate:
       type: string
       minLength: 1
       maxLength: 1000
+PanelAccess:
+  type: object
+  required:
+  - role
+  - sections
+  - bots
+  properties:
+    role:
+      type: string
+    sections:
+      type: array
+      items:
+        $ref: '#/PanelAccessSection'
+    bots:
+      type: array
+      items:
+        $ref: '#/PanelAccessBot'
+PanelAccessSection:
+  type: object
+  required:
+  - code
+  - label
+  - section
+  - description
+  - isGranted
+  properties:
+    code:
+      type: string
+    label:
+      type: string
+    section:
+      type: string
+    description:
+      type: string
+      nullable: true
+    isGranted:
+      type: boolean
+PanelAccessBot:
+  type: object
+  required:
+  - id
+  - name
+  - isGranted
+  properties:
+    id:
+      type: string
+    name:
+      type: string
+    isGranted:
+      type: boolean
+PanelAccessUpdate:
+  type: object
+  additionalProperties: false
+  required:
+  - permissions
+  - bots
+  properties:
+    permissions:
+      type: array
+      maxItems: 100
+      items:
+        type: string
+        maxLength: 100
+    bots:
+      type: array
+      maxItems: 100
+      items:
+        type: string
+        maxLength: 50

@@ -74,7 +74,8 @@ botRuntimeRoutes.post(`${base}/moderation`, bot(async (botId, { body }) => {
   const communityId = await runtime.optionalCommunityId(body.chatId);
   const userId = await telegramUser(body.user);
   // O nível do comando é editável no painel; o papel de quem pune é conferido aqui, sempre no grupo da punição.
-  const moderatorId = body.source === 'manual' || body.moderatorId ? await runtime.requireModerator(botId, body.moderatorId, communityId) : null;
+  const moderatorId = body.source !== 'manual' && !body.moderatorId ? null
+    : body.type === 'ban' ? await runtime.requireSuperAdmin(body.moderatorId) : await runtime.requireModerator(botId, body.moderatorId, communityId);
   if (moderatorId) await runtime.assertPunishable(botId, userId, communityId);
   return moderationService.record({
     botId, userId, communityId, moderatorId, type: body.type, source: body.source, reason: body.reason ?? null, durationHours: body.durationHours ?? null });
@@ -87,7 +88,7 @@ botRuntimeRoutes.post(`${base}/moderation/revoke`, bot(async (botId, { body }) =
   return { revoked: await moderationService.revoke(userId, body.type, communityId, await runtime.requireModerator(botId, body.moderatorId, communityId)) };
 }));
 botRuntimeRoutes.post(`${base}/moderation/expired`, bot((botId) => moderationService.expire(botId)));
-botRuntimeRoutes.get(`${base}/moderation/members/:telegramUserId`, bot((_botId, { params }) => runtime.moderationStatus(Number(params.telegramUserId))));
+botRuntimeRoutes.get(`${base}/moderation/members/:telegramUserId`, bot((botId, { params }) => runtime.moderationStatus(botId, Number(params.telegramUserId))));
 botRuntimeRoutes.get(`${base}/moderation/logs/:messageId`, bot((botId, { params }) => moderationService.findByLog(botId, Number(params.messageId))));
 botRuntimeRoutes.patch(`${base}/moderation/:actionId`, bot((botId, { params, body }) => moderationService.update(botId, params.actionId, body)));
 botRuntimeRoutes.patch(`${base}/members/:telegramUserId`, bot((botId, { params, body }) => runtime.updateMember(botId, Number(params.telegramUserId), body)));
@@ -155,8 +156,10 @@ botRuntimeRoutes.post(`${base}/subscriptions/daily`, bot(() => vipsService.daily
 botRuntimeRoutes.post(`${base}/subscriptions/ack`, bot((_botId, { body }) => vipsService.acknowledge(body.subscriptionId, body.event)));
 botRuntimeRoutes.put(`${base}/subscriptions/tag`, bot(async (_botId, { body }) => {
   const userId = await runtime.userId(body.userId);
-  if (!await vipsService.isSubscriber(userId)) throw new HttpError(409, 'Só assinantes do Clubinho podem escolher o título.');
-  if (!(await vipsService.get(userId)).benefits.tagCustomizada) throw new HttpError(409, 'O título personalizado está desligado para esta assinatura.');
+  const rights = await clubRightsService.of(userId);
+  if (!rights) throw new HttpError(409, 'Só assinantes do Clubinho podem escolher o título.');
+  if (rights.isSuspended) throw new HttpError(409, 'Seus benefícios do Clubinho estão suspensos. Use /atendimento para falar com a equipe.');
+  if (!rights.benefits.tagCustomizada) throw new HttpError(409, 'O título personalizado está desligado para esta assinatura.');
   await vipsService.saveTag(userId, body.tag);
   return vipsService.get(userId);
 }));
@@ -182,6 +185,8 @@ botRuntimeRoutes.post(`${base}/promotions/:promotionId/reject`, bot(async (botId
   params.promotionId, await reviewer(botId, body.reviewerId), body.reason)));
 
 // Votação de banimento do Clubinho
+botRuntimeRoutes.post(`${base}/club-conflicts`, bot(async (botId, { body }) => moderationService.clubConflict(
+  botId, await telegramUser(body.author), await telegramUser(body.target), await runtime.communityId(body.chatId))));
 botRuntimeRoutes.post(`${base}/ban-votes`, bot(async (botId, { body }) => banVotesService.create(botId, await runtime.communityId(body.chatId), {
   authorId: await telegramUser(body.author), targetId: await telegramUser(body.target), messageId: body.messageId, text: body.text }), 201));
 botRuntimeRoutes.post(`${base}/ban-votes/due`, bot((botId) => banVotesService.due(botId)));

@@ -199,20 +199,13 @@ async function importLegacy(client, community, giveaways, { images = null, witho
   })), 'tb_elemental_season');
 
   const variants = new Map(old('tb_elemental_variant').map((row) => [row.id_elemental_variant, { ...row, category: categories.get(row.fk_id_category) }]));
-  const variantsOf = groupBy(variants.values(), 'fk_id_sprite');
-  // A raridade era da variação e passou a ser do elemental: vale a do Básico ou, sem ela, a menor.
-  const rarityOf = (spriteId) => {
-    const rated = (variantsOf.get(spriteId) ?? []).filter((row) => RARITIES[row.fk_id_rarity]);
-    rated.sort((a, b) => (b.category.code === 'basico') - (a.category.code === 'basico') || a.fk_id_rarity - b.fk_id_rarity);
-    return rated[0] ? RARITIES[rated[0].fk_id_rarity] : null;
-  };
-  const sprites = new Map(old('tb_elemental_sprite').map((row) => [row.id_elemental_sprite, { ...row, rarity: rarityOf(row.id_elemental_sprite) }]));
+  const sprites = new Map(old('tb_elemental_sprite').map((row) => [row.id_elemental_sprite, row]));
   await insert('gamification.tb_elemental_sprite', [...sprites.values()].map((row) => ({
-    id_elemental_sprite: row.id_elemental_sprite, slug: row.slug, name: row.name, description: row.description || null, rarity: row.rarity,
+    id_elemental_sprite: row.id_elemental_sprite, slug: row.slug, name: row.name, description: row.description || null,
     display_order: row.display_order, is_active: isOn(row.is_active), updated_at: utc(row.updated_at),
   })), 'tb_elemental_sprite');
-  const unrated = [...sprites.values()].filter((row) => !row.rarity).length;
-  if (unrated) notes.push(`${unrated} elementais não tinham raridade no bot antigo. Complete no painel.`);
+  const unrated = [...variants.values()].filter((row) => !RARITIES[row.fk_id_rarity]).length;
+  if (unrated) notes.push(`${unrated} variações não tinham raridade no bot antigo. Complete no painel.`);
 
   // `image` guardava o caminho de um arquivo ou, sem ponto, o file_id de uma foto do Telegram.
   // Mesmo quando só há file_id no banco, o arquivo pode existir em sprite_original como <slug>_<categoria>.png.
@@ -228,7 +221,7 @@ async function importLegacy(client, community, giveaways, { images = null, witho
   await insert('gamification.tb_elemental_variant', [...variants.values()].map((row) => ({
     id_elemental_variant: row.id_elemental_variant, fk_id_sprite: row.fk_id_sprite, fk_id_category: row.category.id,
     name: `${sprites.get(row.fk_id_sprite).name} ${row.category.name}`.slice(0, 100), location: row.location || null,
-    summon_cost: row.summon_cost, drop_chance: row.drop_chance, image_url: art.get(row.id_elemental_variant) ?? null, telegram_file_id: photoOf(row),
+    rarity: RARITIES[row.fk_id_rarity] ?? null, summon_cost: row.summon_cost, drop_chance: row.drop_chance, image_url: art.get(row.id_elemental_variant) ?? null, telegram_file_id: photoOf(row),
     display_order: row.category.display_order, is_active: isOn(row.is_active), updated_at: utc(row.updated_at),
   })), 'tb_elemental_variant');
   const missingArt = variantArtCandidates.filter((item) => !art.has(item.id)).length;
