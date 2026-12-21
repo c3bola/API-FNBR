@@ -1,0 +1,276 @@
+import { pool } from '../../infra/database/postgres.config';
+import { Queryable, transaction } from '../../infra/database/transaction';
+import { HttpError } from '../../shared/http';
+import { personJson } from '../../shared/person';
+import { storeImage } from '../../shared/storage/image-store';
+import { isRarityKey, rarityArt, rarityKey, RARITY_LABELS, RarityKey } from '../cosmetics/rarity-art';
+import { drawImage } from '../render/render-queue';
+import { activeMember, supportersService } from '../supporters/supporters.service';
+
+export const SLOTS = ['outfit', 'backpack', 'pickaxe', 'glider', 'wrap'] as const;
+export type Slot = typeof SLOTS[number];
+export const SLOT_LABELS: Record<Slot, string> = { outfit: 'Skin', backpack: 'Acessório', pickaxe: 'Picareta', glider: 'Asa-delta', wrap: 'Envelopamento' };
+const ITEM_SLOTS = SLOTS.filter((slot) => slot !== 'outfit');
+/** Posição gravada em `tb_combo_item`, a mesma de `SLOTS`. */
+const POSITION = new Map(SLOTS.map((slot, index) => [slot, index + 1]));
+/** Mascotes ocupam as costas, como os acessórios. */
+const slotOf = (type: string): Slot => (type === 'petcarrier' ? 'backpack' : type) as Slot;
+const typesOf = (slot: Slot) => (slot === 'backpack' ? ['backpack', 'petcarrier'] : [slot]);
+
+export interface ComboItem {
+  id: number; name: string; slot: Slot; imageUrl: string; setId: number | null; seriesId: number | null; rarityId: number | null;
+  series: string | null; rarity: string | null; isAuto: boolean;
+}
+export interface Combo { id: string; name: string; rarityKey: RarityKey; publishedAt: string | null; hiddenAt: string | null; userId: string; items: ComboItem[] }
+interface Origin { userId: string; botId: string; communityId: string | null }
+
+const MAX_IMAGE_ATTEMPTS = 20;
+const IMAGE = 'COALESCE(c.featured_url, c.icon_url, c.small_icon_url)';
+const ITEM = `
+  c.id_cosmetic AS id, c.name, t.code AS type, ${IMAGE} AS "imageUrl", c.fk_id_set AS "setId", c.fk_id_series AS "seriesId", c.fk_id_rarity AS "rarityId",
+  s.code AS series, r.code AS rarity`;
+const CATALOG = `
+  cosmetics.tb_cosmetic c
+  JOIN cosmetics.tb_cosmetic_family f ON f.id_family = c.fk_id_family AND f.code = 'br'
+  JOIN cosmetics.tb_cosmetic_type t ON t.id_type = c.fk_id_type
+  LEFT JOIN cosmetics.tb_cosmetic_series s ON s.id_series = c.fk_id_series
+  LEFT JOIN cosmetics.tb_cosmetic_rarity r ON r.id_rarity = c.fk_id_rarity`;
+/** Busca sem diferenciar maiúsculas nem acentos. */
+const plain = (value: string) => `TRANSLATE(LOWER(${value}), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn')`;
+
+type Row = Omit<ComboItem, 'slot' | 'isAuto'> & { type: string };
+const toItem = ({ type, ...row }: Row, isAuto: boolean): ComboItem => ({ ...row, slot: slotOf(type), isAuto });
+
+const byPosition = (items: ComboItem[]) => [...items].sort((a, b) => POSITION.get(a.slot)! - POSITION.get(b.slot)!);
+const PUBLISHED = `combo.published_at IS NOT NULL AND combo.hidden_at IS NULL AND combo.image_url IS NOT NULL AND ${activeMember('combo.fk_id_user')}`;
+
+class CombosService {
+  /** `Skin | item | item`. O primeiro nome é a skin; cada item ocupa o espaço do seu tipo e o bot completa o que faltar. */
+  async create(request: string, origin: Origin): Promise<Combo> {
+    const [skinName, ...names] = request.split(/[|;\n]+/).map((name) => name.trim()).filter(Boolean);
+    if (!skinName) throw new HttpError(400, 'Informe o nome da skin.');
+    if (names.length > ITEM_SLOTS.length) throw new HttpError(400, `Um combo tem uma skin e até ${ITEM_SLOTS.length} itens.`);
+    const skin = await this.find(skinName, ['outfit']);
+    if (!skin) throw new HttpError(404, `Não encontrei a skin "${skinName.slice(0, 60)}".`);
+    const items = [skin];
+    for (const name of names) {
+      const free = ITEM_SLOTS.filter((slot) => !items.some((item) => item.slot === slot));
+      const item = await this.find(name, free.flatMap(typesOf));
+      if (!item) {
+        const taken = await this.find(name, ITEM_SLOTS.flatMap(typesOf));
+        throw new HttpError(404, taken ? `O combo já tem ${SLOT_LABELS[taken.slot].toLowerCase()}. Tire um deles e tente de novo.`
+          : `Não encontrei "${name.slice(0, 60)}" entre acessórios, picaretas, asas-deltas e envelopamentos.`);
+      }
+      items.push(item);
+    }
+    return this.save(await this.complete(items, []), origin);
+  }
+
+  /** Outro combo com a mesma skin e os mesmos itens escolhidos: o anterior continua no histórico. */
+  async shuffle(comboId: string, origin: Origin): Promise<Combo> {
+    const combo = await this.own(comboId, origin.userId);
+    const replaced = combo.items.filter((item) => item.isAuto);
+    if (!replaced.length) throw new HttpError(409, 'Todos os itens deste combo foram escolhidos por você.');
+    return this.save(await this.complete(combo.items.filter((item) => !item.isAuto), replaced.map((item) => item.id)), origin);
+  }
+
+  async own(comboId: string, userId: string, db: Queryable = pool): Promise<Combo> {
+    const combo = await this.get(comboId, db);
+    if (!combo || combo.userId !== userId) throw new HttpError(404, 'Combo não encontrado.');
+    return combo;
+  }
+
+  async get(comboId: string, db: Queryable = pool): Promise<Combo | null> {
+    const row = (await db.query(
+      `SELECT id_combo AS id, name, rarity_key AS "rarityKey", published_at AS "publishedAt", hidden_at AS "hiddenAt", fk_id_user AS "userId"
+       FROM cosmetics.tb_combo WHERE id_combo = $1`, [comboId])).rows[0];
+    if (!row) return null;
+    const items = await db.query(
+      `SELECT ${ITEM}, ci.is_auto AS "isAuto" FROM cosmetics.tb_combo_item ci JOIN ${CATALOG} ON TRUE
+       WHERE ci.fk_id_combo = $1 AND c.id_cosmetic = ci.fk_id_cosmetic ORDER BY ci.position`, [comboId]);
+    return { ...row, rarityKey: isRarityKey(row.rarityKey) ? row.rarityKey : 'Common', items: items.rows.map(({ isAuto, ...item }) => toItem(item, isAuto)) };
+  }
+
+  /** Só quem assina o Clubinho agora publica. A imagem do site é desenhada em seguida, sem segurar a resposta. */
+  async publish(comboId: string, userId: string): Promise<void> {
+    const combo = await this.own(comboId, userId);
+    if (combo.hiddenAt) throw new HttpError(409, 'Este combo foi retirado do site pela equipe.');
+    const allowed = await pool.query(`SELECT ${activeMember('$1::uuid')} AS ok`, [userId]);
+    if (!allowed.rows[0].ok) throw new HttpError(403, 'Publicar combos no site é exclusivo para membros do Clubinho.');
+    await pool.query('UPDATE cosmetics.tb_combo SET published_at = COALESCE(published_at, NOW()), image_attempts = 0, updated_at = NOW() WHERE id_combo = $1', [comboId]);
+    void this.drawPending(comboId).catch(warn);
+  }
+
+  async unpublish(comboId: string, userId: string): Promise<void> {
+    await this.own(comboId, userId);
+    await pool.query('UPDATE cosmetics.tb_combo SET published_at = NULL, updated_at = NOW() WHERE id_combo = $1', [comboId]);
+  }
+
+  /** Dados do modelo `skin_combo`. Sem nada de quem pediu: a mesma imagem serve para todos. */
+  async payload(combo: Combo): Promise<{ fields: Record<string, string>; images: Record<string, string | null>; variant: RarityKey }> {
+    const code = await supportersService.cardCode();
+    const fields: Record<string, string> = {
+      'combo.name': combo.name, 'combo.rarity': RARITY_LABELS[combo.rarityKey].toUpperCase(), 'combo.supportLabel': code ? 'APOIE UM CRIADOR' : '', 'combo.support': code?.toUpperCase() ?? '',
+    };
+    const images: Record<string, string | null> = { 'combo.background': rarityArt(combo.rarityKey).background };
+    for (const item of combo.items) {
+      images[item.slot === 'outfit' ? 'combo.skin' : `combo.${item.slot}`] = item.imageUrl;
+      if (item.slot === 'outfit') continue;
+      fields[`combo.${item.slot}Label`] = SLOT_LABELS[item.slot].toUpperCase();
+      fields[`combo.${item.slot}Name`] = item.name;
+    }
+    return { fields, images, variant: combo.rarityKey };
+  }
+
+  /** Exemplo da prévia do painel. Não grava nada. */
+  async samplePayload() {
+    const skin = await this.find('Ninja', ['outfit']) ?? await this.find('', ['outfit']);
+    if (!skin) throw new HttpError(409, 'Importe o catálogo de cosméticos para ver a prévia deste modelo.');
+    return this.payload({ id: '', userId: '', publishedAt: null, hiddenAt: null, name: skin.name, rarityKey: rarityKey(skin.series, skin.rarity), items: await this.complete([skin], []) });
+  }
+
+  /** Desenha a imagem de um combo publicado, ou das que ficaram para trás quando o image-worker estava desligado. */
+  async drawPending(comboId?: string): Promise<number> {
+    const pending = await pool.query(
+      `UPDATE cosmetics.tb_combo SET image_attempts = image_attempts + 1, updated_at = NOW()
+       WHERE id_combo IN (SELECT id_combo FROM cosmetics.tb_combo
+         WHERE published_at IS NOT NULL AND hidden_at IS NULL AND image_url IS NULL AND image_attempts < ${MAX_IMAGE_ATTEMPTS}
+           AND (id_combo = $1::uuid OR ($1::uuid IS NULL AND updated_at < NOW() - INTERVAL '1 minute'))
+         ORDER BY published_at LIMIT 3 FOR UPDATE SKIP LOCKED)
+       RETURNING id_combo AS id`, [comboId ?? null]);
+    if (!pending.rowCount) return 0;
+    const template = (await pool.query(
+      `SELECT v.width, v.height, v.canvas_json AS canvas FROM bot_engine.tb_render_template t
+       JOIN bot_engine.tb_render_template_version v ON v.id_version = t.fk_id_published_version WHERE t.fk_id_bot = 'fortme' AND t.code = 'skin_combo'`)).rows[0];
+    if (!template) throw new HttpError(409, 'O modelo dos combos ainda não foi publicado.');
+    let drawn = 0;
+    for (const { id } of pending.rows) {
+      try {
+        const combo = (await this.get(id))!;
+        const { image } = await drawImage({ kind: 'card', ...template, canvas: JSON.stringify(template.canvas), payload: await this.payload(combo), output: 'jpeg' });
+        const stored = await storeImage(image, `combo-${id}.jpg`, null);
+        await pool.query('UPDATE cosmetics.tb_combo SET image_url = $2, updated_at = NOW() WHERE id_combo = $1', [id, stored.url]);
+        drawn += 1;
+      } catch (error) {
+        warn(error);
+      }
+    }
+    return drawn;
+  }
+
+  // Site --------------------------------------------------------------------------------------------------------
+  /** Enquanto a assinatura vigora. Quem desligou a participação no ranking aparece sem nome. */
+  async published({ page = 1, pageSize = 12, search }: { page?: number; pageSize?: number; search?: string }) {
+    const values = [search?.trim() ?? ''];
+    const where = `${PUBLISHED} AND ($1 = '' OR POSITION(${plain('$1')} IN ${plain('combo.name')}) > 0)`;
+    const [total, rows] = await Promise.all([
+      pool.query(`SELECT COUNT(*)::int AS total FROM cosmetics.tb_combo combo WHERE ${where}`, values),
+      pool.query(
+        `SELECT combo.id_combo AS id, combo.name, combo.rarity_key AS "rarityKey", combo.image_url AS "imageUrl", combo.published_at AS "publishedAt",
+                CASE WHEN COALESCE(config.ranking_enabled, TRUE) THEN JSON_BUILD_OBJECT('name', COALESCE(config.display_name, person.name),
+                  'avatarUrl', COALESCE(config.avatar_url, person.avatar_url), 'handle', CASE WHEN config.is_public THEN config.handle END) END AS author,
+                (SELECT JSON_AGG(JSON_BUILD_OBJECT('type', t.code, 'name', c.name, 'imageUrl', COALESCE(c.small_icon_url, c.icon_url)) ORDER BY ci.position)
+                 FROM cosmetics.tb_combo_item ci JOIN cosmetics.tb_cosmetic c ON c.id_cosmetic = ci.fk_id_cosmetic
+                 JOIN cosmetics.tb_cosmetic_type t ON t.id_type = c.fk_id_type WHERE ci.fk_id_combo = combo.id_combo) AS items
+         FROM cosmetics.tb_combo combo
+         JOIN iam.vw_user_profile person ON person.id_user = combo.fk_id_user
+         LEFT JOIN gamification.tb_elemental_user_config config ON config.fk_id_user = combo.fk_id_user
+         WHERE ${where} ORDER BY combo.published_at DESC, combo.id_combo LIMIT $2 OFFSET $3`, [...values, pageSize, (page - 1) * pageSize]),
+    ]);
+    return { total: total.rows[0].total, items: rows.rows.map(describe) };
+  }
+
+  // Painel ------------------------------------------------------------------------------------------------------
+  async history({ page = 1, pageSize = 24, status = 'all', search }: { page?: number; pageSize?: number; status?: string; search?: string }) {
+    const states: Record<string, string> = {
+      all: 'TRUE', published: 'combo.published_at IS NOT NULL AND combo.hidden_at IS NULL', hidden: 'combo.hidden_at IS NOT NULL',
+      private: 'combo.published_at IS NULL AND combo.hidden_at IS NULL',
+    };
+    const where = `${states[status] ?? states.all} AND ($1 = '' OR POSITION(LOWER($1) IN LOWER(CONCAT_WS(' ', combo.name, person.name, person.username))) > 0)`;
+    const from = 'FROM cosmetics.tb_combo combo JOIN iam.vw_user_profile person ON person.id_user = combo.fk_id_user';
+    const values = [search?.trim() ?? ''];
+    const [total, rows] = await Promise.all([
+      pool.query(`SELECT COUNT(*)::int AS total ${from} WHERE ${where}`, values),
+      pool.query(
+        `SELECT combo.id_combo AS id, combo.name, combo.rarity_key AS "rarityKey", combo.image_url AS "imageUrl", combo.created_at AS "createdAt",
+                combo.published_at AS "publishedAt", combo.hidden_at AS "hiddenAt", ${activeMember('combo.fk_id_user')} AS "isMember", ${personJson('person')} AS user,
+                (SELECT g.name FROM community.tb_comunidade g WHERE g.id_comunidade = combo.fk_id_comunidade) AS "groupName",
+                (SELECT JSON_AGG(JSON_BUILD_OBJECT('type', t.code, 'name', c.name, 'imageUrl', COALESCE(c.small_icon_url, c.icon_url)) ORDER BY ci.position)
+                 FROM cosmetics.tb_combo_item ci JOIN cosmetics.tb_cosmetic c ON c.id_cosmetic = ci.fk_id_cosmetic
+                 JOIN cosmetics.tb_cosmetic_type t ON t.id_type = c.fk_id_type WHERE ci.fk_id_combo = combo.id_combo) AS items
+         ${from} WHERE ${where} ORDER BY combo.created_at DESC, combo.id_combo LIMIT $2 OFFSET $3`, [...values, pageSize, (page - 1) * pageSize]),
+    ]);
+    return { total: total.rows[0].total, items: rows.rows.map(describe) };
+  }
+
+  /** Ocultar vale mesmo contra uma nova publicação do autor. */
+  async setHidden(comboId: string, isHidden: boolean, userId: string): Promise<{ isHidden: boolean }> {
+    const result = await pool.query(
+      `UPDATE cosmetics.tb_combo SET hidden_at = CASE WHEN $2 THEN COALESCE(hidden_at, NOW()) END, fk_id_hidden_by = CASE WHEN $2 THEN $3::uuid END, updated_at = NOW()
+       WHERE id_combo = $1`, [comboId, isHidden, userId]);
+    if (!result.rowCount) throw new HttpError(404, 'Combo não encontrado.');
+    return { isHidden };
+  }
+
+  // Catálogo ----------------------------------------------------------------------------------------------------
+  private async find(name: string, types: string[]): Promise<ComboItem | null> {
+    if (!types.length) return null;
+    const column = plain('c.name');
+    const result = await pool.query<Row>(
+      `SELECT ${ITEM} FROM ${CATALOG}
+       WHERE t.code = ANY($2) AND ${IMAGE} IS NOT NULL AND POSITION(${plain('$1')} IN ${column}) > 0
+       ORDER BY (${column} = ${plain('$1')}) DESC, (POSITION(${plain('$1')} IN ${column}) = 1) DESC, LENGTH(c.name), c.id_cosmetic LIMIT 1`, [name.slice(0, 150), types]);
+    return result.rows[0] ? toItem(result.rows[0], false) : null;
+  }
+
+  /** Preenche os espaços vazios: primeiro o mesmo conjunto da skin, depois a mesma série e a mesma raridade. */
+  private async complete(chosen: ComboItem[], avoid: number[]): Promise<ComboItem[]> {
+    const skin = chosen.find((item) => item.slot === 'outfit')!;
+    const free = ITEM_SLOTS.filter((slot) => !chosen.some((item) => item.slot === slot));
+    const found = await Promise.all(free.map(async (slot) => (await pool.query<Row>(
+      `SELECT ${ITEM} FROM ${CATALOG} WHERE t.code = ANY($1) AND ${IMAGE} IS NOT NULL
+       ORDER BY (c.id_cosmetic = ANY($5)), (c.fk_id_set IS NOT NULL AND c.fk_id_set = $2) DESC, (c.fk_id_series IS NOT DISTINCT FROM $3) DESC, (c.fk_id_rarity = $4) DESC NULLS LAST, RANDOM()
+       LIMIT 1`, [typesOf(slot), skin.setId, skin.seriesId, skin.rarityId, avoid])).rows[0]));
+    return byPosition([...chosen, ...found.filter(Boolean).map((row) => toItem(row, true))]);
+  }
+
+  private async save(items: ComboItem[], { userId, botId, communityId }: Origin): Promise<Combo> {
+    const skin = items.find((item) => item.slot === 'outfit')!;
+    const key = rarityKey(skin.series, skin.rarity);
+    return transaction(async (client) => {
+      const { rows: [combo] } = await client.query(
+        `INSERT INTO cosmetics.tb_combo (fk_id_user, name, template_code, fk_id_bot, fk_id_comunidade, rarity_key) VALUES ($1, $2, 'skin_combo', $3, $4, $5)
+         RETURNING id_combo AS id, published_at AS "publishedAt", hidden_at AS "hiddenAt"`, [userId, skin.name.slice(0, 100), botId, communityId, key]);
+      await client.query(
+        `INSERT INTO cosmetics.tb_combo_item (fk_id_combo, fk_id_cosmetic, position, is_auto)
+         SELECT $1, item.id, item.position, item.is_auto FROM UNNEST($2::int[], $3::smallint[], $4::boolean[]) AS item(id, position, is_auto)`,
+        [combo.id, items.map((item) => item.id), items.map((item) => POSITION.get(item.slot)), items.map((item) => item.isAuto)]);
+      return { ...combo, userId, name: skin.name, rarityKey: key, items };
+    });
+  }
+}
+
+const describe = ({ items, rarityKey: key, ...row }: Record<string, unknown> & { items: { type: string }[] | null; rarityKey: string }) => ({
+  ...row, rarity: RARITY_LABELS[isRarityKey(key) ? key : 'Common'],
+  items: (items ?? []).map(({ type, ...item }) => ({ ...item, type: SLOT_LABELS[slotOf(type)] ?? type })),
+});
+
+const warn = (error: unknown) => console.warn('[Combos] A imagem do site não foi desenhada e será tentada de novo:', error instanceof Error ? error.message : error);
+
+export const combosService = new CombosService();
+
+let timer: NodeJS.Timeout | null = null;
+let running = false;
+
+export function startComboImages(): void {
+  timer ??= setInterval(() => {
+    if (running) return;
+    running = true;
+    void combosService.drawPending().catch(warn).finally(() => { running = false; });
+  }, 60_000).unref();
+}
+
+export function stopComboImages(): void {
+  if (timer) clearInterval(timer);
+  timer = null;
+}

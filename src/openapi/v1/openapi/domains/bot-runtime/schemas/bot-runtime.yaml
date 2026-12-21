@@ -1910,3 +1910,179 @@ RuntimeBanVoteDue:
       - restore
     vote:
       $ref: '#/BanVote'
+MercadoPagoProfile:
+  type: object
+  required:
+  - userId
+  - fullName
+  - cpfMasked
+  - email
+  - updatedAt
+  properties:
+    userId:
+      type: string
+      format: uuid
+    fullName:
+      type: string
+    cpfMasked:
+      type: string
+    email:
+      type: string
+      nullable: true
+    updatedAt:
+      type: string
+      format: date-time
+RuntimeMercadoPagoProfileResponse:
+  type: object
+  required:
+  - profile
+  properties:
+    profile:
+      type: object
+      nullable: true
+      required:
+      - userId
+      - fullName
+      - cpfMasked
+      - email
+      - updatedAt
+      properties:
+        userId:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+        cpfMasked:
+          type: string
+        email:
+          type: string
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+RuntimeMercadoPagoProfileRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - user
+  - fullName
+  - cpf
+  properties:
+    user:
+      $ref: ../../common/schemas/common.yaml#/TelegramUserInput
+    fullName:
+      type: string
+      minLength: 5
+      maxLength: 160
+    cpf:
+      type: string
+      minLength: 11
+      maxLength: 20
+    email:
+      type: string
+      maxLength: 160
+      nullable: true
+RuntimeMercadoPagoProfileDeleteResult:
+  type: object
+  required:
+  - deleted
+  properties:
+    deleted:
+      type: boolean
+RuntimeMercadoPagoChooseRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - telegramUserId
+  - planId
+  - months
+  properties:
+    telegramUserId:
+      type: integer
+      format: int64
+    planId:
+      type: integer
+      minimum: 1
+    months:
+      type: integer
+      minimum: 1
+      maximum: 60
+RuntimeMercadoPagoChooseResult:
+  type: object
+  required:
+  - paymentRecordId
+  - mpPaymentId
+  - amount
+  - months
+  - planId
+  - planName
+  - startDate
+  - endDate
+  - isAutomatic
+  - subscriber
+  properties:
+    paymentRecordId:
+      type: string
+      format: uuid
+    mpPaymentId:
+      type: string
+    amount:
+      type: number
+    months:
+      type: integer
+    planId:
+      type: integer
+    planName:
+      type: string
+    startDate:
+      type: string
+      format: date
+    endDate:
+      type: string
+      format: date
+    isAutomatic:
+      type: boolean
+    subscriber:
+      $ref: ../../vips/schemas/vips.yaml#/VipMember
+RuntimeMercadoPagoSupportRequest:
+  type: object
+  additionalProperties: false
+  required:
+  - telegramUserId
+  properties:
+    telegramUserId:
+      type: integer
+      format: int64
+RuntimeMercadoPagoSupportResult:
+  type: object
+  required:
+  - paymentRecordId
+  - mpPaymentId
+  - amount
+  - payerName
+  - planPending
+  - ticketCreated
+  - ticket
+  - supportBotId
+  - supportBotUsername
+  properties:
+    paymentRecordId:
+      type: string
+      format: uuid
+    mpPaymentId:
+      type: string
+    amount:
+      type: number
+    payerName:
+      type: string
+      nullable: true
+    planPending:
+      type: boolean
+    ticketCreated:
+      type: boolean
+    ticket:
+      $ref: ../../support/schemas/support.yaml#/Ticket
+    supportBotId:
+      type: string
+    supportBotUsername:
+      type: string

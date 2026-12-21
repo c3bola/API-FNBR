@@ -624,3 +624,45 @@ schemas:
     $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeClubConflict
   BotEventEdit:
     $ref: ./bots/schemas/bots.yaml#/BotEventEdit
+  MercadoPagoPixPayment:
+    $ref: ./vips/schemas/vips.yaml#/MercadoPagoPixPayment
+  MercadoPagoProfile:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/MercadoPagoProfile
+  RuntimeMercadoPagoProfileResponse:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeMercadoPagoProfileResponse
+  RuntimeMercadoPagoProfileRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeMercadoPagoProfileRequest
+  RuntimeMercadoPagoProfileDeleteResult:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeMercadoPagoProfileDeleteResult
+  RuntimeMercadoPagoChooseRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeMercadoPagoChooseRequest
+  RuntimeMercadoPagoChooseResult:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeMercadoPagoChooseResult
+  RuntimeMercadoPagoSupportRequest:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeMercadoPagoSupportRequest
+  RuntimeMercadoPagoSupportResult:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeMercadoPagoSupportResult
+  SitePerson:
+    $ref: ./elementario/schemas/elementario.yaml#/SitePerson
+  SiteSupporters:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteSupporters
+  SiteSupporterCode:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteSupporterCode
+  SiteComboItem:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteComboItem
+  SiteCombo:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteCombo
+  SiteComboPage:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteComboPage
+  SupporterCode:
+    $ref: ./contents/schemas/contents.yaml#/SupporterCode
+  SupporterCodeInput:
+    $ref: ./contents/schemas/contents.yaml#/SupporterCodeInput
+  ComboItem:
+    $ref: ./contents/schemas/contents.yaml#/ComboItem
+  Combo:
+    $ref: ./contents/schemas/contents.yaml#/Combo
+  ComboPage:
+    $ref: ./contents/schemas/contents.yaml#/ComboPage
+  ComboVisibility:
+    $ref: ./contents/schemas/contents.yaml#/ComboVisibility

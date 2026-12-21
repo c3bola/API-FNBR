@@ -19,6 +19,7 @@ import { clubPlansService } from '../vips/club-plans.service';
 import { clubRightsService } from '../vips/club-rights.service';
 import { promotionsService } from '../vips/promotions.service';
 import { vipsService } from '../vips/vips.service';
+import { mercadoPagoService } from '../mercado-pago/mercado-pago.service';
 import { botContextService } from './bot-context.service';
 import { botRuntimeService as runtime } from './bot-runtime.service';
 
@@ -206,6 +207,28 @@ botRuntimeRoutes.get(`${base}/cash`, bot(async (botId, { query }) => {
 }));
 botRuntimeRoutes.get(`${base}/cash/config`, bot(() => vipsService.cashConfig()));
 botRuntimeRoutes.patch(`${base}/cash/config`, bot((_botId, { body }) => vipsService.setCashValue(body.field, body.value)));
+
+// Integração Mercado Pago (cadastro prévio e escolha de plano/atendimento via SorteioFnbrBot)
+botRuntimeRoutes.get(`${base}/mercado-pago/profile/:telegramUserId`, bot(async (_botId, { params }) => {
+  const userId = await runtime.userId(Number(params.telegramUserId));
+  return { profile: await mercadoPagoService.getProfile(userId) };
+}));
+botRuntimeRoutes.put(`${base}/mercado-pago/profile`, bot(async (_botId, { body }) => {
+  const userId = await telegramUser(body.user);
+  return mercadoPagoService.upsertProfile(userId, { fullName: body.fullName, cpf: body.cpf, email: body.email ?? null });
+}));
+botRuntimeRoutes.delete(`${base}/mercado-pago/profile/:telegramUserId`, bot(async (_botId, { params }) => {
+  const userId = await runtime.userId(Number(params.telegramUserId));
+  return mercadoPagoService.deleteProfile(userId);
+}));
+botRuntimeRoutes.post(`${base}/mercado-pago/payments/:paymentId/choose`, bot(async (_botId, { params, body }) => {
+  const userId = await runtime.userId(Number(body.telegramUserId));
+  return mercadoPagoService.choosePlan(params.paymentId, userId, Number(body.planId), Number(body.months));
+}));
+botRuntimeRoutes.post(`${base}/mercado-pago/payments/:paymentId/support`, bot(async (_botId, { params, body }) => {
+  const userId = await runtime.userId(Number(body.telegramUserId));
+  return mercadoPagoService.requestAdminSupport(params.paymentId, userId);
+}));
 
 botRuntimeRoutes.post(`${base}/assets`, imageUpload, route((request) => storeImage(request.file!.buffer, request.file!.originalname, null), 201));
 

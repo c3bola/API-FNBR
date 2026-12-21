@@ -6,13 +6,15 @@ import { ensureTelegramUser } from '../../shared/telegram/telegram-identity';
 import { clubPlansService } from './club-plans.service';
 import { promotionsService } from './promotions.service';
 import { vipsService } from './vips.service';
+import { mercadoPagoService } from '../mercado-pago/mercado-pago.service';
 
 const vipsRoutes = Router();
 
 vipsRoutes.get('/vips', route(() => vipsService.overview()));
 vipsRoutes.post('/vips/payments', route(async (request) => {
-  const { telegramId, ...payment } = request.body;
+  const { telegramId, mpPaymentRecordId, ...payment } = request.body;
   const { userId } = await ensureTelegramUser(pool, { id: telegramId });
+  if (mpPaymentRecordId) return mercadoPagoService.registerByStaff(mpPaymentRecordId, { ...payment, userId, registeredBy: currentUserId(request) });
   return vipsService.registerPaymentFromPanel({ ...payment, userId, registeredBy: currentUserId(request) });
 }, 201));
 vipsRoutes.post('/vips/sync-telegram', route(() => vipsService.syncTelegram()));
@@ -23,6 +25,8 @@ vipsRoutes.get('/club-plans', route(() => clubPlansService.list()));
 vipsRoutes.post('/club-plans', route((request) => clubPlansService.create(request.body, currentUserId(request)), 201));
 vipsRoutes.put('/club-plans/:planId', route((request) => clubPlansService.update(Number(request.params.planId), request.body, currentUserId(request))));
 vipsRoutes.get('/vips/promotions', route((request) => promotionsService.list({ status: request.query.status as string | undefined })));
+vipsRoutes.get('/vips/mp-payments', route((request) => mercadoPagoService.listPayments(request.query.status as string | undefined)));
+vipsRoutes.post('/vips/mp-payments/:paymentId/dismiss', route((request) => mercadoPagoService.dismiss(request.params.paymentId)));
 vipsRoutes.get('/vips/:memberId/usage', route((request) => vipsService.usage(request.params.memberId)));
 vipsRoutes.get('/vips/:memberId/payments', route((request) => vipsService.payments(request.params.memberId)));
 vipsRoutes.put('/vips/:memberId', route((request) => vipsService.updateFromPanel(

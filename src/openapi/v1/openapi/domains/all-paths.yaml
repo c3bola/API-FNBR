@@ -512,3 +512,29 @@ paths:
     $ref: ./bot-runtime/paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1club-conflicts
   /bots/{botId}/events/{eventId}:
     $ref: ./bots/paths/bots.yaml#/~1bots~1{botId}~1events~1{eventId}
+  /vips/mp-payments:
+    $ref: ./vips/paths/vips.yaml#/~1vips~1mp-payments
+  /vips/mp-payments/{paymentId}/dismiss:
+    $ref: ./vips/paths/vips.yaml#/~1vips~1mp-payments~1{paymentId}~1dismiss
+  /bot-runtime/{botId}/mercado-pago/profile/{telegramUserId}:
+    $ref: ./bot-runtime/paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1mercado-pago~1profile~1{telegramUserId}
+  /bot-runtime/{botId}/mercado-pago/profile:
+    $ref: ./bot-runtime/paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1mercado-pago~1profile
+  /bot-runtime/{botId}/mercado-pago/payments/{paymentId}/choose:
+    $ref: ./bot-runtime/paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1mercado-pago~1payments~1{paymentId}~1choose
+  /bot-runtime/{botId}/mercado-pago/payments/{paymentId}/support:
+    $ref: ./bot-runtime/paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1mercado-pago~1payments~1{paymentId}~1support
+  /elementario/supporters:
+    $ref: ./elementario/paths/elementario.yaml#/~1elementario~1supporters
+  /elementario/supporter-codes:
+    $ref: ./elementario/paths/elementario.yaml#/~1elementario~1supporter-codes
+  /elementario/combos:
+    $ref: ./elementario/paths/elementario.yaml#/~1elementario~1combos
+  /contents/supporter-codes:
+    $ref: ./contents/paths/contents.yaml#/~1contents~1supporter-codes
+  /contents/supporter-codes/{codeId}:
+    $ref: ./contents/paths/contents.yaml#/~1contents~1supporter-codes~1{codeId}
+  /contents/combos:
+    $ref: ./contents/paths/contents.yaml#/~1contents~1combos
+  /contents/combos/{comboId}:
+    $ref: ./contents/paths/contents.yaml#/~1contents~1combos~1{comboId}

@@ -89,6 +89,18 @@ test('a card keeps the template layout whatever the proportions of the artwork',
   assert.equal(requests.filter((item) => item === url(1)).length, 1, 'a arte é baixada uma vez');
 });
 
+test('a layer marked for some rarities is only drawn for them', async () => {
+  const box = (fill, showFor) => ({ type: 'Rect', left: 50, top: 50, originX: 'center', originY: 'center', width: 100, height: 100, fill, strokeWidth: 0, ...(showFor ? { showFor } : {}) });
+  const card = { width: 100, height: 100, canvas: { version: '7.4.0', objects: [box('#0000ff'), box('#ff0000', ['Epic', 'Rare']), box('#00ff00', ['LavaSeries'])] } };
+  const color = async (variant) => (await pixels(await renderCard(card, { fields: {}, images: {}, variant }))).at(50, 50);
+  near(await color('Rare'), [255, 0, 0, 255]);
+  near(await color('LavaSeries'), [0, 255, 0, 255]);
+  near(await color('Common'), [0, 0, 255, 255]);
+  near(await color(undefined), [0, 0, 255, 255]);
+  const jpeg = await renderCard(card, { fields: {}, images: {}, variant: 'Rare' }, 'jpeg');
+  assert.deepEqual([...jpeg.subarray(0, 3)], [0xff, 0xd8, 0xff]);
+});
+
 test('missing optional data leaves the card standing, and a lost sprite is a permanent failure', async () => {
   const data = await renderCard(template, { fields: {}, images: { 'elemental.sprite': url(1), 'elemental.background': null } });
   near((await pixels(data)).at(5, 895), [16, 16, 16, 255]);

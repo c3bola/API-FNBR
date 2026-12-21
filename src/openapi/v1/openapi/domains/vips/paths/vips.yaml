@@ -404,6 +404,43 @@
         $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
         $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/vips/mp-payments:
+  get:
+    summary: Lists PIX payments received through the Mercado Pago webhook.
+    operationId: listMercadoPagoPayments
+    tags:
+    - VIPs
+    parameters:
+    - in: query
+      name: status
+      schema:
+        type: string
+        enum:
+        - received
+        - awaiting_choice
+        - confirmed
+        - awaiting_admin
+        - unmatched
+        - ambiguous
+        - ignored
+        - refunded
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/vips.yaml#/MercadoPagoPixPayment
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /vips/{memberId}/usage:
   get:
     summary: Plan, balance, promotional posts and changes of one person.
@@ -432,5 +469,39 @@
         $ref: ../../../components/responses.yaml#/responses/Forbidden
       '404':
         $ref: ../../../components/responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/vips/mp-payments/{paymentId}/dismiss:
+  post:
+    summary: Closes a received PIX that is not a Clubinho payment.
+    operationId: dismissMercadoPagoPayment
+    tags:
+    - VIPs
+    parameters:
+    - in: path
+      name: paymentId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dismissed]
+              properties:
+                dismissed:
+                  type: boolean
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
       default:
         $ref: ../../../components/responses.yaml#/responses/UnexpectedError

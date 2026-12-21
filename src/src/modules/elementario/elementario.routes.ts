@@ -1,6 +1,8 @@
 import { Request, Router } from 'express';
 import { route } from '../../shared/http';
 import { currentUserId } from '../../shared/middlewares/admin.middleware';
+import { combosService } from '../combos/combos.service';
+import { supportersService } from '../supporters/supporters.service';
 import { elementarioCatalog as catalog } from './elementario.catalog';
 import { elementarioMembers as members } from './elementario.members';
 import { linkGoogle, linkTelegram, loginSettings } from './member-identity';
@@ -23,6 +25,10 @@ elementarioRoutes.get('/elementario/news/:slug', route((request) => catalog.news
 elementarioRoutes.get('/elementario/collectors/:handle', route((request) => members.publicProfile(request.params.handle)));
 elementarioRoutes.get('/elementario/collectors/:handle/collection', route((request) => members.publicCollection(
   request.params.handle, number(request, 'seasonId')!)));
+elementarioRoutes.get('/elementario/supporters', route(() => supportersService.members()));
+elementarioRoutes.get('/elementario/supporter-codes', route(() => supportersService.activeCodes()));
+elementarioRoutes.get('/elementario/combos', route((request) => combosService.published({
+  search: text(request, 'search'), page: number(request, 'page'), pageSize: number(request, 'pageSize') })));
 
 // Quem entrou no site ------------------------------------------------------------------------------------------
 elementarioRoutes.get('/elementario/me', route((request) => members.profile(currentUserId(request))));

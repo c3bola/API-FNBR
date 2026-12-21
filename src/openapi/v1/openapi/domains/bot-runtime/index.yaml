@@ -134,6 +134,14 @@ paths:
     $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1ban-votes~1{voteId}~1close
   /bot-runtime/{botId}/ban-votes/{voteId}/restored:
     $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1ban-votes~1{voteId}~1restored
+  /bot-runtime/{botId}/mercado-pago/profile/{telegramUserId}:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1mercado-pago~1profile~1{telegramUserId}
+  /bot-runtime/{botId}/mercado-pago/profile:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1mercado-pago~1profile
+  /bot-runtime/{botId}/mercado-pago/payments/{paymentId}/choose:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1mercado-pago~1payments~1{paymentId}~1choose
+  /bot-runtime/{botId}/mercado-pago/payments/{paymentId}/support:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1mercado-pago~1payments~1{paymentId}~1support
 components:
   schemas:
     RuntimeContextRequest:
@@ -288,3 +296,19 @@ components:
       $ref: ./schemas/bot-runtime.yaml#/RuntimeBanVoteClose
     RuntimeBanVoteDue:
       $ref: ./schemas/bot-runtime.yaml#/RuntimeBanVoteDue
+    MercadoPagoProfile:
+      $ref: ./schemas/bot-runtime.yaml#/MercadoPagoProfile
+    RuntimeMercadoPagoProfileResponse:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeMercadoPagoProfileResponse
+    RuntimeMercadoPagoProfileRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeMercadoPagoProfileRequest
+    RuntimeMercadoPagoProfileDeleteResult:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeMercadoPagoProfileDeleteResult
+    RuntimeMercadoPagoChooseRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeMercadoPagoChooseRequest
+    RuntimeMercadoPagoChooseResult:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeMercadoPagoChooseResult
+    RuntimeMercadoPagoSupportRequest:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeMercadoPagoSupportRequest
+    RuntimeMercadoPagoSupportResult:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeMercadoPagoSupportResult

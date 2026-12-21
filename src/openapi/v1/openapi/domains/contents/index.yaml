@@ -38,6 +38,14 @@ paths:
     $ref: ./paths/contents.yaml#/~1elemental-seasons~1{seasonId}~1themes
   /elemental-seasons/{seasonId}/themes/published:
     $ref: ./paths/contents.yaml#/~1elemental-seasons~1{seasonId}~1themes~1published
+  /contents/supporter-codes:
+    $ref: ./paths/contents.yaml#/~1contents~1supporter-codes
+  /contents/supporter-codes/{codeId}:
+    $ref: ./paths/contents.yaml#/~1contents~1supporter-codes~1{codeId}
+  /contents/combos:
+    $ref: ./paths/contents.yaml#/~1contents~1combos
+  /contents/combos/{comboId}:
+    $ref: ./paths/contents.yaml#/~1contents~1combos~1{comboId}
 components:
   schemas:
     ContentSummary:
@@ -70,3 +78,15 @@ components:
       $ref: ./schemas/contents.yaml#/SeasonThemeHistory
     SeasonThemePublication:
       $ref: ./schemas/contents.yaml#/SeasonThemePublication
+    SupporterCode:
+      $ref: ./schemas/contents.yaml#/SupporterCode
+    SupporterCodeInput:
+      $ref: ./schemas/contents.yaml#/SupporterCodeInput
+    ComboItem:
+      $ref: ./schemas/contents.yaml#/ComboItem
+    Combo:
+      $ref: ./schemas/contents.yaml#/Combo
+    ComboPage:
+      $ref: ./schemas/contents.yaml#/ComboPage
+    ComboVisibility:
+      $ref: ./schemas/contents.yaml#/ComboVisibility

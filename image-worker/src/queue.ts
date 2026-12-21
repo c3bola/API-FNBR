@@ -16,7 +16,7 @@ export interface Job {
 }
 
 /** Pedido do painel: o rascunho vem junto e a imagem volta pelo banco, sem passar pelo Telegram. */
-export interface Preview { id: string; kind: 'card' | 'mosaic'; template: Template; payload: unknown }
+export interface Preview { id: string; kind: 'card' | 'mosaic'; template: Template; payload: unknown; output: 'png' | 'jpeg' }
 
 export interface Destination {
   jobId: string; botId: string; chatId: number; userId: number; commandMessageId: number | null; temporaryMessageId: number | null;
@@ -82,9 +82,9 @@ export class Queue {
     const result = await this.pool.query(
       `UPDATE bot_engine.tb_render_preview SET status = 'processing'
        WHERE id_preview = (SELECT id_preview FROM bot_engine.tb_render_preview WHERE status = 'queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-       RETURNING id_preview AS id, kind, canvas_json AS canvas, width, height, payload`);
+       RETURNING id_preview AS id, kind, canvas_json AS canvas, width, height, payload, output`);
     const row = result.rows[0];
-    return row ? { id: row.id, kind: row.kind, template: { canvas: row.canvas, width: row.width, height: row.height }, payload: row.payload } : null;
+    return row ? { id: row.id, kind: row.kind, template: { canvas: row.canvas, width: row.width, height: row.height }, payload: row.payload, output: row.output } : null;
   }
 
   async finishPreview(id: string, result: { image: Buffer; cellSize: number | null } | { error: string }): Promise<void> {

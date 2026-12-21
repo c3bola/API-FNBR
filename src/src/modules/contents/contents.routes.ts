@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { route } from '../../shared/http';
 import { currentUserId } from '../../shared/middlewares/admin.middleware';
+import { combosService } from '../combos/combos.service';
+import { supportersService } from '../supporters/supporters.service';
 import { contentsService } from './contents.service';
 import { editorialService } from './editorial.service';
 import { seasonThemeService } from './season-theme.service';
@@ -60,5 +62,15 @@ contentsRoutes.get('/elemental-events', route(() => editorialService.events()));
 contentsRoutes.post('/elemental-events', route((request) => editorialService.saveEvent(null, request.body), 201));
 contentsRoutes.put('/elemental-events/:eventId', route((request) => editorialService.saveEvent(request.params.eventId, request.body)));
 contentsRoutes.delete('/elemental-events/:eventId', route((request) => editorialService.deleteEvent(request.params.eventId)));
+
+// Apoiadores e combos do Elementário
+contentsRoutes.get('/contents/supporter-codes', route(() => supportersService.codes()));
+contentsRoutes.post('/contents/supporter-codes', route((request) => supportersService.saveCode(null, request.body, currentUserId(request)), 201));
+contentsRoutes.put('/contents/supporter-codes/:codeId', route((request) => supportersService.saveCode(Number(request.params.codeId), request.body, currentUserId(request))));
+contentsRoutes.delete('/contents/supporter-codes/:codeId', route((request) => supportersService.deleteCode(Number(request.params.codeId))));
+contentsRoutes.get('/contents/combos', route((request) => combosService.history({
+  status: request.query.status as string | undefined, search: request.query.search as string | undefined,
+  page: Number(request.query.page ?? 1), pageSize: Number(request.query.pageSize ?? 24) })));
+contentsRoutes.put('/contents/combos/:comboId', route((request) => combosService.setHidden(request.params.comboId, request.body.isHidden, currentUserId(request))));
 
 export { contentsRoutes };

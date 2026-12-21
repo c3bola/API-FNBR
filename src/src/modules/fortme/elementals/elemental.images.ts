@@ -68,7 +68,7 @@ export class ElementalImages {
     session: Session,
     templateCode: string,
     command: string,
-    payload: { fields: Record<string, string>; images: Record<string, string | null> },
+    payload: { fields: Record<string, string>; images: Record<string, string | null>; variant?: string },
     options: ImageOptions & { parseMode?: 'HTML' | 'Markdown' },
   ): Promise<Reply | null> {
     const { context } = session;

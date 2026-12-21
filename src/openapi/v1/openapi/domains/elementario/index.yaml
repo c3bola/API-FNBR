@@ -32,6 +32,12 @@ paths:
     $ref: ./paths/elementario.yaml#/~1elementario~1me~1identities~1telegram
   /elementario/me/identities/google:
     $ref: ./paths/elementario.yaml#/~1elementario~1me~1identities~1google
+  /elementario/supporters:
+    $ref: ./paths/elementario.yaml#/~1elementario~1supporters
+  /elementario/supporter-codes:
+    $ref: ./paths/elementario.yaml#/~1elementario~1supporter-codes
+  /elementario/combos:
+    $ref: ./paths/elementario.yaml#/~1elementario~1combos
 components:
   schemas:
     SiteSettings:
@@ -72,3 +78,15 @@ components:
       $ref: ./schemas/elementario.yaml#/SiteGoogleLogin
     SiteSession:
       $ref: ./schemas/elementario.yaml#/SiteSession
+    SitePerson:
+      $ref: ./schemas/elementario.yaml#/SitePerson
+    SiteSupporters:
+      $ref: ./schemas/elementario.yaml#/SiteSupporters
+    SiteSupporterCode:
+      $ref: ./schemas/elementario.yaml#/SiteSupporterCode
+    SiteComboItem:
+      $ref: ./schemas/elementario.yaml#/SiteComboItem
+    SiteCombo:
+      $ref: ./schemas/elementario.yaml#/SiteCombo
+    SiteComboPage:
+      $ref: ./schemas/elementario.yaml#/SiteComboPage

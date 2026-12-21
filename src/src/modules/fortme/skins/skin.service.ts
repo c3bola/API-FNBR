@@ -2,6 +2,7 @@ import { randomInt } from 'crypto';
 import { Injectable } from '@nestjs/common';
 import { pool } from '../../../infra/database/postgres.config';
 import { TODAY } from '../../bots/bots.service';
+import { rarityArt, rarityKey } from '../../cosmetics/rarity-art';
 import { ElementalImages } from '../elementals/elemental.images';
 import { answer, button, html, logMessage, markdownMention, markup, mediaSource, Notice, Reply, self, Session, text } from '../fortme.session';
 
@@ -36,13 +37,17 @@ export class SkinService {
     if (session.communityId && !usageId) return this.repeated(session, (await this.usage(session, feature))!);
     const keyboard = usageId ? [voteRow(feature, usageId)] : undefined;
     if (content.url) {
+      const { key, season } = await this.rarity(content.name);
+      const { background, frame, gradient } = rarityArt(key);
       const rendered = await this.images.renderPublishedTemplate(session, 'fortme_skin', feature, {
         fields: {
           'skin.command': COMMAND_LABEL[feature],
           'skin.name': content.name,
           'skin.text': content.text.replace('{user}', session.context.displayName || session.context.username || 'Colecionador'),
+          'skin.season': season,
         },
-        images: { 'skin.image': content.url },
+        images: { 'skin.image': content.url, 'skin.background': background, 'skin.frame': frame, 'skin.gradient': gradient },
+        variant: key,
       }, { caption, keyboard, parseMode: 'Markdown' });
       if (rendered) return rendered;
     }
@@ -128,6 +133,17 @@ export class SkinService {
        WHERE f.code = $1 AND f.is_active AND c.status = 'active' AND COALESCE(c.telegram_file_id, c.source_url, '') <> ''
        ORDER BY RANDOM() LIMIT 1`, [feature]);
     return result.rows[0] ?? null;
+  }
+
+  /** As skins do dia são cadastradas à mão: a raridade vem da skin de mesmo nome no catálogo. Sem ela, o roxo de sempre. */
+  private async rarity(name: string) {
+    const { rows: [skin] } = await pool.query(
+      `SELECT s.code AS series, r.code AS rarity, c.intro_chapter AS chapter, c.intro_season AS season
+       FROM cosmetics.tb_cosmetic c JOIN cosmetics.tb_cosmetic_family f ON f.id_family = c.fk_id_family AND f.code = 'br'
+       JOIN cosmetics.tb_cosmetic_type t ON t.id_type = c.fk_id_type AND t.code = 'outfit'
+       LEFT JOIN cosmetics.tb_cosmetic_series s ON s.id_series = c.fk_id_series LEFT JOIN cosmetics.tb_cosmetic_rarity r ON r.id_rarity = c.fk_id_rarity
+       WHERE LOWER(c.name) = LOWER($1) ORDER BY c.id_cosmetic LIMIT 1`, [name.trim()]);
+    return { key: rarityKey(skin?.series, skin?.rarity, 'Epic'), season: skin?.chapter && skin.season ? `C${skin.chapter}\nT${skin.season}` : '' };
   }
 
   private async usage(session: Session, feature: string): Promise<Usage | null> {

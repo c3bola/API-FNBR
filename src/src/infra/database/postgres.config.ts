@@ -14,7 +14,8 @@ export const pool = new Pool({
   database: process.env.DB_NAME || 'fnbr_community',
   max: 10,
   idleTimeoutMillis: 60000, 
-  connectionTimeoutMillis: 2000, 
+  // Ao iniciar, compilar o contrato OpenAPI trava o processo por mais de 2 s: um limite menor derrubaria a API na partida.
+  connectionTimeoutMillis: 10_000,
 });
 
 export async function testDatabaseConnection(): Promise<void> {

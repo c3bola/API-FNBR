@@ -2,15 +2,19 @@ import { FabricImage, StaticCanvas, Textbox } from 'fabric/node';
 import { createCanvas, type Canvas, type Image } from 'canvas';
 import { availableFont } from './fonts.js';
 import { loadPicture } from './images.js';
-import { encode } from './output.js';
+import { encode, type Output } from './output.js';
 import type { Template } from './queue.js';
 
-export interface CardPayload { fields: Record<string, string>; images: Record<string, string | null> }
+export interface CardPayload {
+  fields: Record<string, string>; images: Record<string, string | null>;
+  /** Raridade do card. Camadas com `showFor` só entram nas raridades que listam. */
+  variant?: string;
+}
 
 export type FabricNode = Record<string, unknown> & {
   type?: string; bindField?: string | null; customType?: string; imageFit?: string; src?: string; objects?: FabricNode[];
   width?: number; height?: number; scaleX?: number; scaleY?: number; left?: number; top?: number;
-  originX?: string; originY?: string; picture?: Image;
+  originX?: string; originY?: string; picture?: Image; showFor?: string[];
 };
 
 type Node = FabricNode;
@@ -24,9 +28,9 @@ const PLACEHOLDER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAAL
 const isText = (node: Node) => ['textbox', 'itext', 'i-text', 'text'].includes(String(node.type).toLowerCase());
 const isImage = (node: Node) => String(node.type).toLowerCase() === 'image';
 
-export async function renderCard(template: Template, payload: CardPayload): Promise<Buffer> {
+export async function renderCard(template: Template, payload: CardPayload, output: Output = 'png'): Promise<Buffer> {
   const rendered = await renderFabricSurface(template, (template.canvas.objects ?? []) as Node[], payload, true);
-  return encode(rendered);
+  return encode(rendered, output);
 }
 
 /** Desenha um conjunto de camadas Fabric em um canvas isolado (reutilizado por cards e mosaicos). */
@@ -60,6 +64,7 @@ export async function renderFabricSurface(
 /** Troca referências e campos por conteúdo. Objetos ligados a um campo vazio saem do desenho. */
 async function prepare(nodes: Node[], payload: CardPayload, width: number, height: number): Promise<Node[]> {
   const prepared = await Promise.all(nodes.map(async (node): Promise<Node | null> => {
+    if (node.showFor?.length && !node.showFor.includes(payload.variant ?? '')) return null;
     if (node.visible === false) return node;
     const field = node.bindField ? ALIASES[node.bindField] ?? node.bindField : null;
     if (node.objects) node.objects = await prepare(node.objects, payload, width, height);

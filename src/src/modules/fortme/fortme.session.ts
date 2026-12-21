@@ -125,8 +125,8 @@ export function resolveCommandText(defaultText: string, session: Session, hasMed
 /** Botões configurados no painel (callback ou link externo, com cor opcional). */
 export const configuredButtonsKeyboard = (buttons?: ResponseButton[]): Keyboard => configuredButtons(buttons) as Keyboard;
 
-/** Sem estes botões a interação não pode ser concluída: votos e duelos ficam mesmo com o teclado trocado. */
-const ESSENTIAL = /^(x1_(attack|defend|flee)_|\w+_(heart|hat)_)/;
+/** Sem estes botões a interação não pode ser concluída: votos, duelos e a publicação de combos ficam mesmo com o teclado trocado. */
+const ESSENTIAL = /^(x1_(attack|defend|flee)_|cb_|\w+_(heart|hat)_)/;
 
 /** Combina os botões do bot com os escritos no painel, no texto ou na lista de botões. */
 export function resolveCommandKeyboard(defaultKeyboard: Keyboard | undefined, session: Session): Keyboard | undefined {

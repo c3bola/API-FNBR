@@ -32,5 +32,6 @@ pm2 start ecosystem.config.cjs && pm2 save
 - Textos ligados a um campo recebem o valor do job. O texto de exemplo do editor define quantas linhas cabem: valores maiores diminuem a fonte.
 - Imagens fixas usam `asset://<id>`. Imagens ligadas a um campo guardam só a caixa; `imageFit` diz como a arte a ocupa.
 - Se uma fonte do modelo não estiver instalada, a Lilita One entra no lugar.
+- A Burbank é a fonte padrão dos modelos. O worker a procura em `assets/fonts/Burbank.ttf` e, depois, nas pastas de fontes do sistema (`/usr/share/fonts`, `/usr/local/share/fonts`, `~/.fonts`, `~/.local/share/fonts`), em um arquivo `.ttf` ou `.otf` com nome começado por `burbank` ou `burbark`. Reinicie o worker depois de instalar.
 
 Ao mudar o modo de desenhar, aumente `RENDERER_REVISION` em `src/src/modules/fortme/fortme.jobs.ts`, para que as imagens antigas não sejam reaproveitadas.

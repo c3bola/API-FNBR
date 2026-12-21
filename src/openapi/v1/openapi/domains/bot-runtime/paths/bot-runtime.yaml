@@ -2897,3 +2897,201 @@
         $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
         $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/mercado-pago/profile/{telegramUserId}:
+  get:
+    summary: Gets the pre-registered Mercado Pago PIX payer profile of a Telegram user.
+    operationId: runtimeMercadoPagoProfileGet
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: telegramUserId
+      required: true
+      schema:
+        type: integer
+        format: int64
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeMercadoPagoProfileResponse
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/ServiceUnauthorized
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+  delete:
+    summary: Removes the Mercado Pago PIX payer profile of a Telegram user.
+    operationId: runtimeMercadoPagoProfileDelete
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: telegramUserId
+      required: true
+      schema:
+        type: integer
+        format: int64
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeMercadoPagoProfileDeleteResult
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/ServiceUnauthorized
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/mercado-pago/profile:
+  put:
+    summary: Creates or updates the Mercado Pago PIX payer profile of a Telegram user.
+    operationId: runtimeMercadoPagoProfileSave
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeMercadoPagoProfileRequest
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/MercadoPagoProfile
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/ServiceUnauthorized
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/mercado-pago/payments/{paymentId}/choose:
+  post:
+    summary: Confirms a plan and duration for an automatic Mercado Pago PIX payment.
+    operationId: runtimeMercadoPagoChoosePlan
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: paymentId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeMercadoPagoChooseRequest
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeMercadoPagoChooseResult
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/ServiceUnauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/mercado-pago/payments/{paymentId}/support:
+  post:
+    summary: Marks a Mercado Pago PIX payment as pending plan definition and opens a support ticket.
+    operationId: runtimeMercadoPagoRequestSupport
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: paymentId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeMercadoPagoSupportRequest
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/bot-runtime.yaml#/RuntimeMercadoPagoSupportResult
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/ServiceUnauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError

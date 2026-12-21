@@ -79,6 +79,8 @@ class ElementarioMembers {
       await client.query('DELETE FROM gamification.tb_elemental_collection WHERE fk_id_user = $1', [userId]);
       await client.query('DELETE FROM gamification.tb_elemental_user_config WHERE fk_id_user = $1', [userId]);
       await client.query('DELETE FROM gamification.tb_elemental_cover WHERE fk_id_user = $1', [userId]);
+      // Os combos saem do site e continuam no histórico do bot.
+      await client.query('UPDATE cosmetics.tb_combo SET published_at = NULL, updated_at = NOW() WHERE fk_id_user = $1 AND published_at IS NOT NULL', [userId]);
       await client.query(`DELETE FROM iam.tb_user_identity WHERE fk_id_user = $1 AND provider = 'google'`, [userId]);
       await client.query(
         `DELETE FROM iam.tb_user u USING iam.tb_role r WHERE u.id_user = $1 AND r.id_role = u.fk_id_role AND NOT r.is_admin

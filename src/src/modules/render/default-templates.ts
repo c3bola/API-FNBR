@@ -1,3 +1,6 @@
+import { SKIN_COMBO } from './skin-combo.template';
+import { boundImage, FABRIC_VERSION, rect, textbox } from './template-parts';
+
 /**
  * Formatos prontos (Fabric.js 7.4.0) para cada saída de imagem do FortMe.
  * Garantidos automaticamente no banco e carregáveis no editor visual do painel.
@@ -9,101 +12,6 @@ export interface DefaultRenderTemplate {
   height: number;
   canvas: Record<string, unknown>;
 }
-
-const FABRIC_VERSION = '7.4.0';
-
-const rect = (
-  name: string,
-  left: number,
-  top: number,
-  width: number,
-  height: number,
-  fill: string,
-  extra: Record<string, unknown> = {},
-) => ({
-  type: 'Rect',
-  version: FABRIC_VERSION,
-  originX: 'center',
-  originY: 'center',
-  left,
-  top,
-  width,
-  height,
-  fill,
-  stroke: null,
-  strokeWidth: 0,
-  rx: 0,
-  ry: 0,
-  opacity: 1,
-  visible: true,
-  customName: name,
-  customType: 'static_shape',
-  bindField: null,
-  ...extra,
-});
-
-const textbox = (
-  name: string,
-  bindField: string | null,
-  text: string,
-  left: number,
-  top: number,
-  width: number,
-  fontSize: number,
-  fill: string,
-  extra: Record<string, unknown> = {},
-) => ({
-  type: 'Textbox',
-  version: FABRIC_VERSION,
-  originX: 'center',
-  originY: 'center',
-  left,
-  top,
-  width,
-  text,
-  fontFamily: 'Lilita One',
-  fontSize,
-  lineHeight: 1.16,
-  textAlign: 'center',
-  fill,
-  stroke: '#0b0716',
-  strokeWidth: 2,
-  opacity: 1,
-  visible: true,
-  customName: name,
-  customType: bindField ? 'dynamic_text' : 'static_text',
-  bindField,
-  ...extra,
-});
-
-const boundImage = (
-  name: string,
-  bindField: string,
-  left: number,
-  top: number,
-  width: number,
-  height: number,
-  customType: 'background_layer' | 'dynamic_image',
-  imageFit: 'livre' | 'cover' | 'contain' = customType === 'background_layer' ? 'cover' : 'livre',
-) => ({
-  type: 'Image',
-  version: FABRIC_VERSION,
-  originX: 'center',
-  originY: 'center',
-  left,
-  top,
-  width,
-  height,
-  scaleX: 1,
-  scaleY: 1,
-  src: '',
-  opacity: 1,
-  visible: true,
-  customName: name,
-  customType,
-  bindField,
-  imageFit,
-});
 
 export const FORTME_DEFAULT_TEMPLATES: DefaultRenderTemplate[] = [
   {
@@ -128,22 +36,24 @@ export const FORTME_DEFAULT_TEMPLATES: DefaultRenderTemplate[] = [
       ],
     },
   },
+  SKIN_COMBO,
   {
+    // A mesma montagem dos cards antigos: fundo, skin, degradê e moldura da raridade.
     code: 'fortme_skin',
     name: 'Skin do Dia (/fortme, /fortgirl, /jonesyme)',
-    width: 600,
-    height: 900,
+    width: 822,
+    height: 1122,
     canvas: {
       version: FABRIC_VERSION,
       objects: [
-        rect('Fundo base', 300, 450, 600, 900, '#120826', { customType: 'background_layer' }),
-        rect('Moldura', 300, 450, 560, 860, 'transparent', { stroke: '#8b5cf6', strokeWidth: 6, rx: 28, ry: 28 }),
-        rect('Faixa do comando', 300, 74, 460, 64, 'rgba(139, 92, 246, 0.25)', { stroke: '#a78bfa', strokeWidth: 2, rx: 16, ry: 16 }),
-        textbox('Comando', 'skin.command', 'FORTME DO DIA', 300, 74, 430, 30, '#e9d5ff'),
-        boundImage('Arte da skin', 'skin.image', 300, 430, 500, 560, 'dynamic_image', 'livre'),
-        rect('Rodapé', 300, 790, 512, 130, 'rgba(11, 7, 22, 0.88)', { stroke: '#6d28d9', strokeWidth: 2, rx: 20, ry: 20 }),
-        textbox('Nome da skin', 'skin.name', 'Cavaleiro Negro', 300, 765, 470, 36, '#ffffff'),
-        textbox('Legenda', 'skin.text', 'Sua skin do dia na comunidade FNBR!', 300, 818, 470, 20, '#c4b5fd', { strokeWidth: 0 }),
+        boundImage('Fundo da raridade', 'skin.background', 411, 561, 822, 1122, 'background_layer', 'cover'),
+        boundImage('Arte da skin', 'skin.image', 411, 590, 822, 1000, 'dynamic_image'),
+        boundImage('Degradê da raridade', 'skin.gradient', 411, 561, 822, 1122, 'dynamic_image', 'stretch'),
+        boundImage('Moldura da raridade', 'skin.frame', 411, 561, 822, 1122, 'dynamic_image', 'stretch'),
+        textbox('Comando', 'skin.command', 'FORTME DO DIA', 411, 52, 440, 36, '#ffffff', { strokeWidth: 0 }),
+        textbox('Capítulo e temporada', 'skin.season', 'C1\nT6', 90, 92, 130, 54, '#ffffff', { strokeWidth: 0, lineHeight: 0.9 }),
+        textbox('Nome da skin', 'skin.name', 'Cavaleiro Negro', 411, 925, 740, 76, '#ffffff', { strokeWidth: 0 }),
+        textbox('Legenda', 'skin.text', 'Sua skin do dia na comunidade FNBR!', 411, 1006, 700, 28, '#ffffff', { strokeWidth: 0, opacity: 0.9 }),
       ],
     },
   },

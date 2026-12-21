@@ -186,6 +186,10 @@ NewVipPayment:
     planId:
       type: integer
       description: Defaults to the plan of the last subscription.
+    mpPaymentRecordId:
+      type: string
+      format: uuid
+      description: Settles a received Mercado Pago PIX. The amount is then the received one.
 VipPayment:
   type: object
   required:
@@ -197,6 +201,9 @@ VipPayment:
   - paymentMethod
   - paidAt
   - planName
+  - isAutomatic
+  - planPending
+  - mpPaymentId
   properties:
     id:
       type: integer
@@ -216,6 +223,15 @@ VipPayment:
       type: string
       format: date-time
     planName:
+      type: string
+      nullable: true
+    isAutomatic:
+      type: boolean
+      description: True when registered automatically through the Mercado Pago PIX flow.
+    planPending:
+      type: boolean
+      description: True when the plan was left to be defined with the staff.
+    mpPaymentId:
       type: string
       nullable: true
 VipCancellation:
@@ -659,3 +675,108 @@ VipUsage:
       type: array
       items:
         $ref: '#/ClubChange'
+MercadoPagoPixPayment:
+  type: object
+  required:
+  - id
+  - mpPaymentId
+  - status
+  - amount
+  - payerName
+  - payerCpf
+  - payerEmail
+  - matchMethod
+  - isAutomatic
+  - planPending
+  - chosenMonths
+  - chosenPlanName
+  - transactionId
+  - ticketId
+  - notifiedAt
+  - resolvedAt
+  - createdAt
+  - user
+  properties:
+    id:
+      type: string
+      format: uuid
+    mpPaymentId:
+      type: string
+    status:
+      type: string
+      enum:
+      - received
+      - awaiting_choice
+      - confirmed
+      - awaiting_admin
+      - unmatched
+      - ambiguous
+      - ignored
+      - refunded
+    amount:
+      type: number
+    payerName:
+      type: string
+      nullable: true
+    payerCpf:
+      type: string
+      nullable: true
+    payerEmail:
+      type: string
+      nullable: true
+    matchMethod:
+      type: string
+      nullable: true
+    isAutomatic:
+      type: boolean
+    planPending:
+      type: boolean
+      description: True when the user asked to talk to staff and the plan is pending definition.
+    chosenMonths:
+      type: integer
+      nullable: true
+    chosenPlanName:
+      type: string
+      nullable: true
+    transactionId:
+      type: integer
+      nullable: true
+    ticketId:
+      type: string
+      nullable: true
+    notifiedAt:
+      type: string
+      format: date-time
+      nullable: true
+    resolvedAt:
+      type: string
+      format: date-time
+      nullable: true
+    createdAt:
+      type: string
+      format: date-time
+    user:
+      type: object
+      nullable: true
+      required:
+      - id
+      - telegramId
+      - name
+      - username
+      - avatar
+      properties:
+        id:
+          type: string
+          format: uuid
+        telegramId:
+          type: integer
+          format: int64
+          nullable: true
+        name:
+          type: string
+        username:
+          type: string
+          nullable: true
+        avatar:
+          type: string
+          nullable: true

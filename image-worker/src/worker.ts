@@ -32,7 +32,7 @@ export class Worker {
     try {
       const report: MosaicReport = { cellSize: null };
       const image = preview.kind === 'mosaic' ? await renderMosaic(preview.payload as MosaicPayload, preview.template, report)
-        : await renderCard(preview.template, preview.payload as CardPayload);
+        : await renderCard(preview.template, preview.payload as CardPayload, preview.output);
       await this.queue.finishPreview(preview.id, { image, cellSize: report.cellSize });
     } catch (error) {
       console.warn('[Worker] A prévia falhou.', { message: error instanceof Error ? error.message : error });

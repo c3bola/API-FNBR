@@ -15,7 +15,7 @@ const DAYS_PER_MONTH = 30;
 
 export interface NewPayment {
   userId: string;
-  registeredBy: string;
+  registeredBy: string | null;
   amount?: number;
   months?: number;
   startDate?: string;
@@ -25,6 +25,12 @@ export interface NewPayment {
   planId?: number;
   receiptFileId?: string;
   receiptUniqueId?: string;
+  /** Verdadeiro quando registrado automaticamente pelo fluxo do Mercado Pago. */
+  isAutomatic?: boolean;
+  /** Verdadeiro quando o pagamento ficou com plano a definir junto à equipe. */
+  planPending?: boolean;
+  /** ID do pagamento no Mercado Pago, impedindo registro duplicado. */
+  mpPaymentId?: string | null;
 }
 
 interface CashConfig { baseValue: number; rafflePercent: number; communityPercent: number; pixKey: string | null; pixHolder: string | null }
@@ -82,51 +88,70 @@ class VipsService {
 
   /** Sem período informado, soma 30 dias por mês pago ao fim da assinatura vigente ou a partir de hoje. */
   async registerPayment(input: NewPayment) {
-    return transaction(async (client) => {
-      await client.query('SELECT 1 FROM iam.tb_user WHERE id_user = $1 FOR UPDATE', [input.userId]);
-      await client.query(
-        `UPDATE economy.tb_subscription SET status = 'expired', updated_at = NOW() WHERE fk_id_user = $1 AND status = 'active' AND end_date < ${TODAY}`, [input.userId]);
-      const current = await client.query(
-        `SELECT id_subscription FROM economy.tb_subscription WHERE fk_id_user = $1 AND status = 'active'`, [input.userId]);
-      const subscriptionId = current.rows[0]?.id_subscription as number | undefined;
+    return transaction(async (client) => (await this.registerPaymentInTransaction(client, input)).vip);
+  }
 
-      const requested = input.months ?? (input.endDate ? null : 1);
-      const period = await client.query(
-        `SELECT start_date::text AS start, end_date::text AS end, (end_date - start_date) AS days FROM (
-           SELECT start_date, COALESCE($2::date, start_date + $3::int * ${DAYS_PER_MONTH}) AS end_date FROM (
-             SELECT COALESCE($1::date, (SELECT end_date FROM economy.tb_subscription WHERE id_subscription = $4), ${TODAY}) AS start_date) s) p`,
-        [input.startDate ?? null, input.endDate ?? null, requested, subscriptionId ?? null]);
-      const { start, end, days } = period.rows[0];
-      if (days <= 0) throw new HttpError(400, 'O fim da assinatura deve ser depois do início.');
-      const months = requested ?? Math.ceil(days / DAYS_PER_MONTH);
-      const plan = await clubPlansService.forPayment(client, input.userId, input.planId);
-      const amount = input.amount ?? (plan.monthlyPrice === null ? null : plan.monthlyPrice * months);
-      if (amount === null) throw new HttpError(400, `O plano ${plan.name} ainda não tem preço. Informe o valor pago.`);
-      const before = await clubRightsService.of(input.userId, client);
+  /** Versão que participa de uma transação existente e devolve também o ID da transação criada. */
+  async registerPaymentInTransaction(client: PoolClient, input: NewPayment) {
+    await client.query('SELECT 1 FROM iam.tb_user WHERE id_user = $1 FOR UPDATE', [input.userId]);
+    await client.query(
+      `UPDATE economy.tb_subscription SET status = 'expired', updated_at = NOW() WHERE fk_id_user = $1 AND status = 'active' AND end_date < ${TODAY}`, [input.userId]);
+    const current = await client.query(
+      `SELECT id_subscription FROM economy.tb_subscription WHERE fk_id_user = $1 AND status = 'active'`, [input.userId]);
+    const subscriptionId = current.rows[0]?.id_subscription as number | undefined;
 
-      const saved = subscriptionId
-        ? await client.query(
-          `UPDATE economy.tb_subscription SET end_date = GREATEST(end_date, $2::date), fk_id_plan_version = $3, expiry_notified_at = NULL, updated_at = NOW()
-           WHERE id_subscription = $1 RETURNING id_subscription`, [subscriptionId, end, plan.versionId])
-        : await client.query(
-          'INSERT INTO economy.tb_subscription (fk_id_user, start_date, end_date, fk_id_plan_version) VALUES ($1, $2, $3, $4) RETURNING id_subscription',
-          [input.userId, start, end, plan.versionId]);
-      if (before && before.planId !== plan.id) await this.recordChange(client, input.userId, 'plan', plan.name, null, input.registeredBy, 'Troca no pagamento');
-      const payment = await client.query(
-        `INSERT INTO economy.tb_subscription_transaction
-           (fk_id_subscription, fk_id_registered_by, amount_paid, months_added, start_date, end_date, payment_method, receipt_file_id, receipt_file_unique_id, fk_id_plan_version)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (receipt_file_unique_id) DO NOTHING RETURNING id_transaction`,
-        [saved.rows[0].id_subscription, input.registeredBy, amount, months, start, end, input.paymentMethod || 'pix',
-          input.receiptFileId ?? null, input.receiptUniqueId ?? null, plan.versionId]);
-      if (!payment.rows[0]) throw new HttpError(409, 'Este comprovante já foi registrado.');
-      return this.get(input.userId, client);
-    });
+    const requested = input.months ?? (input.endDate ? null : 1);
+    const period = await client.query(
+      `SELECT start_date::text AS start, end_date::text AS end, (end_date - start_date) AS days FROM (
+         SELECT start_date, COALESCE($2::date, start_date + $3::int * ${DAYS_PER_MONTH}) AS end_date FROM (
+           SELECT COALESCE($1::date, (SELECT end_date FROM economy.tb_subscription WHERE id_subscription = $4), ${TODAY}) AS start_date) s) p`,
+      [input.startDate ?? null, input.endDate ?? null, requested, subscriptionId ?? null]);
+    const { start, end, days } = period.rows[0];
+    if (days <= 0) throw new HttpError(400, 'O fim da assinatura deve ser depois do início.');
+    const months = requested ?? Math.ceil(days / DAYS_PER_MONTH);
+    const plan = await clubPlansService.forPayment(client, input.userId, input.planId);
+    const amount = input.amount ?? (plan.monthlyPrice === null ? null : plan.monthlyPrice * months);
+    if (amount === null) throw new HttpError(400, `O plano ${plan.name} ainda não tem preço. Informe o valor pago.`);
+    const before = await clubRightsService.of(input.userId, client);
+
+    const saved = subscriptionId
+      ? await client.query(
+        `UPDATE economy.tb_subscription SET end_date = GREATEST(end_date, $2::date), fk_id_plan_version = $3, expiry_notified_at = NULL, updated_at = NOW()
+         WHERE id_subscription = $1 RETURNING id_subscription`, [subscriptionId, end, plan.versionId])
+      : await client.query(
+        'INSERT INTO economy.tb_subscription (fk_id_user, start_date, end_date, fk_id_plan_version) VALUES ($1, $2, $3, $4) RETURNING id_subscription',
+        [input.userId, start, end, plan.versionId]);
+    if (before && before.planId !== plan.id) {
+      await this.recordChange(client, input.userId, 'plan', plan.name, null, input.registeredBy, input.isAutomatic ? 'Troca no pagamento automático' : 'Troca no pagamento');
+    }
+    if (input.mpPaymentId) {
+      const existing = await client.query('SELECT 1 FROM economy.tb_subscription_transaction WHERE mp_payment_id = $1', [input.mpPaymentId]);
+      if (existing.rowCount) throw new HttpError(409, 'Este pagamento do Mercado Pago já foi registrado.');
+    }
+    const payment = await client.query(
+      `INSERT INTO economy.tb_subscription_transaction
+         (fk_id_subscription, fk_id_registered_by, amount_paid, months_added, start_date, end_date, payment_method, receipt_file_id, receipt_file_unique_id, fk_id_plan_version, is_automatic, plan_pending, mp_payment_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) ON CONFLICT (receipt_file_unique_id) DO NOTHING RETURNING id_transaction`,
+      [saved.rows[0].id_subscription, input.registeredBy, amount, months, start, end, input.paymentMethod || 'pix',
+        input.receiptFileId ?? null, input.receiptUniqueId ?? null, plan.versionId,
+        Boolean(input.isAutomatic), Boolean(input.planPending), input.mpPaymentId ?? null]);
+    if (!payment.rows[0]) throw new HttpError(409, 'Este comprovante já foi registrado.');
+    return {
+      vip: await this.get(input.userId, client),
+      transactionId: Number(payment.rows[0].id_transaction),
+      startDate: start as string,
+      endDate: end as string,
+      months,
+      amount,
+      plan,
+    };
   }
 
   async payments(userId: string) {
     const result = await pool.query(
       `SELECT t.id_transaction AS id, t.amount_paid::float8 AS amount, t.months_added AS months, t.start_date::text AS "startDate",
-              t.end_date::text AS "endDate", t.payment_method AS "paymentMethod", t.payment_date AS "paidAt", p.name AS "planName"
+              t.end_date::text AS "endDate", t.payment_method AS "paymentMethod", t.payment_date AS "paidAt", p.name AS "planName",
+              t.is_automatic AS "isAutomatic", t.plan_pending AS "planPending", t.mp_payment_id AS "mpPaymentId"
        FROM economy.tb_subscription_transaction t JOIN economy.tb_subscription s ON s.id_subscription = t.fk_id_subscription
        LEFT JOIN economy.tb_club_plan_version v ON v.id_plan_version = t.fk_id_plan_version LEFT JOIN economy.tb_club_plan p ON p.id_plan = v.fk_id_plan
        WHERE s.fk_id_user = $1 ORDER BY t.payment_date DESC`, [userId]);
@@ -146,11 +171,15 @@ class VipsService {
 
   async registerPaymentFromPanel(input: NewPayment) {
     const vip = await this.registerPayment(input);
-    if (vip.telegramId) {
-      await callGateway('/internal/subscriptions/apply', { telegramUserId: vip.telegramId, customTag: vip.customTag })
-        .catch((error) => console.warn('[Vips] Pagamento salvo, mas a aplicação do título no Telegram falhou:', error instanceof Error ? error.message : error));
-    }
+    await this.applyOnTelegram(vip);
     return vip;
+  }
+
+  /** O pagamento já está salvo: uma falha aqui só atrasa o título até a próxima sincronização. */
+  async applyOnTelegram(vip: { telegramId?: number | null; customTag?: string | null }): Promise<void> {
+    if (!vip.telegramId) return;
+    await callGateway('/internal/subscriptions/apply', { telegramUserId: vip.telegramId, customTag: vip.customTag })
+      .catch((error) => console.warn('[Vips] Pagamento salvo, mas a aplicação do título no Telegram falhou:', error instanceof Error ? error.message : error));
   }
 
   async updateFromPanel(userId: string, { planId, ...input }: { expiresAt?: string; customTag?: string | null; planId?: number }, changedBy: string) {

@@ -16,6 +16,7 @@ import { FortmeJobs } from './fortme.jobs';
 import { FortmeRankings } from './fortme.rankings';
 import { answer, applyCommandResponseConfig, close, html, Notice, pick, Reply, Session, text } from './fortme.session';
 import { ResponseConfig } from '../resources/command-response';
+import { ComboService } from './skins/combo.service';
 import { SkinFeature, SkinService } from './skins/skin.service';
 import { UserConfig } from './elementals/elemental.catalog';
 import { DuelMove, X1Service } from './x1/x1.service';
@@ -57,6 +58,7 @@ export class FortmeService {
     private readonly social: ElementalSocial,
     private readonly covers: ElementalCovers,
     private readonly skins: SkinService,
+    private readonly combos: ComboService,
     private readonly x1: X1Service,
     private readonly rankings: FortmeRankings,
     private readonly admin: FortmeAdmin,
@@ -83,6 +85,7 @@ export class FortmeService {
       fortgirl: (session) => skins.skin(session, 'fortgirl'),
       jonesyme: (session) => skins.skin(session, 'jonesyme'),
       tryhardme: (session) => skins.tryhard(session),
+      combo: (session) => combos.create(session),
       x1: (session) => x1.challenge(session),
       x1stats: (session) => x1.stats(session),
     };
@@ -130,6 +133,9 @@ export class FortmeService {
       // Skins e duelos
       on(`(fortme|fortgirl|jonesyme)_(heart|hat)_${UUID}`, (session, [feature, vote, usage]) =>
         skins.vote(session, feature as SkinFeature, vote as 'heart' | 'hat', usage)),
+      on(`cb_mix_${UUID}${OWNER}`, (session, [combo]) => combos.shuffle(session, combo), 'owner'),
+      on(`cb_pub_${UUID}${OWNER}`, (session, [combo]) => combos.publish(session, combo), 'owner'),
+      on(`cb_del_${UUID}${OWNER}`, (session, [combo]) => combos.unpublish(session, combo), 'owner'),
       on(`x1_(attack|defend|flee)_${UUID}`, (session, [move, duel]) => x1.play(session, move as DuelMove, duel)),
     ];
   }
@@ -257,6 +263,7 @@ function commandsOf(data: string): string[] {
   if (/^(noop|el_close|el_ignoraremosaic)$|^el_(hlp|agr)_cancel_/.test(data)) return [];
   const feature = /^(fortme|fortgirl|jonesyme|x1)_/.exec(data);
   if (feature) return [feature[1]];
+  if (data.startsWith('cb_')) return ['combo'];
   if (/^el_c(nav|set)_/.test(data)) return ['addcapa'];
   if (data.startsWith('el_hlp')) return ['ajuda'];
   if (data.startsWith('el_agr_')) return ['agradecer'];

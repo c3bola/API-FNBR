@@ -300,6 +300,10 @@ RenderPreviewRequest:
           description: Only the variations of one elemental.
         variantId:
           type: integer
+        rarity:
+          type: string
+          maxLength: 30
+          description: Rarity drawn in the skin and combo templates.
 RenderPreview:
   type: object
   required:

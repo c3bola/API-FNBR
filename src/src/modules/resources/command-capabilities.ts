@@ -55,7 +55,7 @@ const NATIVE: Record<string, ResponseVariant[]> = { 'fortme/jardim': [GARDEN_VAR
 /** Modelo do Fabric que desenha a imagem nativa do comando. */
 const TEMPLATES: Record<string, string> = {
   '/sprite': 'elemental_card', '/elementais': 'elemental_card', '/ajuda': 'elemental_card', '/colecao': 'elemental_mosaic', '/faltam': 'elemental_mosaic',
-  '/jardim': 'garden_cover', '/fortme': 'fortme_skin', '/fortgirl': 'fortme_skin', '/jonesyme': 'fortme_skin', '/tryhardme': 'tryhardme_card',
+  '/jardim': 'garden_cover', '/fortme': 'fortme_skin', '/fortgirl': 'fortme_skin', '/jonesyme': 'fortme_skin', '/tryhardme': 'tryhardme_card', '/combo': 'skin_combo',
 };
 
 const variant = (defaultText: string): ResponseVariant => ({ code: 'main', name: 'Resposta', defaultText, variables: [], scenarios: [{ code: 'sample', name: 'Exemplo', values: {} }] });

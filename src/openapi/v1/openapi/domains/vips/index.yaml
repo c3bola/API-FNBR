@@ -22,6 +22,10 @@ paths:
     $ref: ./paths/vips.yaml#/~1club-plans~1{planId}
   /vips/promotions:
     $ref: ./paths/vips.yaml#/~1vips~1promotions
+  /vips/mp-payments:
+    $ref: ./paths/vips.yaml#/~1vips~1mp-payments
+  /vips/mp-payments/{paymentId}/dismiss:
+    $ref: ./paths/vips.yaml#/~1vips~1mp-payments~1{paymentId}~1dismiss
   /vips/{memberId}/usage:
     $ref: ./paths/vips.yaml#/~1vips~1{memberId}~1usage
 components:
@@ -68,3 +72,5 @@ components:
       $ref: ./schemas/vips.yaml#/ClubChange
     VipUsage:
       $ref: ./schemas/vips.yaml#/VipUsage
+    MercadoPagoPixPayment:
+      $ref: ./schemas/vips.yaml#/MercadoPagoPixPayment

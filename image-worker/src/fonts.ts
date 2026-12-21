@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createCanvas, registerFont } from 'canvas';
 import { env, ROOT } from './env.js';
@@ -6,14 +7,33 @@ import { env, ROOT } from './env.js';
 export const DEFAULT_FONT = 'Lilita One';
 const families = new Set<string>();
 
+/** Onde a Burbank pode estar: junto do worker ou instalada no servidor, com o nome que o arquivo tiver. */
+function findBurbank(): string | undefined {
+  const bundled = path.join(ROOT, 'assets/fonts/Burbank.ttf');
+  if (fs.existsSync(bundled)) return bundled;
+  const home = os.homedir();
+  const folders = process.platform === 'win32'
+    ? [path.join(process.env.WINDIR ?? 'C:/Windows', 'Fonts'), path.join(process.env.LOCALAPPDATA ?? home, 'Microsoft/Windows/Fonts')]
+    : ['/usr/share/fonts', '/usr/local/share/fonts', path.join(home, '.fonts'), path.join(home, '.local/share/fonts')];
+  for (const folder of folders) {
+    let files: string[] = [];
+    try { files = fs.readdirSync(folder, { recursive: true, encoding: 'utf8' }); } catch { continue; }
+    const file = files.find((name) => /^bur(bank|bark).*\.(ttf|otf)$/i.test(path.basename(name)));
+    if (file) return path.join(folder, file);
+  }
+  return undefined;
+}
+
 /** Precisa rodar antes do primeiro canvas: o node-canvas ignora fontes registradas depois. */
 export function registerFonts(): void {
   registerFont(path.join(ROOT, 'assets/fonts/LilitaOne-Regular.ttf'), { family: DEFAULT_FONT });
   families.add(DEFAULT_FONT);
-  const burbank = path.join(ROOT, 'assets/fonts/Burbank.ttf');
-  if (fs.existsSync(burbank)) {
+  const burbank = findBurbank();
+  if (burbank) {
     registerFont(burbank, { family: 'Burbank' });
     families.add('Burbank');
+  } else {
+    console.warn('[Fontes] Burbank não encontrada: os modelos que a usam saem em Lilita One. Instale-a no servidor ou coloque-a em assets/fonts/Burbank.ttf.');
   }
   for (const entry of env.externalFonts.split(';').map((item) => item.trim()).filter(Boolean)) {
     const [family, file] = entry.split('=').map((part) => part.trim());

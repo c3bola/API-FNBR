@@ -3,7 +3,9 @@
 import 'reflect-metadata';
 import app from './apifnbr';
 import { testDatabaseConnection, pool } from './infra/database/postgres.config'; 
+import { startComboImages, stopComboImages } from './modules/combos/combos.service';
 import { startElementalScheduler, stopElementalScheduler } from './modules/contents/elemental-scheduler';
+import { startMercadoPagoRetries, stopMercadoPagoRetries } from './modules/mercado-pago/mercado-pago.scheduler';
 import { renderService } from './modules/render/render.service';
 import { registerReplayIngestion, stopReplayIngestion } from './modules/replays/replays.bootstrap';
 const PORT = process.env.PORT || 3000;
@@ -13,6 +15,8 @@ async function bootstrap() {
   await renderService.ensureFortmeDefaults().catch((err) => console.warn('[Render] Não foi possível garantir templates padrão:', err));
   await registerReplayIngestion(app, true);
   startElementalScheduler();
+  startMercadoPagoRetries();
+  startComboImages();
 
   const server = app.listen(PORT, () => {
     console.log(`[Server] Aplicação rodando na porta ${PORT}`);
@@ -27,6 +31,8 @@ async function bootstrap() {
 
       try {
         stopElementalScheduler();
+        stopMercadoPagoRetries();
+        stopComboImages();
         await stopReplayIngestion();
         await pool.end();
         console.log('[Database] Pool de conexões do PostgreSQL encerrado.');

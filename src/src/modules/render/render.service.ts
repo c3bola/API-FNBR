@@ -2,6 +2,7 @@ import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { defaultTemplateByCode, FORTME_DEFAULT_TEMPLATES } from './default-templates';
+import { isRarityKey } from '../cosmetics/rarity-art';
 import { MOSAIC_PROPERTIES } from './mosaic-theme';
 
 const MAX_CANVAS_BYTES = 1024 * 1024;
@@ -31,13 +32,19 @@ class RenderService {
   async ensureFortmeDefaults(): Promise<void> {
     const bot = await pool.query('SELECT 1 FROM bot_engine.tb_bot WHERE id_bot = $1', ['fortme']);
     if (!bot.rows[0]) return;
+    // As cópias criadas antes de um modelo novo existir também precisam dele.
+    const copies = (await pool.query(`SELECT id_bot AS id FROM bot_engine.tb_bot WHERE fk_id_source_bot = 'fortme'`)).rows;
+    for (const botId of ['fortme', ...copies.map(({ id }) => id as string)]) await this.ensureDefaults(botId);
+  }
+
+  private async ensureDefaults(botId: string): Promise<void> {
     for (const preset of FORTME_DEFAULT_TEMPLATES) {
       const created = await pool.query(
         `INSERT INTO bot_engine.tb_render_template (fk_id_bot, code, name)
-         VALUES ('fortme', $1, $2)
-         ON CONFLICT (fk_id_bot, code) DO UPDATE SET name = EXCLUDED.name
+         VALUES ($3, $1, $2)
+         ON CONFLICT (fk_id_bot, code) DO UPDATE SET name = CASE WHEN $3 = 'fortme' THEN EXCLUDED.name ELSE tb_render_template.name END
          RETURNING id_template`,
-        [preset.code, preset.name],
+        [preset.code, preset.name, botId],
       );
       const templateId = created.rows[0]?.id_template as string | undefined;
       if (!templateId) continue;
@@ -162,7 +169,11 @@ export async function checkCanvas(input: object): Promise<string> {
   const canvas = JSON.stringify(input);
   if (Buffer.byteLength(canvas) > MAX_CANVAS_BYTES) throw new HttpError(413, 'O modelo é grande demais. Envie as imagens como arquivos.');
   const { objects } = input as { objects?: unknown };
-  if (Array.isArray(objects)) for (const node of objects) checkMosaicTheme(node?.mosaicTheme);
+  if (Array.isArray(objects)) for (const node of objects) {
+    checkMosaicTheme(node?.mosaicTheme);
+    const showFor = node?.showFor;
+    if (showFor && !(Array.isArray(showFor) && showFor.every(isRarityKey))) throw new HttpError(400, 'O modelo tem uma camada com raridade desconhecida.');
+  }
   const assets = collectAssets(input);
   const known = await pool.query('SELECT COUNT(*)::int AS total FROM bot_engine.tb_render_asset WHERE id_asset = ANY($1::uuid[])', [[...assets]]);
   if (known.rows[0].total !== assets.size) throw new HttpError(400, 'O modelo usa uma imagem que não foi enviada.');

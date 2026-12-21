@@ -15,12 +15,14 @@ import { membersRoutes } from './modules/members/members.routes';
 import { renderRoutes } from './modules/render/render.routes';
 import { supportRoutes } from './modules/support/support.routes';
 import { vipsRoutes } from './modules/vips/vips.routes';
+import { mercadoPagoWebhookRoutes } from './modules/mercado-pago/mercado-pago.routes';
 import { resourcesRoutes } from './modules/resources/resources.routes';
 import { analyticsRoutes } from './modules/analytics/analytics.routes';
 import { adminAuth, memberAuth } from './shared/middlewares/admin.middleware';
 import { authMiddleware } from './shared/middlewares/auth.middleware';
 import { panelAccess } from './shared/middlewares/panel-access';
 import { contractErrors, contractValidation } from './shared/middlewares/contract.middleware';
+import path from 'path';
 import { findAssetFile, uploadsDirectory } from './shared/storage/image-store';
 import { HttpError } from './shared/http';
 import { fortmeServiceAuth } from './modules/fortme/fortme.auth';
@@ -77,6 +79,8 @@ app.get('/uploads/assets/:id', (req: Request, res: Response, next: NextFunction)
     res.sendFile(asset.file, { headers: { 'content-type': asset.mimeType }, maxAge: '365d', immutable: true });
   }).catch(next);
 });
+// Fundos, molduras e degradês de cada raridade: vêm com a API, não do painel.
+app.use('/uploads/rarities', express.static(path.join(__dirname, '..', 'public', 'rarities'), { maxAge: '7d' }));
 app.use('/uploads', express.static(uploadsDirectory()));
 
 app.get('/health', async (_req: Request, res: Response) => {
@@ -93,6 +97,7 @@ app.get('/health', async (_req: Request, res: Response) => {
 // ============================================================================
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/analytics', analyticsRoutes);
+app.use('/api/v1/webhooks', mercadoPagoWebhookRoutes);
 app.use('/api/v1/admin/replays', replayDiagnosticsRoutes);
 app.use('/api/v1/matches', replayContainerRoutes);
 app.use(panelAccess(PANEL_PREFIXES));

@@ -533,3 +533,126 @@ SiteSession:
     token:
       type: string
       description: 'Replaces the current token: linking may move the session to another account.'
+SitePerson:
+  type: object
+  required:
+  - name
+  - avatarUrl
+  - handle
+  properties:
+    name:
+      type: string
+    avatarUrl:
+      type: string
+      nullable: true
+    handle:
+      type: string
+      nullable: true
+      description: Only for public profiles.
+SiteSupporters:
+  type: object
+  required:
+  - total
+  - members
+  properties:
+    total:
+      type: integer
+      description: Includes the members who prefer not to appear.
+    members:
+      type: array
+      items:
+        $ref: '#/SitePerson'
+SiteSupporterCode:
+  type: object
+  required:
+  - id
+  - code
+  - ownerName
+  - description
+  - imageUrl
+  - linkUrl
+  - placements
+  properties:
+    id:
+      type: integer
+    code:
+      type: string
+    ownerName:
+      type: string
+    description:
+      type: string
+    imageUrl:
+      type: string
+      nullable: true
+    linkUrl:
+      type: string
+      nullable: true
+    placements:
+      type: array
+      description: Where the code is shown.
+      items:
+        type: string
+        enum:
+        - supporters
+        - footer
+        - combos
+        - card
+SiteComboItem:
+  type: object
+  required:
+  - type
+  - name
+  - imageUrl
+  properties:
+    type:
+      type: string
+    name:
+      type: string
+    imageUrl:
+      type: string
+      nullable: true
+SiteCombo:
+  type: object
+  required:
+  - id
+  - name
+  - rarity
+  - imageUrl
+  - publishedAt
+  - author
+  - items
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+    rarity:
+      type: string
+    imageUrl:
+      type: string
+    publishedAt:
+      type: string
+      format: date-time
+    author:
+      type: object
+      nullable: true
+      description: Null when the person prefers not to appear by name.
+      allOf:
+      - $ref: '#/SitePerson'
+    items:
+      type: array
+      items:
+        $ref: '#/SiteComboItem'
+SiteComboPage:
+  type: object
+  required:
+  - total
+  - items
+  properties:
+    total:
+      type: integer
+    items:
+      type: array
+      items:
+        $ref: '#/SiteCombo'

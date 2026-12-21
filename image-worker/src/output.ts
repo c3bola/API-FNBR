@@ -2,11 +2,17 @@ import { createCanvas, type Canvas } from 'canvas';
 
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 
-/** PNG, ou JPEG quando o PNG passa do limite de fotos do Telegram. */
-export function encode(canvas: Canvas): Buffer {
+export type Output = 'png' | 'jpeg';
+
+/** PNG, ou JPEG quando pedido ou quando o PNG passa do limite de fotos do Telegram. */
+export function encode(canvas: Canvas, output: Output = 'png'): Buffer {
+  if (output === 'jpeg') return jpeg(canvas);
   // O nível padrão (6) demora mais que todo o desenho, para um arquivo só 10% menor.
   const png = canvas.toBuffer('image/png', { compressionLevel: 3 });
-  if (png.length <= MAX_PHOTO_BYTES) return png;
+  return png.length <= MAX_PHOTO_BYTES ? png : jpeg(canvas);
+}
+
+function jpeg(canvas: Canvas): Buffer {
   const opaque = createCanvas(canvas.width, canvas.height);
   const context = opaque.getContext('2d');
   context.fillStyle = '#05070D';

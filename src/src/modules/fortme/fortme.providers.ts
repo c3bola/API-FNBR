@@ -8,10 +8,11 @@ import { FortmeAdmin } from './fortme.admin';
 import { FortmeJobs } from './fortme.jobs';
 import { FortmeRankings } from './fortme.rankings';
 import { FortmeService } from './fortme.service';
+import { ComboService } from './skins/combo.service';
 import { SkinService } from './skins/skin.service';
 import { X1Service } from './x1/x1.service';
 
 export const FORTME_PROVIDERS = [
   FortmeService, FortmeJobs, FortmeRankings, FortmeAdmin, ElementalCatalog, ElementalImages, ElementalService, ElementalSocial, ElementalCovers, ElementalAdmin,
-  SkinService, X1Service,
+  SkinService, ComboService, X1Service,
 ];

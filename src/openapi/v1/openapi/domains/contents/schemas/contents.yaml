@@ -778,3 +778,189 @@ SeasonThemePublication:
     version:
       type: integer
       nullable: true
+SupporterCode:
+  type: object
+  required:
+  - id
+  - code
+  - ownerName
+  - description
+  - imageUrl
+  - linkUrl
+  - placements
+  - sortOrder
+  - isActive
+  properties:
+    id:
+      type: integer
+    code:
+      type: string
+    ownerName:
+      type: string
+    description:
+      type: string
+    imageUrl:
+      type: string
+      nullable: true
+    linkUrl:
+      type: string
+      nullable: true
+    placements:
+      type: array
+      description: Where the code is shown.
+      items:
+        type: string
+        enum:
+        - supporters
+        - footer
+        - combos
+        - card
+    sortOrder:
+      type: integer
+    isActive:
+      type: boolean
+SupporterCodeInput:
+  type: object
+  additionalProperties: false
+  required:
+  - code
+  - ownerName
+  - placements
+  properties:
+    code:
+      type: string
+      minLength: 1
+      maxLength: 40
+    ownerName:
+      type: string
+      minLength: 1
+      maxLength: 80
+    description:
+      type: string
+      maxLength: 200
+    imageUrl:
+      type: string
+      nullable: true
+    linkUrl:
+      type: string
+      nullable: true
+      maxLength: 500
+      pattern: '^https://'
+    placements:
+      type: array
+      description: Where the code is shown.
+      items:
+        type: string
+        enum:
+        - supporters
+        - footer
+        - combos
+        - card
+    sortOrder:
+      type: integer
+      minimum: 0
+      maximum: 9999
+    isActive:
+      type: boolean
+ComboItem:
+  type: object
+  required:
+  - type
+  - name
+  - imageUrl
+  properties:
+    type:
+      type: string
+    name:
+      type: string
+    imageUrl:
+      type: string
+      nullable: true
+Combo:
+  type: object
+  required:
+  - id
+  - name
+  - rarity
+  - imageUrl
+  - createdAt
+  - publishedAt
+  - hiddenAt
+  - isMember
+  - user
+  - groupName
+  - items
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+    rarity:
+      type: string
+    imageUrl:
+      type: string
+      nullable: true
+    createdAt:
+      type: string
+      format: date-time
+    publishedAt:
+      type: string
+      nullable: true
+      format: date-time
+    hiddenAt:
+      type: string
+      nullable: true
+      format: date-time
+    isMember:
+      type: boolean
+      description: Whether the author is a Clubinho member now. Only then the combo is on the site.
+    user:
+      type: object
+      required:
+      - id
+      - telegramId
+      - name
+      - username
+      - avatar
+      properties:
+        id:
+          type: string
+        telegramId:
+          type: number
+          nullable: true
+        name:
+          type: string
+        username:
+          type: string
+          nullable: true
+        avatar:
+          type: string
+          nullable: true
+    groupName:
+      type: string
+      nullable: true
+    items:
+      type: array
+      items:
+        $ref: '#/ComboItem'
+ComboPage:
+  type: object
+  required:
+  - total
+  - items
+  properties:
+    total:
+      type: integer
+    items:
+      type: array
+      items:
+        $ref: '#/Combo'
+ComboVisibility:
+  type: object
+  additionalProperties: false
+  required:
+  - isHidden
+  properties:
+    isHidden:
+      type: boolean
