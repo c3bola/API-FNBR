@@ -3095,3 +3095,124 @@
         $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
         $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/tickets/{ticketId}/joined:
+  post:
+    summary: Marks where the ticket holder entered the staff group (the bot welcome message).
+    operationId: runtimeTicketJoined
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    - in: path
+      name: ticketId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 8
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeTicketJoined
+    responses:
+      '204':
+        description: Done.
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/ServiceUnauthorized
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/support-chat/left:
+  post:
+    summary: Marks that a ticket holder left the staff group.
+    operationId: runtimeSupportChatLeft
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeSupportChatLeft
+    responses:
+      '204':
+        description: Done.
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/ServiceUnauthorized
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/bot-runtime/{botId}/support-chat/messages:
+  post:
+    summary: Records a staff group message while a ticket holder is inside. Ignored otherwise.
+    operationId: runtimeSupportChatMessage
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: botId
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/bot-runtime.yaml#/RuntimeSupportChatMessage
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - recorded
+              properties:
+                recorded:
+                  type: boolean
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/ServiceUnauthorized
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError

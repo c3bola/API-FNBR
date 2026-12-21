@@ -27,6 +27,8 @@ const RULES: [methods: string, path: RegExp, allowed: string[]][] = [
   ['*', /^\/(vips|club-plans)(\/|$)/, ['vip.view']],
   ['*', /^\/announcements(\/|$)/, ['announcements.manage']],
   ['*', /^\/giveaways(\/|$)/, ['giveaways.view']],
+  ['GET', /^\/contents\/supporter-codes$/, ['supporters.manage', 'elementario.manage', 'tools.fabric']],
+  ['*', /^\/contents\/supporter-codes(\/|$)/, ['supporters.manage', 'elementario.manage']],
   ['*', /^\/contents\/skins(\/|$)/, ['elementario.manage', '@Engajamento']],
   ['GET', /^\/(contents(\/elementals\/[^/]+|\/covers)?|elemental-categories)$/, ['elementario.manage', 'tools.fabric', '@Engajamento']],
   ['*', /^\/(contents|elemental-[a-z]+)(\/|$)/, ['elementario.manage']],

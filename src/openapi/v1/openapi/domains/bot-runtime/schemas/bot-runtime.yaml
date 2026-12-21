@@ -2086,3 +2086,62 @@ RuntimeMercadoPagoSupportResult:
       type: string
     supportBotUsername:
       type: string
+RuntimeTicketJoined:
+  type: object
+  additionalProperties: false
+  required:
+  - chatId
+  - messageId
+  properties:
+    chatId:
+      type: integer
+      format: int64
+    messageId:
+      type: integer
+      format: int64
+RuntimeSupportChatLeft:
+  type: object
+  additionalProperties: false
+  required:
+  - chatId
+  - userId
+  properties:
+    chatId:
+      type: integer
+      format: int64
+    userId:
+      type: integer
+      format: int64
+      description: Telegram id of who left.
+RuntimeSupportChatMessage:
+  type: object
+  additionalProperties: false
+  required:
+  - chatId
+  - messageId
+  - author
+  - date
+  properties:
+    chatId:
+      type: integer
+      format: int64
+    messageId:
+      type: integer
+      format: int64
+    threadId:
+      type: integer
+      format: int64
+      nullable: true
+    author:
+      $ref: ../../common/schemas/common.yaml#/TelegramUserInput
+    text:
+      type: string
+      maxLength: 4096
+      nullable: true
+    mediaType:
+      type: string
+      maxLength: 20
+      nullable: true
+    date:
+      type: integer
+      description: Telegram message date, in Unix seconds.

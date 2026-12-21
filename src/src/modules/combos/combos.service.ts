@@ -5,7 +5,7 @@ import { personJson } from '../../shared/person';
 import { storeImage } from '../../shared/storage/image-store';
 import { isRarityKey, rarityArt, rarityKey, RARITY_LABELS, RarityKey } from '../cosmetics/rarity-art';
 import { drawImage } from '../render/render-queue';
-import { activeMember, supportersService } from '../supporters/supporters.service';
+import { activeMember, SupportChoice, supportersService } from '../supporters/supporters.service';
 
 export const SLOTS = ['outfit', 'backpack', 'pickaxe', 'glider', 'wrap'] as const;
 export type Slot = typeof SLOTS[number];
@@ -22,7 +22,11 @@ export interface ComboItem {
   series: string | null; rarity: string | null; isAuto: boolean;
 }
 export interface Rating { average: number | null; count: number }
-export interface Combo { id: string; name: string; rarityKey: RarityKey; publishedAt: string | null; hiddenAt: string | null; userId: string; items: ComboItem[] }
+export interface Combo {
+  id: string; name: string; rarityKey: RarityKey; publishedAt: string | null; hiddenAt: string | null; userId: string; items: ComboItem[];
+  /** Grupo onde foi gerado: decide os códigos de apoiador da imagem. */
+  communityId?: string | null;
+}
 interface Origin { userId: string; botId: string | null; communityId: string | null; source?: 'bot' | 'site' }
 
 const MAX_IMAGE_ATTEMPTS = 20;
@@ -160,7 +164,8 @@ class CombosService {
 
   async get(comboId: string, db: Queryable = pool): Promise<Combo | null> {
     const row = (await db.query(
-      `SELECT id_combo AS id, name, rarity_key AS "rarityKey", published_at AS "publishedAt", hidden_at AS "hiddenAt", fk_id_user AS "userId"
+      `SELECT id_combo AS id, name, rarity_key AS "rarityKey", published_at AS "publishedAt", hidden_at AS "hiddenAt", fk_id_user AS "userId",
+              fk_id_comunidade AS "communityId"
        FROM cosmetics.tb_combo WHERE id_combo = $1`, [comboId])).rows[0];
     if (!row) return null;
     const items = await db.query(
@@ -185,9 +190,12 @@ class CombosService {
 
   /** Dados do modelo `skin_combo`. Sem nada de quem pediu: a mesma imagem serve para todos. */
   async payload(combo: Combo): Promise<{ fields: Record<string, string>; images: Record<string, string | null>; variant: RarityKey }> {
-    const code = await supportersService.cardCode();
+    // A imagem do site é a mesma para todos: só usa códigos liberados para todos os grupos.
+    const codes = await supportersService.cardCodes(combo.publishedAt ? null : combo.communityId ?? null, await supportChoice());
     const fields: Record<string, string> = {
-      'combo.name': combo.name, 'combo.rarity': RARITY_LABELS[combo.rarityKey].toUpperCase(), 'combo.supportLabel': code ? 'APOIE UM CRIADOR' : '', 'combo.support': code?.toUpperCase() ?? '',
+      'combo.name': combo.name, 'combo.rarity': RARITY_LABELS[combo.rarityKey].toUpperCase(),
+      'combo.supportLabel': !codes.length ? '' : codes.length === 1 ? 'APOIE UM CRIADOR' : 'APOIE OS CRIADORES',
+      'combo.support': codes.map((code) => code.toUpperCase()).join(' · '),
     };
     const images: Record<string, string | null> = { 'combo.background': rarityArt(combo.rarityKey).background };
     for (const item of combo.items) {
@@ -323,7 +331,7 @@ class CombosService {
         `INSERT INTO cosmetics.tb_combo_item (fk_id_combo, fk_id_cosmetic, position, is_auto)
          SELECT $1, item.id, item.position, item.is_auto FROM UNNEST($2::int[], $3::smallint[], $4::boolean[]) AS item(id, position, is_auto)`,
         [combo.id, items.map((item) => item.id), items.map((item) => POSITION.get(item.slot)), items.map((item) => item.isAuto)]);
-      return { ...combo, userId, name: skin.name, rarityKey: key, items };
+      return { ...combo, userId, name: skin.name, rarityKey: key, items, communityId };
     });
   }
 }
@@ -332,6 +340,23 @@ const describe = ({ items, rarityKey: key, ...row }: Record<string, unknown> & {
   ...row, rarity: RARITY_LABELS[isRarityKey(key) ? key : 'Common'],
   items: (items ?? []).map(({ type, ...item }) => ({ ...item, type: SLOT_LABELS[slotOf(type)] ?? type })),
 });
+
+/** Modo da camada do código no modelo publicado (`supportMode` e `supportCode`, gravados pelo editor do Fabric). */
+async function supportChoice(): Promise<SupportChoice> {
+  const row = (await pool.query(
+    `SELECT v.canvas_json AS canvas FROM bot_engine.tb_render_template t
+     JOIN bot_engine.tb_render_template_version v ON v.id_version = t.fk_id_published_version WHERE t.fk_id_bot = 'fortme' AND t.code = 'skin_combo'`)).rows[0];
+  const find = (objects: unknown): Record<string, unknown> | undefined => {
+    for (const object of Array.isArray(objects) ? objects as Record<string, unknown>[] : []) {
+      if (object.bindField === 'combo.support') return object;
+      const inner = find(object.objects);
+      if (inner) return inner;
+    }
+    return undefined;
+  };
+  const layer = find(row?.canvas?.objects);
+  return { mode: layer?.supportMode as string | undefined, code: layer?.supportCode as string | undefined };
+}
 
 const warn = (error: unknown) => console.warn('[Combos] A imagem do site não foi desenhada e será tentada de novo:', error instanceof Error ? error.message : error);
 

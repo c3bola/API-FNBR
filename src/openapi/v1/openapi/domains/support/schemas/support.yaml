@@ -7,9 +7,17 @@ TicketMessage:
   - fromStaff
   - text
   - createdAt
+  - place
   properties:
+    place:
+      type: string
+      enum:
+      - private
+      - group
+      description: Sent through the bot's private chat, or said in the staff group while the person was inside.
     id:
       type: integer
+      description: Negative for group messages.
     author:
       type: string
     fromStaff:

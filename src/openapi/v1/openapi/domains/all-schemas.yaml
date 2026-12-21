@@ -378,6 +378,12 @@ schemas:
     $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeTicketResult
   RuntimeTicketMessage:
     $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeTicketMessage
+  RuntimeTicketJoined:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeTicketJoined
+  RuntimeSupportChatLeft:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeSupportChatLeft
+  RuntimeSupportChatMessage:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeSupportChatMessage
   RuntimeTicketUpdate:
     $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeTicketUpdate
   RuntimeDelivery:

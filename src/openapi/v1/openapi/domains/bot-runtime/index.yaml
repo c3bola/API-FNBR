@@ -52,6 +52,12 @@ paths:
     $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1tickets~1{ticketId}
   /bot-runtime/{botId}/tickets/{ticketId}/messages:
     $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1tickets~1{ticketId}~1messages
+  /bot-runtime/{botId}/tickets/{ticketId}/joined:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1tickets~1{ticketId}~1joined
+  /bot-runtime/{botId}/support-chat/left:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1support-chat~1left
+  /bot-runtime/{botId}/support-chat/messages:
+    $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1support-chat~1messages
   /bot-runtime/{botId}/broadcasts:
     $ref: ./paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1broadcasts
   /bot-deliveries/claim:
@@ -198,6 +204,12 @@ components:
       $ref: ./schemas/bot-runtime.yaml#/RuntimeTicketResult
     RuntimeTicketMessage:
       $ref: ./schemas/bot-runtime.yaml#/RuntimeTicketMessage
+    RuntimeTicketJoined:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeTicketJoined
+    RuntimeSupportChatLeft:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeSupportChatLeft
+    RuntimeSupportChatMessage:
+      $ref: ./schemas/bot-runtime.yaml#/RuntimeSupportChatMessage
     RuntimeTicketUpdate:
       $ref: ./schemas/bot-runtime.yaml#/RuntimeTicketUpdate
     RuntimeDelivery:

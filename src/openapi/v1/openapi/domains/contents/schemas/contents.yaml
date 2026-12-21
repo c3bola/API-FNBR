@@ -790,7 +790,14 @@ SupporterCode:
   - placements
   - sortOrder
   - isActive
+  - communityIds
   properties:
+    communityIds:
+      type: array
+      description: Groups where the code appears in bot images. Empty means every group.
+      items:
+        type: string
+        format: uuid
     id:
       type: integer
     code:
@@ -862,6 +869,13 @@ SupporterCodeInput:
       maximum: 9999
     isActive:
       type: boolean
+    communityIds:
+      type: array
+      maxItems: 200
+      description: Groups where the code appears in bot images. Empty means every group.
+      items:
+        type: string
+        format: uuid
 ComboItem:
   type: object
   required:

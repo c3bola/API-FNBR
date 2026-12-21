@@ -33,13 +33,57 @@ class SupportService {
     return result.rows[0];
   }
 
+  /**
+   * O que foi trocado no privado e, no grupo da equipe, tudo o que foi dito entre a boas-vindas do bot (o "offset")
+   * e a saída da pessoa ou o fim do ticket. Uma mensagem copiada do privado para o grupo aparece uma vez só.
+   */
   async ticketDetail(id: string) {
     const ticket = await this.ticket(id);
     const messages = await pool.query(
-      `SELECT m.id_message::int AS id, COALESCE(p.name, 'Conta removida') AS author, m.from_staff AS "fromStaff", m.text, m.created_at AS "createdAt"
-       FROM community.tb_ticket_message m LEFT JOIN iam.vw_user_profile p ON p.id_user = m.fk_id_author
-       WHERE m.fk_id_ticket = $1 ORDER BY m.created_at LIMIT 500`, [ticket.id]);
+      `SELECT * FROM (
+         SELECT m.id_message::int AS id, COALESCE(p.name, 'Conta removida') AS author, m.from_staff AS "fromStaff", m.text, m.created_at AS "createdAt", 'private' AS place
+         FROM community.tb_ticket_message m LEFT JOIN iam.vw_user_profile p ON p.id_user = m.fk_id_author
+         WHERE m.fk_id_ticket = $1
+         UNION ALL
+         SELECT -s.message_id::int, COALESCE(p.name, 'Conta removida'), s.fk_id_author IS DISTINCT FROM t.fk_id_user,
+                COALESCE(s.text, CASE WHEN s.media_type IS NOT NULL THEN '[' || s.media_type || ']' END), s.sent_at, 'group'
+         FROM community.tb_ticket t
+         JOIN community.tb_support_chat_message s ON s.chat_id = t.joined_chat_id AND s.message_id >= t.joined_message_id
+           AND s.sent_at <= COALESCE(t.left_at, t.closed_at, 'infinity'::timestamptz)
+         LEFT JOIN iam.vw_user_profile p ON p.id_user = s.fk_id_author
+         WHERE t.id_ticket = $1
+           AND NOT EXISTS (SELECT 1 FROM community.tb_ticket_message m WHERE m.fk_id_ticket = t.id_ticket AND m.service_message_id = s.message_id)
+       ) messages
+       -- O Telegram dá a hora em segundos: no mesmo segundo, vale a ordem de chegada de cada origem.
+       ORDER BY DATE_TRUNC('second', "createdAt"), place = 'group', ABS(id) LIMIT 1000`, [ticket.id]);
     return { ticket, messages: messages.rows };
+  }
+
+  /** A boas-vindas do bot no grupo da equipe é o marco de entrada. Voltar ao grupo no mesmo ticket mantém o primeiro marco. */
+  async markJoined(id: string, chatId: number, messageId: number): Promise<void> {
+    const result = await pool.query(
+      `UPDATE community.tb_ticket SET joined_chat_id = COALESCE(joined_chat_id, $2), joined_message_id = COALESCE(joined_message_id, $3),
+              joined_at = COALESCE(joined_at, NOW()), left_at = NULL
+       WHERE id_ticket = $1 AND status <> 'closed'`, [id.toLowerCase(), chatId, messageId]);
+    if (!result.rowCount) throw new HttpError(409, 'Este atendimento já foi encerrado.');
+  }
+
+  /** A pessoa saiu (ou foi retirada) do grupo da equipe: a conversa do ticket termina aqui. */
+  async markLeft(chatId: number, userId: string): Promise<void> {
+    await pool.query(
+      `UPDATE community.tb_ticket SET left_at = NOW()
+       WHERE fk_id_user = $2 AND joined_chat_id = $1 AND left_at IS NULL`, [chatId, userId]);
+  }
+
+  /** Grava a mensagem só se alguém com ticket em andamento estiver no grupo agora; fora disso o grupo é só da equipe. */
+  async recordChatMessage(input: { chatId: number; messageId: number; threadId?: number | null; authorId: string | null; text?: string | null; mediaType?: string | null; sentAt: string }) {
+    const result = await pool.query(
+      `INSERT INTO community.tb_support_chat_message (chat_id, message_id, thread_id, fk_id_author, text, media_type, sent_at)
+       SELECT $1, $2, $3, $4, $5, $6, $7
+       WHERE EXISTS (SELECT 1 FROM community.tb_ticket t WHERE t.joined_chat_id = $1 AND t.joined_message_id <= $2 AND t.left_at IS NULL AND t.status <> 'closed')
+       ON CONFLICT (chat_id, message_id) DO NOTHING`,
+      [input.chatId, input.messageId, input.threadId ?? null, input.authorId, input.text?.slice(0, 4096) ?? null, input.mediaType ?? null, input.sentAt]);
+    return { recorded: Boolean(result.rowCount) };
   }
 
   /** Cada pessoa tem no máximo um atendimento aberto. */
@@ -68,7 +112,8 @@ class SupportService {
       `UPDATE community.tb_ticket
        SET status = COALESCE($2, status), fk_id_attendant = COALESCE($3, fk_id_attendant), invite_link = COALESCE($4, invite_link),
            service_chat_id = COALESCE($5, service_chat_id), service_thread_id = COALESCE($6, service_thread_id),
-           service_message_id = COALESCE($7, service_message_id), closed_at = CASE WHEN $2 = 'closed' THEN NOW() END
+           service_message_id = COALESCE($7, service_message_id), closed_at = CASE WHEN $2 = 'closed' THEN NOW() END,
+           left_at = CASE WHEN $2 = 'closed' AND joined_at IS NOT NULL THEN COALESCE(left_at, NOW()) ELSE left_at END
        WHERE id_ticket = $1 AND status <> 'closed'`,
       [id.toLowerCase(), input.status ?? null, input.attendantUserId ?? null, input.inviteLink ?? null, input.serviceChatId ?? null,
         input.serviceThreadId ?? null, input.serviceMessageId ?? null]);
@@ -100,7 +145,7 @@ class SupportService {
     const inserted = await pool.query(
       `INSERT INTO community.tb_ticket_message (fk_id_ticket, fk_id_author, from_staff, text)
        VALUES ($1, $2, TRUE, $3)
-       RETURNING id_message AS id, from_staff AS "fromStaff", text, created_at AS "createdAt"`,
+       RETURNING id_message::int AS id, from_staff AS "fromStaff", text, created_at AS "createdAt", 'private' AS place`,
       [ticket.id, attendantUserId, trimmed],
     );
     const author = await pool.query('SELECT name FROM iam.vw_user_profile WHERE id_user = $1', [attendantUserId]);

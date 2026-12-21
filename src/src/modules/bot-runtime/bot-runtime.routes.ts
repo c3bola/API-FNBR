@@ -124,6 +124,11 @@ botRuntimeRoutes.patch(`${base}/tickets/:ticketId`, bot(async (_botId, { params,
   params.ticketId, { ...changes, attendantUserId: attendantId ? await runtime.userId(attendantId) : undefined })));
 botRuntimeRoutes.post(`${base}/tickets/:ticketId/messages`, bot(async (_botId, { params, body }) => supportService.addTicketMessage(
   params.ticketId, await runtime.userId(body.authorId), body)));
+botRuntimeRoutes.post(`${base}/tickets/:ticketId/joined`, bot((_botId, { params, body }) => supportService.markJoined(params.ticketId, body.chatId, body.messageId)));
+botRuntimeRoutes.post(`${base}/support-chat/left`, bot(async (_botId, { body }) => supportService.markLeft(body.chatId, await runtime.userId(body.userId))));
+botRuntimeRoutes.post(`${base}/support-chat/messages`, bot(async (_botId, { body }) => supportService.recordChatMessage({
+  chatId: body.chatId, messageId: body.messageId, threadId: body.threadId, text: body.text, mediaType: body.mediaType,
+  authorId: await telegramUser(body.author), sentAt: new Date(body.date * 1000).toISOString() })));
 
 // Envios e sorteios
 botRuntimeRoutes.post(`${base}/broadcasts`, bot(async (botId, { body }) => announcementsService.broadcast(
