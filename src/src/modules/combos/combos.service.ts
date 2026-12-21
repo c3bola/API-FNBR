@@ -21,8 +21,9 @@ export interface ComboItem {
   id: number; name: string; slot: Slot; imageUrl: string; setId: number | null; seriesId: number | null; rarityId: number | null;
   series: string | null; rarity: string | null; isAuto: boolean;
 }
+export interface Rating { average: number | null; count: number }
 export interface Combo { id: string; name: string; rarityKey: RarityKey; publishedAt: string | null; hiddenAt: string | null; userId: string; items: ComboItem[] }
-interface Origin { userId: string; botId: string; communityId: string | null }
+interface Origin { userId: string; botId: string | null; communityId: string | null; source?: 'bot' | 'site' }
 
 const MAX_IMAGE_ATTEMPTS = 20;
 const IMAGE = 'COALESCE(c.featured_url, c.icon_url, c.small_icon_url)';
@@ -42,6 +43,14 @@ type Row = Omit<ComboItem, 'slot' | 'isAuto'> & { type: string };
 const toItem = ({ type, ...row }: Row, isAuto: boolean): ComboItem => ({ ...row, slot: slotOf(type), isAuto });
 
 const byPosition = (items: ComboItem[]) => [...items].sort((a, b) => POSITION.get(a.slot)! - POSITION.get(b.slot)!);
+/** Média e quantidade das notas; sem nota nenhuma, a média é nula. */
+const RATING = `(SELECT JSON_BUILD_OBJECT('average', ROUND(AVG(rating.stars)::numeric, 1)::float, 'count', COUNT(*)::int)
+  FROM cosmetics.tb_combo_rating rating WHERE rating.fk_id_combo = combo.id_combo) AS rating`;
+/**
+ * "Mais bem avaliados": média ajustada pela quantidade (bayesiana, com 3 votos de nota 3),
+ * para um único 5 não passar à frente de vinte notas 4,8.
+ */
+const TOP_FIRST = `(SELECT (SUM(rating.stars) + 9.0) / (COUNT(*) + 3) FROM cosmetics.tb_combo_rating rating WHERE rating.fk_id_combo = combo.id_combo) DESC NULLS LAST, `;
 const PUBLISHED = `combo.published_at IS NOT NULL AND combo.hidden_at IS NULL AND combo.image_url IS NOT NULL AND ${activeMember('combo.fk_id_user')}`;
 
 class CombosService {
@@ -64,6 +73,75 @@ class CombosService {
       items.push(item);
     }
     return this.save(await this.complete(items, []), origin);
+  }
+
+  /** Montado no site: a pessoa escolhe os itens pelo id, e o que faltar é completado como no bot. Só membros do Clubinho. */
+  async createFromSite(userId: string, itemIds: number[], publish: boolean) {
+    await this.requireMember(userId);
+    const ids = [...new Set(itemIds.map(Number).filter(Number.isInteger))];
+    if (!ids.length || ids.length > SLOTS.length) throw new HttpError(400, `Escolha uma skin e até ${ITEM_SLOTS.length} itens.`);
+    const rows = (await pool.query<Row>(`SELECT ${ITEM} FROM ${CATALOG} WHERE c.id_cosmetic = ANY($1) AND ${IMAGE} IS NOT NULL`, [ids])).rows;
+    if (rows.length !== ids.length) throw new HttpError(404, 'Algum dos itens escolhidos não está mais no catálogo.');
+    const items = rows.map((row) => toItem(row, false));
+    if (items.some((item) => !SLOTS.includes(item.slot))) throw new HttpError(400, 'Só entram skins, acessórios, picaretas, asas-deltas e envelopamentos.');
+    if (items.filter((item) => item.slot === 'outfit').length !== 1) throw new HttpError(400, 'Escolha uma skin.');
+    if (new Set(items.map((item) => item.slot)).size !== items.length) throw new HttpError(400, 'Escolha só um item de cada tipo.');
+    const combo = await this.save(await this.complete(items, []), { userId, botId: null, communityId: null, source: 'site' });
+    if (publish) await this.publish(combo.id, userId);
+    const { id, name, rarityKey: key, publishedAt, items: saved } = (await this.get(combo.id))!;
+    return { id, name, rarityKey: key, publishedAt, items: saved.map(({ id: itemId, name: itemName, slot, imageUrl, isAuto }) => ({ id: itemId, name: itemName, slot, imageUrl, isAuto })) };
+  }
+
+  /** Itens do catálogo para montar o combo no site, de um tipo por vez. */
+  async searchItems({ slot, search = '', limit = 24 }: { slot: string; search?: string; limit?: number }) {
+    if (!SLOTS.includes(slot as Slot)) throw new HttpError(400, 'Tipo de item inválido.');
+    const column = plain('c.name');
+    const term = search.trim().slice(0, 100);
+    const result = await pool.query<Row>(
+      `SELECT ${ITEM} FROM ${CATALOG}
+       WHERE t.code = ANY($1) AND ${IMAGE} IS NOT NULL AND ($2 = '' OR POSITION(${plain('$2')} IN ${column}) > 0)
+       ORDER BY ($2 <> '' AND ${column} = ${plain('$2')}) DESC, ($2 <> '' AND POSITION(${plain('$2')} IN ${column}) = 1) DESC,
+                c.added_at DESC NULLS LAST, c.name, c.id_cosmetic
+       LIMIT $3`, [typesOf(slot as Slot), term, Math.min(Math.max(limit, 1), 48)]);
+    return result.rows.map((row) => {
+      const key = rarityKey(row.series, row.rarity);
+      return { id: row.id, name: row.name, slot: slotOf(row.type), imageUrl: row.imageUrl, rarityKey: key, rarity: RARITY_LABELS[key] };
+    });
+  }
+
+  /** Qualquer conta do site avalia um combo publicado, menos o próprio. Avaliar de novo troca a nota. */
+  async rate(comboId: string, userId: string, stars: number): Promise<{ stars: number; rating: Rating }> {
+    if (!Number.isInteger(stars) || stars < 1 || stars > 5) throw new HttpError(400, 'A nota vai de 1 a 5 estrelas.');
+    const combo = (await pool.query(`SELECT combo.fk_id_user AS "userId" FROM cosmetics.tb_combo combo WHERE combo.id_combo = $1 AND ${PUBLISHED}`, [comboId])).rows[0];
+    if (!combo) throw new HttpError(404, 'Combo não encontrado.');
+    if (combo.userId === userId) throw new HttpError(403, 'Você não pode avaliar o seu próprio combo.');
+    await pool.query(
+      `INSERT INTO cosmetics.tb_combo_rating (fk_id_combo, fk_id_user, stars) VALUES ($1, $2, $3)
+       ON CONFLICT (fk_id_combo, fk_id_user) DO UPDATE SET stars = EXCLUDED.stars, updated_at = NOW()`, [comboId, userId, stars]);
+    return { stars, rating: await this.rating(comboId) };
+  }
+
+  async unrate(comboId: string, userId: string): Promise<{ stars: null; rating: Rating }> {
+    await pool.query('DELETE FROM cosmetics.tb_combo_rating WHERE fk_id_combo = $1 AND fk_id_user = $2', [comboId, userId]);
+    return { stars: null, rating: await this.rating(comboId) };
+  }
+
+  /** As notas que a pessoa deu e os combos dela no site, para a página marcar tudo sem uma consulta por combo. */
+  async mine(userId: string): Promise<{ ratings: { comboId: string; stars: number }[]; ownComboIds: string[] }> {
+    const [ratings, own] = await Promise.all([
+      pool.query('SELECT fk_id_combo AS "comboId", stars FROM cosmetics.tb_combo_rating WHERE fk_id_user = $1', [userId]),
+      pool.query('SELECT id_combo AS id FROM cosmetics.tb_combo WHERE fk_id_user = $1 AND published_at IS NOT NULL', [userId]),
+    ]);
+    return { ratings: ratings.rows, ownComboIds: own.rows.map((row) => row.id) };
+  }
+
+  private async rating(comboId: string): Promise<Rating> {
+    return (await pool.query(`SELECT ${RATING} FROM (SELECT $1::uuid AS id_combo) combo`, [comboId])).rows[0].rating;
+  }
+
+  private async requireMember(userId: string): Promise<void> {
+    const allowed = await pool.query(`SELECT ${activeMember('$1::uuid')} AS ok`, [userId]);
+    if (!allowed.rows[0].ok) throw new HttpError(403, 'Publicar combos no site é exclusivo para membros do Clubinho.');
   }
 
   /** Outro combo com a mesma skin e os mesmos itens escolhidos: o anterior continua no histórico. */
@@ -95,8 +173,7 @@ class CombosService {
   async publish(comboId: string, userId: string): Promise<void> {
     const combo = await this.own(comboId, userId);
     if (combo.hiddenAt) throw new HttpError(409, 'Este combo foi retirado do site pela equipe.');
-    const allowed = await pool.query(`SELECT ${activeMember('$1::uuid')} AS ok`, [userId]);
-    if (!allowed.rows[0].ok) throw new HttpError(403, 'Publicar combos no site é exclusivo para membros do Clubinho.');
+    await this.requireMember(userId);
     await pool.query('UPDATE cosmetics.tb_combo SET published_at = COALESCE(published_at, NOW()), image_attempts = 0, updated_at = NOW() WHERE id_combo = $1', [comboId]);
     void this.drawPending(comboId).catch(warn);
   }
@@ -160,13 +237,13 @@ class CombosService {
 
   // Site --------------------------------------------------------------------------------------------------------
   /** Enquanto a assinatura vigora. Quem desligou a participação no ranking aparece sem nome. */
-  async published({ page = 1, pageSize = 12, search }: { page?: number; pageSize?: number; search?: string }) {
+  async published({ page = 1, pageSize = 12, search, order = 'recent' }: { page?: number; pageSize?: number; search?: string; order?: string }) {
     const values = [search?.trim() ?? ''];
     const where = `${PUBLISHED} AND ($1 = '' OR POSITION(${plain('$1')} IN ${plain('combo.name')}) > 0)`;
     const [total, rows] = await Promise.all([
       pool.query(`SELECT COUNT(*)::int AS total FROM cosmetics.tb_combo combo WHERE ${where}`, values),
       pool.query(
-        `SELECT combo.id_combo AS id, combo.name, combo.rarity_key AS "rarityKey", combo.image_url AS "imageUrl", combo.published_at AS "publishedAt",
+        `SELECT combo.id_combo AS id, combo.name, combo.rarity_key AS "rarityKey", combo.image_url AS "imageUrl", combo.published_at AS "publishedAt", ${RATING},
                 CASE WHEN COALESCE(config.ranking_enabled, TRUE) THEN JSON_BUILD_OBJECT('name', COALESCE(config.display_name, person.name),
                   'avatarUrl', COALESCE(config.avatar_url, person.avatar_url), 'handle', CASE WHEN config.is_public THEN config.handle END) END AS author,
                 (SELECT JSON_AGG(JSON_BUILD_OBJECT('type', t.code, 'name', c.name, 'imageUrl', COALESCE(c.small_icon_url, c.icon_url)) ORDER BY ci.position)
@@ -175,7 +252,7 @@ class CombosService {
          FROM cosmetics.tb_combo combo
          JOIN iam.vw_user_profile person ON person.id_user = combo.fk_id_user
          LEFT JOIN gamification.tb_elemental_user_config config ON config.fk_id_user = combo.fk_id_user
-         WHERE ${where} ORDER BY combo.published_at DESC, combo.id_combo LIMIT $2 OFFSET $3`, [...values, pageSize, (page - 1) * pageSize]),
+         WHERE ${where} ORDER BY ${order === 'top' ? TOP_FIRST : ''}combo.published_at DESC, combo.id_combo LIMIT $2 OFFSET $3`, [...values, pageSize, (page - 1) * pageSize]),
     ]);
     return { total: total.rows[0].total, items: rows.rows.map(describe) };
   }
@@ -194,6 +271,7 @@ class CombosService {
       pool.query(
         `SELECT combo.id_combo AS id, combo.name, combo.rarity_key AS "rarityKey", combo.image_url AS "imageUrl", combo.created_at AS "createdAt",
                 combo.published_at AS "publishedAt", combo.hidden_at AS "hiddenAt", ${activeMember('combo.fk_id_user')} AS "isMember", ${personJson('person')} AS user,
+                combo.source, ${RATING},
                 (SELECT g.name FROM community.tb_comunidade g WHERE g.id_comunidade = combo.fk_id_comunidade) AS "groupName",
                 (SELECT JSON_AGG(JSON_BUILD_OBJECT('type', t.code, 'name', c.name, 'imageUrl', COALESCE(c.small_icon_url, c.icon_url)) ORDER BY ci.position)
                  FROM cosmetics.tb_combo_item ci JOIN cosmetics.tb_cosmetic c ON c.id_cosmetic = ci.fk_id_cosmetic
@@ -234,13 +312,13 @@ class CombosService {
     return byPosition([...chosen, ...found.filter(Boolean).map((row) => toItem(row, true))]);
   }
 
-  private async save(items: ComboItem[], { userId, botId, communityId }: Origin): Promise<Combo> {
+  private async save(items: ComboItem[], { userId, botId, communityId, source = 'bot' }: Origin): Promise<Combo> {
     const skin = items.find((item) => item.slot === 'outfit')!;
     const key = rarityKey(skin.series, skin.rarity);
     return transaction(async (client) => {
       const { rows: [combo] } = await client.query(
-        `INSERT INTO cosmetics.tb_combo (fk_id_user, name, template_code, fk_id_bot, fk_id_comunidade, rarity_key) VALUES ($1, $2, 'skin_combo', $3, $4, $5)
-         RETURNING id_combo AS id, published_at AS "publishedAt", hidden_at AS "hiddenAt"`, [userId, skin.name.slice(0, 100), botId, communityId, key]);
+        `INSERT INTO cosmetics.tb_combo (fk_id_user, name, template_code, fk_id_bot, fk_id_comunidade, rarity_key, source) VALUES ($1, $2, 'skin_combo', $3, $4, $5, $6)
+         RETURNING id_combo AS id, published_at AS "publishedAt", hidden_at AS "hiddenAt"`, [userId, skin.name.slice(0, 100), botId, communityId, key, source]);
       await client.query(
         `INSERT INTO cosmetics.tb_combo_item (fk_id_combo, fk_id_cosmetic, position, is_auto)
          SELECT $1, item.id, item.position, item.is_auto FROM UNNEST($2::int[], $3::smallint[], $4::boolean[]) AS item(id, position, is_auto)`,

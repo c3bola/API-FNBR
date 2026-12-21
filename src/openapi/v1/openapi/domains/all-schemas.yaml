@@ -652,6 +652,18 @@ schemas:
     $ref: ./elementario/schemas/elementario.yaml#/SiteComboItem
   SiteCombo:
     $ref: ./elementario/schemas/elementario.yaml#/SiteCombo
+  ComboRating:
+    $ref: ./elementario/schemas/elementario.yaml#/ComboRating
+  ComboRatingResult:
+    $ref: ./elementario/schemas/elementario.yaml#/ComboRatingResult
+  ComboCatalogItem:
+    $ref: ./elementario/schemas/elementario.yaml#/ComboCatalogItem
+  SiteComboCreate:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteComboCreate
+  SiteComboCreated:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteComboCreated
+  SiteComboInteractions:
+    $ref: ./elementario/schemas/elementario.yaml#/SiteComboInteractions
   SiteComboPage:
     $ref: ./elementario/schemas/elementario.yaml#/SiteComboPage
   SupporterCode:

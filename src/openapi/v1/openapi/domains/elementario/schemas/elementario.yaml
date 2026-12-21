@@ -419,7 +419,11 @@ SiteMember:
   - providers
   - since
   - unreadNotifications
+  - isClubMember
   properties:
+    isClubMember:
+      type: boolean
+      description: Whether the member has an active Clubinho subscription now. Only members publish combos.
     name:
       type: string
     handle:
@@ -621,7 +625,10 @@ SiteCombo:
   - publishedAt
   - author
   - items
+  - rating
   properties:
+    rating:
+      $ref: '#/ComboRating'
     id:
       type: string
       format: uuid
@@ -656,3 +663,142 @@ SiteComboPage:
       type: array
       items:
         $ref: '#/SiteCombo'
+ComboRating:
+  type: object
+  required:
+  - average
+  - count
+  properties:
+    average:
+      type: number
+      nullable: true
+      description: Mean of the stars, one decimal. Null while nobody rated.
+    count:
+      type: integer
+ComboRatingResult:
+  type: object
+  required:
+  - stars
+  - rating
+  properties:
+    stars:
+      type: integer
+      nullable: true
+      minimum: 1
+      maximum: 5
+      description: The signed-in member's rating now; null after removing it.
+    rating:
+      $ref: '#/ComboRating'
+ComboCatalogItem:
+  type: object
+  required:
+  - id
+  - name
+  - slot
+  - imageUrl
+  - rarityKey
+  - rarity
+  properties:
+    id:
+      type: integer
+    name:
+      type: string
+    slot:
+      type: string
+      enum:
+      - outfit
+      - backpack
+      - pickaxe
+      - glider
+      - wrap
+    imageUrl:
+      type: string
+    rarityKey:
+      type: string
+      description: Key of the rarity art in /uploads/rarities, such as Epic or MarvelSeries.
+    rarity:
+      type: string
+      description: Rarity name in pt-BR.
+SiteComboCreate:
+  type: object
+  additionalProperties: false
+  required:
+  - itemIds
+  properties:
+    itemIds:
+      type: array
+      minItems: 1
+      maxItems: 5
+      items:
+        type: integer
+      description: One outfit and at most one item of each other slot. Empty slots are filled as in the bot.
+    publish:
+      type: boolean
+      default: false
+SiteComboCreated:
+  type: object
+  required:
+  - id
+  - name
+  - rarityKey
+  - publishedAt
+  - items
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+    rarityKey:
+      type: string
+    publishedAt:
+      type: string
+      format: date-time
+      nullable: true
+    items:
+      type: array
+      items:
+        type: object
+        required:
+        - id
+        - name
+        - slot
+        - imageUrl
+        - isAuto
+        properties:
+          id:
+            type: integer
+          name:
+            type: string
+          slot:
+            type: string
+          imageUrl:
+            type: string
+          isAuto:
+            type: boolean
+            description: Chosen by the site to fill an empty slot.
+SiteComboInteractions:
+  type: object
+  required:
+  - ratings
+  - ownComboIds
+  properties:
+    ratings:
+      type: array
+      items:
+        type: object
+        required:
+        - comboId
+        - stars
+        properties:
+          comboId:
+            type: string
+            format: uuid
+          stars:
+            type: integer
+    ownComboIds:
+      type: array
+      items:
+        type: string
+        format: uuid
+      description: The member's own published combos, which they cannot rate.

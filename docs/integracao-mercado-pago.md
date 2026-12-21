@@ -88,7 +88,7 @@ Isso cria as tabelas `economy.tb_mp_payer_profile` e `economy.tb_mp_pix_payment`
 1. Acesse [https://www.mercadopago.com.br/developers/panel/app](https://www.mercadopago.com.br/developers/panel/app) logado na **conta Mercado Pago que recebe os PIX do Clubinho**.
 2. Crie uma aplicação (ou abra a existente), escolhendo **Pagamentos online** / **Checkout Transparente** (ou API de Pagamentos).
 3. No menu lateral, vá em **Credenciais de produção**:
-   - Copie o **Access Token de produção** (`APP_USR-...`) -> será `MERCADO_PAGO_ACCESS_TOKEN`.
+   - Copie o **Access Token de produção** (`APP_USR-<números>-<data>-<hex>-<user id>`) -> será `MERCADO_PAGO_ACCESS_TOKEN`. **Não** confunda com a **Public Key** (`APP_USR-<uuid>`, 44 caracteres): com ela a consulta do pagamento recebe 401 e o webhook responde erro. A API recusa a Public Key com uma mensagem explícita no log.
    - Opcionalmente, anote o **User ID / Collector ID** numérico da conta (aparece na URL/perfil de credenciais ou no campo `collector_id` dos pagamentos) -> será `MERCADO_PAGO_COLLECTOR_ID` (vazio, a API usa o número no fim do Access Token; só recebimentos nessa conta são processados).
 
 ### Passo 3 — Configurar o Webhook no Mercado Pago
@@ -123,6 +123,14 @@ MERCADO_PAGO_CPF_HASH_SALT=troque-por-um-segredo-fixo
    - Alerta imediato no grupo de atendimento (`Integração com Mercado Pago iniciada pelo usuário: ...`).
    - Mensagem(ns) privada(s) no `@SorteioFnbrBot` com as opções de planos que se encaixam e `[Falar com adm]`.
    - Testar escolha de plano (confirmação automática + flag `Automático` no painel) e testar `Falar com adm` (abertura do ticket no `@GuardaOiBot` + flag `A definir plano` no painel).
+
+### "Simular notificação" no painel do Mercado Pago
+A simulação manda `live_mode: false` e um `data.id` que não existe (`123456`). A API confere a assinatura e responde **200** com `reason: test_notification`, sem consultar o pagamento. Se a simulação falhar:
+- **401**: `MERCADO_PAGO_WEBHOOK_SECRET` diferente da assinatura secreta da tela de Webhooks.
+- **503**: falta um segredo, ou o Access Token é a Public Key ou foi recusado. A mensagem do erro diz qual.
+- **502 vindo do proxy** (página do nginx, não JSON): a API não está rodando ou o proxy aponta para a porta errada.
+
+Um pagamento real que não existe mais na conta também recebe 200 (`payment_not_found`), para o Mercado Pago não repetir o aviso por dias.
 
 ### O que só um PIX real confirma
 A documentação do Mercado Pago descreve o webhook `payment` para cobranças criadas pela API ou pelo Checkout. Ela não diz se um PIX enviado direto para a chave da conta também gera o evento. Faça o teste do Passo 5 com um valor baixo antes de divulgar o `/cadastro`. Se o evento não chegar, o caminho é o bot gerar a cobrança PIX (`POST /v1/payments`) em vez de divulgar a chave.

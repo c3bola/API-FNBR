@@ -304,7 +304,10 @@ describe('Segurança da identificação', () => {
   });
 
   test('a conta que recebe sai do Access Token quando não foi informada', (t) => {
-    t.after(() => { delete process.env.MERCADO_PAGO_ACCESS_TOKEN; delete process.env.MERCADO_PAGO_COLLECTOR_ID; });
+    // O `.env` local pode ter os dois preenchidos: o teste não depende dele.
+    const previous = { token: process.env.MERCADO_PAGO_ACCESS_TOKEN, collector: process.env.MERCADO_PAGO_COLLECTOR_ID };
+    t.after(() => { process.env.MERCADO_PAGO_ACCESS_TOKEN = previous.token ?? ''; process.env.MERCADO_PAGO_COLLECTOR_ID = previous.collector ?? ''; });
+    process.env.MERCADO_PAGO_COLLECTOR_ID = '';
     process.env.MERCADO_PAGO_ACCESS_TOKEN = 'APP_USR-123-010126-abcdef-987654';
     assert.equal(expectedCollector(), '987654');
     process.env.MERCADO_PAGO_COLLECTOR_ID = '42';
@@ -349,5 +352,47 @@ describe('Plan option calculation', () => {
   test('returns empty list when payment is below the cheapest active plan', () => {
     const options = calculatePlanOptions(1.5, plans.slice(0, 4));
     assert.deepEqual(options, []);
+  });
+});
+
+describe('Webhook: simulação e credenciais', () => {
+  const { MercadoPagoService } = require('../dist/modules/mercado-pago/mercado-pago.service.js');
+  const { looksLikePublicKey } = require('../dist/modules/mercado-pago/mercado-pago.client.js');
+  const { HttpError } = require('../dist/shared/http.js');
+  const secret = 'segredo-do-teste';
+  const signed = (dataId, body) => {
+    const ts = '1700000000';
+    const v1 = crypto.createHmac('sha256', secret).update(`id:${dataId};request-id:req-1;ts:${ts};`).digest('hex');
+    return { query: { 'data.id': dataId, type: 'payment' }, body, headers: { 'x-signature': `ts=${ts},v1=${v1}`, 'x-request-id': 'req-1' } };
+  };
+  const withSecret = (t) => {
+    const previous = process.env.MERCADO_PAGO_WEBHOOK_SECRET;
+    process.env.MERCADO_PAGO_WEBHOOK_SECRET = secret;
+    t.after(() => { process.env.MERCADO_PAGO_WEBHOOK_SECRET = previous; });
+  };
+
+  test('a notificação de teste do painel do Mercado Pago recebe 200 sem consultar o pagamento', async (t) => {
+    withSecret(t);
+    const service = new MercadoPagoService({ getPayment: async () => assert.fail('não deveria consultar') });
+    const body = { action: 'payment.updated', api_version: 'v1', data: { id: '123456' }, id: '123456', live_mode: false, type: 'payment', user_id: 1 };
+    assert.deepEqual(await service.handleWebhook(signed('123456', body)), { status: 'ignored', paymentId: '123456', reason: 'test_notification' });
+  });
+
+  test('um pagamento que não existe é ignorado, para o Mercado Pago não repetir', async (t) => {
+    withSecret(t);
+    const service = new MercadoPagoService({ getPayment: async () => { throw new HttpError(404, 'não encontrado'); } });
+    const result = await service.handleWebhook(signed('999', { type: 'payment', data: { id: '999' }, live_mode: true }));
+    assert.equal(result.reason, 'payment_not_found');
+  });
+
+  test('credencial recusada continua sendo erro, para o Mercado Pago tentar de novo depois', async (t) => {
+    withSecret(t);
+    const service = new MercadoPagoService({ getPayment: async () => { throw new HttpError(503, 'recusado'); } });
+    await assert.rejects(service.handleWebhook(signed('1', { type: 'payment', data: { id: '1' }, live_mode: true })), { statusCode: 503 });
+  });
+
+  test('reconhece a Public Key colocada no lugar do Access Token', () => {
+    assert.equal(looksLikePublicKey('APP_USR-1a2b3c4d-1111-2222-3333-444455556666'), true);
+    assert.equal(looksLikePublicKey('APP_USR-1234567890123456-122113-0123456789abcdef0123456789abcdef-123456789'), false);
   });
 });

@@ -38,6 +38,14 @@ paths:
     $ref: ./paths/elementario.yaml#/~1elementario~1supporter-codes
   /elementario/combos:
     $ref: ./paths/elementario.yaml#/~1elementario~1combos
+  /elementario/combo-items:
+    $ref: ./paths/elementario.yaml#/~1elementario~1combo-items
+  /elementario/me/combos:
+    $ref: ./paths/elementario.yaml#/~1elementario~1me~1combos
+  /elementario/me/combos/interactions:
+    $ref: ./paths/elementario.yaml#/~1elementario~1me~1combos~1interactions
+  /elementario/me/combos/{comboId}/rating:
+    $ref: ./paths/elementario.yaml#/~1elementario~1me~1combos~1{comboId}~1rating
 components:
   schemas:
     SiteSettings:
@@ -88,5 +96,17 @@ components:
       $ref: ./schemas/elementario.yaml#/SiteComboItem
     SiteCombo:
       $ref: ./schemas/elementario.yaml#/SiteCombo
+    ComboRating:
+      $ref: ./schemas/elementario.yaml#/ComboRating
+    ComboRatingResult:
+      $ref: ./schemas/elementario.yaml#/ComboRatingResult
+    ComboCatalogItem:
+      $ref: ./schemas/elementario.yaml#/ComboCatalogItem
+    SiteComboCreate:
+      $ref: ./schemas/elementario.yaml#/SiteComboCreate
+    SiteComboCreated:
+      $ref: ./schemas/elementario.yaml#/SiteComboCreated
+    SiteComboInteractions:
+      $ref: ./schemas/elementario.yaml#/SiteComboInteractions
     SiteComboPage:
       $ref: ./schemas/elementario.yaml#/SiteComboPage

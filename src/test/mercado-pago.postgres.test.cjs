@@ -80,7 +80,8 @@ before(async () => {
     NODE_ENV: 'development', JWT_SECRET: 'mp-test', FNBR_API_TOKEN: 'service-test', OPENAPI_VALIDATE_RESPONSES: '1', GATEWAY_URL: address(gateway), GATEWAY_SECRET: 'x',
     MERCADO_PAGO_API_BASE_URL: address(api), MERCADO_PAGO_ACCESS_TOKEN: 'APP_USR-1-1-abc-987654', MERCADO_PAGO_WEBHOOK_SECRET: SECRET, MERCADO_PAGO_CPF_HASH_SALT: 'sal',
   });
-  delete process.env.MERCADO_PAGO_COLLECTOR_ID;
+  // Vazio, e não apagado: o dotenv preencheria de novo com o valor do `.env` local.
+  process.env.MERCADO_PAGO_COLLECTOR_ID = '';
   ({ pool } = require('../dist/infra/database/postgres.config.js'));
   ({ mercadoPagoService: service } = require('../dist/modules/mercado-pago/mercado-pago.service.js'));
   server = require('../dist/apifnbr.js').default.listen(0, '127.0.0.1');

@@ -137,7 +137,11 @@ test('os códigos de apoiador aparecem só onde foram marcados', options, async 
   await call(404, 'DELETE', `/contents/supporter-codes/${created.id}`, undefined, admin);
 });
 
-test('com o modelo publicado, a imagem é pedida ao worker com a raridade da skin', options, async () => {
+test('com o modelo publicado, a imagem é pedida ao worker com a raridade da skin', options, async (t) => {
+  // Publicar os padrões mexe nos outros modelos do FortMe: o estado deles volta ao fim, para não afetar as outras suítes.
+  const { rows: before } = await pool.query(`SELECT id_template, fk_id_published_version FROM bot_engine.tb_render_template WHERE fk_id_bot = 'fortme' AND code <> 'skin_combo'`);
+  t.after(() => Promise.all(before.map((row) => pool.query(
+    'UPDATE bot_engine.tb_render_template SET fk_id_published_version = $2 WHERE id_template = $1', [row.id_template, row.fk_id_published_version]))));
   await pool.query(`DELETE FROM bot_engine.tb_render_template WHERE fk_id_bot = 'fortme' AND code = 'skin_combo'`);
   await require('../dist/modules/render/render.service.js').renderService.ensureFortmeDefaults();
   const reply = await combo(person('Gil'), `${tag} outfit um`);
@@ -147,4 +151,54 @@ test('com o modelo publicado, a imagem é pedida ao worker com a raridade da ski
   assert.match(stored, /"variant":"Common"/);
   assert.match(stored, new RegExp(`"combo.name":"${tag} outfit Um"`));
   assert.match(stored, /cb_pub_/);
+});
+
+test('no site, só membros publicam o combo montado, e qualquer conta avalia os dos outros', options, async () => {
+  const jwt = require('jsonwebtoken');
+  const [carla, davi, eli] = [person('Carla'), person('Davi'), person('Eli')];
+  for (const user of [carla, davi, eli]) await combo(user, '');
+  const [carlaId, daviId, eliId] = await Promise.all([carla, davi, eli].map(idOf));
+  const token = (sub) => jwt.sign({ sub, provider: 'telegram', role: 'Membro' }, process.env.JWT_SECRET, { expiresIn: '1h' });
+  const [asCarla, asDavi, asEli] = [carlaId, daviId, eliId].map(token);
+  await vips.registerPayment({ ...plan, userId: daviId });
+
+  const outfits = await call(200, 'GET', `/elementario/combo-items?slot=outfit&search=${tag} outfit`);
+  assert.deepEqual(outfits.map((item) => [item.slot, item.rarityKey]).slice(0, 2), [['outfit', 'Common'], ['outfit', 'Common']]);
+  await call(400, 'GET', '/elementario/combo-items?slot=emote');
+  const [pickaxe] = await call(200, 'GET', `/elementario/combo-items?slot=pickaxe&search=${tag} pickaxe dois`);
+  const skin = outfits.find((item) => item.name === `${tag} outfit Um`);
+
+  assert.equal((await call(200, 'GET', '/elementario/me', undefined, asCarla)).isClubMember, false);
+  assert.equal((await call(200, 'GET', '/elementario/me', undefined, asDavi)).isClubMember, true);
+  await call(401, 'POST', '/elementario/me/combos', { itemIds: [skin.id], publish: true });
+  await call(403, 'POST', '/elementario/me/combos', { itemIds: [skin.id], publish: true }, asCarla);
+  await call(400, 'POST', '/elementario/me/combos', { itemIds: [pickaxe.id] }, asDavi);
+  await call(400, 'POST', '/elementario/me/combos', { itemIds: outfits.slice(0, 2).map((item) => item.id) }, asDavi);
+
+  const created = await call(201, 'POST', '/elementario/me/combos', { itemIds: [skin.id, pickaxe.id], publish: true }, asDavi);
+  assert.ok(created.publishedAt);
+  assert.deepEqual(created.items.map((item) => [item.slot, item.isAuto]),
+    [['outfit', false], ['backpack', true], ['pickaxe', false], ['glider', true], ['wrap', true]]);
+  await pool.query(`UPDATE cosmetics.tb_combo SET image_url = '/uploads/assets/teste' WHERE id_combo = $1`, [created.id]);
+  const shown = async (order = 'recent') => (await call(200, 'GET', `/elementario/combos?search=${tag}&order=${order}`)).items.find((item) => item.id === created.id);
+  assert.deepEqual((await shown()).rating, { average: null, count: 0 });
+
+  const rate = (as, stars, status = 200) => call(status, 'PUT', `/elementario/me/combos/${created.id}/rating`, { stars }, as);
+  await rate(asDavi, 5, 403);
+  await rate(asEli, 6, 400);
+  await call(401, 'PUT', `/elementario/me/combos/${created.id}/rating`, { stars: 3 });
+  assert.deepEqual(await rate(asEli, 4), { stars: 4, rating: { average: 4, count: 1 } });
+  assert.deepEqual((await rate(asCarla, 5)).rating, { average: 4.5, count: 2 });
+  assert.deepEqual((await rate(asEli, 2)).rating, { average: 3.5, count: 2 });
+  assert.deepEqual(await call(200, 'DELETE', `/elementario/me/combos/${created.id}/rating`, undefined, asEli), { stars: null, rating: { average: 5, count: 1 } });
+  assert.deepEqual((await shown('top')).rating, { average: 5, count: 1 });
+
+  assert.deepEqual((await call(200, 'GET', '/elementario/me/combos/interactions', undefined, asCarla)).ratings, [{ comboId: created.id, stars: 5 }]);
+  assert.ok((await call(200, 'GET', '/elementario/me/combos/interactions', undefined, asDavi)).ownComboIds.includes(created.id));
+  const [history] = (await call(200, 'GET', `/contents/combos?search=${davi.username}&status=published`, undefined, admin)).items;
+  assert.deepEqual([history.source, history.rating], ['site', { average: 5, count: 1 }]);
+
+  // Um combo que saiu do site não recebe notas novas.
+  await call(200, 'PUT', `/contents/combos/${created.id}`, { isHidden: true }, admin);
+  await rate(asEli, 3, 404);
 });

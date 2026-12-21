@@ -890,7 +890,17 @@ Combo:
   - user
   - groupName
   - items
+  - source
+  - rating
   properties:
+    source:
+      type: string
+      enum:
+      - bot
+      - site
+      description: Where the combo was made.
+    rating:
+      $ref: ../../elementario/schemas/elementario.yaml#/ComboRating
     id:
       type: string
       format: uuid

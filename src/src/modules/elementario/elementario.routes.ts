@@ -28,7 +28,9 @@ elementarioRoutes.get('/elementario/collectors/:handle/collection', route((reque
 elementarioRoutes.get('/elementario/supporters', route(() => supportersService.members()));
 elementarioRoutes.get('/elementario/supporter-codes', route(() => supportersService.activeCodes()));
 elementarioRoutes.get('/elementario/combos', route((request) => combosService.published({
-  search: text(request, 'search'), page: number(request, 'page'), pageSize: number(request, 'pageSize') })));
+  search: text(request, 'search'), page: number(request, 'page'), pageSize: number(request, 'pageSize'), order: text(request, 'order') })));
+elementarioRoutes.get('/elementario/combo-items', route((request) => combosService.searchItems({
+  slot: text(request, 'slot')!, search: text(request, 'search'), limit: number(request, 'limit') })));
 
 // Quem entrou no site ------------------------------------------------------------------------------------------
 elementarioRoutes.get('/elementario/me', route((request) => members.profile(currentUserId(request))));
@@ -41,6 +43,12 @@ elementarioRoutes.delete('/elementario/me/collection/:seasonId/:variantId', rout
   currentUserId(request), Number(request.params.seasonId), Number(request.params.variantId))));
 elementarioRoutes.get('/elementario/me/notifications', route((request) => members.notifications(currentUserId(request))));
 elementarioRoutes.post('/elementario/me/notifications/read', route((request) => members.readNotifications(currentUserId(request))));
+elementarioRoutes.post('/elementario/me/combos', route((request) => combosService.createFromSite(
+  currentUserId(request), request.body.itemIds, request.body.publish === true), 201));
+elementarioRoutes.get('/elementario/me/combos/interactions', route((request) => combosService.mine(currentUserId(request))));
+elementarioRoutes.put('/elementario/me/combos/:comboId/rating', route((request) => combosService.rate(
+  request.params.comboId, currentUserId(request), request.body.stars)));
+elementarioRoutes.delete('/elementario/me/combos/:comboId/rating', route((request) => combosService.unrate(request.params.comboId, currentUserId(request))));
 elementarioRoutes.post('/elementario/me/identities/telegram', route((request) => linkTelegram(currentUserId(request), request.body)));
 elementarioRoutes.post('/elementario/me/identities/google', route((request) => linkGoogle(currentUserId(request), request.body.credential)));
 

@@ -19,6 +19,7 @@ import {
   maskCpf,
   maskDocument,
   matchPayerProfile,
+  MercadoPagoPaymentPayload,
   normalizeEmail,
   normalizeText,
   REVERSED_STATUSES,
@@ -156,8 +157,19 @@ class MercadoPagoService {
     if (!paymentId) {
       return { status: 'ignored', reason: 'missing_payment_id' };
     }
+    // "Simular notificação" no painel do Mercado Pago manda `live_mode: false` e um id que não existe.
+    if (input.body?.live_mode === false || input.body?.live_mode === 'false') {
+      return { status: 'ignored', paymentId, reason: 'test_notification' };
+    }
 
-    const payment = await this.client.getPayment(paymentId);
+    let payment: MercadoPagoPaymentPayload;
+    try {
+      payment = await this.client.getPayment(paymentId);
+    } catch (error) {
+      // Um id que não existe não vai passar a existir: responder erro só faria o Mercado Pago repetir por dias.
+      if (error instanceof HttpError && error.statusCode === 404) return { status: 'ignored', paymentId, reason: 'payment_not_found' };
+      throw error;
+    }
     const existing = (await pool.query('SELECT id_mp_payment AS id FROM economy.tb_mp_pix_payment WHERE mp_payment_id = $1', [paymentId])).rows[0];
     if (existing) {
       const mpStatus = String(payment.status ?? '').toLowerCase();

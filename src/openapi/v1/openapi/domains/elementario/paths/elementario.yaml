@@ -560,6 +560,14 @@
     security: []
     parameters:
     - in: query
+      name: order
+      schema:
+        type: string
+        enum:
+        - recent
+        - top
+        default: recent
+    - in: query
       name: search
       schema:
         type: string
@@ -584,5 +592,167 @@
               $ref: ../schemas/elementario.yaml#/SiteComboPage
       '400':
         $ref: ../../../components/responses.yaml#/responses/BadRequest
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/elementario/combo-items:
+  get:
+    summary: Searches the catalogue for one slot of the combo builder.
+    operationId: siteComboItems
+    tags:
+    - Elementario
+    security: []
+    parameters:
+    - in: query
+      name: slot
+      required: true
+      schema:
+        type: string
+        enum:
+        - outfit
+        - backpack
+        - pickaxe
+        - glider
+        - wrap
+    - in: query
+      name: search
+      schema:
+        type: string
+        maxLength: 100
+    - in: query
+      name: limit
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 48
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/elementario.yaml#/ComboCatalogItem
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/elementario/me/combos:
+  post:
+    summary: Saves a combo built on the site and optionally publishes it. Clubinho members only.
+    operationId: siteCreateCombo
+    tags:
+    - Elementario
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/elementario.yaml#/SiteComboCreate
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/elementario.yaml#/SiteComboCreated
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/elementario/me/combos/interactions:
+  get:
+    summary: Lists the member's ratings and own published combos.
+    operationId: siteComboInteractions
+    tags:
+    - Elementario
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/elementario.yaml#/SiteComboInteractions
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/elementario/me/combos/{comboId}/rating:
+  put:
+    summary: Rates a published combo from 1 to 5 stars, or changes the rating. Not allowed on one's own combo.
+    operationId: siteRateCombo
+    tags:
+    - Elementario
+    parameters:
+    - in: path
+      name: comboId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+            - stars
+            properties:
+              stars:
+                type: integer
+                minimum: 1
+                maximum: 5
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/elementario.yaml#/ComboRatingResult
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+  delete:
+    summary: Removes the member's rating of a combo.
+    operationId: siteUnrateCombo
+    tags:
+    - Elementario
+    parameters:
+    - in: path
+      name: comboId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/elementario.yaml#/ComboRatingResult
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
         $ref: ../../../components/responses.yaml#/responses/UnexpectedError
