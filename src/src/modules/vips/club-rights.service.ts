@@ -23,6 +23,16 @@ const VERSION = `
     SELECT v.*, p.name AS plan_name FROM economy.tb_club_plan_version v JOIN economy.tb_club_plan p ON p.id_plan = v.fk_id_plan
     WHERE v.id_plan_version = s.fk_id_plan_version OR (s.fk_id_plan_version IS NULL AND p.is_default) ORDER BY v.version DESC LIMIT 1) pv ON TRUE`;
 
+/**
+ * Condição SQL: a pessoa assina agora, não está suspensa e tem o benefício pela versão contratada e pelas exceções dela.
+ * Mesma regra de `of` e `holders`, para usar dentro de outra consulta. `benefit` vem de BENEFIT_KEYS, nunca de quem pede.
+ */
+export const holdsBenefit = (userColumn: string, benefit: BenefitKey) => `EXISTS (
+  SELECT 1 FROM economy.tb_subscription s ${VERSION}
+  LEFT JOIN economy.tb_vip_profile vp ON vp.fk_id_user = s.fk_id_user
+  WHERE s.fk_id_user = ${userColumn} AND s.status = 'active' AND s.end_date >= ${TODAY} AND NOT ${clubSuspended('s.fk_id_user')}
+    AND COALESCE((vp.benefits->>'${benefit}')::boolean, (pv.benefits->>'${benefit}')::boolean, TRUE))`;
+
 const balance = (limit: number, used: number, reserved: number): QuotaBalance => ({ limit, used, reserved, available: Math.max(0, limit - used - reserved) });
 
 class ClubRightsService {

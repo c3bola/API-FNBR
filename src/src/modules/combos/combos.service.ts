@@ -5,7 +5,8 @@ import { personJson } from '../../shared/person';
 import { storeImage } from '../../shared/storage/image-store';
 import { isRarityKey, rarityArt, rarityKey, RARITY_LABELS, RarityKey } from '../cosmetics/rarity-art';
 import { drawImage } from '../render/render-queue';
-import { activeMember, SupportChoice, supportersService } from '../supporters/supporters.service';
+import { SupportChoice, supportersService } from '../supporters/supporters.service';
+import { holdsBenefit } from '../vips/club-rights.service';
 
 export const SLOTS = ['outfit', 'backpack', 'pickaxe', 'glider', 'wrap', 'pet'] as const;
 export type Slot = typeof SLOTS[number];
@@ -17,10 +18,15 @@ const ITEM_SLOTS = SLOTS.filter((slot) => slot !== 'outfit');
 const AUTO_SLOTS = ITEM_SLOTS.filter((slot) => slot !== 'pet');
 /** Posição gravada em `tb_combo_item`, a mesma de `SLOTS`. */
 const POSITION = new Map(SLOTS.map((slot, index) => [slot, index + 1]));
-/** Mascote tem espaço próprio no combo, mesmo ocupando as costas no jogo. */
-const PET_TYPES = ['petcarrier', 'pet'];
-const slotOf = (type: string): Slot => (PET_TYPES.includes(type) ? 'pet' : type) as Slot;
-const typesOf = (slot: Slot) => (slot === 'pet' ? PET_TYPES : [slot]);
+/**
+ * Mascote é o companheiro (`sidekick`). Os bichos levados nas costas (`petcarrier`, e `pet`, a variante deles) são acessórios:
+ * no catálogo em pt-BR os três se chamam "Mascote", mas só o companheiro ocupa o espaço do mascote.
+ * `pet` repete os nomes de `petcarrier`, então não entra na busca; um combo antigo com ele continua lido como acessório.
+ */
+const PET_TYPES = ['sidekick'];
+const BACK_TYPES = ['backpack', 'petcarrier'];
+const slotOf = (type: string): Slot => (PET_TYPES.includes(type) ? 'pet' : [...BACK_TYPES, 'pet'].includes(type) ? 'backpack' : type) as Slot;
+const typesOf = (slot: Slot) => (slot === 'pet' ? PET_TYPES : slot === 'backpack' ? BACK_TYPES : [slot]);
 
 export interface ComboItem {
   id: number; name: string; slot: Slot; imageUrl: string; setId: number | null; seriesId: number | null; rarityId: number | null;
@@ -60,7 +66,8 @@ const RATING = `(SELECT JSON_BUILD_OBJECT('average', ROUND(AVG(rating.stars)::nu
  * para um único 5 não passar à frente de vinte notas 4,8.
  */
 const TOP_FIRST = `(SELECT (SUM(rating.stars) + 9.0) / (COUNT(*) + 3) FROM cosmetics.tb_combo_rating rating WHERE rating.fk_id_combo = combo.id_combo) DESC NULLS LAST, `;
-const PUBLISHED = `combo.published_at IS NOT NULL AND combo.hidden_at IS NULL AND combo.image_url IS NOT NULL AND ${activeMember('combo.fk_id_user')}`;
+/** No site ficam só os combos de quem tem agora o benefício de publicar: perdido o benefício, somem até ele voltar. */
+const PUBLISHED = `combo.published_at IS NOT NULL AND combo.hidden_at IS NULL AND combo.image_url IS NOT NULL AND ${holdsBenefit('combo.fk_id_user', 'publicarCombos')}`;
 
 class CombosService {
   /** `Skin | item | item`. O primeiro nome é a skin; cada item ocupa o espaço do seu tipo e o bot completa o que faltar. */
@@ -86,10 +93,10 @@ class CombosService {
 
   /**
    * Montado no site: entram só os itens escolhidos, sem completar os vazios, e a imagem mostra só eles.
-   * Publicar é só para membros do Clubinho; sem publicar, a resposta traz a imagem desenhada com o modelo `skin_combo`.
+   * Publicar depende do benefício `publicarCombos` do Clubinho; sem publicar, a resposta traz a imagem desenhada com o modelo `skin_combo`.
    */
   async createFromSite(userId: string, itemIds: number[], publish: boolean) {
-    if (publish) await this.requireMember(userId);
+    if (publish) await this.requirePublisher(userId);
     const combo = await this.save(await this.chosen(itemIds), { userId, botId: null, communityId: null, source: 'site' });
     const image = publish ? null : await this.draw(combo);
     if (publish) await this.publish(combo.id, userId);
@@ -190,9 +197,9 @@ class CombosService {
     return (await pool.query(`SELECT ${RATING} FROM (SELECT $1::uuid AS id_combo) combo`, [comboId])).rows[0].rating;
   }
 
-  private async requireMember(userId: string): Promise<void> {
-    const allowed = await pool.query(`SELECT ${activeMember('$1::uuid')} AS ok`, [userId]);
-    if (!allowed.rows[0].ok) throw new HttpError(403, 'Publicar combos no site é exclusivo para membros do Clubinho.');
+  private async requirePublisher(userId: string): Promise<void> {
+    const allowed = await pool.query(`SELECT ${holdsBenefit('$1::uuid', 'publicarCombos')} AS ok`, [userId]);
+    if (!allowed.rows[0].ok) throw new HttpError(403, 'Publicar combos no site é um benefício do Clubinho que você não tem agora.');
   }
 
   /** Outro combo com a mesma skin e os mesmos itens escolhidos: o anterior continua no histórico. */
@@ -221,11 +228,11 @@ class CombosService {
     return { ...row, rarityKey: isRarityKey(row.rarityKey) ? row.rarityKey : 'Common', items: items.rows.map(({ isAuto, ...item }) => toItem(item, isAuto)) };
   }
 
-  /** Só quem assina o Clubinho agora publica. A imagem do site é desenhada em seguida, sem segurar a resposta. */
+  /** Só quem tem agora o benefício de publicar. A imagem do site é desenhada em seguida, sem segurar a resposta. */
   async publish(comboId: string, userId: string): Promise<void> {
     const combo = await this.own(comboId, userId);
     if (combo.hiddenAt) throw new HttpError(409, 'Este combo foi retirado do site pela equipe.');
-    await this.requireMember(userId);
+    await this.requirePublisher(userId);
     await pool.query('UPDATE cosmetics.tb_combo SET published_at = COALESCE(published_at, NOW()), image_attempts = 0, updated_at = NOW() WHERE id_combo = $1', [comboId]);
     void this.drawPending(comboId).catch(warn);
   }
@@ -326,7 +333,7 @@ class CombosService {
       pool.query(`SELECT COUNT(*)::int AS total ${from} WHERE ${where}`, values),
       pool.query(
         `SELECT combo.id_combo AS id, combo.name, combo.rarity_key AS "rarityKey", combo.image_url AS "imageUrl", combo.created_at AS "createdAt",
-                combo.published_at AS "publishedAt", combo.hidden_at AS "hiddenAt", ${activeMember('combo.fk_id_user')} AS "isMember", ${personJson('person')} AS user,
+                combo.published_at AS "publishedAt", combo.hidden_at AS "hiddenAt", ${holdsBenefit('combo.fk_id_user', 'publicarCombos')} AS "isMember", ${personJson('person')} AS user,
                 combo.source, ${RATING},
                 (SELECT g.name FROM community.tb_comunidade g WHERE g.id_comunidade = combo.fk_id_comunidade) AS "groupName",
                 (SELECT JSON_AGG(JSON_BUILD_OBJECT('type', t.code, 'name', c.name, 'imageUrl', COALESCE(c.small_icon_url, c.icon_url)) ORDER BY ci.position)

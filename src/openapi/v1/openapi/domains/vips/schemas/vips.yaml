@@ -9,6 +9,7 @@ VipBenefits:
   - opinarDecisoes
   - divulgacao
   - votarBan
+  - publicarCombos
   properties:
     acoesPromocionais:
       type: boolean
@@ -24,6 +25,9 @@ VipBenefits:
       type: boolean
     votarBan:
       type: boolean
+    publicarCombos:
+      type: boolean
+      description: Publish combos on the Elementário site.
 VipMember:
   type: object
   required:
@@ -149,6 +153,7 @@ VipBenefitPatch:
       - opinarDecisoes
       - divulgacao
       - votarBan
+      - publicarCombos
     isActive:
       type: boolean
     reason:

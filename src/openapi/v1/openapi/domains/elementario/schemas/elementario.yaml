@@ -420,10 +420,14 @@ SiteMember:
   - since
   - unreadNotifications
   - isClubMember
+  - canPublishCombos
   properties:
     isClubMember:
       type: boolean
-      description: Whether the member has an active Clubinho subscription now. Only members publish combos.
+      description: Whether the member has an active Clubinho subscription now.
+    canPublishCombos:
+      type: boolean
+      description: Whether the plan held now, minus the benefits removed for this person, includes publishing combos (publicarCombos).
     name:
       type: string
     handle:

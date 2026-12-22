@@ -5,7 +5,7 @@ import { HttpError } from '../../shared/http';
 
 /** Ausente no plano e na pessoa, o benefício vale como ligado. */
 export const BENEFIT_KEYS = [
-  'acoesPromocionais', 'tagCustomizada', 'bypassSlowMode', 'falarGrupoFechado', 'opinarDecisoes', 'divulgacao', 'votarBan',
+  'acoesPromocionais', 'tagCustomizada', 'bypassSlowMode', 'falarGrupoFechado', 'opinarDecisoes', 'divulgacao', 'votarBan', 'publicarCombos',
 ] as const;
 export type BenefitKey = typeof BENEFIT_KEYS[number];
 export type Benefits = Record<BenefitKey, boolean>;

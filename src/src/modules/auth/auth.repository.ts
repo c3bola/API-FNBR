@@ -74,10 +74,12 @@ export class AuthRepository {
                FROM bot_engine.tb_bot b WHERE b.is_active AND r.is_admin AND (r.is_owner OR EXISTS (
                  SELECT 1 FROM iam.tb_user_permission g JOIN iam.tb_permission p ON p.id_permission = g.fk_id_permission AND p.code = 'bots.manage'
                  WHERE g.fk_id_user = u.id_user AND g.target_type = 'bot' AND g.target_id = b.id_bot))) AS bots,
+              -- Uma permissão filha aparece no menu como a mãe dela (menu = a tela; a filha só libera parte dela).
               (SELECT COALESCE(json_agg(json_build_object(
-                        'code', p.code, 'label', p.label, 'section', p.section,
-                        'route', p.route, 'icon', p.icon) ORDER BY p.sort_order), '[]'::json)
-               FROM iam.tb_permission p
+                        'code', p.code, 'label', COALESCE(parent.label, p.label), 'section', COALESCE(parent.section, p.section),
+                        'route', COALESCE(parent.route, p.route), 'icon', COALESCE(parent.icon, p.icon))
+                        ORDER BY COALESCE(parent.sort_order, p.sort_order), COALESCE(parent.id_permission, p.id_permission)), '[]'::json)
+               FROM iam.tb_permission p LEFT JOIN iam.tb_permission parent ON parent.id_permission = p.fk_id_parent
                WHERE p.section <> 'BOTS' AND r.is_admin AND (r.is_owner OR EXISTS (
                  SELECT 1 FROM iam.tb_user_permission g
                  WHERE g.fk_id_user = u.id_user AND g.fk_id_permission = p.id_permission AND g.target_type = 'global'))) AS permissions

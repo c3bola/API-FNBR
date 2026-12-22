@@ -937,7 +937,7 @@ Combo:
       format: date-time
     isMember:
       type: boolean
-      description: Whether the author is a Clubinho member now. Only then the combo is on the site.
+      description: Whether the author holds the Clubinho benefit publicarCombos now (active subscription, not suspended, plan and personal exceptions). Only then the combo is on the site.
     user:
       type: object
       required:

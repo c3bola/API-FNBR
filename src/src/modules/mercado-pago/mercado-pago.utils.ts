@@ -104,6 +104,7 @@ const BENEFIT_DESCRIPTIONS: Record<BenefitKey, string> = {
   opinarDecisoes: 'Opinar em decisões da comunidade',
   divulgacao: 'Divulgações',
   votarBan: 'Votar em banimentos',
+  publicarCombos: 'Publicar combos no Elementário',
 };
 
 /** Normaliza texto para comparação: remove acentos, pontuações extras e colapsa espaços. */

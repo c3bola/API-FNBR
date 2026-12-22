@@ -5,6 +5,7 @@ import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { slugify } from '../contents/contents.service';
 import { activeMember } from '../supporters/supporters.service';
+import { holdsBenefit } from '../vips/club-rights.service';
 import { removeAvatar, storeAvatar } from './avatar-store';
 import { elementarioCatalog } from './elementario.catalog';
 
@@ -30,7 +31,7 @@ class ElementarioMembers {
               config.is_public AS "isPublic", config.ranking_enabled AS "rankingEnabled", config.fk_id_default_season AS "defaultSeasonId",
               config.help_enabled AS "helpEnabled", config.dm_enabled AS "dmEnabled", config.mentions_enabled AS "mentionsEnabled", person.created_at AS since,
               ARRAY(SELECT provider::text FROM iam.tb_user_identity WHERE fk_id_user = person.id_user ORDER BY provider) AS providers,
-              ${activeMember('person.id_user')} AS "isClubMember"
+              ${activeMember('person.id_user')} AS "isClubMember", ${holdsBenefit('person.id_user', 'publicarCombos')} AS "canPublishCombos"
        FROM iam.vw_user_profile person JOIN gamification.tb_elemental_user_config config ON config.fk_id_user = person.id_user WHERE person.id_user = $1`, [userId]);
     const notifications = await this.notifications(userId);
     return { ...result.rows[0], unreadNotifications: notifications.filter((item) => item.isUnread).length };

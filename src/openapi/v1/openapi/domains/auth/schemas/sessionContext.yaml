@@ -21,3 +21,8 @@ SessionContext:
       type: array
       items:
         $ref: ./navSection.yaml#/NavSection
+    permissions:
+      type: array
+      description: Codes of every panel permission the user holds, child permissions included (all of them for a SuperAdmin). The navigation shows one item per screen.
+      items:
+        type: string

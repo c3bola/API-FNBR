@@ -137,9 +137,10 @@ class MembersService {
     const member = await this.get(memberId);
     const [sections, bots] = await Promise.all([
       pool.query(
-        `SELECT p.code, p.label, p.section, p.description,
+        `SELECT p.code, parent.code AS parent, p.label, p.section, p.description,
                 EXISTS (SELECT 1 FROM iam.tb_user_permission g WHERE g.fk_id_user = $1 AND g.fk_id_permission = p.id_permission AND g.target_type = 'global') AS "isGranted"
-         FROM iam.tb_permission p WHERE p.section <> 'BOTS' ORDER BY p.sort_order, p.id_permission`, [memberId]),
+         FROM iam.tb_permission p LEFT JOIN iam.tb_permission parent ON parent.id_permission = p.fk_id_parent
+         WHERE p.section <> 'BOTS' ORDER BY p.sort_order, p.id_permission`, [memberId]),
       pool.query(
         `SELECT b.id_bot AS id, b.name, EXISTS (
                   SELECT 1 FROM iam.tb_user_permission g JOIN iam.tb_permission p ON p.id_permission = g.fk_id_permission AND p.code = 'bots.manage'

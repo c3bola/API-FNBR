@@ -99,6 +99,7 @@ export class AuthService {
       notifications_count: 0,
       bots_access: row.bots,
       navigation: this.buildNavigation(row.permissions),
+      permissions: (row.permissions as SessionPermission[]).map((permission) => permission.code),
     };
   }
 
@@ -111,9 +112,13 @@ export class AuthService {
     return { id: user.id_user, name: user.name, username: user.username, avatar_url: user.avatar_url, role: user.role_name };
   }
 
+  /** Um item por tela: permissões que abrem a mesma rota (a mãe e as filhas) viram uma entrada só. */
   private buildNavigation(permissions: SessionPermission[]) {
     const sections = new Map<string, { section: string; items: object[] }>();
+    const seen = new Set<string>();
     for (const permission of permissions) {
+      if (seen.has(permission.route)) continue;
+      seen.add(permission.route);
       const section = sections.get(permission.section) ?? { section: permission.section, items: [] };
       section.items.push({
         label: permission.label, icon: permission.icon, route: permission.route, permission: permission.code,

@@ -402,6 +402,10 @@ PanelAccessSection:
   properties:
     code:
       type: string
+    parent:
+      type: string
+      nullable: true
+      description: Code of the permission this one belongs to. A child unlocks part of its parent's screen and is shown inside it; the parent unlocks all of it.
     label:
       type: string
     section:
