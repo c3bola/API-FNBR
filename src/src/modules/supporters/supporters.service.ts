@@ -44,14 +44,28 @@ const ORDER = 'ORDER BY sort_order, id_supporter_code';
 
 /** Membros do Clubinho no site e códigos de apoiador da comunidade. */
 class SupportersService {
-  /** Quem desligou a participação no ranking não quer aparecer no site: entra só na contagem. */
+  /**
+   * Quem desligou a participação no ranking não quer aparecer no site: entra só na contagem.
+   * A lista é organizada por valor total pago (maior primeiro) e tempo assinando (mais meses/dias e início mais antigo).
+   */
   async members() {
     const result = await pool.query(
       `SELECT COALESCE(config.display_name, person.name) AS name, COALESCE(config.avatar_url, person.avatar_url) AS "avatarUrl",
               CASE WHEN config.is_public THEN config.handle END AS handle, COALESCE(config.ranking_enabled, TRUE) AS visible
-       FROM iam.vw_user_profile person LEFT JOIN gamification.tb_elemental_user_config config ON config.fk_id_user = person.id_user
+       FROM iam.vw_user_profile person
+       LEFT JOIN gamification.tb_elemental_user_config config ON config.fk_id_user = person.id_user
+       LEFT JOIN LATERAL (
+         SELECT COALESCE(SUM(t.amount_paid), 0) AS total_paid,
+                COALESCE(SUM(t.months_added), 0) AS total_months,
+                COALESCE(SUM(GREATEST(t.end_date - t.start_date, 0)), 0) AS total_days,
+                MIN(COALESCE(t.start_date, s.start_date)) AS first_start
+         FROM economy.tb_subscription s
+         LEFT JOIN economy.tb_subscription_transaction t ON t.fk_id_subscription = s.id_subscription
+         WHERE s.fk_id_user = person.id_user
+       ) history ON TRUE
        WHERE person.status = 'active' AND ${activeMember('person.id_user')}
-       ORDER BY LOWER(COALESCE(config.display_name, person.name)), person.id_user`);
+       ORDER BY history.total_paid DESC, history.total_months DESC, history.total_days DESC, history.first_start ASC NULLS LAST,
+                LOWER(COALESCE(config.display_name, person.name)), person.id_user`);
     const members = result.rows.filter((row) => row.visible).map(({ visible: _visible, ...member }) => member);
     return { total: result.rows.length, members };
   }

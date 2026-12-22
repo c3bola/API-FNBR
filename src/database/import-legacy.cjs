@@ -385,7 +385,10 @@ async function importLegacy(client, community, giveaways, { images = null, witho
     created_at: utc(period.payments[0].createdAt), updated_at: utc(period.updatedAt),
   })), 'tbSubscription, com as renovações unidas');
   await insert('economy.tb_subscription_transaction', periods.flatMap((period) => period.payments.map((row) => ({
-    id_transaction: row.idSubscription, fk_id_subscription: period.id, amount_paid: row.amountPaid, months_added: row.monthsPaid, start_date: row.startDate,
+    id_transaction: row.idSubscription, fk_id_subscription: period.id,
+    // Correção histórica: o membro 1621516839 sempre pagou R$ 10,00 por mês.
+    amount_paid: String(row.fkIdUser) === '1621516839' ? Number(row.monthsPaid) * 10 : row.amountPaid,
+    months_added: row.monthsPaid, start_date: row.startDate,
     end_date: row.endDate, payment_method: (row.paymentMethod || 'pix').toLowerCase(), receipt_file_id: row.fileIdSubscription, payment_date: utc(row.createdAt),
   }))), 'tbSubscription, um pagamento por linha');
   await restartSequence('economy.tb_subscription', 'id_subscription');

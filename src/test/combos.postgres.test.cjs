@@ -109,12 +109,17 @@ test('só membros do Clubinho publicam, e o combo acompanha a assinatura', optio
   assert.equal((await call(200, 'GET', `/contents/combos?search=${bia.username}`, undefined, admin)).items[0].isMember, false);
 });
 
-test('a página de apoiadores lista os membros e só conta quem prefere não aparecer', options, async () => {
-  const [duda, eva] = [person(`Duda ${tag}`), person(`Eva ${tag}`)];
-  for (const user of [duda, eva]) { await combo(user, ''); await vips.registerPayment({ ...plan, userId: await idOf(user) }); }
+test('a página de apoiadores lista os membros ordenados por valor pago e tempo assinando, e só conta quem prefere não aparecer', options, async () => {
+  const [duda, eva, caio] = [person(`Duda ${tag}`), person(`Eva ${tag}`), person(`Caio ${tag}`)];
+  for (const user of [duda, eva, caio]) await combo(user, '');
+  // Caio pagou menos (R$ 10 em 1 mês), Duda pagou R$ 20 em 2 meses e Eva pagou R$ 20 em 1 mês: Duda deve vir antes de Eva, e ambas antes de Caio.
+  await vips.registerPayment({ ...plan, userId: await idOf(caio), amount: 10, months: 1 });
+  await vips.registerPayment({ ...plan, userId: await idOf(eva), amount: 20, months: 1 });
+  await vips.registerPayment({ ...plan, userId: await idOf(duda), amount: 20, months: 2 });
   const names = async () => { const page = await call(200, 'GET', '/elementario/supporters'); return { total: page.total, names: page.members.map((item) => item.name) }; };
   const first = await names();
-  assert.ok(first.names.includes(duda.displayName) && first.names.includes(eva.displayName));
+  const mine = first.names.filter((name) => [duda.displayName, eva.displayName, caio.displayName].includes(name));
+  assert.deepEqual(mine, [duda.displayName, eva.displayName, caio.displayName]);
   await pool.query(
     `INSERT INTO gamification.tb_elemental_user_config (fk_id_user, ranking_enabled) VALUES ($1, FALSE) ON CONFLICT (fk_id_user) DO UPDATE SET ranking_enabled = FALSE`, [await idOf(eva)]);
   const second = await names();
