@@ -25,6 +25,8 @@ export function configuredTelegramClientIds(): string[] {
     /^\d+(?=:)/.exec((process.env.ELEMENTARIO_BOT_TOKEN ?? '').trim())?.[0],
     process.env.TELEGRAM_CLIENT_ID,
     /^\d+(?=:)/.exec((process.env.TELEGRAM_BOT_TOKEN ?? '').trim())?.[0],
+    process.env.AWARDS_TELEGRAM_CLIENT_ID,
+    /^\d+(?=:)/.exec((process.env.AWARDS_BOT_TOKEN ?? '').trim())?.[0],
   ];
   return [...new Set(candidates.map((value) => (value ?? '').trim()).filter((value) => /^\d+$/.test(value)))];
 }

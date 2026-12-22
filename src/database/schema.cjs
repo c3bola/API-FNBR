@@ -7,7 +7,7 @@ const dotenv = require('dotenv');
 dotenv.config({ path: path.join(__dirname, '..', '.env') });
 
 // A ordem segue as chaves estrangeiras entre schemas.
-const SCHEMAS = ['iam', 'community', 'bot_engine', 'economy', 'gamification', 'cosmetics', 'fortnite_replay'];
+const SCHEMAS = ['iam', 'community', 'bot_engine', 'economy', 'gamification', 'cosmetics', 'fnbrawards', 'fortnite_replay'];
 
 const connection = {
   host: process.env.DB_HOST || '127.0.0.1',

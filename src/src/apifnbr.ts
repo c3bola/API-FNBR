@@ -18,6 +18,7 @@ import { vipsRoutes } from './modules/vips/vips.routes';
 import { mercadoPagoWebhookRoutes } from './modules/mercado-pago/mercado-pago.routes';
 import { resourcesRoutes } from './modules/resources/resources.routes';
 import { analyticsRoutes } from './modules/analytics/analytics.routes';
+import { awardsRoutes } from './modules/awards/awards.routes';
 import { adminAuth, memberAuth } from './shared/middlewares/admin.middleware';
 import { authMiddleware } from './shared/middlewares/auth.middleware';
 import { panelAccess } from './shared/middlewares/panel-access';
@@ -36,12 +37,14 @@ app.set('query parser', 'extended');
 /** Tudo o que o painel administra. Rotas novas do painel precisam entrar aqui para exigir login e validar o contrato, e em panel-access.ts. */
 export const PANEL_PREFIXES = [
   '/dashboard', '/bots', '/modules', '/commands', '/dynamic-variables', '/groups', '/members', '/vips', '/club-plans', '/announcements', '/giveaways',
-  '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/extras', '/cosmetics',
+  '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/extras', '/cosmetics', '/awards',
 ];
 /** Operações do bot_gateway, com o token de serviço. */
 export const SERVICE_PREFIXES = ['/bot-runtime', '/bot-deliveries'];
 /** Site Elementário: a leitura é pública; só o que está em `/me` exige login, de qualquer conta ativa. */
 export const SITE_PREFIX = '/elementario';
+/** Site FNBR Awards: a leitura é pública; só `/me` exige login, de qualquer conta ativa. */
+export const AWARDS_SITE_PREFIX = '/fnbrawards';
 
 app.use(helmet({
   crossOriginResourcePolicy: false, 
@@ -59,6 +62,7 @@ app.use('/api/v1/matches/:match_id/processing-attempts', authMiddleware);
 app.use(['/fortme', ...SERVICE_PREFIXES].map((prefix) => `/api/v1${prefix}`), fortmeServiceAuth);
 app.use(PANEL_PREFIXES.map((prefix) => `/api/v1${prefix}`), adminAuth);
 app.use(`/api/v1${SITE_PREFIX}/me`, memberAuth);
+app.use(`/api/v1${AWARDS_SITE_PREFIX}/me`, memberAuth);
 
 app.use(express.json({
   limit: '50mb',
@@ -108,9 +112,9 @@ app.use('/api/v1/webhooks', mercadoPagoWebhookRoutes);
 app.use('/api/v1/admin/replays', replayDiagnosticsRoutes);
 app.use('/api/v1/matches', replayContainerRoutes);
 app.use(panelAccess(PANEL_PREFIXES));
-app.use(contractValidation([...PANEL_PREFIXES, ...SERVICE_PREFIXES, SITE_PREFIX]));
+app.use(contractValidation([...PANEL_PREFIXES, ...SERVICE_PREFIXES, SITE_PREFIX, AWARDS_SITE_PREFIX]));
 app.use('/api/v1', botsRoutes, resourcesRoutes, cosmeticsRoutes, groupsRoutes, membersRoutes, vipsRoutes, announcementsRoutes, giveawaysRoutes,
-  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes);
+  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes);
 
 app.use(contractErrors);
 app.use(async (err: Error, req: Request, res: Response, _next: NextFunction) => {

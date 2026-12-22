@@ -44,6 +44,7 @@ const RULES: [methods: string, path: RegExp, allowed: string[]][] = [
   ['GET', /^\/cosmetics(\/|$)/, ['@any']],
   ['*', /^\/tickets(\/|$)/, ['support.view']],
   ['*', /^\/extras(\/|$)/, ['support.view', '@Moderação']],
+  ['*', /^\/awards(\/|$)/, ['awards.manage']],
 ];
 
 /** Regra de uma rota. O teste de contrato usa isto para garantir que nenhuma ficou sem regra. */

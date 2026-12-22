@@ -690,3 +690,57 @@ schemas:
     $ref: ./contents/schemas/contents.yaml#/ComboPage
   ComboVisibility:
     $ref: ./contents/schemas/contents.yaml#/ComboVisibility
+  AwardEventStatus:
+    $ref: ./awards/schemas/awards.yaml#/AwardEventStatus
+  AwardVotingState:
+    $ref: ./awards/schemas/awards.yaml#/AwardVotingState
+  AwardMediaType:
+    $ref: ./awards/schemas/awards.yaml#/AwardMediaType
+  AwardMedia:
+    $ref: ./awards/schemas/awards.yaml#/AwardMedia
+  AwardOtherResponse:
+    $ref: ./awards/schemas/awards.yaml#/AwardOtherResponse
+  AwardNominee:
+    $ref: ./awards/schemas/awards.yaml#/AwardNominee
+  AwardCategory:
+    $ref: ./awards/schemas/awards.yaml#/AwardCategory
+  AwardEventSummary:
+    $ref: ./awards/schemas/awards.yaml#/AwardEventSummary
+  AwardEventDetail:
+    $ref: ./awards/schemas/awards.yaml#/AwardEventDetail
+  AwardEventCreateInput:
+    $ref: ./awards/schemas/awards.yaml#/AwardEventCreateInput
+  AwardEventUpdateInput:
+    $ref: ./awards/schemas/awards.yaml#/AwardEventUpdateInput
+  AwardCategoryCreateInput:
+    $ref: ./awards/schemas/awards.yaml#/AwardCategoryCreateInput
+  AwardCategoryUpdateInput:
+    $ref: ./awards/schemas/awards.yaml#/AwardCategoryUpdateInput
+  AwardNomineeCreateInput:
+    $ref: ./awards/schemas/awards.yaml#/AwardNomineeCreateInput
+  AwardNomineeUpdateInput:
+    $ref: ./awards/schemas/awards.yaml#/AwardNomineeUpdateInput
+  AwardParticipantVote:
+    $ref: ./awards/schemas/awards.yaml#/AwardParticipantVote
+  AwardParticipant:
+    $ref: ./awards/schemas/awards.yaml#/AwardParticipant
+  AwardParticipantsPage:
+    $ref: ./awards/schemas/awards.yaml#/AwardParticipantsPage
+  AwardsSiteSettings:
+    $ref: ./awards/schemas/awards.yaml#/AwardsSiteSettings
+  PublicAwardNominee:
+    $ref: ./awards/schemas/awards.yaml#/PublicAwardNominee
+  PublicAwardCategory:
+    $ref: ./awards/schemas/awards.yaml#/PublicAwardCategory
+  PublicAwardEvent:
+    $ref: ./awards/schemas/awards.yaml#/PublicAwardEvent
+  PublicAwardActiveResponse:
+    $ref: ./awards/schemas/awards.yaml#/PublicAwardActiveResponse
+  PublicAwardArchiveSummary:
+    $ref: ./awards/schemas/awards.yaml#/PublicAwardArchiveSummary
+  AwardVoterProfile:
+    $ref: ./awards/schemas/awards.yaml#/AwardVoterProfile
+  AwardBallot:
+    $ref: ./awards/schemas/awards.yaml#/AwardBallot
+  AwardBallotSubmission:
+    $ref: ./awards/schemas/awards.yaml#/AwardBallotSubmission

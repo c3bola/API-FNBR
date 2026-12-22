@@ -1,0 +1,423 @@
+# Operations of the FNBR Awards domain (panel management and public site).
+/awards/events:
+  get:
+    summary: Lists all FNBR Awards events with aggregate metrics.
+    operationId: listAwardEvents
+    tags:
+    - Awards
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/awards.yaml#/AwardEventSummary
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+  post:
+    summary: Creates a new FNBR Awards event.
+    operationId: createAwardEvent
+    tags:
+    - Awards
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/awards.yaml#/AwardEventCreateInput
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/awards.yaml#/AwardEventDetail
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+
+/awards/events/{eventId}:
+  get:
+    summary: Gets complete details, categories, nominees and vote tallies for an event.
+    operationId: getAwardEvent
+    tags:
+    - Awards
+    parameters:
+    - in: path
+      name: eventId
+      required: true
+      schema:
+        type: integer
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/awards.yaml#/AwardEventDetail
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+  patch:
+    summary: Updates an FNBR Awards event.
+    operationId: updateAwardEvent
+    tags:
+    - Awards
+    parameters:
+    - in: path
+      name: eventId
+      required: true
+      schema:
+        type: integer
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/awards.yaml#/AwardEventUpdateInput
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/awards.yaml#/AwardEventDetail
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+  delete:
+    summary: Deletes an FNBR Awards event that has no recorded ballots.
+    operationId: deleteAwardEvent
+    tags:
+    - Awards
+    parameters:
+    - in: path
+      name: eventId
+      required: true
+      schema:
+        type: integer
+    responses:
+      '204':
+        description: Deleted.
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+
+/awards/events/{eventId}/participants:
+  get:
+    summary: Lists participants who voted in an event along with their selections.
+    operationId: listAwardEventParticipants
+    tags:
+    - Awards
+    parameters:
+    - in: path
+      name: eventId
+      required: true
+      schema:
+        type: integer
+    - in: query
+      name: search
+      schema:
+        type: string
+    - in: query
+      name: page
+      schema:
+        type: integer
+        minimum: 1
+    - in: query
+      name: pageSize
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/awards.yaml#/AwardParticipantsPage
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+
+/awards/events/{eventId}/categories:
+  post:
+    summary: Creates a category inside an FNBR Awards event.
+    operationId: createAwardCategory
+    tags:
+    - Awards
+    parameters:
+    - in: path
+      name: eventId
+      required: true
+      schema:
+        type: integer
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/awards.yaml#/AwardCategoryCreateInput
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/awards.yaml#/AwardCategory
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+
+/awards/categories/{categoryId}:
+  patch:
+    summary: Updates an FNBR Awards category.
+    operationId: updateAwardCategory
+    tags:
+    - Awards
+    parameters:
+    - in: path
+      name: categoryId
+      required: true
+      schema:
+        type: integer
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/awards.yaml#/AwardCategoryUpdateInput
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/awards.yaml#/AwardCategory
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+  delete:
+    summary: Deletes an FNBR Awards category that has no recorded votes.
+    operationId: deleteAwardCategory
+    tags:
+    - Awards
+    parameters:
+    - in: path
+      name: categoryId
+      required: true
+      schema:
+        type: integer
+    responses:
+      '204':
+        description: Deleted.
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+
+/awards/categories/{categoryId}/nominees:
+  post:
+    summary: Creates a nominee inside an FNBR Awards category.
+    operationId: createAwardNominee
+    tags:
+    - Awards
+    parameters:
+    - in: path
+      name: categoryId
+      required: true
+      schema:
+        type: integer
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/awards.yaml#/AwardNomineeCreateInput
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/awards.yaml#/AwardNominee
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+
+/awards/nominees/{nomineeId}:
+  patch:
+    summary: Updates an FNBR Awards nominee.
+    operationId: updateAwardNominee
+    tags:
+    - Awards
+    parameters:
+    - in: path
+      name: nomineeId
+      required: true
+      schema:
+        type: integer
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/awards.yaml#/AwardNomineeUpdateInput
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/awards.yaml#/AwardNominee
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+  delete:
+    summary: Deletes an FNBR Awards nominee that has no recorded votes.
+    operationId: deleteAwardNominee
+    tags:
+    - Awards
+    parameters:
+    - in: path
+      name: nomineeId
+      required: true
+      schema:
+        type: integer
+    responses:
+      '204':
+        description: Deleted.
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+
+/fnbrawards/settings:
+  get:
+    summary: Public authentication settings for the FNBR Awards website.
+    operationId: awardsSiteSettings
+    tags:
+    - Fnbrawards
+    security: []
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/awards.yaml#/AwardsSiteSettings
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+
+/fnbrawards/active:
+  get:
+    summary: Returns the currently active or featured FNBR Awards event for the public site.
+    operationId: awardsActiveEvent
+    tags:
+    - Fnbrawards
+    security: []
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/awards.yaml#/PublicAwardActiveResponse
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+
+/fnbrawards/events:
+  get:
+    summary: Lists closed, archived, or results-published editions for the archive page.
+    operationId: awardsArchiveEvents
+    tags:
+    - Fnbrawards
+    security: []
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/awards.yaml#/PublicAwardArchiveSummary
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+
+/fnbrawards/events/{slug}:
+  get:
+    summary: Returns public details and published results of an edition by slug.
+    operationId: awardsPublicEvent
+    tags:
+    - Fnbrawards
+    security: []
+    parameters:
+    - in: path
+      name: slug
+      required: true
+      schema:
+        type: string
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/awards.yaml#/PublicAwardEvent
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+
+/fnbrawards/me:
+  get:
+    summary: Profile of the authenticated voter.
+    operationId: awardsVoterProfile
+    tags:
+    - Fnbrawards
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/awards.yaml#/AwardVoterProfile
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+
+/fnbrawards/me/events/{eventId}/ballot:
+  get:
+    summary: Current voter's ballot for an event.
+    operationId: awardsGetMyBallot
+    tags:
+    - Fnbrawards
+    parameters:
+    - in: path
+      name: eventId
+      required: true
+      schema:
+        type: integer
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/awards.yaml#/AwardBallot
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+  post:
+    summary: Submits or updates the authenticated voter's ballot for an open event.
+    operationId: awardsSubmitBallot
+    tags:
+    - Fnbrawards
+    parameters:
+    - in: path
+      name: eventId
+      required: true
+      schema:
+        type: integer
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/awards.yaml#/AwardBallotSubmission
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/awards.yaml#/AwardBallot
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError

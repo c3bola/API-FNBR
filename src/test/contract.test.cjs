@@ -6,12 +6,13 @@ const yaml = require('js-yaml');
 
 process.env.JWT_SECRET ??= 'contract-test';
 process.env.FNBR_API_TOKEN ??= 'contract-test';
-const { default: app, PANEL_PREFIXES, SERVICE_PREFIXES, SITE_PREFIX } = require('../dist/apifnbr.js');
+const { default: app, PANEL_PREFIXES, SERVICE_PREFIXES, SITE_PREFIX, AWARDS_SITE_PREFIX } = require('../dist/apifnbr.js');
 
 const spec = yaml.load(fs.readFileSync('openapi/v1/openapi/dist/openapi.yaml', 'utf8'));
 const belongs = (prefixes, path) => prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
-const managed = [...PANEL_PREFIXES, ...SERVICE_PREFIXES, SITE_PREFIX];
-const isPublic = ({ path }) => belongs([SITE_PREFIX], path) && !belongs([`${SITE_PREFIX}/me`], path);
+const sitePrefixes = [SITE_PREFIX, AWARDS_SITE_PREFIX];
+const managed = [...PANEL_PREFIXES, ...SERVICE_PREFIXES, ...sitePrefixes];
+const isPublic = ({ path }) => belongs(sitePrefixes, path) && !belongs(sitePrefixes.map((p) => `${p}/me`), path);
 
 const documented = Object.entries(spec.paths).flatMap(([path, item]) => Object.keys(item).map((method) => ({ path, method, operation: item[method] })))
   .filter(({ path }) => belongs(managed, path));

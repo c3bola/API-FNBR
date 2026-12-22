@@ -558,3 +558,29 @@ paths:
     $ref: ./contents/paths/contents.yaml#/~1contents~1combos
   /contents/combos/{comboId}:
     $ref: ./contents/paths/contents.yaml#/~1contents~1combos~1{comboId}
+  /awards/events:
+    $ref: ./awards/paths/awards.yaml#/~1awards~1events
+  /awards/events/{eventId}:
+    $ref: ./awards/paths/awards.yaml#/~1awards~1events~1{eventId}
+  /awards/events/{eventId}/participants:
+    $ref: ./awards/paths/awards.yaml#/~1awards~1events~1{eventId}~1participants
+  /awards/events/{eventId}/categories:
+    $ref: ./awards/paths/awards.yaml#/~1awards~1events~1{eventId}~1categories
+  /awards/categories/{categoryId}:
+    $ref: ./awards/paths/awards.yaml#/~1awards~1categories~1{categoryId}
+  /awards/categories/{categoryId}/nominees:
+    $ref: ./awards/paths/awards.yaml#/~1awards~1categories~1{categoryId}~1nominees
+  /awards/nominees/{nomineeId}:
+    $ref: ./awards/paths/awards.yaml#/~1awards~1nominees~1{nomineeId}
+  /fnbrawards/settings:
+    $ref: ./awards/paths/awards.yaml#/~1fnbrawards~1settings
+  /fnbrawards/active:
+    $ref: ./awards/paths/awards.yaml#/~1fnbrawards~1active
+  /fnbrawards/events:
+    $ref: ./awards/paths/awards.yaml#/~1fnbrawards~1events
+  /fnbrawards/events/{slug}:
+    $ref: ./awards/paths/awards.yaml#/~1fnbrawards~1events~1{slug}
+  /fnbrawards/me:
+    $ref: ./awards/paths/awards.yaml#/~1fnbrawards~1me
+  /fnbrawards/me/events/{eventId}/ballot:
+    $ref: ./awards/paths/awards.yaml#/~1fnbrawards~1me~1events~1{eventId}~1ballot

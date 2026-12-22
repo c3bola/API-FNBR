@@ -131,7 +131,7 @@ export class AuthService {
   /** https://core.telegram.org/widgets/login#checking-authorization */
   assertTelegramLogin(data: TelegramAuthData): void {
     // O BotFather libera o login por domínio: o painel e o site podem usar bots diferentes.
-    const botTokens = [process.env.TELEGRAM_BOT_TOKEN, process.env.ELEMENTARIO_BOT_TOKEN]
+    const botTokens = [process.env.TELEGRAM_BOT_TOKEN, process.env.ELEMENTARIO_BOT_TOKEN, process.env.AWARDS_BOT_TOKEN]
       .map((token) => token?.trim())
       .filter((token): token is string => !!token);
     // Com o token vazio a assinatura seria calculável por qualquer pessoa.

@@ -1,0 +1,942 @@
+# Schemas of the FNBR Awards domain (panel management and public voting site).
+AwardEventStatus:
+  type: string
+  enum:
+  - draft
+  - open
+  - closed
+  - archived
+
+AwardVotingState:
+  type: string
+  enum:
+  - draft
+  - upcoming
+  - open
+  - ended
+  - closed
+  - archived
+
+AwardMediaType:
+  type: string
+  enum:
+  - none
+  - image
+  - youtube
+
+AwardMedia:
+  type: object
+  required:
+  - type
+  - url
+  - caption
+  - youtubeVideoId
+  - embedUrl
+  - thumbnailUrl
+  properties:
+    type:
+      $ref: '#/AwardMediaType'
+    url:
+      type: string
+      nullable: true
+    caption:
+      type: string
+      nullable: true
+    youtubeVideoId:
+      type: string
+      nullable: true
+    embedUrl:
+      type: string
+      nullable: true
+    thumbnailUrl:
+      type: string
+      nullable: true
+
+AwardOtherResponse:
+  type: object
+  required:
+  - text
+  - votes
+  properties:
+    text:
+      type: string
+    votes:
+      type: integer
+
+AwardNominee:
+  type: object
+  required:
+  - id
+  - categoryId
+  - slug
+  - name
+  - detail
+  - groupLabel
+  - media
+  - legacyVotes
+  - liveVotes
+  - totalVotes
+  - percentage
+  - isWinner
+  - sortOrder
+  properties:
+    id:
+      type: integer
+    categoryId:
+      type: integer
+    slug:
+      type: string
+    name:
+      type: string
+    detail:
+      type: string
+      nullable: true
+    groupLabel:
+      type: string
+      nullable: true
+    media:
+      $ref: '#/AwardMedia'
+    legacyVotes:
+      type: integer
+    liveVotes:
+      type: integer
+    totalVotes:
+      type: integer
+    percentage:
+      type: number
+    isWinner:
+      type: boolean
+    sortOrder:
+      type: integer
+
+AwardCategory:
+  type: object
+  required:
+  - id
+  - eventId
+  - slug
+  - title
+  - shortTitle
+  - description
+  - iconIndex
+  - selectionMode
+  - maxSelections
+  - allowOther
+  - otherLabel
+  - media
+  - sortOrder
+  - totalVotes
+  - nominees
+  - otherResponses
+  properties:
+    id:
+      type: integer
+    eventId:
+      type: integer
+    slug:
+      type: string
+    title:
+      type: string
+    shortTitle:
+      type: string
+    description:
+      type: string
+      nullable: true
+    iconIndex:
+      type: integer
+      minimum: 0
+      maximum: 5
+      nullable: true
+    selectionMode:
+      type: string
+      enum:
+      - single
+      - multiple
+    maxSelections:
+      type: integer
+      minimum: 1
+      nullable: true
+    allowOther:
+      type: boolean
+    otherLabel:
+      type: string
+      nullable: true
+    media:
+      $ref: '#/AwardMedia'
+    sortOrder:
+      type: integer
+    totalVotes:
+      type: integer
+    nominees:
+      type: array
+      items:
+        $ref: '#/AwardNominee'
+    otherResponses:
+      type: array
+      items:
+        $ref: '#/AwardOtherResponse'
+
+AwardEventSummary:
+  type: object
+  required:
+  - id
+  - slug
+  - year
+  - title
+  - subtitle
+  - description
+  - status
+  - votingState
+  - votingOpen
+  - isFeatured
+  - resultsPublished
+  - allowVoteEdit
+  - requireTelegram
+  - votingStartsAt
+  - votingEndsAt
+  - coverImageUrl
+  - legacyRespondents
+  - sourceNote
+  - categoriesCount
+  - nomineesCount
+  - liveParticipantsCount
+  - participantsCount
+  - votesCount
+  - createdAt
+  - updatedAt
+  properties:
+    id:
+      type: integer
+    slug:
+      type: string
+    year:
+      type: integer
+    title:
+      type: string
+    subtitle:
+      type: string
+      nullable: true
+    description:
+      type: string
+      nullable: true
+    status:
+      $ref: '#/AwardEventStatus'
+    votingState:
+      $ref: '#/AwardVotingState'
+    votingOpen:
+      type: boolean
+    isFeatured:
+      type: boolean
+    resultsPublished:
+      type: boolean
+    allowVoteEdit:
+      type: boolean
+    requireTelegram:
+      type: boolean
+    votingStartsAt:
+      type: string
+      format: date-time
+      nullable: true
+    votingEndsAt:
+      type: string
+      format: date-time
+      nullable: true
+    coverImageUrl:
+      type: string
+      nullable: true
+    legacyRespondents:
+      type: integer
+      nullable: true
+    sourceNote:
+      type: string
+      nullable: true
+    categoriesCount:
+      type: integer
+    nomineesCount:
+      type: integer
+    liveParticipantsCount:
+      type: integer
+    participantsCount:
+      type: integer
+    votesCount:
+      type: integer
+    createdAt:
+      type: string
+      format: date-time
+    updatedAt:
+      type: string
+      format: date-time
+
+AwardEventDetail:
+  allOf:
+  - $ref: '#/AwardEventSummary'
+  - type: object
+    required:
+    - categories
+    properties:
+      categories:
+        type: array
+        items:
+          $ref: '#/AwardCategory'
+
+AwardEventCreateInput:
+  type: object
+  required:
+  - title
+  - year
+  properties:
+    slug:
+      type: string
+      maxLength: 80
+    year:
+      type: integer
+      minimum: 2017
+      maximum: 2100
+    title:
+      type: string
+      minLength: 1
+      maxLength: 150
+    subtitle:
+      type: string
+      maxLength: 300
+      nullable: true
+    description:
+      type: string
+      maxLength: 4000
+      nullable: true
+    status:
+      $ref: '#/AwardEventStatus'
+    isFeatured:
+      type: boolean
+    resultsPublished:
+      type: boolean
+    allowVoteEdit:
+      type: boolean
+    requireTelegram:
+      type: boolean
+    votingStartsAt:
+      type: string
+      nullable: true
+    votingEndsAt:
+      type: string
+      nullable: true
+    coverImageUrl:
+      type: string
+      nullable: true
+    legacyRespondents:
+      type: integer
+      minimum: 0
+      nullable: true
+    sourceNote:
+      type: string
+      maxLength: 2000
+      nullable: true
+    cloneFromEventId:
+      type: integer
+      nullable: true
+
+AwardEventUpdateInput:
+  type: object
+  properties:
+    slug:
+      type: string
+      maxLength: 80
+    year:
+      type: integer
+      minimum: 2017
+      maximum: 2100
+    title:
+      type: string
+      minLength: 1
+      maxLength: 150
+    subtitle:
+      type: string
+      maxLength: 300
+      nullable: true
+    description:
+      type: string
+      maxLength: 4000
+      nullable: true
+    status:
+      $ref: '#/AwardEventStatus'
+    isFeatured:
+      type: boolean
+    resultsPublished:
+      type: boolean
+    allowVoteEdit:
+      type: boolean
+    requireTelegram:
+      type: boolean
+    votingStartsAt:
+      type: string
+      nullable: true
+    votingEndsAt:
+      type: string
+      nullable: true
+    coverImageUrl:
+      type: string
+      nullable: true
+    legacyRespondents:
+      type: integer
+      minimum: 0
+      nullable: true
+    sourceNote:
+      type: string
+      maxLength: 2000
+      nullable: true
+
+AwardCategoryCreateInput:
+  type: object
+  required:
+  - title
+  properties:
+    slug:
+      type: string
+      maxLength: 80
+    title:
+      type: string
+      minLength: 1
+      maxLength: 150
+    shortTitle:
+      type: string
+      maxLength: 80
+    description:
+      type: string
+      maxLength: 2000
+      nullable: true
+    iconIndex:
+      type: integer
+      minimum: 0
+      maximum: 5
+      nullable: true
+    selectionMode:
+      type: string
+      enum:
+      - single
+      - multiple
+    maxSelections:
+      type: integer
+      minimum: 1
+      nullable: true
+    allowOther:
+      type: boolean
+    otherLabel:
+      type: string
+      maxLength: 100
+      nullable: true
+    mediaType:
+      $ref: '#/AwardMediaType'
+    mediaUrl:
+      type: string
+      nullable: true
+    mediaCaption:
+      type: string
+      maxLength: 255
+      nullable: true
+    sortOrder:
+      type: integer
+
+AwardCategoryUpdateInput:
+  type: object
+  properties:
+    slug:
+      type: string
+      maxLength: 80
+    title:
+      type: string
+      minLength: 1
+      maxLength: 150
+    shortTitle:
+      type: string
+      maxLength: 80
+    description:
+      type: string
+      maxLength: 2000
+      nullable: true
+    iconIndex:
+      type: integer
+      minimum: 0
+      maximum: 5
+      nullable: true
+    selectionMode:
+      type: string
+      enum:
+      - single
+      - multiple
+    maxSelections:
+      type: integer
+      minimum: 1
+      nullable: true
+    allowOther:
+      type: boolean
+    otherLabel:
+      type: string
+      maxLength: 100
+      nullable: true
+    mediaType:
+      $ref: '#/AwardMediaType'
+    mediaUrl:
+      type: string
+      nullable: true
+    mediaCaption:
+      type: string
+      maxLength: 255
+      nullable: true
+    sortOrder:
+      type: integer
+
+AwardNomineeCreateInput:
+  type: object
+  required:
+  - name
+  properties:
+    slug:
+      type: string
+      maxLength: 120
+    name:
+      type: string
+      minLength: 1
+      maxLength: 180
+    detail:
+      type: string
+      maxLength: 300
+      nullable: true
+    groupLabel:
+      type: string
+      maxLength: 100
+      nullable: true
+    mediaType:
+      $ref: '#/AwardMediaType'
+    mediaUrl:
+      type: string
+      nullable: true
+    mediaCaption:
+      type: string
+      maxLength: 255
+      nullable: true
+    legacyVotes:
+      type: integer
+      minimum: 0
+    sortOrder:
+      type: integer
+
+AwardNomineeUpdateInput:
+  type: object
+  properties:
+    slug:
+      type: string
+      maxLength: 120
+    name:
+      type: string
+      minLength: 1
+      maxLength: 180
+    detail:
+      type: string
+      maxLength: 300
+      nullable: true
+    groupLabel:
+      type: string
+      maxLength: 100
+      nullable: true
+    mediaType:
+      $ref: '#/AwardMediaType'
+    mediaUrl:
+      type: string
+      nullable: true
+    mediaCaption:
+      type: string
+      maxLength: 255
+      nullable: true
+    legacyVotes:
+      type: integer
+      minimum: 0
+    sortOrder:
+      type: integer
+
+AwardParticipantVote:
+  type: object
+  required:
+  - categoryId
+  - categoryTitle
+  - choices
+  properties:
+    categoryId:
+      type: integer
+    categoryTitle:
+      type: string
+    choices:
+      type: array
+      items:
+        type: string
+
+AwardParticipant:
+  type: object
+  required:
+  - ballotId
+  - userId
+  - name
+  - username
+  - telegramId
+  - avatarUrl
+  - submittedAt
+  - updatedAt
+  - votesCount
+  - votes
+  properties:
+    ballotId:
+      type: integer
+    userId:
+      type: string
+      format: uuid
+    name:
+      type: string
+    username:
+      type: string
+      nullable: true
+    telegramId:
+      type: string
+      nullable: true
+    avatarUrl:
+      type: string
+      nullable: true
+    submittedAt:
+      type: string
+      format: date-time
+    updatedAt:
+      type: string
+      format: date-time
+    votesCount:
+      type: integer
+    votes:
+      type: array
+      items:
+        $ref: '#/AwardParticipantVote'
+
+AwardParticipantsPage:
+  type: object
+  required:
+  - data
+  - pagination
+  properties:
+    data:
+      type: array
+      items:
+        $ref: '#/AwardParticipant'
+    pagination:
+      $ref: ../../common/schemas/common.yaml#/PageInfo
+
+AwardsSiteSettings:
+  type: object
+  required:
+  - telegramBotId
+  - googleClientId
+  - devLogin
+  properties:
+    telegramBotId:
+      type: string
+      nullable: true
+    googleClientId:
+      type: string
+      nullable: true
+    devLogin:
+      type: boolean
+
+PublicAwardNominee:
+  type: object
+  required:
+  - id
+  - slug
+  - name
+  - detail
+  - groupLabel
+  - media
+  - sortOrder
+  - votes
+  - percentage
+  - isWinner
+  properties:
+    id:
+      type: integer
+    slug:
+      type: string
+    name:
+      type: string
+    detail:
+      type: string
+      nullable: true
+    groupLabel:
+      type: string
+      nullable: true
+    media:
+      $ref: '#/AwardMedia'
+    sortOrder:
+      type: integer
+    votes:
+      type: integer
+      nullable: true
+    percentage:
+      type: number
+      nullable: true
+    isWinner:
+      type: boolean
+
+PublicAwardCategory:
+  type: object
+  required:
+  - id
+  - slug
+  - title
+  - shortTitle
+  - description
+  - iconIndex
+  - selectionMode
+  - maxSelections
+  - allowOther
+  - otherLabel
+  - media
+  - sortOrder
+  - totalVotes
+  - nominees
+  - otherResponses
+  properties:
+    id:
+      type: integer
+    slug:
+      type: string
+    title:
+      type: string
+    shortTitle:
+      type: string
+    description:
+      type: string
+      nullable: true
+    iconIndex:
+      type: integer
+      minimum: 0
+      maximum: 5
+      nullable: true
+    selectionMode:
+      type: string
+      enum:
+      - single
+      - multiple
+    maxSelections:
+      type: integer
+      minimum: 1
+      nullable: true
+    allowOther:
+      type: boolean
+    otherLabel:
+      type: string
+      nullable: true
+    media:
+      $ref: '#/AwardMedia'
+    sortOrder:
+      type: integer
+    totalVotes:
+      type: integer
+      nullable: true
+    nominees:
+      type: array
+      items:
+        $ref: '#/PublicAwardNominee'
+    otherResponses:
+      type: array
+      items:
+        $ref: '#/AwardOtherResponse'
+
+PublicAwardEvent:
+  type: object
+  required:
+  - id
+  - slug
+  - year
+  - title
+  - subtitle
+  - description
+  - status
+  - votingState
+  - votingOpen
+  - resultsPublished
+  - allowVoteEdit
+  - requireTelegram
+  - votingStartsAt
+  - votingEndsAt
+  - coverImageUrl
+  - sourceNote
+  - participantsCount
+  - categories
+  properties:
+    id:
+      type: integer
+    slug:
+      type: string
+    year:
+      type: integer
+    title:
+      type: string
+    subtitle:
+      type: string
+      nullable: true
+    description:
+      type: string
+      nullable: true
+    status:
+      $ref: '#/AwardEventStatus'
+    votingState:
+      $ref: '#/AwardVotingState'
+    votingOpen:
+      type: boolean
+    resultsPublished:
+      type: boolean
+    allowVoteEdit:
+      type: boolean
+    requireTelegram:
+      type: boolean
+    votingStartsAt:
+      type: string
+      format: date-time
+      nullable: true
+    votingEndsAt:
+      type: string
+      format: date-time
+      nullable: true
+    coverImageUrl:
+      type: string
+      nullable: true
+    sourceNote:
+      type: string
+      nullable: true
+    participantsCount:
+      type: integer
+    categories:
+      type: array
+      items:
+        $ref: '#/PublicAwardCategory'
+
+PublicAwardActiveResponse:
+  type: object
+  required:
+  - event
+  properties:
+    event:
+      type: object
+      nullable: true
+      allOf:
+      - $ref: '#/PublicAwardEvent'
+
+PublicAwardArchiveSummary:
+  type: object
+  required:
+  - id
+  - slug
+  - year
+  - title
+  - subtitle
+  - status
+  - resultsPublished
+  - coverImageUrl
+  - categoriesCount
+  - nomineesCount
+  - participantsCount
+  properties:
+    id:
+      type: integer
+    slug:
+      type: string
+    year:
+      type: integer
+    title:
+      type: string
+    subtitle:
+      type: string
+      nullable: true
+    status:
+      $ref: '#/AwardEventStatus'
+    resultsPublished:
+      type: boolean
+    coverImageUrl:
+      type: string
+      nullable: true
+    categoriesCount:
+      type: integer
+    nomineesCount:
+      type: integer
+    participantsCount:
+      type: integer
+
+AwardVoterProfile:
+  type: object
+  required:
+  - id
+  - name
+  - username
+  - avatarUrl
+  - hasTelegram
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+    username:
+      type: string
+      nullable: true
+    avatarUrl:
+      type: string
+      nullable: true
+    hasTelegram:
+      type: boolean
+
+AwardBallot:
+  type: object
+  required:
+  - eventId
+  - submitted
+  - submittedAt
+  - updatedAt
+  - canEdit
+  - selections
+  - otherResponses
+  properties:
+    eventId:
+      type: integer
+    submitted:
+      type: boolean
+    submittedAt:
+      type: string
+      format: date-time
+      nullable: true
+    updatedAt:
+      type: string
+      format: date-time
+      nullable: true
+    canEdit:
+      type: boolean
+    selections:
+      type: object
+      additionalProperties:
+        type: array
+        items:
+          type: string
+    otherResponses:
+      type: object
+      additionalProperties:
+        type: string
+
+AwardBallotSubmission:
+  type: object
+  required:
+  - selections
+  properties:
+    selections:
+      type: object
+      additionalProperties:
+        type: array
+        items:
+          type: string
+    otherResponses:
+      type: object
+      additionalProperties:
+        type: string
+        nullable: true

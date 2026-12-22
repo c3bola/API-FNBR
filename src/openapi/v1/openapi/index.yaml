@@ -31,6 +31,10 @@ tags:
   description: Elementals, daily skins, categories and seasons
 - name: Elementario
   description: Elementário, the public website of elemental collectors
+- name: Awards
+  description: FNBR Awards management in the admin panel
+- name: Fnbrawards
+  description: FNBR Awards public website and authenticated community voting
 - name: Render Templates
   description: Fabric.js image templates and their assets
 - name: Support
