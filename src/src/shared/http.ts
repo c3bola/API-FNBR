@@ -17,10 +17,16 @@ export class HttpError extends Error {
   }
 }
 
+/**
+ * Requisição das rotas da API. No Express 5 só um parâmetro curinga (`*nome`) chega como lista;
+ * as rotas daqui só usam `:nome`, que é sempre texto. Não registre curingas com `route()`.
+ */
+export type ApiRequest = Request<Record<string, string>>;
+
 /** Encaminha rejeições ao tratador de erros e responde com o valor devolvido (204 se não houver). */
-export function route(handler: (request: Request, response: Response) => Promise<unknown>, status = 200): RequestHandler {
+export function route(handler: (request: ApiRequest, response: Response) => Promise<unknown>, status = 200): RequestHandler {
   return (request: Request, response: Response, next: NextFunction): void => {
-    handler(request, response)
+    handler(request as ApiRequest, response)
       .then((body) => {
         if (response.headersSent) return;
         if (body === undefined) response.status(204).end();

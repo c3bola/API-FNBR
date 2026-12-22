@@ -1,6 +1,6 @@
-import { Request, RequestHandler, Router } from 'express';
+import { RequestHandler, Router } from 'express';
 import { pool } from '../../infra/database/postgres.config';
-import { HttpError, route } from '../../shared/http';
+import { ApiRequest, HttpError, route } from '../../shared/http';
 import { imageUpload } from '../../shared/middlewares/image-upload.middleware';
 import { storeImage } from '../../shared/storage/image-store';
 import { ensureTelegramUser } from '../../shared/telegram/telegram-identity';
@@ -26,7 +26,7 @@ import { botRuntimeService as runtime } from './bot-runtime.service';
 /** Operações usadas pelo bot_gateway. O token de serviço e o contrato são conferidos antes de chegar aqui. */
 const botRuntimeRoutes = Router();
 
-type BotHandler = (botId: string, request: Request) => Promise<unknown>;
+type BotHandler = (botId: string, request: ApiRequest) => Promise<unknown>;
 const bot = (handler: BotHandler, status = 200): RequestHandler => route((request) => handler(request.params.botId, request), status);
 const base = '/bot-runtime/:botId';
 const telegramUser = async (user: { id: number }) => (await ensureTelegramUser(pool, user)).userId;
@@ -142,7 +142,7 @@ botRuntimeRoutes.post(`${base}/giveaways/import`, bot(async (botId, { body: { ch
   const communityId = await runtime.communityId(chatId);
   return giveawaysService.importDrawn(communityId, await runtime.requireRole(botId, requestedBy, ['owner', 'admin'], communityId), input);
 }, 201));
-const giveaway = (handler: (id: string, request: Request) => Promise<unknown>) => bot(async (_botId, request) => handler(
+const giveaway = (handler: (id: string, request: ApiRequest) => Promise<unknown>) => bot(async (_botId, request) => handler(
   await giveawaysService.resolve(request.params.reference), request));
 botRuntimeRoutes.get(`${base}/giveaways/:reference`, giveaway((id) => giveawaysService.get(id)));
 botRuntimeRoutes.patch(`${base}/giveaways/:reference`, giveaway((id, { body }) => giveawaysService.update(id, body)));

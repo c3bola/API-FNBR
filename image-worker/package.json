@@ -5,7 +5,10 @@
   "type": "module",
   "description": "Desenha os cards e mosaicos do FortMe a partir da fila no PostgreSQL",
   "main": "dist/index.js",
-  "engines": { "node": ">=20.19" },
+  "engines": {
+    "node": ">=20.19",
+    "npm": ">=11.16.0"
+  },
   "scripts": {
     "dev": "node scripts/run.mjs --watch --import tsx src/index.ts",
     "build": "tsc",
@@ -24,5 +27,14 @@
     "@types/pg": "^8.11.6",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0"
+  },
+  "overrides": {
+    "fabric": {
+      "jsdom": "27.4.0"
+    }
+  },
+  "allowScripts": {
+    "canvas@3.2.3": true,
+    "esbuild@0.28.2": true
   }
 }

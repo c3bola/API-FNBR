@@ -30,6 +30,8 @@ import { recordMalformedReplayDiagnostic } from './modules/replays/replays.repos
 import { replayContainerRoutes, replayDiagnosticsRoutes } from './modules/replays/replay-diagnostics.routes';
 
 const app: Application = express();
+// O Express 5 passou a ler a query com o parser "simple"; os clientes e o contrato foram feitos com o "extended" (qs) do Express 4.
+app.set('query parser', 'extended');
 
 /** Tudo o que o painel administra. Rotas novas do painel precisam entrar aqui para exigir login e validar o contrato, e em panel-access.ts. */
 export const PANEL_PREFIXES = [
@@ -70,9 +72,14 @@ app.use(express.json({
   },
 }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
+// No Express 5, `req.body` fica `undefined` quando nenhum parser lê o corpo; as rotas esperam `{}`, como no Express 4.
+app.use((request: Request, _response: Response, next: NextFunction) => {
+  if (request.body === undefined) request.body = {};
+  next();
+});
 
 
-app.get('/uploads/assets/:id', (req: Request, res: Response, next: NextFunction) => {
+app.get('/uploads/assets/:id', (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
   findAssetFile(req.params.id).then((asset) => {
     if (!asset) { res.status(404).end(); return; }
     // O conteúdo de um asset nunca muda: um arquivo diferente recebe outro ID.

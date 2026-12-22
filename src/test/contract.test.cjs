@@ -17,7 +17,9 @@ const documented = Object.entries(spec.paths).flatMap(([path, item]) => Object.k
   .filter(({ path }) => belongs(managed, path));
 
 function expressRoutes() {
-  const routers = app._router.stack.filter((layer) => layer.name === 'router' && layer.regexp.test('/api/v1/anything') && !layer.regexp.test('/api/v2'));
+  // Express 5: o roteador é `app.router` e cada camada responde a `match(path)`.
+  const matches = (layer, path) => layer.match(path);
+  const routers = app.router.stack.filter((layer) => layer.name === 'router' && matches(layer, '/api/v1/anything') && !matches(layer, '/api/v2'));
   return routers.flatMap((layer) => layer.handle.stack).filter((layer) => layer.route)
     .flatMap(({ route }) => Object.keys(route.methods).map((method) => `${method} ${route.path.replace(/:(\w+)/g, '{$1}')}`))
     .filter((key) => belongs(managed, key.split(' ')[1]));
