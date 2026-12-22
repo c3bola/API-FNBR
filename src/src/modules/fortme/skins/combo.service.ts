@@ -8,11 +8,11 @@ const HELP = [
   '🎨 <b>Monte o seu combo</b>', '',
   'Envie a skin e os itens que quiser, separados por <code>|</code>:',
   '<code>/combo Ninja | Lâminas do Ninja | Katanas Duplas</code>', '',
-  'O que faltar entre acessório, picareta, asa-delta e envelopamento eu completo.',
+  'O que faltar entre acessório, picareta, asa-delta e envelopamento eu completo. O mascote só entra se você pedir.',
   '💎 Membros do Clubinho podem publicar o combo no site do Elementário.',
 ].join('\n');
 
-/** /combo: uma skin e quatro itens no modelo `skin_combo`. Todo combo gerado fica no histórico da equipe. */
+/** /combo: uma skin, quatro itens e um mascote opcional no modelo `skin_combo`. Todo combo gerado fica no histórico da equipe. */
 @Injectable()
 export class ComboService {
   constructor(private readonly images: ElementalImages) {}

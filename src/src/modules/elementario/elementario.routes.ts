@@ -10,6 +10,8 @@ import { linkGoogle, linkTelegram, loginSettings } from './member-identity';
 const elementarioRoutes = Router();
 
 const text = (request: Request, name: string) => request.query[name] as string | undefined;
+/** Quem pede, atrás do proxy: o último endereço do X-Forwarded-For é o que o nginx viu. */
+const clientAddress = (request: Request) => String(request.headers['x-forwarded-for'] ?? '').split(',').pop()?.trim() || request.ip || 'desconhecido';
 const number = (request: Request, name: string) => request.query[name] === undefined ? undefined : Number(request.query[name]);
 
 // Leitura pública ----------------------------------------------------------------------------------------------
@@ -29,6 +31,8 @@ elementarioRoutes.get('/elementario/supporters', route(() => supportersService.m
 elementarioRoutes.get('/elementario/supporter-codes', route((request) => supportersService.activeCodes(text(request, 'placement'))));
 elementarioRoutes.get('/elementario/combos', route((request) => combosService.published({
   search: text(request, 'search'), page: number(request, 'page'), pageSize: number(request, 'pageSize'), order: text(request, 'order') })));
+elementarioRoutes.get('/elementario/combo-preview', route((request) => combosService.preview(
+  (text(request, 'itemIds') ?? '').split(',').map(Number), clientAddress(request))));
 elementarioRoutes.get('/elementario/combo-items', route((request) => combosService.searchItems({
   slot: text(request, 'slot')!, search: text(request, 'search'), limit: number(request, 'limit') })));
 
@@ -45,7 +49,6 @@ elementarioRoutes.get('/elementario/me/notifications', route((request) => member
 elementarioRoutes.post('/elementario/me/notifications/read', route((request) => members.readNotifications(currentUserId(request))));
 elementarioRoutes.post('/elementario/me/combos', route((request) => combosService.createFromSite(
   currentUserId(request), request.body.itemIds, request.body.publish === true), 201));
-elementarioRoutes.post('/elementario/me/combos/:comboId/publish', route((request) => combosService.publishFromSite(request.params.comboId, currentUserId(request))));
 elementarioRoutes.get('/elementario/me/combos/interactions', route((request) => combosService.mine(currentUserId(request))));
 elementarioRoutes.put('/elementario/me/combos/:comboId/rating', route((request) => combosService.rate(
   request.params.comboId, currentUserId(request), request.body.stars)));

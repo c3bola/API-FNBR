@@ -205,9 +205,9 @@ test('no site, só membros publicam o combo montado, e qualquer conta avalia os 
 
   const created = await call(201, 'POST', '/elementario/me/combos', { itemIds: [skin.id, pickaxe.id], publish: true }, asDavi);
   assert.ok(created.publishedAt);
-  assert.deepEqual(created.items.map((item) => [item.slot, item.isAuto]),
-    [['outfit', false], ['backpack', true], ['pickaxe', false], ['glider', true], ['wrap', true]]);
-  await call(404, 'POST', `/elementario/me/combos/${created.id}/publish`, undefined, asCarla);
+  assert.deepEqual(created.items.map((item) => [item.slot, item.isAuto]), [['outfit', false], ['pickaxe', false]], 'no site, só entra o que foi escolhido');
+  await call(400, 'GET', '/elementario/combo-preview?itemIds=abc');
+  await call(400, 'GET', `/elementario/combo-preview?itemIds=${pickaxe.id}`);
   await pool.query(`UPDATE cosmetics.tb_combo SET image_url = '/uploads/assets/teste' WHERE id_combo = $1`, [created.id]);
   const shown = async (order = 'recent') => (await call(200, 'GET', `/elementario/combos?search=${tag}&order=${order}`)).items.find((item) => item.id === created.id);
   assert.deepEqual((await shown()).rating, { average: null, count: 0 });

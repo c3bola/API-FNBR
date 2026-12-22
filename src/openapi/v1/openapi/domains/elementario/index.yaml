@@ -36,14 +36,14 @@ paths:
     $ref: ./paths/elementario.yaml#/~1elementario~1supporters
   /elementario/supporter-codes:
     $ref: ./paths/elementario.yaml#/~1elementario~1supporter-codes
+  /elementario/combo-preview:
+    $ref: ./paths/elementario.yaml#/~1elementario~1combo-preview
   /elementario/combos:
     $ref: ./paths/elementario.yaml#/~1elementario~1combos
   /elementario/combo-items:
     $ref: ./paths/elementario.yaml#/~1elementario~1combo-items
   /elementario/me/combos:
     $ref: ./paths/elementario.yaml#/~1elementario~1me~1combos
-  /elementario/me/combos/{comboId}/publish:
-    $ref: ./paths/elementario.yaml#/~1elementario~1me~1combos~1{comboId}~1publish
   /elementario/me/combos/interactions:
     $ref: ./paths/elementario.yaml#/~1elementario~1me~1combos~1interactions
   /elementario/me/combos/{comboId}/rating:

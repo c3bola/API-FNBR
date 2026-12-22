@@ -101,6 +101,15 @@ test('a layer marked for some rarities is only drawn for them', async () => {
   assert.deepEqual([...jpeg.subarray(0, 3)], [0xff, 0xd8, 0xff]);
 });
 
+test('a layer that depends on a field leaves with it', async () => {
+  const box = (fill, showIf) => ({ type: 'Rect', left: 50, top: 50, originX: 'center', originY: 'center', width: 100, height: 100, fill, strokeWidth: 0, showIf });
+  const card = { width: 100, height: 100, canvas: { version: '7.4.0', objects: [box('#0000ff'), box('#ff0000', 'combo.pet')] } };
+  const color = async (payload) => (await pixels(await renderCard(card, { fields: {}, images: {}, ...payload }))).at(50, 50);
+  near(await color({}), [0, 0, 255, 255]);
+  near(await color({ images: { 'combo.pet': null } }), [0, 0, 255, 255]);
+  near(await color({ fields: { 'combo.pet': 'Ossinho' } }), [255, 0, 0, 255]);
+});
+
 test('missing optional data leaves the card standing, and a lost sprite is a permanent failure', async () => {
   const data = await renderCard(template, { fields: {}, images: { 'elemental.sprite': url(1), 'elemental.background': null } });
   near((await pixels(data)).at(5, 895), [16, 16, 16, 255]);

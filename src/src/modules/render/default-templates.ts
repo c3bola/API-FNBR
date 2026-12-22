@@ -8,6 +8,8 @@ import { boundImage, FABRIC_VERSION, rect, textbox } from './template-parts';
 export interface DefaultRenderTemplate {
   code: string;
   name: string;
+  /** Mudou o padrão: a versão publicada que ainda é um padrão anterior, sem edição, é trocada por este. */
+  revision?: number;
   width: number;
   height: number;
   canvas: Record<string, unknown>;

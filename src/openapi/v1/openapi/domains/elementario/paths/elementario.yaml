@@ -563,6 +563,49 @@
         $ref: ../../../components/responses.yaml#/responses/BadRequest
       default:
         $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/elementario/combo-preview:
+  get:
+    summary: Draws the combo with the published skin_combo template, with only the chosen items, without saving anything. Repeated
+      choices come from a cache; new drawings are limited per address.
+    operationId: siteComboPreview
+    tags:
+    - Elementario
+    security: []
+    parameters:
+    - in: query
+      name: itemIds
+      required: true
+      description: Comma-separated catalogue ids, one outfit and at most one item of each other slot.
+      schema:
+        type: string
+        pattern: '^\d+(,\d+){0,5}$'
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - image
+              properties:
+                image:
+                  type: string
+                  description: JPEG data URL.
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      '429':
+        description: Too many new previews from this address in the last minute.
+        content:
+          application/json:
+            schema:
+              $ref: ../../common/schemas/common.yaml#/ApiError
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /elementario/combos:
   get:
     summary: Lists the combos published by current Clubinho members, newest first.
@@ -625,6 +668,7 @@
         - pickaxe
         - glider
         - wrap
+        - pet
     - in: query
       name: search
       schema:
@@ -651,8 +695,8 @@
         $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /elementario/me/combos:
   post:
-    summary: Saves a combo built on the site. Without publishing, any account gets the image drawn with the published skin_combo
-      template to show and download; publishing is for Clubinho members only.
+    summary: Saves a combo built on the site with only the chosen items. Publishing is for Clubinho members only; without publishing,
+      the response carries the image drawn with the published skin_combo template.
     operationId: siteCreateCombo
     tags:
     - Elementario
@@ -671,36 +715,6 @@
               $ref: ../schemas/elementario.yaml#/SiteComboCreated
       '400':
         $ref: ../../../components/responses.yaml#/responses/BadRequest
-      '401':
-        $ref: ../../../components/responses.yaml#/responses/Unauthorized
-      '403':
-        $ref: ../../../components/responses.yaml#/responses/Forbidden
-      '404':
-        $ref: ../../../components/responses.yaml#/responses/NotFound
-      '409':
-        $ref: ../../../components/responses.yaml#/responses/Conflict
-      default:
-        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
-/elementario/me/combos/{comboId}/publish:
-  post:
-    summary: Publishes on the site a combo the account generated before. Clubinho members only.
-    operationId: sitePublishCombo
-    tags:
-    - Elementario
-    parameters:
-    - in: path
-      name: comboId
-      required: true
-      schema:
-        type: string
-        format: uuid
-    responses:
-      '200':
-        description: OK.
-        content:
-          application/json:
-            schema:
-              $ref: ../schemas/elementario.yaml#/SiteComboCreated
       '401':
         $ref: ../../../components/responses.yaml#/responses/Unauthorized
       '403':

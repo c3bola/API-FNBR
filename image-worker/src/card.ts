@@ -15,6 +15,8 @@ export type FabricNode = Record<string, unknown> & {
   type?: string; bindField?: string | null; customType?: string; imageFit?: string; src?: string; objects?: FabricNode[];
   width?: number; height?: number; scaleX?: number; scaleY?: number; left?: number; top?: number;
   originX?: string; originY?: string; picture?: Image; showFor?: string[];
+  /** Campo do qual a camada depende: sem ele no payload, ela sai junto (ex.: os arcos de um item que não veio). */
+  showIf?: string | null;
 };
 
 type Node = FabricNode;
@@ -65,6 +67,7 @@ export async function renderFabricSurface(
 async function prepare(nodes: Node[], payload: CardPayload, width: number, height: number): Promise<Node[]> {
   const prepared = await Promise.all(nodes.map(async (node): Promise<Node | null> => {
     if (node.showFor?.length && !node.showFor.includes(payload.variant ?? '')) return null;
+    if (node.showIf && !payload.fields[node.showIf] && !payload.images[node.showIf]) return null;
     if (node.visible === false) return node;
     const field = node.bindField ? ALIASES[node.bindField] ?? node.bindField : null;
     if (node.objects) node.objects = await prepare(node.objects, payload, width, height);

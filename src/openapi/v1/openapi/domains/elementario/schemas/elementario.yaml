@@ -711,6 +711,7 @@ ComboCatalogItem:
       - pickaxe
       - glider
       - wrap
+      - pet
     imageUrl:
       type: string
     rarityKey:
@@ -728,10 +729,10 @@ SiteComboCreate:
     itemIds:
       type: array
       minItems: 1
-      maxItems: 5
+      maxItems: 6
       items:
         type: integer
-      description: One outfit and at most one item of each other slot. Empty slots are filled as in the bot.
+      description: One outfit and at most one item of each other slot. Only the chosen items enter the combo.
     publish:
       type: boolean
       default: false

@@ -7,15 +7,20 @@ import { isRarityKey, rarityArt, rarityKey, RARITY_LABELS, RarityKey } from '../
 import { drawImage } from '../render/render-queue';
 import { activeMember, SupportChoice, supportersService } from '../supporters/supporters.service';
 
-export const SLOTS = ['outfit', 'backpack', 'pickaxe', 'glider', 'wrap'] as const;
+export const SLOTS = ['outfit', 'backpack', 'pickaxe', 'glider', 'wrap', 'pet'] as const;
 export type Slot = typeof SLOTS[number];
-export const SLOT_LABELS: Record<Slot, string> = { outfit: 'Skin', backpack: 'Acessório', pickaxe: 'Picareta', glider: 'Asa-delta', wrap: 'Envelopamento' };
+export const SLOT_LABELS: Record<Slot, string> = {
+  outfit: 'Skin', backpack: 'Acessório', pickaxe: 'Picareta', glider: 'Asa-delta', wrap: 'Envelopamento', pet: 'Mascote',
+};
 const ITEM_SLOTS = SLOTS.filter((slot) => slot !== 'outfit');
+/** O bot completa estes espaços quando a pessoa não escolhe. O mascote só entra se for pedido. */
+const AUTO_SLOTS = ITEM_SLOTS.filter((slot) => slot !== 'pet');
 /** Posição gravada em `tb_combo_item`, a mesma de `SLOTS`. */
 const POSITION = new Map(SLOTS.map((slot, index) => [slot, index + 1]));
-/** Mascotes ocupam as costas, como os acessórios. */
-const slotOf = (type: string): Slot => (type === 'petcarrier' ? 'backpack' : type) as Slot;
-const typesOf = (slot: Slot) => (slot === 'backpack' ? ['backpack', 'petcarrier'] : [slot]);
+/** Mascote tem espaço próprio no combo, mesmo ocupando as costas no jogo. */
+const PET_TYPES = ['petcarrier', 'pet'];
+const slotOf = (type: string): Slot => (PET_TYPES.includes(type) ? 'pet' : type) as Slot;
+const typesOf = (slot: Slot) => (slot === 'pet' ? PET_TYPES : [slot]);
 
 export interface ComboItem {
   id: number; name: string; slot: Slot; imageUrl: string; setId: number | null; seriesId: number | null; rarityId: number | null;
@@ -72,7 +77,7 @@ class CombosService {
       if (!item) {
         const taken = await this.find(name, ITEM_SLOTS.flatMap(typesOf));
         throw new HttpError(404, taken ? `O combo já tem ${SLOT_LABELS[taken.slot].toLowerCase()}. Tire um deles e tente de novo.`
-          : `Não encontrei "${name.slice(0, 60)}" entre acessórios, picaretas, asas-deltas e envelopamentos.`);
+          : `Não encontrei "${name.slice(0, 60)}" entre acessórios, picaretas, asas-deltas, envelopamentos e mascotes.`);
       }
       items.push(item);
     }
@@ -80,41 +85,61 @@ class CombosService {
   }
 
   /**
-   * Montado no site: a pessoa escolhe os itens pelo id, e o que faltar é completado como no bot. Qualquer conta gera a imagem,
-   * desenhada com o modelo `skin_combo` publicado no Fabric, e pode baixá-la; publicar no site é só para membros do Clubinho.
+   * Montado no site: entram só os itens escolhidos, sem completar os vazios, e a imagem mostra só eles.
+   * Publicar é só para membros do Clubinho; sem publicar, a resposta traz a imagem desenhada com o modelo `skin_combo`.
    */
   async createFromSite(userId: string, itemIds: number[], publish: boolean) {
     if (publish) await this.requireMember(userId);
-    const ids = [...new Set(itemIds.map(Number).filter(Number.isInteger))];
+    const combo = await this.save(await this.chosen(itemIds), { userId, botId: null, communityId: null, source: 'site' });
+    const image = publish ? null : await this.draw(combo);
+    if (publish) await this.publish(combo.id, userId);
+    const { id, name, rarityKey: key, publishedAt, items } = (await this.get(combo.id))!;
+    return { id, name, rarityKey: key, publishedAt, image,
+      items: items.map(({ id: itemId, name: itemName, slot, imageUrl, isAuto }) => ({ id: itemId, name: itemName, slot, imageUrl, isAuto })) };
+  }
+
+  /**
+   * Prévia do site enquanto a pessoa escolhe: a imagem final, com o modelo publicado, sem gravar nada.
+   * A mesma escolha volta do cache; desenhos novos são limitados por endereço e no total.
+   */
+  async preview(itemIds: number[], client: string): Promise<{ image: string }> {
+    const items = await this.chosen(itemIds);
+    const template = await publishedTemplate();
+    const key = `${template.id}:${items.map((item) => item.id).sort((x, y) => x - y).join(',')}`;
+    const cached = previews.get(key);
+    if (cached) { previews.delete(key); previews.set(key, cached); return { image: cached }; }
+    limitPreview(client);
+    if (drawing >= MAX_DRAWING) throw new HttpError(503, 'Muitas prévias sendo desenhadas agora. Tente de novo em instantes.');
+    drawing += 1;
+    try {
+      const skin = items.find((item) => item.slot === 'outfit')!;
+      const combo: Combo = { id: '', userId: '', publishedAt: null, hiddenAt: null, name: skin.name, rarityKey: rarityKey(skin.series, skin.rarity), items };
+      const image = await this.draw(combo, template);
+      previews.set(key, image);
+      if (previews.size > MAX_PREVIEWS) previews.delete(previews.keys().next().value!);
+      return { image };
+    } finally {
+      drawing -= 1;
+    }
+  }
+
+  /** Itens escolhidos no site, pelo id: uma skin e no máximo um de cada tipo. */
+  private async chosen(itemIds: number[]): Promise<ComboItem[]> {
+    const ids = [...new Set((Array.isArray(itemIds) ? itemIds : []).map(Number).filter(Number.isInteger))];
     if (!ids.length || ids.length > SLOTS.length) throw new HttpError(400, `Escolha uma skin e até ${ITEM_SLOTS.length} itens.`);
     const rows = (await pool.query<Row>(`SELECT ${ITEM} FROM ${CATALOG} WHERE c.id_cosmetic = ANY($1) AND ${IMAGE} IS NOT NULL`, [ids])).rows;
     if (rows.length !== ids.length) throw new HttpError(404, 'Algum dos itens escolhidos não está mais no catálogo.');
     const items = rows.map((row) => toItem(row, false));
-    if (items.some((item) => !SLOTS.includes(item.slot))) throw new HttpError(400, 'Só entram skins, acessórios, picaretas, asas-deltas e envelopamentos.');
+    if (items.some((item) => !SLOTS.includes(item.slot))) throw new HttpError(400, 'Só entram skins, acessórios, picaretas, asas-deltas, envelopamentos e mascotes.');
     if (items.filter((item) => item.slot === 'outfit').length !== 1) throw new HttpError(400, 'Escolha uma skin.');
     if (new Set(items.map((item) => item.slot)).size !== items.length) throw new HttpError(400, 'Escolha só um item de cada tipo.');
-    const combo = await this.save(await this.complete(items, []), { userId, botId: null, communityId: null, source: 'site' });
-    // Publicado, a imagem do site é desenhada em seguida (drawPending); sem publicar, volta já na resposta para mostrar e baixar.
-    const image = publish ? null : await this.draw(combo);
-    if (publish) await this.publish(combo.id, userId);
-    return { ...(await this.siteView(combo.id)), image };
-  }
-
-  /** Publica no site um combo que a pessoa gerou antes, com os mesmos itens da imagem que ela viu. */
-  async publishFromSite(comboId: string, userId: string) {
-    await this.publish(comboId, userId);
-    return { ...(await this.siteView(comboId)), image: null };
-  }
-
-  private async siteView(comboId: string) {
-    const { id, name, rarityKey: key, publishedAt, items } = (await this.get(comboId))!;
-    return { id, name, rarityKey: key, publishedAt, items: items.map(({ id: itemId, name: itemName, slot, imageUrl, isAuto }) => ({ id: itemId, name: itemName, slot, imageUrl, isAuto })) };
+    return byPosition(items);
   }
 
   /** Imagem do combo com o modelo publicado, como data URL. Não fica gravada. */
-  private async draw(combo: Combo): Promise<string> {
-    const template = await publishedTemplate();
-    const { image } = await drawImage({ kind: 'card', ...template, canvas: JSON.stringify(template.canvas), payload: await this.payload(combo), output: 'jpeg' });
+  private async draw(combo: Combo, template?: Template): Promise<string> {
+    const { width, height, canvas } = template ?? await publishedTemplate();
+    const { image } = await drawImage({ kind: 'card', width, height, canvas: JSON.stringify(canvas), payload: await this.payload(combo), output: 'jpeg' });
     return `data:image/jpeg;base64,${image.toString('base64')}`;
   }
 
@@ -233,7 +258,10 @@ class CombosService {
   async samplePayload() {
     const skin = await this.find('Ninja', ['outfit']) ?? await this.find('', ['outfit']);
     if (!skin) throw new HttpError(409, 'Importe o catálogo de cosméticos para ver a prévia deste modelo.');
-    return this.payload({ id: '', userId: '', publishedAt: null, hiddenAt: null, name: skin.name, rarityKey: rarityKey(skin.series, skin.rarity), items: await this.complete([skin], []) });
+    // Com um mascote, para a prévia mostrar todos os espaços do modelo.
+    const pet = await this.find('', PET_TYPES);
+    const items = byPosition([...await this.complete([skin], []), ...(pet ? [pet] : [])]);
+    return this.payload({ id: '', userId: '', publishedAt: null, hiddenAt: null, name: skin.name, rarityKey: rarityKey(skin.series, skin.rarity), items });
   }
 
   /** Desenha a imagem de um combo publicado, ou das que ficaram para trás quando o image-worker estava desligado. */
@@ -247,11 +275,12 @@ class CombosService {
        RETURNING id_combo AS id`, [comboId ?? null]);
     if (!pending.rowCount) return 0;
     const template = await publishedTemplate();
+    const canvas = JSON.stringify(template.canvas);
     let drawn = 0;
     for (const { id } of pending.rows) {
       try {
         const combo = (await this.get(id))!;
-        const { image } = await drawImage({ kind: 'card', ...template, canvas: JSON.stringify(template.canvas), payload: await this.payload(combo), output: 'jpeg' });
+        const { image } = await drawImage({ kind: 'card', width: template.width, height: template.height, canvas, payload: await this.payload(combo), output: 'jpeg' });
         const stored = await storeImage(image, `combo-${id}.jpg`, null);
         await pool.query('UPDATE cosmetics.tb_combo SET image_url = $2, updated_at = NOW() WHERE id_combo = $1', [id, stored.url]);
         drawn += 1;
@@ -331,7 +360,7 @@ class CombosService {
   /** Preenche os espaços vazios: primeiro o mesmo conjunto da skin, depois a mesma série e a mesma raridade. */
   private async complete(chosen: ComboItem[], avoid: number[]): Promise<ComboItem[]> {
     const skin = chosen.find((item) => item.slot === 'outfit')!;
-    const free = ITEM_SLOTS.filter((slot) => !chosen.some((item) => item.slot === slot));
+    const free = AUTO_SLOTS.filter((slot) => !chosen.some((item) => item.slot === slot));
     const found = await Promise.all(free.map(async (slot) => (await pool.query<Row>(
       `SELECT ${ITEM} FROM ${CATALOG} WHERE t.code = ANY($1) AND ${IMAGE} IS NOT NULL
        ORDER BY (c.id_cosmetic = ANY($5)), (c.fk_id_set IS NOT NULL AND c.fk_id_set = $2) DESC, (c.fk_id_series IS NOT DISTINCT FROM $3) DESC, (c.fk_id_rarity = $4) DESC NULLS LAST, RANDOM()
@@ -360,10 +389,12 @@ const describe = ({ items, rarityKey: key, ...row }: Record<string, unknown> & {
   items: (items ?? []).map(({ type, ...item }) => ({ ...item, type: SLOT_LABELS[slotOf(type)] ?? type })),
 });
 
+interface Template { id: string; width: number; height: number; canvas: { objects?: unknown[] } }
+
 /** Versão publicada do modelo `skin_combo` no Fabric: a mesma do /combo do bot e do site. */
-async function publishedTemplate(): Promise<{ width: number; height: number; canvas: { objects?: unknown[] } }> {
+async function publishedTemplate(): Promise<Template> {
   const template = (await pool.query(
-    `SELECT v.width, v.height, v.canvas_json AS canvas FROM bot_engine.tb_render_template t
+    `SELECT v.id_version AS id, v.width, v.height, v.canvas_json AS canvas FROM bot_engine.tb_render_template t
      JOIN bot_engine.tb_render_template_version v ON v.id_version = t.fk_id_published_version WHERE t.fk_id_bot = 'fortme' AND t.code = 'skin_combo'`)).rows[0];
   if (!template) throw new HttpError(409, 'O modelo dos combos ainda não foi publicado no Fabric.');
   return template;
@@ -384,6 +415,25 @@ async function supportChoice(): Promise<SupportChoice> {
   };
   const layer = find(row?.canvas?.objects);
   return { mode: layer?.supportMode as string | undefined, code: layer?.supportCode as string | undefined };
+}
+
+// Prévias do site ----------------------------------------------------------------------------------------------
+/** Imagens recentes por escolha e versão do modelo (a mais antiga sai primeiro). */
+const previews = new Map<string, string>();
+const MAX_PREVIEWS = 300;
+const MAX_DRAWING = 4;
+const PER_MINUTE = 30;
+let drawing = 0;
+const recent = new Map<string, number[]>();
+
+/** Desenhos novos por endereço, por minuto. Prévias que já estão no cache não contam. */
+function limitPreview(client: string): void {
+  const now = Date.now();
+  const times = (recent.get(client) ?? []).filter((time) => now - time < 60_000);
+  if (times.length >= PER_MINUTE) throw new HttpError(429, 'Muitas prévias em pouco tempo. Espere um minuto e tente de novo.');
+  times.push(now);
+  recent.set(client, times);
+  if (recent.size > 5_000) for (const [address, list] of recent) if (!list.some((time) => now - time < 60_000)) recent.delete(address);
 }
 
 const warn = (error: unknown) => console.warn('[Combos] A imagem do site não foi desenhada e será tentada de novo:', error instanceof Error ? error.message : error);

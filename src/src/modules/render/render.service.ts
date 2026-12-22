@@ -1,7 +1,7 @@
 import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
-import { defaultTemplateByCode, FORTME_DEFAULT_TEMPLATES } from './default-templates';
+import { defaultTemplateByCode, DefaultRenderTemplate, FORTME_DEFAULT_TEMPLATES } from './default-templates';
 import { isRarityKey } from '../cosmetics/rarity-art';
 import { MOSAIC_PROPERTIES } from './mosaic-theme';
 
@@ -53,7 +53,7 @@ class RenderService {
          SELECT $1, 1, $2, $3, '7.4.0', $4::jsonb
          WHERE NOT EXISTS (SELECT 1 FROM bot_engine.tb_render_template_version WHERE fk_id_template = $1)
          RETURNING id_version`,
-        [templateId, preset.width, preset.height, JSON.stringify(preset.canvas)],
+        [templateId, preset.width, preset.height, JSON.stringify(preset.revision ? { ...preset.canvas, presetRevision: preset.revision } : preset.canvas)],
       );
       const firstVersionId = inserted.rows[0]?.id_version as string | undefined;
       if (firstVersionId) {
@@ -64,7 +64,30 @@ class RenderService {
           [templateId, firstVersionId],
         );
       }
+      if (preset.revision) await this.upgradeDefault(templateId, preset);
     }
+  }
+
+  /**
+   * Padrão novo no código: se o que está no ar ainda é um padrão anterior que ninguém editou (versão criada aqui,
+   * sem autor), entra uma versão nova com o padrão atual, já publicada. Versões feitas no painel nunca são trocadas.
+   */
+  private async upgradeDefault(templateId: string, preset: DefaultRenderTemplate): Promise<void> {
+    const canvas = { ...preset.canvas, presetRevision: preset.revision };
+    await transaction(async (client) => {
+      const live = await client.query(
+        `SELECT v.id_version FROM bot_engine.tb_render_template t
+         JOIN bot_engine.tb_render_template_version v ON v.id_version = t.fk_id_published_version
+         WHERE t.id_template = $1 AND v.fk_id_created_by IS NULL AND COALESCE((v.canvas_json->>'presetRevision')::int, 1) < $2
+         FOR UPDATE OF t`, [templateId, preset.revision]);
+      if (!live.rowCount) return;
+      const created = await client.query(
+        `INSERT INTO bot_engine.tb_render_template_version (fk_id_template, version, width, height, fabric_version, canvas_json)
+         SELECT $1, COALESCE(MAX(version), 0) + 1, $2, $3, '7.4.0', $4::jsonb FROM bot_engine.tb_render_template_version WHERE fk_id_template = $1
+         RETURNING id_version`, [templateId, preset.width, preset.height, JSON.stringify(canvas)]);
+      await client.query('UPDATE bot_engine.tb_render_template SET fk_id_published_version = $2, updated_at = NOW() WHERE id_template = $1',
+        [templateId, created.rows[0].id_version]);
+    });
   }
 
   async resetDefault(templateId: string, userId: string) {
