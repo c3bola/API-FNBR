@@ -91,26 +91,79 @@ async function prepare(nodes: Node[], payload: CardPayload, width: number, heigh
   return prepared.filter((node) => node !== null);
 }
 
-/** Encaixa a arte na caixa do modelo. Com `imageFit`, a caixa é o card inteiro, como no editor. */
+export interface Area { x: number; y: number; width: number; height: number }
+
+/**
+ * Onde a arte entra na caixa, com a mesma conta do editor (`fitArt` em card-canvas.ts do painel).
+ * `art` é a parte visível da imagem; o que passa da caixa (preencher, tamanho original) é recortado da arte, e o desenho fica
+ * centrado na caixa. `livre` e `contain` cabem inteiros.
+ */
+export function fitArt(fit: string, box: { width: number; height: number }, art: Area) {
+  const [ratioX, ratioY] = [box.width / art.width, box.height / art.height];
+  const scale = fit === 'cover' ? Math.max(ratioX, ratioY) : fit === 'original' ? 1 : Math.min(ratioX, ratioY);
+  const [scaleX, scaleY] = fit === 'stretch' ? [ratioX, ratioY] : [scale, scale];
+  const width = Math.min(art.width, box.width / scaleX);
+  const height = Math.min(art.height, box.height / scaleY);
+  return {
+    cropX: art.x + (art.width - width) / 2, cropY: art.y + (art.height - height) / 2, width, height, scaleX, scaleY,
+    drawnWidth: width * scaleX, drawnHeight: height * scaleY,
+  };
+}
+
+const ALPHA_VISIBLE = 8;
+const visibleAreas = new WeakMap<Image, Area>();
+
+/**
+ * Retângulo com pixels visíveis. As artes dos itens vêm com margens transparentes; encaixar a imagem inteira deixaria o item
+ * pequeno dentro da caixa. Uma imagem toda transparente fica com a área inteira.
+ */
+export function visibleArea(picture: Image): Area {
+  const known = visibleAreas.get(picture);
+  if (known) return known;
+  const { width, height } = picture;
+  const canvas = createCanvas(width, height);
+  const context = canvas.getContext('2d');
+  context.drawImage(picture, 0, 0);
+  const { data } = context.getImageData(0, 0, width, height);
+  let [left, top, right, bottom] = [width, height, -1, -1];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] <= ALPHA_VISIBLE) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+  }
+  const area = right < 0 ? { x: 0, y: 0, width, height } : { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+  visibleAreas.set(picture, area);
+  return area;
+}
+
+/**
+ * Encaixa a arte na caixa da camada. O ajuste vale dentro da própria caixa; só o fundo usa o card inteiro.
+ * As margens transparentes da arte não contam.
+ */
 async function place(node: Node, reference: string, canvasWidth: number, canvasHeight: number): Promise<Node> {
   const picture = await loadPicture(reference);
-  const fit = node.imageFit ?? (node.customType === 'background_layer' ? 'cover' : 'livre');
-  const box = fit === 'livre'
-    ? { width: (node.width ?? 0) * (node.scaleX ?? 1), height: (node.height ?? 0) * (node.scaleY ?? 1) }
-    : { width: canvasWidth, height: canvasHeight };
-  const [ratioX, ratioY] = [box.width / picture.width, box.height / picture.height];
-  const scale = fit === 'cover' ? Math.max(ratioX, ratioY) : fit === 'original' ? 1 : Math.min(ratioX, ratioY);
+  const isBackground = node.customType === 'background_layer';
+  const fit = node.imageFit ?? (isBackground ? 'cover' : 'livre');
+  const box = isBackground
+    ? { width: canvasWidth, height: canvasHeight }
+    : { width: (node.width ?? 0) * (node.scaleX ?? 1), height: (node.height ?? 0) * (node.scaleY ?? 1) };
+  const art = isBackground ? { x: 0, y: 0, width: picture.width, height: picture.height } : visibleArea(picture);
+  const fitted = fitArt(fit, box, art);
   const placed: Node = {
-    ...node, type: 'Image', src: PLACEHOLDER, picture, width: picture.width, height: picture.height, cropX: 0, cropY: 0,
-    scaleX: fit === 'stretch' ? ratioX : scale, scaleY: fit === 'stretch' ? ratioY : scale,
-    ...(fit === 'livre' ? {} : { originX: 'center', originY: 'center', left: canvasWidth / 2, top: canvasHeight / 2 }),
+    ...node, type: 'Image', src: PLACEHOLDER, picture, width: fitted.width, height: fitted.height, cropX: fitted.cropX, cropY: fitted.cropY,
+    scaleX: fitted.scaleX, scaleY: fitted.scaleY,
+    ...(isBackground ? { originX: 'center', originY: 'center', left: canvasWidth / 2, top: canvasHeight / 2 } : {}),
   };
   if (!isImage(node)) for (const key of ['fill', 'rx', 'ry', 'stroke', 'strokeWidth']) delete placed[key];
-  if (fit === 'livre') {
-    // A caixa pode ter outra proporção: mantém a arte no centro dela.
+  if (!isBackground) {
+    // O desenho pode sobrar de um lado da caixa: fica no centro dela.
     const offset = (origin: unknown, size: number, used: number) => origin === 'center' ? 0 : origin === 'right' || origin === 'bottom' ? (used - size) / 2 : (size - used) / 2;
-    placed.left = (node.left ?? 0) + offset(node.originX, box.width, picture.width * scale);
-    placed.top = (node.top ?? 0) + offset(node.originY, box.height, picture.height * scale);
+    placed.left = (node.left ?? 0) + offset(node.originX, box.width, fitted.drawnWidth);
+    placed.top = (node.top ?? 0) + offset(node.originY, box.height, fitted.drawnHeight);
   }
   return placed;
 }

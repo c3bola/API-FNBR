@@ -115,10 +115,16 @@ class MembersService {
         }
       }
 
+      const current = await client.query('SELECT fk_id_role FROM iam.tb_user WHERE id_user = $1 FOR UPDATE', [memberId]);
       await client.query(
         'UPDATE iam.tb_user SET fk_id_role = COALESCE($2, fk_id_role), status = COALESCE($3, status), updated_at = NOW() WHERE id_user = $1',
         [memberId, input.roleId ?? null, input.status ?? null],
       );
+      // Um papel novo começa sem nenhuma tela: quem é promovido a Admin recebe tudo desligado, e quem foi rebaixado
+      // não guarda liberações antigas que voltariam numa promoção futura. O SuperAdmin libera depois, item a item.
+      if (targetRole && targetRole.id_role !== current.rows[0]?.fk_id_role) {
+        await client.query(`DELETE FROM iam.tb_user_permission WHERE fk_id_user = $1 AND target_type IN ('global', 'bot')`, [memberId]);
+      }
     });
     if (input.roleId !== undefined || input.status !== undefined) {
       await invalidateGatewayCache({ scopes: ['admins'] });

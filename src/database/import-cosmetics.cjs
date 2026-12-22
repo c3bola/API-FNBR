@@ -3,7 +3,8 @@
 // Carrega o catálogo exportado da Fortnite-API em `cosmetics`. Guarda só metadados e endereços: nenhuma imagem é baixada.
 //   npm run db:import-cosmetics                         simula e mostra o relatório
 //   npm run db:import-cosmetics -- --confirm=<DB_NAME>  grava em lotes; se parar no meio, execute de novo
-// Pode ser repetido: a mesma carga não duplica nem altera nada. Nada é apagado e o sorteio diário não é tocado.
+// Pode ser repetido: a mesma carga não duplica nem altera nada. Um arquivo em outro idioma (o atual é pt-BR) troca nomes e
+// descrições, inclusive de tipos, raridades, séries e conjuntos; os códigos continuam os mesmos, então nada muda de lugar. Nada é apagado e o sorteio diário não é tocado.
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -62,13 +63,18 @@ async function writeBatch(client, rows) {
   const batch = [JSON.stringify(rows)];
   await client.query(`INSERT INTO cosmetics.tb_cosmetic_type (fk_id_family, code, backend_value, display_name)
     SELECT DISTINCT ON (f.id_family, x.type) f.id_family, x.type, x.type_backend, x.type_name FROM ${RECORD} JOIN cosmetics.tb_cosmetic_family f ON f.code = x.family
-    WHERE x.type IS NOT NULL ON CONFLICT DO NOTHING`, batch);
+    WHERE x.type IS NOT NULL
+    ON CONFLICT (fk_id_family, code) DO UPDATE SET display_name = EXCLUDED.display_name WHERE tb_cosmetic_type.display_name IS DISTINCT FROM EXCLUDED.display_name`, batch);
   await client.query(`INSERT INTO cosmetics.tb_cosmetic_rarity (code, backend_value, display_name)
-    SELECT DISTINCT ON (x.rarity, x.rarity_backend) x.rarity, x.rarity_backend, x.rarity_name FROM ${RECORD} WHERE x.rarity IS NOT NULL ON CONFLICT DO NOTHING`, batch);
+    SELECT DISTINCT ON (x.rarity, x.rarity_backend) x.rarity, x.rarity_backend, x.rarity_name FROM ${RECORD} WHERE x.rarity IS NOT NULL
+    ON CONFLICT (code, backend_value) DO UPDATE SET display_name = EXCLUDED.display_name WHERE tb_cosmetic_rarity.display_name IS DISTINCT FROM EXCLUDED.display_name`, batch);
   await client.query(`INSERT INTO cosmetics.tb_cosmetic_series (code, name, colors)
-    SELECT DISTINCT ON (x.series) x.series, x.series_name, x.series_colors FROM ${RECORD} WHERE x.series IS NOT NULL ON CONFLICT DO NOTHING`, batch);
+    SELECT DISTINCT ON (x.series) x.series, x.series_name, x.series_colors FROM ${RECORD} WHERE x.series IS NOT NULL
+    ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, colors = EXCLUDED.colors
+    WHERE (tb_cosmetic_series.name, tb_cosmetic_series.colors) IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.colors)`, batch);
   await client.query(`INSERT INTO cosmetics.tb_cosmetic_set (code, name)
-    SELECT DISTINCT ON (x."set") x."set", x.set_name FROM ${RECORD} WHERE x."set" IS NOT NULL ON CONFLICT DO NOTHING`, batch);
+    SELECT DISTINCT ON (x."set") x."set", x.set_name FROM ${RECORD} WHERE x."set" IS NOT NULL
+    ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name WHERE tb_cosmetic_set.name IS DISTINCT FROM EXCLUDED.name`, batch);
   const columns = ['name', 'description', 'added_at', 'fk_id_family', 'fk_id_type', 'fk_id_rarity', 'fk_id_series', 'fk_id_set', 'intro_chapter', 'intro_season', 'intro_order',
     'icon_url', 'small_icon_url', 'featured_url', 'attributes'];
   const written = await client.query(

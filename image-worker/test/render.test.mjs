@@ -168,3 +168,30 @@ test('mosaics follow the theme and stay inside the limits of Telegram', async ()
   near(fabricImage.at(5, 5), [0, 0, 255, 255]);
   near(fabricImage.at(20, 880), [0, 255, 0, 255]);
 });
+
+test('item art fills its own box: transparent margins do not count and every fit stays inside the box', async () => {
+  // Um item de 100x100 no meio de uma imagem de 1000x1000 toda transparente em volta.
+  const padded = canvasLibrary.createCanvas(1000, 1000);
+  padded.getContext('2d').fillStyle = '#ff0000';
+  padded.getContext('2d').fillRect(450, 450, 100, 100);
+  files.set(url(4), padded.toBuffer('image/png'));
+  const box = { type: 'Image', src: '', width: 200, height: 200, left: 100, top: 100, originX: 'left', originY: 'top', bindField: 'combo.pickaxe' };
+  const draw = async (imageFit) => pixels(await renderCard(
+    { width: 600, height: 600, canvas: { version: '7.4.0', background: '#000000', objects: [{ ...box, imageFit }] } },
+    { fields: {}, images: { 'combo.pickaxe': url(4) } },
+  ));
+
+  for (const fit of [undefined, 'contain', 'cover', 'stretch']) {
+    const image = await draw(fit);
+    // O item ocupa a caixa inteira (100..300), em vez de 20 px no centro dela.
+    near(image.at(105, 105), [255, 0, 0, 255]);
+    near(image.at(295, 295), [255, 0, 0, 255]);
+    // Nada sai da caixa: o ajuste não usa mais o card inteiro.
+    near(image.at(50, 50), [0, 0, 0, 255]);
+    near(image.at(400, 400), [0, 0, 0, 255]);
+  }
+  // Tamanho original: os 100 px visíveis, no centro da caixa.
+  const original = await draw('original');
+  near(original.at(200, 200), [255, 0, 0, 255]);
+  near(original.at(120, 120), [0, 0, 0, 255]);
+});
