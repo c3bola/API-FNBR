@@ -1,3 +1,4 @@
+import { AWARDS_SKIN } from './awards-card.template';
 import { SKIN_COMBO } from './skin-combo.template';
 import { boundImage, FABRIC_VERSION, rect, textbox } from './template-parts';
 
@@ -10,6 +11,8 @@ export interface DefaultRenderTemplate {
   name: string;
   /** Mudou o padrão: a versão publicada que ainda é um padrão anterior, sem edição, é trocada por este. */
   revision?: number;
+  /** Só no bot original: as cópias não recebem este modelo. */
+  originalOnly?: boolean;
   width: number;
   height: number;
   canvas: Record<string, unknown>;
@@ -39,6 +42,7 @@ export const FORTME_DEFAULT_TEMPLATES: DefaultRenderTemplate[] = [
     },
   },
   SKIN_COMBO,
+  { ...AWARDS_SKIN, originalOnly: true },
   {
     // A mesma montagem dos cards antigos: fundo, skin, degradê e moldura da raridade.
     code: 'fortme_skin',

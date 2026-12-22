@@ -744,6 +744,8 @@ schemas:
     $ref: ./awards/schemas/awards.yaml#/AwardBallot
   AwardBallotSubmission:
     $ref: ./awards/schemas/awards.yaml#/AwardBallotSubmission
+  AwardCosmeticCardInput:
+    $ref: ./awards/schemas/awards.yaml#/AwardCosmeticCardInput
   KnowledgeSource:
     $ref: ./knowledge/schemas/knowledge.yaml#/KnowledgeSource
   KnowledgeImageSource:

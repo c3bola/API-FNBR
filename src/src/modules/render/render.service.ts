@@ -39,6 +39,7 @@ class RenderService {
 
   private async ensureDefaults(botId: string): Promise<void> {
     for (const preset of FORTME_DEFAULT_TEMPLATES) {
+      if (preset.originalOnly && botId !== 'fortme') continue;
       const created = await pool.query(
         `INSERT INTO bot_engine.tb_render_template (fk_id_bot, code, name)
          VALUES ($3, $1, $2)

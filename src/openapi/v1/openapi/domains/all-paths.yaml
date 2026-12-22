@@ -572,6 +572,8 @@ paths:
     $ref: ./awards/paths/awards.yaml#/~1awards~1categories~1{categoryId}~1nominees
   /awards/nominees/{nomineeId}:
     $ref: ./awards/paths/awards.yaml#/~1awards~1nominees~1{nomineeId}
+  /awards/cards/cosmetic:
+    $ref: ./awards/paths/awards.yaml#/~1awards~1cards~1cosmetic
   /fnbrawards/settings:
     $ref: ./awards/paths/awards.yaml#/~1fnbrawards~1settings
   /fnbrawards/active:

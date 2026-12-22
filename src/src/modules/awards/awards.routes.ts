@@ -1,6 +1,7 @@
 import { Request, Router } from 'express';
 import { route } from '../../shared/http';
 import { currentUserId } from '../../shared/middlewares/admin.middleware';
+import { awardsCosmeticCard } from './awards.card';
 import { awardsService } from './awards.service';
 
 const awardsRoutes = Router();
@@ -42,6 +43,8 @@ awardsRoutes.patch('/awards/nominees/:nomineeId', route((request) => awardsServi
 awardsRoutes.delete('/awards/nominees/:nomineeId', route((request) => awardsService.deleteNominee(
   Number(request.params.nomineeId),
 )));
+
+awardsRoutes.post('/awards/cards/cosmetic', route((request) => awardsCosmeticCard(Number(request.body.cosmeticId), currentUserId(request)), 201));
 
 // Site público FNBR Awards (/fnbrawards/* — leitura pública, /me/* com memberAuth) -----------------------------
 awardsRoutes.get('/fnbrawards/settings', route(async () => awardsService.siteSettings()));

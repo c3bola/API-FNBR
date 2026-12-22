@@ -940,3 +940,13 @@ AwardBallotSubmission:
       additionalProperties:
         type: string
         nullable: true
+AwardCosmeticCardInput:
+  type: object
+  additionalProperties: false
+  required:
+  - cosmeticId
+  properties:
+    cosmeticId:
+      type: integer
+      minimum: 1
+      description: Cosmetic of the local catalogue drawn on the FNBR Awards card.

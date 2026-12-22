@@ -92,3 +92,17 @@ test('computeVotingState respects manual status and scheduled voting window', ()
     votingState: 'archived', votingOpen: false,
   });
 });
+
+test('the FNBR Awards card is a default of the original bot only, with the skin, the name and the trophy as fields', () => {
+  const { defaultTemplateByCode } = require('../dist/modules/render/default-templates');
+  const { AWARDS_LOGO } = require('../dist/modules/render/awards-card.template');
+  const preset = defaultTemplateByCode('awards_skin');
+  assert.ok(preset);
+  assert.equal(preset.originalOnly, true);
+  assert.deepEqual([preset.width, preset.height], [1080, 1440]);
+  const bound = preset.canvas.objects.filter((node) => node.bindField).map((node) => node.bindField).sort();
+  assert.deepEqual(bound, ['awards.logo', 'awards.name', 'awards.skin']);
+  // Imagens só por campo: um modelo padrão não pode depender de um arquivo enviado.
+  assert.ok(preset.canvas.objects.every((node) => !node.src));
+  assert.match(AWARDS_LOGO, /^\/uploads\/awards\//);
+});

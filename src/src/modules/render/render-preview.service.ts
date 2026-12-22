@@ -5,6 +5,7 @@ import { cardPayload } from '../fortme/elementals/elemental.images';
 import { mosaicPayload } from '../fortme/elementals/mosaic-payload';
 import { isRarityKey, rarityArt, RARITY_LABELS, RarityKey } from '../cosmetics/rarity-art';
 import { combosService } from '../combos/combos.service';
+import { AWARDS_LOGO } from './awards-card.template';
 import { drawImage } from './render-queue';
 import { checkCanvas, renderService } from './render.service';
 
@@ -50,6 +51,13 @@ class RenderPreviewService {
         fields: { 'skin.command': 'FORTME DO DIA', 'skin.name': 'Cavaleiro Negro', 'skin.text': 'Sua skin do dia na comunidade FNBR!', 'skin.season': 'C1\nT2' },
         images: { 'skin.image': await this.skin(), 'skin.background': background, 'skin.frame': frame, 'skin.gradient': gradient }, variant: rarity,
       };
+    }
+    if (baseCode === 'awards_skin') {
+      const skin = await pool.query(
+        `SELECT c.name, c.featured_url AS url FROM cosmetics.tb_cosmetic c JOIN cosmetics.tb_cosmetic_type t ON t.id_type = c.fk_id_type
+         WHERE t.code = 'outfit' AND c.featured_url IS NOT NULL ORDER BY c.added_at DESC NULLS LAST LIMIT 1`);
+      return { fields: { 'awards.name': String(skin.rows[0]?.name ?? 'Cavaleiro Negro').toLocaleUpperCase('pt-BR') },
+        images: { 'awards.skin': skin.rows[0]?.url ?? await this.skin(), 'awards.logo': AWARDS_LOGO } };
     }
     if (baseCode === 'tryhardme_card') {
       return { fields: { 'tryhard.percentage': '87% Try Hard', 'tryhard.banana': '13% Embananado', 'tryhard.user': COLLECTOR }, images: { 'tryhard.image': await this.skin() } };

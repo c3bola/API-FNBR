@@ -238,6 +238,38 @@
       default:
         $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 
+/awards/cards/cosmetic:
+  post:
+    summary: Draws the FNBR Awards card (published awards_skin template) for a catalogue cosmetic and stores it in the image library.
+    operationId: createAwardCosmeticCard
+    tags:
+    - Awards
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/awards.yaml#/AwardCosmeticCardInput
+    responses:
+      '201':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../../render/schemas/render.yaml#/RenderAsset
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+
 /awards/nominees/{nomineeId}:
   patch:
     summary: Updates an FNBR Awards nominee.

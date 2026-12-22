@@ -93,6 +93,8 @@ app.get('/uploads/assets/:id', (req: Request<{ id: string }>, res: Response, nex
 });
 // Fundos, molduras e degradês de cada raridade: vêm com a API, não do painel.
 app.use('/uploads/rarities', express.static(path.join(__dirname, '..', 'public', 'rarities'), { maxAge: '7d' }));
+// O troféu do FNBR Awards, usado no card dos indicados.
+app.use('/uploads/awards', express.static(path.join(__dirname, '..', 'public', 'awards'), { maxAge: '7d' }));
 app.use('/uploads', express.static(uploadsDirectory()));
 
 app.get('/health', async (_req: Request, res: Response) => {
