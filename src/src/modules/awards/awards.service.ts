@@ -573,6 +573,10 @@ export class AwardsService {
     if (Number(event.live_participants) > 0) {
       throw new HttpError(409, 'Este evento já possui votos registrados. Arquive o evento em vez de excluí-lo.');
     }
+    // Votos históricos (importados de formulário) não existem em outro lugar: o evento só pode ser arquivado.
+    if (Number(event.legacy_votes) > 0 || Number(event.legacy_respondents ?? 0) > 0) {
+      throw new HttpError(409, 'Este evento guarda resultados históricos. Arquive o evento em vez de excluí-lo.');
+    }
     await pool.query(`DELETE FROM fnbrawards.tb_event WHERE id_event = $1`, [eventId]);
   }
 

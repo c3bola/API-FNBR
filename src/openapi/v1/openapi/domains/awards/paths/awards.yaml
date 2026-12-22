@@ -85,7 +85,7 @@
       default:
         $ref: ../../../components/responses.yaml#/responses/UnexpectedError
   delete:
-    summary: Deletes an FNBR Awards event that has no recorded ballots.
+    summary: Deletes an FNBR Awards event that has no recorded ballots and no historical (legacy) votes.
     operationId: deleteAwardEvent
     tags:
     - Awards
