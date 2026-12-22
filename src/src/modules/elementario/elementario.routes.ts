@@ -26,7 +26,7 @@ elementarioRoutes.get('/elementario/collectors/:handle', route((request) => memb
 elementarioRoutes.get('/elementario/collectors/:handle/collection', route((request) => members.publicCollection(
   request.params.handle, number(request, 'seasonId')!)));
 elementarioRoutes.get('/elementario/supporters', route(() => supportersService.members()));
-elementarioRoutes.get('/elementario/supporter-codes', route(() => supportersService.activeCodes()));
+elementarioRoutes.get('/elementario/supporter-codes', route((request) => supportersService.activeCodes(text(request, 'placement'))));
 elementarioRoutes.get('/elementario/combos', route((request) => combosService.published({
   search: text(request, 'search'), page: number(request, 'page'), pageSize: number(request, 'pageSize'), order: text(request, 'order') })));
 elementarioRoutes.get('/elementario/combo-items', route((request) => combosService.searchItems({
@@ -45,6 +45,7 @@ elementarioRoutes.get('/elementario/me/notifications', route((request) => member
 elementarioRoutes.post('/elementario/me/notifications/read', route((request) => members.readNotifications(currentUserId(request))));
 elementarioRoutes.post('/elementario/me/combos', route((request) => combosService.createFromSite(
   currentUserId(request), request.body.itemIds, request.body.publish === true), 201));
+elementarioRoutes.post('/elementario/me/combos/:comboId/publish', route((request) => combosService.publishFromSite(request.params.comboId, currentUserId(request))));
 elementarioRoutes.get('/elementario/me/combos/interactions', route((request) => combosService.mine(currentUserId(request))));
 elementarioRoutes.put('/elementario/me/combos/:comboId/rating', route((request) => combosService.rate(
   request.params.comboId, currentUserId(request), request.body.stars)));

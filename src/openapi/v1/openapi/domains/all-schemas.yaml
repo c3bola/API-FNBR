@@ -676,6 +676,12 @@ schemas:
     $ref: ./contents/schemas/contents.yaml#/SupporterCode
   SupporterCodeInput:
     $ref: ./contents/schemas/contents.yaml#/SupporterCodeInput
+  SupporterPlacementKey:
+    $ref: ./contents/schemas/contents.yaml#/SupporterPlacementKey
+  SupporterPlacementInput:
+    $ref: ./contents/schemas/contents.yaml#/SupporterPlacementInput
+  SupporterPlacement:
+    $ref: ./contents/schemas/contents.yaml#/SupporterPlacement
   ComboItem:
     $ref: ./contents/schemas/contents.yaml#/ComboItem
   Combo:

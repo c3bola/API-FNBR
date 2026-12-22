@@ -79,9 +79,12 @@ class CombosService {
     return this.save(await this.complete(items, []), origin);
   }
 
-  /** Montado no site: a pessoa escolhe os itens pelo id, e o que faltar é completado como no bot. Só membros do Clubinho. */
+  /**
+   * Montado no site: a pessoa escolhe os itens pelo id, e o que faltar é completado como no bot. Qualquer conta gera a imagem,
+   * desenhada com o modelo `skin_combo` publicado no Fabric, e pode baixá-la; publicar no site é só para membros do Clubinho.
+   */
   async createFromSite(userId: string, itemIds: number[], publish: boolean) {
-    await this.requireMember(userId);
+    if (publish) await this.requireMember(userId);
     const ids = [...new Set(itemIds.map(Number).filter(Number.isInteger))];
     if (!ids.length || ids.length > SLOTS.length) throw new HttpError(400, `Escolha uma skin e até ${ITEM_SLOTS.length} itens.`);
     const rows = (await pool.query<Row>(`SELECT ${ITEM} FROM ${CATALOG} WHERE c.id_cosmetic = ANY($1) AND ${IMAGE} IS NOT NULL`, [ids])).rows;
@@ -91,9 +94,28 @@ class CombosService {
     if (items.filter((item) => item.slot === 'outfit').length !== 1) throw new HttpError(400, 'Escolha uma skin.');
     if (new Set(items.map((item) => item.slot)).size !== items.length) throw new HttpError(400, 'Escolha só um item de cada tipo.');
     const combo = await this.save(await this.complete(items, []), { userId, botId: null, communityId: null, source: 'site' });
+    // Publicado, a imagem do site é desenhada em seguida (drawPending); sem publicar, volta já na resposta para mostrar e baixar.
+    const image = publish ? null : await this.draw(combo);
     if (publish) await this.publish(combo.id, userId);
-    const { id, name, rarityKey: key, publishedAt, items: saved } = (await this.get(combo.id))!;
-    return { id, name, rarityKey: key, publishedAt, items: saved.map(({ id: itemId, name: itemName, slot, imageUrl, isAuto }) => ({ id: itemId, name: itemName, slot, imageUrl, isAuto })) };
+    return { ...(await this.siteView(combo.id)), image };
+  }
+
+  /** Publica no site um combo que a pessoa gerou antes, com os mesmos itens da imagem que ela viu. */
+  async publishFromSite(comboId: string, userId: string) {
+    await this.publish(comboId, userId);
+    return { ...(await this.siteView(comboId)), image: null };
+  }
+
+  private async siteView(comboId: string) {
+    const { id, name, rarityKey: key, publishedAt, items } = (await this.get(comboId))!;
+    return { id, name, rarityKey: key, publishedAt, items: items.map(({ id: itemId, name: itemName, slot, imageUrl, isAuto }) => ({ id: itemId, name: itemName, slot, imageUrl, isAuto })) };
+  }
+
+  /** Imagem do combo com o modelo publicado, como data URL. Não fica gravada. */
+  private async draw(combo: Combo): Promise<string> {
+    const template = await publishedTemplate();
+    const { image } = await drawImage({ kind: 'card', ...template, canvas: JSON.stringify(template.canvas), payload: await this.payload(combo), output: 'jpeg' });
+    return `data:image/jpeg;base64,${image.toString('base64')}`;
   }
 
   /** Itens do catálogo para montar o combo no site, de um tipo por vez. */
@@ -224,10 +246,7 @@ class CombosService {
          ORDER BY published_at LIMIT 3 FOR UPDATE SKIP LOCKED)
        RETURNING id_combo AS id`, [comboId ?? null]);
     if (!pending.rowCount) return 0;
-    const template = (await pool.query(
-      `SELECT v.width, v.height, v.canvas_json AS canvas FROM bot_engine.tb_render_template t
-       JOIN bot_engine.tb_render_template_version v ON v.id_version = t.fk_id_published_version WHERE t.fk_id_bot = 'fortme' AND t.code = 'skin_combo'`)).rows[0];
-    if (!template) throw new HttpError(409, 'O modelo dos combos ainda não foi publicado.');
+    const template = await publishedTemplate();
     let drawn = 0;
     for (const { id } of pending.rows) {
       try {
@@ -340,6 +359,15 @@ const describe = ({ items, rarityKey: key, ...row }: Record<string, unknown> & {
   ...row, rarity: RARITY_LABELS[isRarityKey(key) ? key : 'Common'],
   items: (items ?? []).map(({ type, ...item }) => ({ ...item, type: SLOT_LABELS[slotOf(type)] ?? type })),
 });
+
+/** Versão publicada do modelo `skin_combo` no Fabric: a mesma do /combo do bot e do site. */
+async function publishedTemplate(): Promise<{ width: number; height: number; canvas: { objects?: unknown[] } }> {
+  const template = (await pool.query(
+    `SELECT v.width, v.height, v.canvas_json AS canvas FROM bot_engine.tb_render_template t
+     JOIN bot_engine.tb_render_template_version v ON v.id_version = t.fk_id_published_version WHERE t.fk_id_bot = 'fortme' AND t.code = 'skin_combo'`)).rows[0];
+  if (!template) throw new HttpError(409, 'O modelo dos combos ainda não foi publicado no Fabric.');
+  return template;
+}
 
 /** Modo da camada do código no modelo publicado (`supportMode` e `supportCode`, gravados pelo editor do Fabric). */
 async function supportChoice(): Promise<SupportChoice> {

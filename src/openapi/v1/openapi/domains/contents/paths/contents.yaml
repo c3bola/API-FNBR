@@ -1345,3 +1345,59 @@
         $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
         $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/contents/supporter-placements:
+  get:
+    summary: Lists the rule of each place where supporter codes are shown (site pages and bot images).
+    operationId: listSupporterPlacements
+    tags:
+    - Contents
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/contents.yaml#/SupporterPlacement
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/contents/supporter-placements/{placement}:
+  put:
+    summary: Sets which supporter codes a place shows.
+    operationId: updateSupporterPlacement
+    tags:
+    - Contents
+    parameters:
+    - in: path
+      name: placement
+      required: true
+      schema:
+        $ref: ../schemas/contents.yaml#/SupporterPlacementKey
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/contents.yaml#/SupporterPlacementInput
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/contents.yaml#/SupporterPlacement
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError

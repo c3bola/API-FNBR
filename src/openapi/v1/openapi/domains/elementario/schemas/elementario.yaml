@@ -777,6 +777,10 @@ SiteComboCreated:
           isAuto:
             type: boolean
             description: Chosen by the site to fill an empty slot.
+    image:
+      type: string
+      nullable: true
+      description: JPEG data URL drawn with the published skin_combo template. Only when the combo was saved without publishing.
 SiteComboInteractions:
   type: object
   required:

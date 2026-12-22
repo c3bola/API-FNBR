@@ -814,7 +814,7 @@ SupporterCode:
       nullable: true
     placements:
       type: array
-      description: Where the code is shown.
+      description: Deprecated. Read only by the previous API version; where codes are shown now comes from the supporter placements.
       items:
         type: string
         enum:
@@ -832,7 +832,6 @@ SupporterCodeInput:
   required:
   - code
   - ownerName
-  - placements
   properties:
     code:
       type: string
@@ -855,7 +854,7 @@ SupporterCodeInput:
       pattern: '^https://'
     placements:
       type: array
-      description: Where the code is shown.
+      description: Deprecated. Read only by the previous API version; where codes are shown now comes from the supporter placements.
       items:
         type: string
         enum:
@@ -988,3 +987,51 @@ ComboVisibility:
   properties:
     isHidden:
       type: boolean
+SupporterPlacementKey:
+  type: string
+  description: supporters, footer and combos are site pages; card is the supporter code layer of the bot images.
+  enum:
+  - supporters
+  - footer
+  - combos
+  - card
+SupporterPlacementInput:
+  type: object
+  additionalProperties: false
+  required:
+  - mode
+  properties:
+    mode:
+      type: string
+      description: all shows every active code; fixed the first of codeIds; random one drawn each time from codeIds (empty means
+        from every active code); group the codes in codeIds.
+      enum:
+      - all
+      - fixed
+      - random
+      - group
+    codeIds:
+      type: array
+      maxItems: 200
+      items:
+        type: integer
+SupporterPlacement:
+  type: object
+  required:
+  - placement
+  - mode
+  - codeIds
+  properties:
+    placement:
+      $ref: '#/SupporterPlacementKey'
+    mode:
+      type: string
+      enum:
+      - all
+      - fixed
+      - random
+      - group
+    codeIds:
+      type: array
+      items:
+        type: integer

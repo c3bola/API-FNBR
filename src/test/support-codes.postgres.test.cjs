@@ -98,7 +98,17 @@ test('cada imagem escreve os códigos liberados para o grupo, no modo escolhido 
   assert.deepEqual([everywhere.communityIds, grouped.communityIds], [[], [groupId]]);
   await call(400, 'POST', '/contents/supporter-codes', { code: `${tag}C`, ownerName: 'X', placements: ['card'], communityIds: [crypto.randomUUID()] }, admin);
 
+  // Sem modo na camada, vale a regra de "Imagens dos bots" da página Códigos de apoiador. Ela volta ao fim.
+  const { rows: [rule] } = await pool.query(`SELECT mode, code_ids FROM economy.tb_supporter_placement WHERE placement = 'card'`);
+  t.after(() => rule && pool.query(`UPDATE economy.tb_supporter_placement SET mode = $1, code_ids = $2 WHERE placement = 'card'`, [rule.mode, rule.code_ids]));
+  await call(200, 'PUT', '/contents/supporter-placements/card', { mode: 'group', codeIds: [grouped.id, everywhere.id] }, admin);
   assert.deepEqual(await supporters.cardCodes(null), [`${tag}A`]);
+  assert.deepEqual(await supporters.cardCodes(groupId), [`${tag}A`, `${tag}B`], 'na ordem dos códigos');
+  await call(200, 'PUT', '/contents/supporter-placements/card', { mode: 'fixed', codeIds: [grouped.id, everywhere.id] }, admin);
+  assert.deepEqual(await supporters.cardCodes(groupId), [`${tag}B`]);
+  assert.deepEqual(await supporters.cardCodes(null), [], 'o fixo restrito a um grupo não aparece fora dele');
+  await call(400, 'PUT', '/contents/supporter-placements/card', { mode: 'group', codeIds: [] }, admin);
+
   assert.deepEqual(await supporters.cardCodes(groupId, { mode: 'all' }), [`${tag}A`, `${tag}B`]);
   assert.deepEqual(await supporters.cardCodes(null, { mode: 'all' }), [`${tag}A`], 'restrito a grupo não aparece no privado nem no site');
   assert.deepEqual(await supporters.cardCodes(null, { mode: 'fixed', code: `${tag}B` }), [`${tag}B`]);

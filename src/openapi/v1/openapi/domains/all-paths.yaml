@@ -540,6 +540,8 @@ paths:
     $ref: ./elementario/paths/elementario.yaml#/~1elementario~1combo-items
   /elementario/me/combos:
     $ref: ./elementario/paths/elementario.yaml#/~1elementario~1me~1combos
+  /elementario/me/combos/{comboId}/publish:
+    $ref: ./elementario/paths/elementario.yaml#/~1elementario~1me~1combos~1{comboId}~1publish
   /elementario/me/combos/interactions:
     $ref: ./elementario/paths/elementario.yaml#/~1elementario~1me~1combos~1interactions
   /elementario/me/combos/{comboId}/rating:
@@ -548,6 +550,10 @@ paths:
     $ref: ./contents/paths/contents.yaml#/~1contents~1supporter-codes
   /contents/supporter-codes/{codeId}:
     $ref: ./contents/paths/contents.yaml#/~1contents~1supporter-codes~1{codeId}
+  /contents/supporter-placements:
+    $ref: ./contents/paths/contents.yaml#/~1contents~1supporter-placements
+  /contents/supporter-placements/{placement}:
+    $ref: ./contents/paths/contents.yaml#/~1contents~1supporter-placements~1{placement}
   /contents/combos:
     $ref: ./contents/paths/contents.yaml#/~1contents~1combos
   /contents/combos/{comboId}:

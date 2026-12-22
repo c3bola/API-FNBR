@@ -68,6 +68,8 @@ contentsRoutes.get('/contents/supporter-codes', route(() => supportersService.co
 contentsRoutes.post('/contents/supporter-codes', route((request) => supportersService.saveCode(null, request.body, currentUserId(request)), 201));
 contentsRoutes.put('/contents/supporter-codes/:codeId', route((request) => supportersService.saveCode(Number(request.params.codeId), request.body, currentUserId(request))));
 contentsRoutes.delete('/contents/supporter-codes/:codeId', route((request) => supportersService.deleteCode(Number(request.params.codeId))));
+contentsRoutes.get('/contents/supporter-placements', route(() => supportersService.rules()));
+contentsRoutes.put('/contents/supporter-placements/:placement', route((request) => supportersService.saveRule(request.params.placement, request.body, currentUserId(request))));
 contentsRoutes.get('/contents/combos', route((request) => combosService.history({
   status: request.query.status as string | undefined, search: request.query.search as string | undefined,
   page: Number(request.query.page ?? 1), pageSize: Number(request.query.pageSize ?? 24) })));

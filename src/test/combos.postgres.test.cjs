@@ -122,19 +122,44 @@ test('a página de apoiadores lista os membros e só conta quem prefere não apa
   assert.ok(second.names.includes(duda.displayName) && !second.names.includes(eva.displayName));
 });
 
-test('os códigos de apoiador aparecem só onde foram marcados', options, async () => {
-  const code = `COD${unique()}`;
-  await call(401, 'POST', '/contents/supporter-codes', { code, ownerName: 'X', placements: ['footer'] });
-  const created = await call(201, 'POST', '/contents/supporter-codes', { code: ` ${code} `, ownerName: 'Pessoa', placements: ['footer', 'supporters'], sortOrder: 5 }, admin);
-  assert.deepEqual([created.code, created.placements], [code, ['footer', 'supporters']]);
-  await call(409, 'POST', '/contents/supporter-codes', { code: code.toLowerCase(), ownerName: 'Outra', placements: [] }, admin);
+test('cada lugar do site mostra os códigos da sua regra: todos, um fixo, um sorteado ou um grupo', options, async (t) => {
+  const { rows: rules } = await pool.query('SELECT placement, mode, code_ids FROM economy.tb_supporter_placement');
+  t.after(() => Promise.all(rules.map((rule) => pool.query(
+    'UPDATE economy.tb_supporter_placement SET mode = $2, code_ids = $3 WHERE placement = $1', [rule.placement, rule.mode, rule.code_ids]))));
+  const [code, other] = [`COD${unique()}`, `COD${unique()}`];
+  await call(401, 'POST', '/contents/supporter-codes', { code, ownerName: 'X' });
+  const created = await call(201, 'POST', '/contents/supporter-codes', { code: ` ${code} `, ownerName: 'Pessoa', sortOrder: 5 }, admin);
+  const second = await call(201, 'POST', '/contents/supporter-codes', { code: other, ownerName: 'Outra', sortOrder: 6 }, admin);
+  assert.equal(created.code, code);
+  await call(409, 'POST', '/contents/supporter-codes', { code: code.toLowerCase(), ownerName: 'Outra' }, admin);
   await call(400, 'POST', '/contents/supporter-codes', { code: 'OUTRO', ownerName: 'Outra', placements: ['lugar'] }, admin);
+
+  const rule = (placement, body, status = 200) => call(status, 'PUT', `/contents/supporter-placements/${placement}`, body, admin);
+  const shown = async (placement) => (await call(200, 'GET', `/elementario/supporter-codes?placement=${placement}`)).map((item) => item.code);
+  await call(401, 'PUT', '/contents/supporter-placements/footer', { mode: 'all' });
+  await rule('footer', { mode: 'fixed', codeIds: [second.id, created.id] });
+  assert.deepEqual(await shown('footer'), [other]);
+  await rule('supporters', { mode: 'group', codeIds: [second.id, created.id] });
+  assert.deepEqual(await shown('supporters'), [code, other], 'na ordem dos códigos');
+  await rule('combos', { mode: 'random', codeIds: [created.id, second.id] });
+  const drawn = new Set();
+  for (let index = 0; index < 30; index += 1) for (const item of await shown('combos')) drawn.add(item);
+  assert.deepEqual([...drawn].sort(), [code, other].sort());
+  await rule('footer', { mode: 'group', codeIds: [] }, 400);
+  await rule('footer', { mode: 'fixed', codeIds: [999999999] }, 400);
+
+  const all = await call(200, 'GET', '/contents/supporter-placements', undefined, admin);
+  assert.deepEqual(all.find((item) => item.placement === 'footer'), { placement: 'footer', mode: 'fixed', codeIds: [second.id] });
   const find = async () => (await call(200, 'GET', '/elementario/supporter-codes')).find((item) => item.code === code);
-  assert.deepEqual((await find()).placements, ['footer', 'supporters']);
-  await call(200, 'PUT', `/contents/supporter-codes/${created.id}`, { code, ownerName: 'Pessoa', placements: ['footer'], isActive: false }, admin);
+  assert.deepEqual((await find()).placements.filter((item) => item !== 'card'), ['supporters', 'combos']);
+
+  await call(200, 'PUT', `/contents/supporter-codes/${created.id}`, { code, ownerName: 'Pessoa', isActive: false }, admin);
   assert.equal(await find(), undefined);
+  assert.deepEqual(await shown('supporters'), [other], 'desativado sai de todos os lugares');
   await call(204, 'DELETE', `/contents/supporter-codes/${created.id}`, undefined, admin);
   await call(404, 'DELETE', `/contents/supporter-codes/${created.id}`, undefined, admin);
+  assert.deepEqual((await call(200, 'GET', '/contents/supporter-placements', undefined, admin)).find((item) => item.placement === 'supporters').codeIds, [second.id]);
+  await call(204, 'DELETE', `/contents/supporter-codes/${second.id}`, undefined, admin);
 });
 
 test('com o modelo publicado, a imagem é pedida ao worker com a raridade da skin', options, async (t) => {
@@ -172,6 +197,9 @@ test('no site, só membros publicam o combo montado, e qualquer conta avalia os 
   assert.equal((await call(200, 'GET', '/elementario/me', undefined, asDavi)).isClubMember, true);
   await call(401, 'POST', '/elementario/me/combos', { itemIds: [skin.id], publish: true });
   await call(403, 'POST', '/elementario/me/combos', { itemIds: [skin.id], publish: true }, asCarla);
+  // Sem publicar, qualquer conta gera a imagem com o modelo publicado; sem o modelo, a resposta diz o que falta.
+  const template = await pool.query(`SELECT 1 FROM bot_engine.tb_render_template WHERE fk_id_bot = 'fortme' AND code = 'skin_combo' AND fk_id_published_version IS NOT NULL`);
+  if (!template.rowCount) await call(409, 'POST', '/elementario/me/combos', { itemIds: [skin.id] }, asCarla);
   await call(400, 'POST', '/elementario/me/combos', { itemIds: [pickaxe.id] }, asDavi);
   await call(400, 'POST', '/elementario/me/combos', { itemIds: outfits.slice(0, 2).map((item) => item.id) }, asDavi);
 
@@ -179,6 +207,7 @@ test('no site, só membros publicam o combo montado, e qualquer conta avalia os 
   assert.ok(created.publishedAt);
   assert.deepEqual(created.items.map((item) => [item.slot, item.isAuto]),
     [['outfit', false], ['backpack', true], ['pickaxe', false], ['glider', true], ['wrap', true]]);
+  await call(404, 'POST', `/elementario/me/combos/${created.id}/publish`, undefined, asCarla);
   await pool.query(`UPDATE cosmetics.tb_combo SET image_url = '/uploads/assets/teste' WHERE id_combo = $1`, [created.id]);
   const shown = async (order = 'recent') => (await call(200, 'GET', `/elementario/combos?search=${tag}&order=${order}`)).items.find((item) => item.id === created.id);
   assert.deepEqual((await shown()).rating, { average: null, count: 0 });
