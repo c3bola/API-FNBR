@@ -1,0 +1,154 @@
+# Operations of the knowledge base domain (local copy of Fortnite-API data).
+/knowledge/sync:
+  get:
+    summary: Shows the state of the knowledge base, the daily schedule and the latest synchronizations.
+    operationId: getKnowledgeSyncStatus
+    tags:
+    - Knowledge
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/knowledge.yaml#/KnowledgeSyncStatus
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+  post:
+    summary: Starts a synchronization with Fortnite-API now. It runs in the background; follow it through the status.
+    operationId: startKnowledgeSync
+    tags:
+    - Knowledge
+    requestBody:
+      required: false
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/knowledge.yaml#/KnowledgeSyncRequest
+    responses:
+      '202':
+        description: Started.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/knowledge.yaml#/KnowledgeSyncRun
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/knowledge/sync/runs/{runId}:
+  get:
+    summary: Shows one synchronization.
+    operationId: getKnowledgeSyncRun
+    tags:
+    - Knowledge
+    parameters:
+    - in: path
+      name: runId
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/knowledge.yaml#/KnowledgeSyncRun
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/knowledge/images:
+  get:
+    summary: Searches images of the knowledge base for the media picker (game modes, seasons, news and banners).
+    operationId: searchKnowledgeImages
+    tags:
+    - Knowledge
+    parameters:
+    - in: query
+      name: source
+      required: true
+      schema:
+        $ref: ../schemas/knowledge.yaml#/KnowledgeImageSource
+    - in: query
+      name: search
+      schema:
+        type: string
+        maxLength: 100
+    - in: query
+      name: chapter
+      description: Only for seasons.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 99
+    - in: query
+      name: season
+      description: Only for seasons.
+      schema:
+        type: string
+        maxLength: 20
+    - in: query
+      name: page
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100000
+    - in: query
+      name: limit
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/knowledge.yaml#/KnowledgeImagePage
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/knowledge/seasons:
+  get:
+    summary: Lists the chapters and seasons that have loading screens, newest first.
+    operationId: listKnowledgeSeasons
+    tags:
+    - Knowledge
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/knowledge.yaml#/KnowledgeSeason
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError

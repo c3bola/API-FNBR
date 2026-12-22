@@ -1,0 +1,22 @@
+# knowledge domain aggregator.
+paths:
+  /knowledge/sync:
+    $ref: ./paths/knowledge.yaml#/~1knowledge~1sync
+  /knowledge/sync/runs/{runId}:
+    $ref: ./paths/knowledge.yaml#/~1knowledge~1sync~1runs~1{runId}
+  /knowledge/images:
+    $ref: ./paths/knowledge.yaml#/~1knowledge~1images
+  /knowledge/seasons:
+    $ref: ./paths/knowledge.yaml#/~1knowledge~1seasons
+components:
+  schemas:
+    KnowledgeSyncStatus:
+      $ref: ./schemas/knowledge.yaml#/KnowledgeSyncStatus
+    KnowledgeSyncRun:
+      $ref: ./schemas/knowledge.yaml#/KnowledgeSyncRun
+    KnowledgeImagePage:
+      $ref: ./schemas/knowledge.yaml#/KnowledgeImagePage
+    KnowledgeSeason:
+      $ref: ./schemas/knowledge.yaml#/KnowledgeSeason
+    KnowledgeAssetImport:
+      $ref: ./schemas/knowledge.yaml#/KnowledgeAssetImport

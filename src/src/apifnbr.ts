@@ -19,6 +19,7 @@ import { mercadoPagoWebhookRoutes } from './modules/mercado-pago/mercado-pago.ro
 import { resourcesRoutes } from './modules/resources/resources.routes';
 import { analyticsRoutes } from './modules/analytics/analytics.routes';
 import { awardsRoutes } from './modules/awards/awards.routes';
+import { knowledgeRoutes } from './modules/knowledge/knowledge.routes';
 import { adminAuth, memberAuth } from './shared/middlewares/admin.middleware';
 import { authMiddleware } from './shared/middlewares/auth.middleware';
 import { panelAccess } from './shared/middlewares/panel-access';
@@ -37,7 +38,7 @@ app.set('query parser', 'extended');
 /** Tudo o que o painel administra. Rotas novas do painel precisam entrar aqui para exigir login e validar o contrato, e em panel-access.ts. */
 export const PANEL_PREFIXES = [
   '/dashboard', '/bots', '/modules', '/commands', '/dynamic-variables', '/groups', '/members', '/vips', '/club-plans', '/announcements', '/giveaways',
-  '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/extras', '/cosmetics', '/awards',
+  '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/extras', '/cosmetics', '/awards', '/knowledge',
 ];
 /** Operações do bot_gateway, com o token de serviço. */
 export const SERVICE_PREFIXES = ['/bot-runtime', '/bot-deliveries'];
@@ -114,7 +115,7 @@ app.use('/api/v1/matches', replayContainerRoutes);
 app.use(panelAccess(PANEL_PREFIXES));
 app.use(contractValidation([...PANEL_PREFIXES, ...SERVICE_PREFIXES, SITE_PREFIX, AWARDS_SITE_PREFIX]));
 app.use('/api/v1', botsRoutes, resourcesRoutes, cosmeticsRoutes, groupsRoutes, membersRoutes, vipsRoutes, announcementsRoutes, giveawaysRoutes,
-  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes);
+  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes, knowledgeRoutes);
 
 app.use(contractErrors);
 app.use(async (err: Error, req: Request, res: Response, _next: NextFunction) => {

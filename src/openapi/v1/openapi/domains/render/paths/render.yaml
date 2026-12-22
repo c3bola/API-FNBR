@@ -347,6 +347,37 @@
         $ref: ../../../components/responses.yaml#/responses/NotFound
       default:
         $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/render-assets/from-knowledge:
+  post:
+    summary: Stores an image of the knowledge base (game mode, season, news or banner) in the library.
+    operationId: importKnowledgeAsset
+    tags:
+    - Render Templates
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../../knowledge/schemas/knowledge.yaml#/KnowledgeAssetImport
+    responses:
+      '201':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/render.yaml#/RenderAsset
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 /render-assets:
   get:
     summary: Lists the uploaded images, newest first.

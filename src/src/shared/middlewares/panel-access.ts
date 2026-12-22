@@ -45,6 +45,9 @@ const RULES: [methods: string, path: RegExp, allowed: string[]][] = [
   ['*', /^\/tickets(\/|$)/, ['support.view']],
   ['*', /^\/extras(\/|$)/, ['support.view', '@Moderação']],
   ['*', /^\/awards(\/|$)/, ['awards.manage']],
+  // Imagens da base de conhecimento: qualquer tela com seletor de mídias, como o catálogo de cosméticos.
+  ['GET', /^\/knowledge\/(images|seasons)$/, ['@any']],
+  ['*', /^\/knowledge\/sync(\/|$)/, ['tools.knowledge']],
 ];
 
 /** Regra de uma rota. O teste de contrato usa isto para garantir que nenhuma ficou sem regra. */

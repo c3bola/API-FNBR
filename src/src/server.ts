@@ -5,6 +5,7 @@ import app from './apifnbr';
 import { testDatabaseConnection, pool } from './infra/database/postgres.config'; 
 import { startComboImages, stopComboImages } from './modules/combos/combos.service';
 import { startElementalScheduler, stopElementalScheduler } from './modules/contents/elemental-scheduler';
+import { startKnowledgeScheduler, stopKnowledgeScheduler } from './modules/knowledge/knowledge.scheduler';
 import { startMercadoPagoRetries, stopMercadoPagoRetries } from './modules/mercado-pago/mercado-pago.scheduler';
 import { renderService } from './modules/render/render.service';
 import { registerReplayIngestion, stopReplayIngestion } from './modules/replays/replays.bootstrap';
@@ -17,6 +18,7 @@ async function bootstrap() {
   startElementalScheduler();
   startMercadoPagoRetries();
   startComboImages();
+  startKnowledgeScheduler();
 
   const server = app.listen(PORT, () => {
     console.log(`[Server] Aplicação rodando na porta ${PORT}`);
@@ -33,6 +35,7 @@ async function bootstrap() {
         stopElementalScheduler();
         stopMercadoPagoRetries();
         stopComboImages();
+        stopKnowledgeScheduler();
         await stopReplayIngestion();
         await pool.end();
         console.log('[Database] Pool de conexões do PostgreSQL encerrado.');

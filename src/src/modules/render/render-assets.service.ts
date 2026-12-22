@@ -1,6 +1,7 @@
 import { pool } from '../../infra/database/postgres.config';
 import { HttpError } from '../../shared/http';
 import { MAX_IMAGE_BYTES, storeImage } from '../../shared/storage/image-store';
+import { KnowledgeImageSource, knowledgeService } from '../knowledge/knowledge.service';
 
 const TIMEOUT_MS = 15_000;
 
@@ -27,11 +28,21 @@ class RenderAssetsService {
                            ELSE (SELECT i.url FROM cosmetics.tb_cosmetic_image i WHERE i.fk_id_cosmetic = c.id_cosmetic AND i.role = $2) END AS url
        FROM cosmetics.tb_cosmetic c WHERE c.id_cosmetic = $1`, [cosmeticId, role ?? null])).rows[0];
     if (!row) throw new HttpError(404, 'Cosmético não encontrado.');
-    if (!row.url || !/^https:\/\//i.test(row.url)) throw new HttpError(409, 'A origem não tem esta imagem.');
-    const response = await fetch(row.url, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => null);
+    return this.download(row.url, row.name, userId);
+  }
+
+  /** O mesmo para modos, temporadas, notícias e estandartes da base de conhecimento. */
+  async fromKnowledge(source: KnowledgeImageSource, id: number, userId: string) {
+    const row = await knowledgeService.imageFor(source, id);
+    return this.download(row.url, row.name, userId);
+  }
+
+  private async download(url: string | null, name: string, userId: string) {
+    if (!url || !/^https:\/\//i.test(url)) throw new HttpError(409, 'A origem não tem esta imagem.');
+    const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => null);
     if (!response?.ok) throw new HttpError(502, 'O site de origem não entregou a imagem. Tente novamente em instantes.');
     if (Number(response.headers.get('content-length')) > MAX_IMAGE_BYTES) throw new HttpError(413, 'A imagem passa de 10 MB.');
-    return storeImage(Buffer.from(await response.arrayBuffer()), row.name, userId);
+    return storeImage(Buffer.from(await response.arrayBuffer()), name, userId);
   }
 }
 

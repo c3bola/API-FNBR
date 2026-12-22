@@ -584,3 +584,13 @@ paths:
     $ref: ./awards/paths/awards.yaml#/~1fnbrawards~1me
   /fnbrawards/me/events/{eventId}/ballot:
     $ref: ./awards/paths/awards.yaml#/~1fnbrawards~1me~1events~1{eventId}~1ballot
+  /knowledge/sync:
+    $ref: ./knowledge/paths/knowledge.yaml#/~1knowledge~1sync
+  /knowledge/sync/runs/{runId}:
+    $ref: ./knowledge/paths/knowledge.yaml#/~1knowledge~1sync~1runs~1{runId}
+  /knowledge/images:
+    $ref: ./knowledge/paths/knowledge.yaml#/~1knowledge~1images
+  /knowledge/seasons:
+    $ref: ./knowledge/paths/knowledge.yaml#/~1knowledge~1seasons
+  /render-assets/from-knowledge:
+    $ref: ./render/paths/render.yaml#/~1render-assets~1from-knowledge

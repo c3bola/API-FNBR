@@ -744,3 +744,25 @@ schemas:
     $ref: ./awards/schemas/awards.yaml#/AwardBallot
   AwardBallotSubmission:
     $ref: ./awards/schemas/awards.yaml#/AwardBallotSubmission
+  KnowledgeSource:
+    $ref: ./knowledge/schemas/knowledge.yaml#/KnowledgeSource
+  KnowledgeImageSource:
+    $ref: ./knowledge/schemas/knowledge.yaml#/KnowledgeImageSource
+  KnowledgeSyncRequest:
+    $ref: ./knowledge/schemas/knowledge.yaml#/KnowledgeSyncRequest
+  KnowledgeSourceResult:
+    $ref: ./knowledge/schemas/knowledge.yaml#/KnowledgeSourceResult
+  KnowledgeSyncRun:
+    $ref: ./knowledge/schemas/knowledge.yaml#/KnowledgeSyncRun
+  KnowledgeSourceState:
+    $ref: ./knowledge/schemas/knowledge.yaml#/KnowledgeSourceState
+  KnowledgeSyncStatus:
+    $ref: ./knowledge/schemas/knowledge.yaml#/KnowledgeSyncStatus
+  KnowledgeImage:
+    $ref: ./knowledge/schemas/knowledge.yaml#/KnowledgeImage
+  KnowledgeImagePage:
+    $ref: ./knowledge/schemas/knowledge.yaml#/KnowledgeImagePage
+  KnowledgeSeason:
+    $ref: ./knowledge/schemas/knowledge.yaml#/KnowledgeSeason
+  KnowledgeAssetImport:
+    $ref: ./knowledge/schemas/knowledge.yaml#/KnowledgeAssetImport

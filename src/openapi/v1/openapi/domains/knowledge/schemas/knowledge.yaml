@@ -1,0 +1,238 @@
+# Schemas of the knowledge base domain.
+KnowledgeSource:
+  type: string
+  enum:
+  - cosmetics
+  - playlists
+  - banners
+  - news
+KnowledgeImageSource:
+  type: string
+  enum:
+  - playlists
+  - seasons
+  - news
+  - banners
+KnowledgeSyncRequest:
+  type: object
+  additionalProperties: false
+  properties:
+    sources:
+      description: Sources to synchronize. Empty or missing means all of them.
+      type: array
+      maxItems: 4
+      items:
+        $ref: '#/KnowledgeSource'
+KnowledgeSourceResult:
+  type: object
+  required:
+  - status
+  - durationMs
+  properties:
+    status:
+      type: string
+      enum:
+      - ok
+      - error
+    total:
+      type: integer
+    inserted:
+      type: integer
+    updated:
+      type: integer
+    durationMs:
+      type: integer
+    error:
+      type: string
+KnowledgeSyncRun:
+  type: object
+  required:
+  - id
+  - origin
+  - language
+  - sources
+  - status
+  - results
+  - error
+  - startedAt
+  - finishedAt
+  - startedBy
+  properties:
+    id:
+      type: integer
+    origin:
+      type: string
+      enum:
+      - schedule
+      - manual
+    language:
+      type: string
+    sources:
+      type: array
+      items:
+        $ref: '#/KnowledgeSource'
+    status:
+      type: string
+      enum:
+      - running
+      - success
+      - partial
+      - failed
+    results:
+      type: object
+      additionalProperties:
+        $ref: '#/KnowledgeSourceResult'
+    error:
+      type: string
+      nullable: true
+    startedAt:
+      type: string
+      format: date-time
+    finishedAt:
+      type: string
+      format: date-time
+      nullable: true
+    startedBy:
+      description: Who started it in the panel; null for the daily schedule.
+      type: string
+      nullable: true
+KnowledgeSourceState:
+  type: object
+  required:
+  - source
+  - label
+  - endpoint
+  - total
+  - withImage
+  - lastSyncAt
+  properties:
+    source:
+      $ref: '#/KnowledgeSource'
+    label:
+      type: string
+    endpoint:
+      type: string
+    total:
+      type: integer
+    withImage:
+      type: integer
+    lastSyncAt:
+      type: string
+      format: date-time
+      nullable: true
+KnowledgeSyncStatus:
+  type: object
+  required:
+  - provider
+  - language
+  - schedule
+  - runningId
+  - sources
+  - runs
+  properties:
+    provider:
+      type: string
+    language:
+      type: string
+    schedule:
+      type: object
+      required:
+      - enabled
+      - time
+      - nextRunAt
+      properties:
+        enabled:
+          type: boolean
+        time:
+          type: string
+        nextRunAt:
+          type: string
+          format: date-time
+    runningId:
+      description: Id of the synchronization in progress (also listed in runs), or null.
+      type: integer
+      nullable: true
+    sources:
+      type: array
+      items:
+        $ref: '#/KnowledgeSourceState'
+    runs:
+      type: array
+      items:
+        $ref: '#/KnowledgeSyncRun'
+KnowledgeImage:
+  type: object
+  required:
+  - id
+  - source
+  - name
+  - detail
+  - thumbnailUrl
+  - imageUrl
+  properties:
+    id:
+      type: string
+    source:
+      $ref: '#/KnowledgeImageSource'
+    name:
+      type: string
+    detail:
+      type: string
+      nullable: true
+    thumbnailUrl:
+      type: string
+      nullable: true
+    imageUrl:
+      type: string
+      nullable: true
+KnowledgeImagePage:
+  type: object
+  required:
+  - data
+  - pagination
+  properties:
+    data:
+      type: array
+      items:
+        $ref: '#/KnowledgeImage'
+    pagination:
+      type: object
+      required:
+      - page
+      - limit
+      - total
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+KnowledgeSeason:
+  type: object
+  required:
+  - chapter
+  - season
+  - total
+  - label
+  properties:
+    chapter:
+      type: integer
+    season:
+      type: string
+    total:
+      type: integer
+    label:
+      type: string
+KnowledgeAssetImport:
+  type: object
+  additionalProperties: false
+  required:
+  - source
+  - id
+  properties:
+    source:
+      $ref: '#/KnowledgeImageSource'
+    id:
+      type: integer
+      minimum: 1

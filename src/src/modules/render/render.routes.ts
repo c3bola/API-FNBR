@@ -26,6 +26,8 @@ renderRoutes.post('/render-templates/:templateId/preview', route((request) => re
 renderRoutes.get('/render-assets', route((request) => renderAssetsService.list(request.query)));
 renderRoutes.post('/render-assets/from-cosmetic', route((request) => renderAssetsService.fromCosmetic(
   request.body.cosmeticId, request.body.role, currentUserId(request)), 201));
+renderRoutes.post('/render-assets/from-knowledge', route((request) => renderAssetsService.fromKnowledge(
+  request.body.source, Number(request.body.id), currentUserId(request)), 201));
 renderRoutes.post('/render-assets', imageUpload, route((request) => storeImage(
   request.file!.buffer, request.file!.originalname, currentUserId(request)), 201));
 
