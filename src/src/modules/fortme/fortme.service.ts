@@ -5,6 +5,7 @@ import {
 import { pool } from '../../infra/database/postgres.config';
 import { HttpError } from '../../shared/http';
 import { ensureTelegramUser } from '../../shared/telegram/telegram-identity';
+import { AwardsVote } from './awards/awards.vote';
 import { BotContext, botContextService, CommandAccess } from '../bot-runtime/bot-context.service';
 import { botsService } from '../bots/bots.service';
 import { ElementalCovers } from './elementals/elemental.covers';
@@ -63,6 +64,7 @@ export class FortmeService {
     private readonly rankings: FortmeRankings,
     private readonly admin: FortmeAdmin,
     private readonly jobs: FortmeJobs,
+    private readonly awards: AwardsVote,
   ) {
     this.commands = {
       help: (session) => admin.help(session),
@@ -88,6 +90,7 @@ export class FortmeService {
       combo: (session) => combos.create(session),
       x1: (session) => x1.challenge(session),
       x1stats: (session) => x1.stats(session),
+      votacao: (session) => awards.show(session),
     };
     const on = (pattern: string, run: CallbackRoute['run'], guard?: CallbackRoute['guard']): CallbackRoute =>
       ({ pattern: new RegExp(`^${pattern}$`), run, guard });
@@ -137,6 +140,13 @@ export class FortmeService {
       on(`cb_pub_${UUID}${OWNER}`, (session, [combo]) => combos.publish(session, combo), 'owner'),
       on(`cb_del_${UUID}${OWNER}`, (session, [combo]) => combos.unpublish(session, combo), 'owner'),
       on(`x1_(attack|defend|flee)_${UUID}`, (session, [move, duel]) => x1.play(session, move as DuelMove, duel)),
+      // FNBR Awards
+      on(`aw_h${OWNER}`, (session) => awards.show(session), 'owner'),
+      on(`aw_c_${ID}_${ID}${OWNER}`, (session, [category, page]) => awards.category(session, Number(category), Number(page)), 'owner'),
+      on(`aw_n_${ID}_${ID}${OWNER}`, (session, [nominee, page]) => awards.pick(session, Number(nominee), Number(page)), 'owner'),
+      on(`aw_s${OWNER}`, (session) => awards.review(session), 'owner'),
+      on(`aw_ok${OWNER}`, (session) => awards.submit(session), 'owner'),
+      on(`aw_x${OWNER}`, () => awards.close(), 'owner'),
     ];
   }
 
@@ -260,10 +270,11 @@ function silent(context: FortmeTelegramContext): FortmeApiResponse {
 
 /** Comandos que abrem a tela do botão. Vazio para os que só fecham ou não fazem nada. */
 function commandsOf(data: string): string[] {
-  if (/^(noop|el_close|el_ignoraremosaic)$|^el_(hlp|agr)_cancel_/.test(data)) return [];
+  if (/^(noop|el_close|el_ignoraremosaic)$|^el_(hlp|agr)_cancel_|^aw_x_/.test(data)) return [];
   const feature = /^(fortme|fortgirl|jonesyme|x1)_/.exec(data);
   if (feature) return [feature[1]];
   if (data.startsWith('cb_')) return ['combo'];
+  if (data.startsWith('aw_')) return ['votacao'];
   if (/^el_c(nav|set)_/.test(data)) return ['addcapa'];
   if (data.startsWith('el_hlp')) return ['ajuda'];
   if (data.startsWith('el_agr_')) return ['agradecer'];

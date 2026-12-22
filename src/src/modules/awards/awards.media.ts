@@ -1,3 +1,4 @@
+import { Queryable } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 
 export type AwardMediaType = 'none' | 'image' | 'youtube';
@@ -9,7 +10,21 @@ export interface AwardMedia {
   youtubeVideoId: string | null;
   embedUrl: string | null;
   thumbnailUrl: string | null;
+  /** Preenchido quando a imagem foi montada por um modelo do Fabric, e não enviada. */
+  fabric?: AwardMediaFabric | null;
 }
+
+export interface AwardMediaFabric {
+  templateName: string;
+  version: number | null;
+  publishedVersion: number | null;
+  cosmeticId: number | null;
+  cosmeticName: string | null;
+}
+
+export type FabricOrigins = Map<string, AwardMediaFabric>;
+
+const ASSET_URL = /^\/uploads\/assets\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
 export interface NormalizedAwardMedia {
   mediaType: AwardMediaType;
@@ -114,11 +129,40 @@ export function normalizeMedia(input: {
   return { mediaType: 'youtube', mediaUrl: youtubeWatchUrl(videoId), mediaCaption: caption };
 }
 
+/** Quais destas imagens o Fabric montou, com o modelo, a versão usada e a publicada agora. Chave: o endereço da imagem. */
+export async function fabricOrigins(db: Queryable, urls: (string | null | undefined)[]): Promise<FabricOrigins> {
+  const ids = [...new Set(urls.map((url) => ASSET_URL.exec(url ?? '')?.[1]).filter((id): id is string => Boolean(id)))];
+  const origins: FabricOrigins = new Map();
+  if (!ids.length) return origins;
+  const { rows } = await db.query<{ url: string; template_name: string; version: number | null; published: number | null;
+    cosmetic_id: number | null; cosmetic_name: string | null }>(
+    `SELECT '/uploads/assets/' || a.id_asset AS url, COALESCE(t.name, 'Modelo do Fabric') AS template_name, v.version, p.version AS published,
+            a.fk_id_cosmetic AS cosmetic_id, c.name AS cosmetic_name
+       FROM bot_engine.tb_render_asset a
+       LEFT JOIN bot_engine.tb_render_template_version v ON v.id_version = a.fk_id_template_version
+       LEFT JOIN bot_engine.tb_render_template t ON t.id_template = v.fk_id_template
+       LEFT JOIN bot_engine.tb_render_template_version p ON p.id_version = t.fk_id_published_version
+       LEFT JOIN cosmetics.tb_cosmetic c ON c.id_cosmetic = a.fk_id_cosmetic
+      WHERE a.origin = 'fabric' AND a.id_asset = ANY($1::uuid[])`,
+    [ids],
+  );
+  for (const row of rows) {
+    origins.set(row.url, {
+      templateName: row.template_name,
+      version: row.version === null ? null : Number(row.version),
+      publishedVersion: row.published === null ? null : Number(row.published),
+      cosmeticId: row.cosmetic_id === null ? null : Number(row.cosmetic_id),
+      cosmeticName: row.cosmetic_name,
+    });
+  }
+  return origins;
+}
+
 export function formatMedia(row: {
   media_type: string | null;
   media_url: string | null;
   media_caption: string | null;
-}): AwardMedia {
+}, origins?: FabricOrigins): AwardMedia {
   const type: AwardMediaType = row.media_type === 'image' || row.media_type === 'youtube' ? row.media_type : 'none';
   if (type === 'none' || !row.media_url) {
     return { type: 'none', url: null, caption: null, youtubeVideoId: null, embedUrl: null, thumbnailUrl: null };
@@ -141,5 +185,6 @@ export function formatMedia(row: {
     youtubeVideoId: null,
     embedUrl: null,
     thumbnailUrl: row.media_url,
+    fabric: origins?.get(row.media_url) ?? null,
   };
 }

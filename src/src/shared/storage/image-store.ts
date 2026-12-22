@@ -53,7 +53,15 @@ export function inspectImage(data: Buffer): { mimeType: string; width: number; h
   return null;
 }
 
-export async function storeImage(data: Buffer, fileName: string, userId: string | null): Promise<StoredImage> {
+/** De onde a imagem veio. Sem isso, conta como enviada por alguém. */
+export interface ImageOrigin {
+  origin: 'upload' | 'knowledge' | 'fabric';
+  /** Versão do modelo do Fabric que montou a imagem. */
+  templateVersionId?: string | null;
+  cosmeticId?: number | null;
+}
+
+export async function storeImage(data: Buffer, fileName: string, userId: string | null, source?: ImageOrigin): Promise<StoredImage> {
   if (data.length > MAX_IMAGE_BYTES) throw new HttpError(413, 'A imagem passa de 10 MB.');
   const image = inspectImage(data);
   if (!image) throw new HttpError(415, 'Envie uma imagem PNG, JPEG ou WebP.');
@@ -67,11 +75,17 @@ export async function storeImage(data: Buffer, fileName: string, userId: string 
   // O nome é o hash do conteúdo: regravar um arquivo existente não altera nada.
   await fs.writeFile(target, data);
   const result = await pool.query(
-    `INSERT INTO bot_engine.tb_render_asset (sha256, mime_type, file_name, size_bytes, width, height, storage_path, fk_id_created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-     ON CONFLICT (sha256) DO UPDATE SET sha256 = EXCLUDED.sha256
+    // O mesmo arquivo de novo mantém a linha; uma origem conhecida substitui a de "enviada", que diz menos.
+    `INSERT INTO bot_engine.tb_render_asset (sha256, mime_type, file_name, size_bytes, width, height, storage_path, fk_id_created_by,
+                                            origin, fk_id_template_version, fk_id_cosmetic)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+     ON CONFLICT (sha256) DO UPDATE SET
+       origin = CASE WHEN EXCLUDED.origin = 'upload' THEN tb_render_asset.origin ELSE EXCLUDED.origin END,
+       fk_id_template_version = COALESCE(EXCLUDED.fk_id_template_version, tb_render_asset.fk_id_template_version),
+       fk_id_cosmetic = COALESCE(EXCLUDED.fk_id_cosmetic, tb_render_asset.fk_id_cosmetic)
      RETURNING id_asset, file_name`,
-    [sha256, image.mimeType, path.basename(fileName || 'imagem').slice(0, 255), data.length, image.width, image.height, storagePath, userId],
+    [sha256, image.mimeType, path.basename(fileName || 'imagem').slice(0, 255), data.length, image.width, image.height, storagePath, userId,
+      source?.origin ?? 'upload', source?.templateVersionId ?? null, source?.cosmeticId ?? null],
   );
   const { id_asset: id, file_name: storedName } = result.rows[0];
   return {

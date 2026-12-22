@@ -30,6 +30,21 @@ RenderAsset:
       type: integer
     sizeBytes:
       type: integer
+    origin:
+      type: string
+      enum: [upload, knowledge, fabric]
+      description: Where the image came from, either uploaded by someone, copied from the knowledge base or drawn by a Fabric template.
+    templateName:
+      type: string
+      nullable: true
+      description: Fabric template that drew the image, when origin is fabric.
+    cosmeticId:
+      type: integer
+      nullable: true
+    cosmeticName:
+      type: string
+      nullable: true
+      description: Cosmetic whose art the image uses, when known.
 RenderTemplateVersion:
   type: object
   required:
@@ -371,6 +386,18 @@ LibraryAsset:
     createdAt:
       type: string
       format: date-time
+    origin:
+      type: string
+      enum: [upload, knowledge, fabric]
+    templateName:
+      type: string
+      nullable: true
+    cosmeticId:
+      type: integer
+      nullable: true
+    cosmeticName:
+      type: string
+      nullable: true
 RenderAssetPage:
   type: object
   required:

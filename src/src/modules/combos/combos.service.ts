@@ -288,7 +288,7 @@ class CombosService {
       try {
         const combo = (await this.get(id))!;
         const { image } = await drawImage({ kind: 'card', width: template.width, height: template.height, canvas, payload: await this.payload(combo), output: 'jpeg' });
-        const stored = await storeImage(image, `combo-${id}.jpg`, null);
+        const stored = await storeImage(image, `combo-${id}.jpg`, null, { origin: 'fabric', templateVersionId: template.id });
         await pool.query('UPDATE cosmetics.tb_combo SET image_url = $2, updated_at = NOW() WHERE id_combo = $1', [id, stored.url]);
         drawn += 1;
       } catch (error) {

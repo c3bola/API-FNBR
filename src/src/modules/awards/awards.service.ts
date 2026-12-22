@@ -3,7 +3,7 @@ import { pool } from '../../infra/database/postgres.config';
 import { Queryable, transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { configuredTelegramClientIds } from '../auth/telegram-identity';
-import { AwardMedia, formatMedia, normalizeImageUrl, normalizeMedia, slugify } from './awards.media';
+import { AwardMedia, fabricOrigins, formatMedia, normalizeImageUrl, normalizeMedia, slugify } from './awards.media';
 
 export type AwardEventStatus = 'draft' | 'open' | 'closed' | 'archived';
 export type AwardVotingState = 'draft' | 'upcoming' | 'open' | 'ended' | 'closed' | 'archived';
@@ -328,6 +328,7 @@ async function loadCategoriesWithNominees(
     }
   }
 
+  const origins = await fabricOrigins(db, [...categories, ...nominees].map((item) => item.media_url));
   const nomineesByCategory = new Map<number, NomineeRow[]>();
   for (const nominee of nominees) {
     const list = nomineesByCategory.get(nominee.fk_id_category) ?? [];
@@ -353,7 +354,7 @@ async function loadCategoriesWithNominees(
         name: item.name,
         detail: item.detail,
         groupLabel: item.group_label,
-        media: formatMedia(item),
+        media: formatMedia(item, origins),
         legacyVotes,
         liveVotes,
         totalVotes,
@@ -375,7 +376,7 @@ async function loadCategoriesWithNominees(
       maxSelections: category.max_selections,
       allowOther: category.allow_other,
       otherLabel: category.other_label,
-      media: formatMedia(category),
+      media: formatMedia(category, origins),
       sortOrder: category.sort_order,
       totalVotes: includeVotes ? totals.reduce((a, b) => a + b, 0) + otherTotal : 0,
       nominees: mappedNominees,
@@ -634,7 +635,7 @@ export class AwardsService {
       maxSelections: created.max_selections,
       allowOther: created.allow_other,
       otherLabel: created.other_label,
-      media: formatMedia(created),
+      media: formatMedia(created, await fabricOrigins(pool, [created.media_url])),
       sortOrder: created.sort_order,
       totalVotes: 0,
       nominees: [],
@@ -765,7 +766,7 @@ export class AwardsService {
       name: created.name,
       detail: created.detail,
       groupLabel: created.group_label,
-      media: formatMedia(created),
+      media: formatMedia(created, await fabricOrigins(pool, [created.media_url])),
       legacyVotes: Number(created.legacy_votes),
       liveVotes: 0,
       totalVotes: Number(created.legacy_votes),
@@ -1145,7 +1146,8 @@ export class AwardsService {
     };
   }
 
-  async submitBallot(eventId: number, userId: string, payload: BallotSubmissionInput) {
+  /** `once`: a cédula não pode ser trocada, mesmo que o evento permita (o bot só envia uma vez). */
+  async submitBallot(eventId: number, userId: string, payload: BallotSubmissionInput, options: { once?: boolean } = {}) {
     return transaction(async (client) => {
       const event = await loadEventSummary(client, eventId);
       const { votingOpen, votingState } = computeVotingState(event);
@@ -1173,7 +1175,7 @@ export class AwardsService {
         [eventId, userId],
       );
       const existingBallot = existingBallots[0] ?? null;
-      if (existingBallot && !event.allow_vote_edit) {
+      if (existingBallot && (options.once || !event.allow_vote_edit)) {
         throw new HttpError(409, 'Seu voto neste evento já foi registrado e não pode ser alterado.');
       }
 
@@ -1267,9 +1269,12 @@ export class AwardsService {
       } else {
         const { rows: [inserted] } = await client.query<{ id_ballot: number; submitted_at: Date; updated_at: Date }>(
           `INSERT INTO fnbrawards.tb_ballot (fk_id_event, fk_id_user) VALUES ($1, $2)
+           ON CONFLICT (fk_id_event, fk_id_user) DO NOTHING
            RETURNING id_ballot, submitted_at, updated_at`,
           [eventId, userId],
         );
+        // Outro envio da mesma pessoa terminou primeiro (dois toques seguidos, ou site e bot juntos).
+        if (!inserted) throw new HttpError(409, 'Seu voto neste evento já foi registrado e não pode ser alterado.');
         ballotId = inserted.id_ballot;
         submittedAt = inserted.submitted_at;
         updatedAt = inserted.updated_at;

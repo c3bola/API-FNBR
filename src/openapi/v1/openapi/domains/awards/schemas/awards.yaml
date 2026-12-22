@@ -51,6 +51,38 @@ AwardMedia:
     thumbnailUrl:
       type: string
       nullable: true
+    fabric:
+      type: object
+      allOf:
+      - $ref: '#/AwardMediaFabric'
+      nullable: true
+      description: Set when the image was drawn by a Fabric template instead of uploaded.
+
+AwardMediaFabric:
+  type: object
+  required:
+  - templateName
+  - version
+  - publishedVersion
+  - cosmeticId
+  - cosmeticName
+  properties:
+    templateName:
+      type: string
+    version:
+      type: integer
+      nullable: true
+      description: Template version that drew the image.
+    publishedVersion:
+      type: integer
+      nullable: true
+      description: Version published now; when different, redrawing updates the image.
+    cosmeticId:
+      type: integer
+      nullable: true
+    cosmeticName:
+      type: string
+      nullable: true
 
 AwardOtherResponse:
   type: object

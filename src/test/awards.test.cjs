@@ -106,3 +106,12 @@ test('the FNBR Awards card is a default of the original bot only, with the skin,
   assert.ok(preset.canvas.objects.every((node) => !node.src));
   assert.match(AWARDS_LOGO, /^\/uploads\/awards\//);
 });
+
+test('formatMedia marks images drawn by a Fabric template and leaves the others as plain images', () => {
+  const url = '/uploads/assets/403fc915-0000-4000-8000-000000000001';
+  const fabric = { templateName: 'Card do FNBR Awards (indicados)', version: 1, publishedVersion: 2, cosmeticId: 10, cosmeticName: 'Bloqui' };
+  const origins = new Map([[url, fabric]]);
+  assert.deepEqual(formatMedia({ media_type: 'image', media_url: url, media_caption: null }, origins).fabric, fabric);
+  assert.equal(formatMedia({ media_type: 'image', media_url: '/uploads/assets/outra', media_caption: null }, origins).fabric, null);
+  assert.equal(formatMedia({ media_type: 'youtube', media_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', media_caption: null }, origins).fabric, undefined);
+});
