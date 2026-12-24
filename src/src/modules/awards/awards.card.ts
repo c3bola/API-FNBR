@@ -20,6 +20,11 @@ export interface AwardsCard extends StoredImage {
  * A arte e o nome vêm do catálogo local, nunca de quem pede. O mesmo cosmético com o mesmo modelo dá o mesmo arquivo.
  */
 export async function awardsCosmeticCard(cosmeticId: number, userId: string): Promise<AwardsCard> {
+  return drawAwardsCard(cosmeticId, userId);
+}
+
+/** O mesmo desenho, também para a rodada automática das skins do ano (`userId` nulo: ninguém enviou). */
+export async function drawAwardsCard(cosmeticId: number, userId: string | null): Promise<AwardsCard> {
   const cosmetic = (await pool.query(
     `SELECT name, COALESCE(featured_url, icon_url, small_icon_url) AS url FROM cosmetics.tb_cosmetic WHERE id_cosmetic = $1`, [cosmeticId])).rows[0];
   if (!cosmetic) throw new HttpError(404, 'Cosmético não encontrado.');

@@ -3,6 +3,7 @@
 import 'reflect-metadata';
 import app from './apifnbr';
 import { testDatabaseConnection, pool } from './infra/database/postgres.config'; 
+import { startAwardsSkins, stopAwardsSkins } from './modules/awards/awards.skins';
 import { startComboImages, stopComboImages } from './modules/combos/combos.service';
 import { startElementalScheduler, stopElementalScheduler } from './modules/contents/elemental-scheduler';
 import { startKnowledgeScheduler, stopKnowledgeScheduler } from './modules/knowledge/knowledge.scheduler';
@@ -19,6 +20,7 @@ async function bootstrap() {
   startMercadoPagoRetries();
   startComboImages();
   startKnowledgeScheduler();
+  startAwardsSkins();
 
   const server = app.listen(PORT, () => {
     console.log(`[Server] Aplicação rodando na porta ${PORT}`);
@@ -35,6 +37,7 @@ async function bootstrap() {
         stopElementalScheduler();
         stopMercadoPagoRetries();
         stopComboImages();
+        stopAwardsSkins();
         stopKnowledgeScheduler();
         await stopReplayIngestion();
         await pool.end();

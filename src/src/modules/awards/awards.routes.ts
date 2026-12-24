@@ -32,6 +32,10 @@ awardsRoutes.delete('/awards/categories/:categoryId', route((request) => awardsS
   Number(request.params.categoryId),
 )));
 
+awardsRoutes.post('/awards/categories/:categoryId/sync-skins', route((request) => awardsService.syncCategorySkins(
+  Number(request.params.categoryId),
+)));
+
 awardsRoutes.post('/awards/categories/:categoryId/nominees', route((request) => awardsService.createNominee(
   Number(request.params.categoryId),
   request.body,

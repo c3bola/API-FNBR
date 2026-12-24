@@ -270,6 +270,36 @@
       default:
         $ref: ../../../components/responses.yaml#/responses/UnexpectedError
 
+/awards/categories/{categoryId}/sync-skins:
+  post:
+    summary: Rebuilds the nominees of a year_skins category from the catalogue and starts drawing the missing cards.
+    operationId: syncAwardCategorySkins
+    tags:
+    - Awards
+    parameters:
+    - in: path
+      name: categoryId
+      required: true
+      schema:
+        type: integer
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/awards.yaml#/AwardCategory
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+
 /awards/nominees/{nomineeId}:
   patch:
     summary: Updates an FNBR Awards nominee.

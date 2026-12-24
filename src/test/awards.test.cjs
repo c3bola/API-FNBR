@@ -115,3 +115,12 @@ test('formatMedia marks images drawn by a Fabric template and leaves the others 
   assert.equal(formatMedia({ media_type: 'image', media_url: '/uploads/assets/outra', media_caption: null }, origins).fabric, null);
   assert.equal(formatMedia({ media_type: 'youtube', media_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', media_caption: null }, origins).fabric, undefined);
 });
+
+test('the season of a year skin reads like the catalogue introduction', () => {
+  const { seasonLabel } = require('../dist/modules/awards/awards.skins');
+  assert.equal(seasonLabel(6, '1'), 'Capítulo 6 · Temporada 1');
+  assert.equal(seasonLabel(6, 'OG'), 'Capítulo 6 · OG');
+  assert.equal(seasonLabel(6, null), 'Capítulo 6');
+  assert.equal(seasonLabel(null, '3'), 'Temporada 3');
+  assert.equal(seasonLabel(null, null), null);
+});

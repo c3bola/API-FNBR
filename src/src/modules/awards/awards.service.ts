@@ -4,9 +4,14 @@ import { Queryable, transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { configuredTelegramClientIds } from '../auth/telegram-identity';
 import { AwardMedia, fabricOrigins, formatMedia, normalizeImageUrl, normalizeMedia, slugify } from './awards.media';
+import { kickAwardsSkins, seasonLabel, syncYearSkins } from './awards.skins';
 
 export type AwardEventStatus = 'draft' | 'open' | 'closed' | 'archived';
 export type AwardVotingState = 'draft' | 'upcoming' | 'open' | 'ended' | 'closed' | 'archived';
+/** `manual`: indicados cadastrados no painel. `year_skins`: todos os trajes lançados no ano do evento, sem cadastro. */
+export type AwardNomineeSource = 'manual' | 'year_skins';
+
+const AUTOMATIC_NOMINEES = 'Os indicados desta categoria são todas as skins lançadas no ano: não há cadastro manual.';
 
 interface EventRow {
   id_event: number;
@@ -53,6 +58,7 @@ interface CategoryRow {
   media_url: string | null;
   media_caption: string | null;
   sort_order: number;
+  nominee_source: AwardNomineeSource;
 }
 
 interface NomineeRow {
@@ -68,6 +74,9 @@ interface NomineeRow {
   legacy_votes: number;
   live_votes: number;
   sort_order: number;
+  fk_id_cosmetic: number | null;
+  intro_chapter?: number | null;
+  intro_season?: string | null;
 }
 
 interface OtherCountRow {
@@ -84,6 +93,10 @@ export interface AwardNomineeDto {
   detail: string | null;
   groupLabel: string | null;
   media: AwardMedia;
+  /** Traje do catálogo que este indicado representa (categorias de skins do ano). */
+  cosmeticId: number | null;
+  /** Temporada em que o traje foi lançado, como "Capítulo 6 · Temporada 1". */
+  season: string | null;
   legacyVotes: number;
   liveVotes: number;
   totalVotes: number;
@@ -104,6 +117,7 @@ export interface AwardCategoryDto {
   maxSelections: number | null;
   allowOther: boolean;
   otherLabel: string | null;
+  nomineeSource: AwardNomineeSource;
   media: AwardMedia;
   sortOrder: number;
   totalVotes: number;
@@ -172,6 +186,7 @@ export interface CategoryWriteInput {
   maxSelections?: number | null;
   allowOther?: boolean;
   otherLabel?: string | null;
+  nomineeSource?: AwardNomineeSource;
   mediaType?: 'none' | 'image' | 'youtube';
   mediaUrl?: string | null;
   mediaCaption?: string | null;
@@ -216,6 +231,12 @@ export function computeVotingState(
   if (start !== null && now < start) return { votingState: 'upcoming', votingOpen: false };
   if (end !== null && now > end) return { votingState: 'ended', votingOpen: false };
   return { votingState: 'open', votingOpen: true };
+}
+
+function parseNomineeSource(value: unknown): AwardNomineeSource | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (value === 'manual' || value === 'year_skins') return value;
+  throw new HttpError(400, 'Origem dos indicados inválida. Use manual ou year_skins.');
 }
 
 function parseTimestamp(value: string | null | undefined, field: string): string | null {
@@ -297,9 +318,11 @@ async function loadCategoriesWithNominees(
 
   const { rows: nominees } = await db.query<NomineeRow>(
     `SELECT n.*,
-            COALESCE(v.cnt, 0)::int AS live_votes
+            COALESCE(v.cnt, 0)::int AS live_votes,
+            co.intro_chapter, co.intro_season
        FROM fnbrawards.tb_nominee n
        JOIN fnbrawards.tb_category c ON c.id_category = n.fk_id_category
+       LEFT JOIN cosmetics.tb_cosmetic co ON co.id_cosmetic = n.fk_id_cosmetic
        LEFT JOIN (
          SELECT fk_id_nominee, COUNT(*)::int AS cnt
            FROM fnbrawards.tb_vote
@@ -355,6 +378,8 @@ async function loadCategoriesWithNominees(
         detail: item.detail,
         groupLabel: item.group_label,
         media: formatMedia(item, origins),
+        cosmeticId: item.fk_id_cosmetic ?? null,
+        season: seasonLabel(item.intro_chapter, item.intro_season),
         legacyVotes,
         liveVotes,
         totalVotes,
@@ -376,6 +401,7 @@ async function loadCategoriesWithNominees(
       maxSelections: category.max_selections,
       allowOther: category.allow_other,
       otherLabel: category.other_label,
+      nomineeSource: category.nominee_source,
       media: formatMedia(category, origins),
       sortOrder: category.sort_order,
       totalVotes: includeVotes ? totals.reduce((a, b) => a + b, 0) + otherTotal : 0,
@@ -402,15 +428,17 @@ async function cloneCategories(client: PoolClient, sourceEventId: number, target
       `INSERT INTO fnbrawards.tb_category (
          fk_id_event, slug, title, short_title, description, icon_index,
          selection_mode, max_selections, allow_other, other_label,
-         media_type, media_url, media_caption, sort_order
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+         media_type, media_url, media_caption, sort_order, nominee_source
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
        RETURNING id_category`,
       [
         targetEventId, cat.slug, cat.title, cat.short_title, cat.description, cat.icon_index,
         cat.selection_mode, cat.max_selections, cat.allow_other, cat.other_label,
-        cat.media_type, cat.media_url, cat.media_caption, cat.sort_order,
+        cat.media_type, cat.media_url, cat.media_caption, cat.sort_order, cat.nominee_source,
       ],
     );
+    // As skins de outro ano não servem: a lista da nova edição vem do catálogo na próxima sincronização.
+    if (cat.nominee_source === 'year_skins') continue;
     await client.query(
       `INSERT INTO fnbrawards.tb_nominee (
          fk_id_category, slug, name, detail, group_label, media_type, media_url, media_caption, legacy_votes, sort_order
@@ -566,6 +594,14 @@ export class AwardsService {
         ],
       );
     });
+    // Outro ano ou edição reaberta: a lista das categorias de skins é refeita na hora, não só na próxima rodada.
+    if (input.year !== undefined || input.status !== undefined) {
+      const { rows } = await pool.query<{ id_category: number }>(
+        `SELECT c.id_category FROM fnbrawards.tb_category c JOIN fnbrawards.tb_event e ON e.id_event = c.fk_id_event
+          WHERE c.fk_id_event = $1 AND c.nominee_source = 'year_skins' AND e.status IN ('draft', 'open')`, [eventId]);
+      for (const row of rows) await syncYearSkins(row.id_category);
+      if (rows.length) kickAwardsSkins();
+    }
     return loadEventDetail(pool, eventId, true);
   }
 
@@ -591,6 +627,7 @@ export class AwardsService {
     const selectionMode = input.selectionMode === 'multiple' ? 'multiple' : 'single';
     const maxSelections = selectionMode === 'multiple' && input.maxSelections ? Number(input.maxSelections) : null;
     const iconIndex = input.iconIndex === undefined || input.iconIndex === null ? null : Number(input.iconIndex);
+    const nomineeSource = parseNomineeSource(input.nomineeSource) ?? 'manual';
 
     const { rows: [orderRow] } = await pool.query<{ next: number }>(
       `SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM fnbrawards.tb_category WHERE fk_id_event = $1`,
@@ -602,8 +639,8 @@ export class AwardsService {
       `INSERT INTO fnbrawards.tb_category (
          fk_id_event, slug, title, short_title, description, icon_index,
          selection_mode, max_selections, allow_other, other_label,
-         media_type, media_url, media_caption, sort_order
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+         media_type, media_url, media_caption, sort_order, nominee_source
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
        RETURNING *`,
       [
         eventId,
@@ -620,8 +657,11 @@ export class AwardsService {
         media.mediaUrl,
         media.mediaCaption,
         sortOrder,
+        nomineeSource,
       ],
     );
+
+    if (nomineeSource === 'year_skins') return this.syncCategorySkins(created.id_category);
 
     return {
       id: created.id_category,
@@ -635,6 +675,7 @@ export class AwardsService {
       maxSelections: created.max_selections,
       allowOther: created.allow_other,
       otherLabel: created.other_label,
+      nomineeSource: created.nominee_source,
       media: formatMedia(created, await fabricOrigins(pool, [created.media_url])),
       sortOrder: created.sort_order,
       totalVotes: 0,
@@ -657,6 +698,7 @@ export class AwardsService {
       : current.short_title;
     const slug = input.slug !== undefined ? slugify(input.slug, current.slug) : current.slug;
     const selectionMode = input.selectionMode ?? current.selection_mode;
+    const nomineeSource = parseNomineeSource(input.nomineeSource) ?? current.nominee_source;
     const maxSelections = selectionMode === 'single'
       ? null
       : (input.maxSelections !== undefined ? input.maxSelections : current.max_selections);
@@ -683,6 +725,7 @@ export class AwardsService {
               media_url = $12,
               media_caption = $13,
               sort_order = $14,
+              nominee_source = $15,
               updated_at = CURRENT_TIMESTAMP
         WHERE id_category = $1`,
       [
@@ -700,10 +743,22 @@ export class AwardsService {
         media.mediaUrl,
         media.mediaCaption,
         input.sortOrder !== undefined ? Number(input.sortOrder) : current.sort_order,
+        nomineeSource,
       ],
     );
 
+    if (nomineeSource === 'year_skins' && current.nominee_source !== 'year_skins') return this.syncCategorySkins(categoryId);
     const detail = await loadEventDetail(pool, current.fk_id_event, true);
+    return detail.categories.find((item) => item.id === categoryId)!;
+  }
+
+  /** Refaz a lista de uma categoria de skins do ano a partir do catálogo e começa a desenhar os cards que faltam. */
+  async syncCategorySkins(categoryId: number): Promise<AwardCategoryDto> {
+    await syncYearSkins(categoryId);
+    kickAwardsSkins();
+    const { rows: [row] } = await pool.query<{ fk_id_event: number }>(
+      `SELECT fk_id_event FROM fnbrawards.tb_category WHERE id_category = $1`, [categoryId]);
+    const detail = await loadEventDetail(pool, row.fk_id_event, true);
     return detail.categories.find((item) => item.id === categoryId)!;
   }
 
@@ -723,11 +778,12 @@ export class AwardsService {
   }
 
   async createNominee(categoryId: number, input: NomineeWriteInput): Promise<AwardNomineeDto> {
-    const { rows: [cat] } = await pool.query<{ id_category: number; fk_id_event: number; slug: string }>(
-      `SELECT id_category, fk_id_event, slug FROM fnbrawards.tb_category WHERE id_category = $1`,
+    const { rows: [cat] } = await pool.query<{ id_category: number; fk_id_event: number; slug: string; nominee_source: AwardNomineeSource }>(
+      `SELECT id_category, fk_id_event, slug, nominee_source FROM fnbrawards.tb_category WHERE id_category = $1`,
       [categoryId],
     );
     if (!cat) throw new HttpError(404, 'Categoria não encontrada.');
+    if (cat.nominee_source === 'year_skins') throw new HttpError(409, AUTOMATIC_NOMINEES);
 
     const name = trimOrNull(input.name, 180);
     if (!name) throw new HttpError(400, 'Informe o nome do indicado.');
@@ -767,6 +823,8 @@ export class AwardsService {
       detail: created.detail,
       groupLabel: created.group_label,
       media: formatMedia(created, await fabricOrigins(pool, [created.media_url])),
+      cosmeticId: null,
+      season: null,
       legacyVotes: Number(created.legacy_votes),
       liveVotes: 0,
       totalVotes: Number(created.legacy_votes),
@@ -777,14 +835,15 @@ export class AwardsService {
   }
 
   async updateNominee(nomineeId: number, input: NomineeWriteInput): Promise<AwardNomineeDto> {
-    const { rows: [current] } = await pool.query<NomineeRow & { fk_id_event: number }>(
-      `SELECT n.*, c.fk_id_event, 0::int AS live_votes
+    const { rows: [current] } = await pool.query<NomineeRow & { fk_id_event: number; nominee_source: AwardNomineeSource }>(
+      `SELECT n.*, c.fk_id_event, c.nominee_source, 0::int AS live_votes
          FROM fnbrawards.tb_nominee n
          JOIN fnbrawards.tb_category c ON c.id_category = n.fk_id_category
         WHERE n.id_nominee = $1`,
       [nomineeId],
     );
     if (!current) throw new HttpError(404, 'Indicado não encontrado.');
+    if (current.nominee_source === 'year_skins') throw new HttpError(409, AUTOMATIC_NOMINEES);
 
     const name = input.name !== undefined ? trimOrNull(input.name, 180) : current.name;
     if (!name) throw new HttpError(400, 'Informe o nome do indicado.');
@@ -830,14 +889,16 @@ export class AwardsService {
   }
 
   async deleteNominee(nomineeId: number): Promise<void> {
-    const { rows: [current] } = await pool.query<{ id_nominee: number; votes: number }>(
-      `SELECT n.id_nominee,
+    const { rows: [current] } = await pool.query<{ id_nominee: number; votes: number; nominee_source: AwardNomineeSource }>(
+      `SELECT n.id_nominee, c.nominee_source,
               (SELECT COUNT(*)::int FROM fnbrawards.tb_vote v WHERE v.fk_id_nominee = n.id_nominee) AS votes
          FROM fnbrawards.tb_nominee n
+         JOIN fnbrawards.tb_category c ON c.id_category = n.fk_id_category
         WHERE n.id_nominee = $1`,
       [nomineeId],
     );
     if (!current) throw new HttpError(404, 'Indicado não encontrado.');
+    if (current.nominee_source === 'year_skins') throw new HttpError(409, AUTOMATIC_NOMINEES);
     if (current.votes > 0) {
       throw new HttpError(409, 'Este indicado já recebeu votos e não pode ser excluído.');
     }
@@ -1041,6 +1102,7 @@ export class AwardsService {
         maxSelections: category.maxSelections,
         allowOther: category.allowOther,
         otherLabel: category.otherLabel,
+        nomineeSource: category.nomineeSource,
         media: category.media,
         sortOrder: category.sortOrder,
         totalVotes: includeVotes ? category.totalVotes : null,
@@ -1051,6 +1113,7 @@ export class AwardsService {
           detail: nominee.detail,
           groupLabel: nominee.groupLabel,
           media: nominee.media,
+          season: nominee.season,
           sortOrder: nominee.sortOrder,
           votes: includeVotes ? nominee.totalVotes : null,
           percentage: includeVotes ? nominee.percentage : null,

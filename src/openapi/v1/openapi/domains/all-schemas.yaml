@@ -696,6 +696,8 @@ schemas:
     $ref: ./awards/schemas/awards.yaml#/AwardVotingState
   AwardMediaType:
     $ref: ./awards/schemas/awards.yaml#/AwardMediaType
+  AwardNomineeSource:
+    $ref: ./awards/schemas/awards.yaml#/AwardNomineeSource
   AwardMedia:
     $ref: ./awards/schemas/awards.yaml#/AwardMedia
   AwardOtherResponse:

@@ -570,6 +570,8 @@ paths:
     $ref: ./awards/paths/awards.yaml#/~1awards~1categories~1{categoryId}
   /awards/categories/{categoryId}/nominees:
     $ref: ./awards/paths/awards.yaml#/~1awards~1categories~1{categoryId}~1nominees
+  /awards/categories/{categoryId}/sync-skins:
+    $ref: ./awards/paths/awards.yaml#/~1awards~1categories~1{categoryId}~1sync-skins
   /awards/nominees/{nomineeId}:
     $ref: ./awards/paths/awards.yaml#/~1awards~1nominees~1{nomineeId}
   /awards/cards/cosmetic:
