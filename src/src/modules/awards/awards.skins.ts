@@ -92,10 +92,10 @@ export async function syncYearSkins(categoryId: number): Promise<YearSkinsSync> 
       [categoryId],
     );
 
-    // O nome e a ordem seguem o catálogo.
+    // O nome e a ordem seguem o catálogo; o grupo do cadastro antigo sai, senão o site separa o indicado dos outros.
     const total = await client.query(
       `UPDATE fnbrawards.tb_nominee n
-          SET name = LEFT(s.name, 180), sort_order = s.position, updated_at = CURRENT_TIMESTAMP
+          SET name = LEFT(s.name, 180), sort_order = s.position, group_label = NULL, updated_at = CURRENT_TIMESTAMP
          FROM awards_year_skins s
         WHERE n.fk_id_category = $1 AND n.fk_id_cosmetic = s.id_cosmetic`,
       [categoryId],
