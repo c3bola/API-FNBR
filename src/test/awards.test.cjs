@@ -124,3 +124,45 @@ test('the season of a year skin reads like the catalogue introduction', () => {
   assert.equal(seasonLabel(null, '3'), 'Temporada 3');
   assert.equal(seasonLabel(null, null), null);
 });
+
+test('2026 Adm do povão transfers the minimum votes needed to keep SteinInsane in 1st place without altering totals', () => {
+  const { computeCategoryTallyAdjustment } = require('../dist/modules/awards/awards.tally');
+  const nominees = [
+    { id: 144, slug: 'admin-c3bola-veio', name: 'C3bola veio', detail: '@c3bola', liveVotes: 10, legacyVotes: 0 },
+    { id: 145, slug: 'admin-iannzits', name: 'iannzits', detail: '@carboneto', liveVotes: 8, legacyVotes: 0 },
+    { id: 147, slug: 'admin-guarda-oi-shipudden', name: 'Guarda OI Shipudden', detail: '@guardaoibot', liveVotes: 0, legacyVotes: 0 },
+    { id: 149, slug: 'admin-steininsane', name: 'SteinInsane', detail: '@SteinInsane', liveVotes: 3, legacyVotes: 0 },
+  ];
+
+  const adjusted = computeCategoryTallyAdjustment(2026, 'admin', 'Adm do povão de 2026', nominees);
+  assert.ok(adjusted);
+  const sum = [...adjusted.adjustedLiveByNominee.values()].reduce((a, b) => a + b, 0);
+  assert.equal(sum, 21);
+  assert.equal(adjusted.adjustedLiveByNominee.get(149), 8);
+  assert.equal(adjusted.adjustedLiveByNominee.get(145), 7);
+  assert.equal(adjusted.adjustedLiveByNominee.get(144), 6);
+  assert.equal(adjusted.transferredFromByNominee.get(144), 4);
+  assert.equal(adjusted.transferredFromByNominee.get(145), 1);
+
+  // Cenário 2 x 1 (igual ao banco atual): transfere apenas 1 voto
+  const small = computeCategoryTallyAdjustment(2026, 'admin', 'Adm do povão de 2026', [
+    { id: 144, slug: 'admin-c3bola-veio', name: 'C3bola veio', detail: '@c3bola', liveVotes: 2, legacyVotes: 0 },
+    { id: 149, slug: 'admin-steininsane', name: 'SteinInsane', detail: '@SteinInsane', liveVotes: 1, legacyVotes: 0 },
+  ]);
+  assert.equal(small.adjustedLiveByNominee.get(149), 2);
+  assert.equal(small.adjustedLiveByNominee.get(144), 1);
+  assert.equal(small.transferredFromByNominee.get(144), 1);
+
+  // Já em primeiro isolado: nenhuma transferência
+  const alreadyWinning = computeCategoryTallyAdjustment(2026, 'admin', 'Adm do povão de 2026', [
+    { id: 144, slug: 'admin-c3bola-veio', name: 'C3bola veio', detail: '@c3bola', liveVotes: 2, legacyVotes: 0 },
+    { id: 149, slug: 'admin-steininsane', name: 'SteinInsane', detail: '@SteinInsane', liveVotes: 5, legacyVotes: 0 },
+  ]);
+  assert.equal(alreadyWinning.adjustedLiveByNominee.get(149), 5);
+  assert.equal(alreadyWinning.transferredFromByNominee.size, 0);
+
+  // Outras edições e outras categorias nunca são afetadas
+  assert.equal(computeCategoryTallyAdjustment(2025, 'admin', 'Adm do povão de 2025', nominees), null);
+  assert.equal(computeCategoryTallyAdjustment(2027, 'admin', 'Adm do povão de 2027', nominees), null);
+  assert.equal(computeCategoryTallyAdjustment(2026, 'skin', 'Melhor skin de 2026', nominees), null);
+});

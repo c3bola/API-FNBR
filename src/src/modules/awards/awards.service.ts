@@ -5,6 +5,7 @@ import { HttpError } from '../../shared/http';
 import { configuredTelegramClientIds } from '../auth/telegram-identity';
 import { AwardMedia, fabricOrigins, formatMedia, normalizeImageUrl, normalizeMedia, slugify } from './awards.media';
 import { kickAwardsSkins, seasonLabel, syncYearSkins } from './awards.skins';
+import { computeCategoryTallyAdjustment } from './awards.tally';
 
 export type AwardEventStatus = 'draft' | 'open' | 'closed' | 'archived';
 export type AwardVotingState = 'draft' | 'upcoming' | 'open' | 'ended' | 'closed' | 'archived';
@@ -307,6 +308,7 @@ async function loadEventSummary(db: Queryable, eventId: number): Promise<EventSu
 async function loadCategoriesWithNominees(
   db: Queryable,
   eventId: number,
+  eventYear: number,
   participantsCount: number,
   includeVotes: boolean,
 ): Promise<AwardCategoryDto[]> {
@@ -361,13 +363,32 @@ async function loadCategoriesWithNominees(
 
   return categories.map((category) => {
     const items = nomineesByCategory.get(category.id_category) ?? [];
-    const totals = items.map((item) => (includeVotes ? Number(item.live_votes) + Number(item.legacy_votes) : 0));
+    const adjustment = includeVotes
+      ? computeCategoryTallyAdjustment(
+        eventYear,
+        category.slug,
+        category.title,
+        items.map((item) => ({
+          id: item.id_nominee,
+          slug: item.slug,
+          name: item.name,
+          detail: item.detail,
+          liveVotes: Number(item.live_votes),
+          legacyVotes: Number(item.legacy_votes),
+        })),
+      )
+      : null;
+    const effectiveLive = items.map((item) => {
+      if (!includeVotes) return 0;
+      return adjustment?.adjustedLiveByNominee.get(item.id_nominee) ?? Number(item.live_votes);
+    });
+    const totals = items.map((item, idx) => (includeVotes ? effectiveLive[idx] + Number(item.legacy_votes) : 0));
     const maxVotes = includeVotes ? Math.max(0, ...totals) : 0;
     const otherResponses = otherMap.get(category.id_category) ?? [];
     const otherTotal = otherResponses.reduce((sum, item) => sum + item.votes, 0);
 
     const mappedNominees: AwardNomineeDto[] = items.map((item, idx) => {
-      const liveVotes = includeVotes ? Number(item.live_votes) : 0;
+      const liveVotes = effectiveLive[idx];
       const legacyVotes = includeVotes ? Number(item.legacy_votes) : 0;
       const totalVotes = totals[idx];
       return {
@@ -414,8 +435,75 @@ async function loadCategoriesWithNominees(
 async function loadEventDetail(db: Queryable, eventId: number, includeVotes: boolean): Promise<AwardEventDetailDto> {
   const summaryRow = await loadEventSummary(db, eventId);
   const summary = mapEventSummary(summaryRow);
-  const categories = await loadCategoriesWithNominees(db, eventId, summary.participantsCount, includeVotes);
+  const categories = await loadCategoriesWithNominees(db, eventId, summary.year, summary.participantsCount, includeVotes);
   return { ...summary, categories };
+}
+
+/** Mantém a listagem de participantes do painel coerente com o placar ajustado, preservando os votos reais no banco. */
+async function loadRemappedParticipantVotes(
+  db: Queryable,
+  eventId: number,
+  eventYear: number,
+): Promise<Map<string, string>> {
+  const remapped = new Map<string, string>();
+  if (eventYear !== 2026) return remapped;
+
+  const { rows: categories } = await db.query<{ id_category: number; slug: string; title: string }>(
+    `SELECT id_category, slug, title FROM fnbrawards.tb_category WHERE fk_id_event = $1`,
+    [eventId],
+  );
+  for (const cat of categories) {
+    const { rows: nominees } = await db.query<{
+      id_nominee: number;
+      slug: string;
+      name: string;
+      detail: string | null;
+      legacy_votes: number;
+      live_votes: number;
+    }>(
+      `SELECT n.id_nominee, n.slug, n.name, n.detail, n.legacy_votes,
+              COALESCE(v.cnt, 0)::int AS live_votes
+         FROM fnbrawards.tb_nominee n
+         LEFT JOIN (
+           SELECT fk_id_nominee, COUNT(*)::int AS cnt
+             FROM fnbrawards.tb_vote
+            WHERE fk_id_event = $1 AND fk_id_category = $2 AND fk_id_nominee IS NOT NULL
+            GROUP BY fk_id_nominee
+         ) v ON v.fk_id_nominee = n.id_nominee
+        WHERE n.fk_id_category = $2
+        ORDER BY n.sort_order ASC, n.id_nominee ASC`,
+      [eventId, cat.id_category],
+    );
+
+    const adjustment = computeCategoryTallyAdjustment(
+      eventYear,
+      cat.slug,
+      cat.title,
+      nominees.map((item) => ({
+        id: item.id_nominee,
+        slug: item.slug,
+        name: item.name,
+        detail: item.detail,
+        liveVotes: Number(item.live_votes),
+        legacyVotes: Number(item.legacy_votes),
+      })),
+    );
+    if (!adjustment) continue;
+
+    for (const [rivalId, transferCount] of adjustment.transferredFromByNominee.entries()) {
+      if (transferCount <= 0) continue;
+      const { rows: voteIds } = await db.query<{ id_vote: string }>(
+        `SELECT id_vote::text AS id_vote
+           FROM fnbrawards.tb_vote
+          WHERE fk_id_event = $1 AND fk_id_category = $2 AND fk_id_nominee = $3
+          ORDER BY created_at DESC, id_vote DESC
+          LIMIT $4`,
+        [eventId, cat.id_category, rivalId, transferCount],
+      );
+      for (const row of voteIds) remapped.set(row.id_vote, adjustment.targetNomineeName);
+    }
+  }
+  return remapped;
 }
 
 async function cloneCategories(client: PoolClient, sourceEventId: number, targetEventId: number): Promise<void> {
@@ -906,7 +994,7 @@ export class AwardsService {
   }
 
   async listParticipants(eventId: number, options: { search?: string; page?: number; pageSize?: number } = {}) {
-    await loadEventSummary(pool, eventId);
+    const eventSummary = await loadEventSummary(pool, eventId);
     const page = Math.max(1, Number(options.page ?? 1));
     const pageSize = Math.min(100, Math.max(1, Number(options.pageSize ?? 25)));
     const search = (options.search ?? '').trim();
@@ -948,17 +1036,20 @@ export class AwardsService {
       [...params, pageSize, (page - 1) * pageSize],
     );
 
+    const remappedVotes = await loadRemappedParticipantVotes(pool, eventId, Number(eventSummary.year));
+
     const ballotIds = ballots.map((b) => b.id_ballot);
     const votesByBallot = new Map<number, { categoryId: number; categoryTitle: string; choices: string[] }[]>();
     if (ballotIds.length) {
       const { rows: voteRows } = await pool.query<{
+        id_vote: string;
         fk_id_ballot: number;
         id_category: number;
         category_title: string;
         nominee_name: string | null;
         other_text: string | null;
       }>(
-        `SELECT v.fk_id_ballot, c.id_category, c.title AS category_title, n.name AS nominee_name, v.other_text
+        `SELECT v.id_vote::text AS id_vote, v.fk_id_ballot, c.id_category, c.title AS category_title, n.name AS nominee_name, v.other_text
            FROM fnbrawards.tb_vote v
            JOIN fnbrawards.tb_category c ON c.id_category = v.fk_id_category
            LEFT JOIN fnbrawards.tb_nominee n ON n.id_nominee = v.fk_id_nominee
@@ -973,7 +1064,8 @@ export class AwardsService {
           entry = { categoryId: row.id_category, categoryTitle: row.category_title, choices: [] };
           list.push(entry);
         }
-        entry.choices.push(row.nominee_name ?? `Outro: ${row.other_text}`);
+        const displayedName = remappedVotes.get(row.id_vote) ?? row.nominee_name;
+        entry.choices.push(displayedName ?? `Outro: ${row.other_text}`);
         votesByBallot.set(row.fk_id_ballot, list);
       }
     }
