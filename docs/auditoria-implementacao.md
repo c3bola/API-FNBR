@@ -27,7 +27,11 @@ Situação do plano em `AUDITORIA_E_PLANO_FNBR_CLAUDE.md` em 20/12/2026. Os coma
 
 **Divulgação no canal.** A mesma foto no privado do GuardaOi. O pedido vai ao grupo de atendimento, onde um administrador aprova, recusa ou transforma em atendimento. O que é publicado é a versão enviada, mesmo que a pessoa edite a mensagem depois.
 
-**Votação de banimento.** Um assinante ativo responde à mensagem com `/ban`. A pessoa fica em silêncio durante a votação (10 minutos, ajustável por grupo) e é banida por tempo indefinido com três votos além do pedido. Votam só assinantes ativos, presentes no grupo do Clubinho e com o benefício ligado. Administradores podem vetar. Quem for banido recorre pelo atendimento. Cada benefício pode ser retirado de um membro em **Clubinho**, com motivo.
+**Votação de banimento.** Um assinante ativo responde à mensagem com `/ban`. A pessoa fica em silêncio durante a votação (10 minutos, ajustável por grupo) e é banida por tempo indefinido com três votos além do pedido. Votam só assinantes ativos, presentes no grupo do Clubinho e com o benefício ligado. Administradores podem vetar. Quem for banido recorre pelo atendimento. Cada benefício pode ser retirado de um membro em **Clubinho**, com motivo. Responder à mensagem de boas-vindas do GuardaOi vale como responder a quem entrou.
+
+**Chamado aos administradores.** `#adm`, `#admin`, `/adm` e `/admin` respondem com o texto do extra `#adm`. Em resposta a alguém, vêm também **Banir** (só Super Admin) e **Cancelar** (a equipe, ou quem chamou enquanto não houver votos). Onde a votação está ligada, o caso vai para o tópico de votações do Clubinho como conferência (`kind = 'report'`): ninguém é silenciado, não há mensagem no privado, e três votos banem. Cada pessoa abre até três conferências por dia; o chamado em si não tem limite.
+
+**Cargo do Clubinho.** Grupo com tópicos recebe só a tag de membro (`setChatMemberTag`, precisa do direito `can_manage_tags`), que não deixa falar com o grupo fechado. Nos demais, continua o cargo sem poderes. Canais e o grupo de logs não recebem cargo, e a conferência geral retira dali os cargos sem poder de quem não é Super Admin. Cargos com poder, dados por pessoas, não são tocados.
 
 **Parceiros.** O programa acabou. O histórico continua no banco e `/parceiro` virou apelido de `/divulgar`.
 

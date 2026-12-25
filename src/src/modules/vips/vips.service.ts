@@ -178,7 +178,8 @@ class VipsService {
   /** O pagamento já está salvo: uma falha aqui só atrasa o título até a próxima sincronização. */
   async applyOnTelegram(vip: { telegramId?: number | null; customTag?: string | null }): Promise<void> {
     if (!vip.telegramId) return;
-    await callGateway('/internal/subscriptions/apply', { telegramUserId: vip.telegramId, customTag: vip.customTag })
+    // `notify`: a pessoa recebe no privado a validade, os dias restantes, os benefícios e o link do Clubinho.
+    await callGateway('/internal/subscriptions/apply', { telegramUserId: vip.telegramId, customTag: vip.customTag, notify: true })
       .catch((error) => console.warn('[Vips] Pagamento salvo, mas a aplicação do título no Telegram falhou:', error instanceof Error ? error.message : error));
   }
 

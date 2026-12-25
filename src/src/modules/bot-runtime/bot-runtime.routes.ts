@@ -194,14 +194,15 @@ botRuntimeRoutes.post(`${base}/promotions/:promotionId/reject`, bot(async (botId
 botRuntimeRoutes.post(`${base}/club-conflicts`, bot(async (botId, { body }) => moderationService.clubConflict(
   botId, await telegramUser(body.author), await telegramUser(body.target), await runtime.communityId(body.chatId))));
 botRuntimeRoutes.post(`${base}/ban-votes`, bot(async (botId, { body }) => banVotesService.create(botId, await runtime.communityId(body.chatId), {
-  authorId: await telegramUser(body.author), targetId: await telegramUser(body.target), messageId: body.messageId, text: body.text }), 201));
+  authorId: await telegramUser(body.author), targetId: await telegramUser(body.target), messageId: body.messageId, text: body.text, kind: body.kind }), 201));
 botRuntimeRoutes.post(`${base}/ban-votes/due`, bot((botId) => banVotesService.due(botId)));
 botRuntimeRoutes.patch(`${base}/ban-votes/:voteId`, bot((botId, { params, body }) => banVotesService.update(botId, params.voteId, body)));
 botRuntimeRoutes.post(`${base}/ban-votes/:voteId/ballots`, bot(async (botId, { params, body }) => banVotesService.ballot(
   botId, params.voteId, await telegramUser(body.user))));
 botRuntimeRoutes.post(`${base}/ban-votes/:voteId/execute`, bot((botId, { params, body }) => banVotesService.execute(botId, params.voteId, body.presentIds)));
-botRuntimeRoutes.post(`${base}/ban-votes/:voteId/close`, bot(async (botId, { params, body: { moderatorId, ...input } }) => banVotesService.close(
-  botId, params.voteId, input,
+botRuntimeRoutes.post(`${base}/ban-votes/:voteId/close`, bot(async (botId, { params, body: { moderatorId, requesterId, ...input } }) => requesterId
+  ? banVotesService.withdraw(botId, params.voteId, await runtime.userId(requesterId))
+  : banVotesService.close(botId, params.voteId, input,
   input.status === 'vetoed' ? await runtime.requireModerator(botId, moderatorId, await banVotesService.communityOf(botId, params.voteId)) : null)));
 botRuntimeRoutes.post(`${base}/ban-votes/:voteId/restored`, bot((botId, { params }) => banVotesService.restored(botId, params.voteId)));
 

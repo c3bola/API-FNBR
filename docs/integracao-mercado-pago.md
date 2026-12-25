@@ -23,6 +23,7 @@ Foi implementada a integração de **recebimento de PIX via Mercado Pago** reuti
 - **Registro automático vs. Falar com ADM**:
   - **Ao escolher um plano/meses**: registra o pagamento em `economy.tb_subscription` e `economy.tb_subscription_transaction` com a flag **`is_automatic = TRUE`**, atualiza `economy.tb_mp_pix_payment` para `confirmed`, sincroniza o título VIP no Telegram (`syncClubMember`) e grava log em `subscription`.
   - **Ao tocar em `Falar com adm`**: marca o pagamento com a flag **`plan_pending = TRUE` (`A definir plano`)**, abre um ticket no processo de atendimento existente (`GuardaOiBot`, tipo `adms`), publica no grupo de atendimento com os botões de link/encerramento, notifica o usuário no privado do bot de atendimento e entrega o link direto para continuar o atendimento.
+- **Aviso à pessoa** (`core/telegram/clubNotice.ts` no gateway): igual para o Pix automático, o `/sub` e o registro ou vínculo no painel. Traz plano, validade, dias restantes, benefícios e o link do Clubinho (convite de uma entrada, válido por 7 dias, para quem ainda não está no grupo). Quem nunca abriu o bot não recebe, e o log de assinaturas informa a equipe.
 - **Painel Administrativo (`fn_admin_panel`)**:
   - Exibe nova seção **Pagamentos PIX (Mercado Pago)** em **Clubinho VIP** com status e badges **`Automático`** e **`A definir plano`**, além da badge **`Automático`** no histórico de pagamentos do membro.
 

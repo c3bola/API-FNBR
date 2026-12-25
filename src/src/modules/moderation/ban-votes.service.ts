@@ -12,6 +12,9 @@ import { moderationConfig } from './moderation-config';
 const REQUESTS_PER_DAY = 3;
 const TARGET_COOLDOWN_MINUTES = 30;
 
+/** `request`: um assinante pediu a votação. `report`: alguém chamou a equipe e o Clubinho foi convidado a conferir, sem silenciar ninguém. */
+export type BanVoteKind = 'request' | 'report';
+
 export type CloseStatus = 'approved' | 'failed' | 'expired' | 'vetoed' | 'cancelled';
 export interface BanVoteUpdate {
   topic?: { chatId: number; threadId?: number | null; messageId: number };
@@ -22,7 +25,7 @@ export interface BanVoteUpdate {
 }
 
 const VOTES = `
-  SELECT v.id_vote AS id, v.status, c.platform_id::float8 AS "chatId", c.name AS "groupName", ${personJson('au')} AS author, ${personJson('ta')} AS target,
+  SELECT v.id_vote AS id, v.kind, v.status, c.platform_id::float8 AS "chatId", c.name AS "groupName", ${personJson('au')} AS author, ${personJson('ta')} AS target,
          v.message_id::float8 AS "messageId", v.message_text AS text, v.votes_required AS required,
          (SELECT COUNT(*)::int FROM community.tb_ban_vote_ballot b WHERE b.fk_id_vote = v.id_vote) AS count,
          ARRAY(SELECT p.telegram_id::float8 FROM community.tb_ban_vote_ballot b JOIN iam.vw_user_profile p ON p.id_user = b.fk_id_user
@@ -53,14 +56,14 @@ class BanVotesService {
     return row;
   }
 
-  async create(botId: string, communityId: string, input: { authorId: string; targetId: string; messageId: number; text?: string | null }) {
-    const { authorId, targetId } = input;
+  async create(botId: string, communityId: string, input: { authorId: string; targetId: string; messageId: number; text?: string | null; kind?: BanVoteKind }) {
+    const { authorId, targetId, kind = 'request' } = input;
     if (authorId === targetId) throw new HttpError(409, 'Você não pode pedir o próprio banimento.');
     const settings = await this.settings(botId, communityId);
     if (!settings) throw new HttpError(409, 'A votação de banimento está desligada neste grupo.');
     return transaction(async (client) => {
       await client.query('SELECT 1 FROM iam.tb_user WHERE id_user = $1 FOR UPDATE', [authorId]);
-      if (!await clubRightsService.has(authorId, 'votarBan', client)) {
+      if (kind === 'request' && !await clubRightsService.has(authorId, 'votarBan', client)) {
         throw new HttpError(403, 'Só quem tem assinatura ativa do Clubinho, com este benefício ligado, pode pedir uma votação.');
       }
       await this.assertNotStaff(client, botId, targetId, communityId);
@@ -70,21 +73,30 @@ class BanVotesService {
       const state = (await client.query(
         `SELECT EXISTS (SELECT 1 FROM community.tb_moderation_action a WHERE a.fk_id_user = $1 AND a.type = 'ban'
                           AND (a.fk_id_comunidade IS NULL OR a.fk_id_comunidade = $2) AND ${inForce('a')}) AS banned,
-                (SELECT COUNT(*)::int FROM community.tb_ban_vote WHERE fk_id_author = $3 AND created_at > NOW() - INTERVAL '1 day') AS requests,
+                (SELECT COUNT(*)::int FROM community.tb_ban_vote WHERE fk_id_author = $3 AND kind = $4::text AND created_at > NOW() - INTERVAL '1 day') AS requests,
                 EXISTS (SELECT 1 FROM community.tb_ban_vote WHERE fk_id_target = $1 AND fk_id_comunidade = $2 AND topic_message_id IS NOT NULL
-                          AND closed_at > NOW() - INTERVAL '${TARGET_COOLDOWN_MINUTES} minutes') AS recent`, [targetId, communityId, authorId])).rows[0];
+                          AND (kind = 'request' OR $4::text = 'report') AND closed_at > NOW() - INTERVAL '${TARGET_COOLDOWN_MINUTES} minutes') AS recent`,
+        [targetId, communityId, authorId, kind])).rows[0];
       if (state.banned) throw new HttpError(409, 'Esta pessoa já está banida.');
       if (state.requests >= REQUESTS_PER_DAY) throw new HttpError(409, `Você já pediu ${REQUESTS_PER_DAY} votações nas últimas 24 horas.`);
       if (state.recent) throw new HttpError(409, 'Uma votação sobre esta pessoa terminou há pouco. Fale com um administrador.');
-      const voters = (await clubRightsService.holders('votarBan', client)).filter((item) => item.userId !== authorId && item.userId !== targetId);
+      const voters = (await clubRightsService.holders('votarBan', client)).filter((item) => item.userId !== targetId && (kind === 'report' || item.userId !== authorId));
       if (voters.length < settings.votes) throw new HttpError(409, 'Não há assinantes suficientes para uma votação.');
       const created = await client.query(
-        `INSERT INTO community.tb_ban_vote (fk_id_bot, fk_id_comunidade, fk_id_author, fk_id_target, message_id, message_text, votes_required, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, NOW() + $8::int * INTERVAL '1 minute')
+        `INSERT INTO community.tb_ban_vote (fk_id_bot, fk_id_comunidade, fk_id_author, fk_id_target, message_id, message_text, votes_required, expires_at, kind)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, NOW() + $8::int * INTERVAL '1 minute', $9)
          ON CONFLICT (fk_id_comunidade, fk_id_target) WHERE status IN ('opening', 'open', 'executing') DO NOTHING RETURNING id_vote`,
-        [botId, communityId, authorId, targetId, input.messageId, input.text?.slice(0, 500) ?? null, settings.votes, settings.minutes]);
-      if (!created.rows[0]) throw new HttpError(409, 'Já existe uma votação aberta sobre esta pessoa.');
-      return { vote: await this.get(created.rows[0].id_vote, client), voterIds: voters.map((item) => item.telegramId) };
+        [botId, communityId, authorId, targetId, input.messageId, input.text?.slice(0, 500) ?? null, settings.votes, settings.minutes, kind]);
+      if (!created.rows[0]) {
+        // Um segundo chamado sobre a mesma pessoa aproveita a conferência que já está no Clubinho.
+        const open = kind === 'report' ? (await client.query(
+          `SELECT id_vote FROM community.tb_ban_vote
+           WHERE fk_id_comunidade = $1 AND fk_id_target = $2 AND fk_id_bot = $3 AND kind = 'report' AND status IN ('opening', 'open')`,
+          [communityId, targetId, botId])).rows[0] : null;
+        if (!open) throw new HttpError(409, 'Já existe uma votação aberta sobre esta pessoa no grupo do Clubinho.');
+        return { isNew: false, vote: await this.get(open.id_vote, client), voterIds: [] };
+      }
+      return { isNew: true, vote: await this.get(created.rows[0].id_vote, client), voterIds: voters.map((item) => item.telegramId) };
     });
   }
 
@@ -114,7 +126,7 @@ class BanVotesService {
     return transaction(async (client) => {
       const vote = await this.lock(client, botId, id);
       if (vote.status !== 'open' || vote.expired) throw new HttpError(409, 'Esta votação já terminou.');
-      if (userId === vote.author) throw new HttpError(409, 'Quem pediu a votação não vota: o seu pedido já conta.');
+      if (vote.kind === 'request' && userId === vote.author) throw new HttpError(409, 'Quem pediu a votação não vota: o seu pedido já conta.');
       if (userId === vote.target) throw new HttpError(403, 'Você não pode votar nesta votação.');
       if (!await clubRightsService.has(userId, 'votarBan', client)) {
         throw new HttpError(403, 'Só quem tem assinatura ativa do Clubinho, com este benefício ligado, pode votar.');
@@ -154,6 +166,22 @@ class BanVotesService {
        WHERE id_vote = $1 AND fk_id_bot = $2 AND ${from[input.status]}`,
       [id, botId, input.status, input.reason?.slice(0, 300) ?? null, input.actionId ?? null, closedBy]);
     if (!result.rowCount) throw new HttpError(409, 'Esta votação já terminou.');
+    return this.get(id);
+  }
+
+  /** Quem chamou a equipe desiste do chamado. Depois do primeiro voto a decisão já não é só dessa pessoa. */
+  async withdraw(botId: string, id: string, requesterId: string) {
+    await transaction(async (client) => {
+      const vote = await this.lock(client, botId, id);
+      if (vote.kind !== 'report' || vote.author !== requesterId) throw new HttpError(403, 'Só quem fez o chamado ou a equipe pode cancelar.');
+      if (!['opening', 'open'].includes(vote.status)) throw new HttpError(409, 'Esta votação já terminou.');
+      if ((await client.query('SELECT 1 FROM community.tb_ban_vote_ballot WHERE fk_id_vote = $1 LIMIT 1', [id])).rowCount) {
+        throw new HttpError(403, 'O Clubinho já começou a votar: agora só a equipe pode cancelar.');
+      }
+      await client.query(
+        `UPDATE community.tb_ban_vote SET status = 'cancelled', close_reason = 'Quem fez o chamado cancelou.', fk_id_closed_by = $2, closed_at = NOW(), updated_at = NOW()
+         WHERE id_vote = $1`, [id, requesterId]);
+    });
     return this.get(id);
   }
 
@@ -205,10 +233,10 @@ class BanVotesService {
 
   private async lock(client: PoolClient, botId: string, id: string) {
     const row = (await client.query(
-      `SELECT status, fk_id_author AS author, fk_id_target AS target, fk_id_comunidade AS community, votes_required AS required, expires_at <= NOW() AS expired
+      `SELECT status, kind, fk_id_author AS author, fk_id_target AS target, fk_id_comunidade AS community, votes_required AS required, expires_at <= NOW() AS expired
        FROM community.tb_ban_vote WHERE id_vote = $1 AND fk_id_bot = $2 FOR UPDATE`, [id, botId])).rows[0];
     if (!row) throw new HttpError(404, 'Votação não encontrada.');
-    return row as { status: string; author: string; target: string; community: string; required: number; expired: boolean };
+    return row as { status: string; kind: BanVoteKind; author: string; target: string; community: string; required: number; expired: boolean };
   }
 
   /** Quem deixou de assinar ou perdeu o benefício depois de votar não conta. */

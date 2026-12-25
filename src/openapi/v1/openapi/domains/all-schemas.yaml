@@ -598,6 +598,8 @@ schemas:
     $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimePromotionsDue
   BanVote:
     $ref: ./bot-runtime/schemas/bot-runtime.yaml#/BanVote
+  BanVoteKind:
+    $ref: ./bot-runtime/schemas/bot-runtime.yaml#/BanVoteKind
   RuntimeBanVoteRequest:
     $ref: ./bot-runtime/schemas/bot-runtime.yaml#/RuntimeBanVoteRequest
   RuntimeBanVoteCreated:

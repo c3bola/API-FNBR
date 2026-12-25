@@ -282,6 +282,45 @@ test('the requester plus two does not ban; plus three bans once', options, async
   await bot(409, 'POST', `/ban-votes/${vote.id}/close`, { status: 'vetoed', moderatorId: OWNER });
 });
 
+test('a call to the staff opens a check without a requester: anyone calls, only subscribers vote', options, async () => {
+  const group = await place(true, ON);
+  const voters = await Promise.all([1, 2, 3].map(() => subscriber()));
+  const caller = { telegramId: unique() };
+  const target = { telegramId: unique() };
+  const report = (status, by, who = target) => bot(status, 'POST', '/ban-votes', {
+    author: { id: by.telegramId }, target: { id: who.telegramId }, chatId: group.chatId, messageId: ++lastMessage, kind: 'report' });
+  const { vote, isNew } = await report(201, caller);
+  assert.deepEqual([vote.kind, isNew, vote.restricted], ['report', true, false]);
+  await bot(200, 'PATCH', `/ban-votes/${vote.id}`, { topic: { chatId: -1, threadId: 2, messageId: 3 }, open: true });
+  // Outro chamado sobre a mesma pessoa usa a mesma conferência; um pedido formal não abre uma segunda votação.
+  const again = await report(201, voters[0]);
+  assert.deepEqual([again.vote.id, again.isNew], [vote.id, false]);
+  await bot(409, 'POST', '/ban-votes', { author: { id: voters[0].telegramId }, target: { id: target.telegramId }, chatId: group.chatId, messageId: 1 });
+  await report(409, caller, voters[1]);
+  await ballot(403, vote.id, caller);
+
+  const close = (status, requester) => bot(status, 'POST', `/ban-votes/${vote.id}/close`, { status: 'cancelled', requesterId: requester.telegramId });
+  await close(403, voters[0]);
+  await ballot(200, vote.id, voters[0]);
+  await close(403, caller);
+  await ballot(200, vote.id, voters[1]);
+  assert.equal((await ballot(200, vote.id, voters[2])).isReady, true);
+  assert.equal((await execute(vote.id, voters)).execute, true);
+
+  // Assinante que chamou a equipe não pediu votação nenhuma, então também vota; e quem chamou pode desistir antes do primeiro voto.
+  const second = (await report(201, voters[0], { telegramId: unique() })).vote;
+  await bot(200, 'PATCH', `/ban-votes/${second.id}`, { topic: { chatId: -1, threadId: 2, messageId: 4 }, open: true });
+  await ballot(200, second.id, voters[0]);
+  const person = { telegramId: unique() };
+  const third = (await report(201, caller, person)).vote;
+  await bot(200, 'PATCH', `/ban-votes/${third.id}`, { topic: { chatId: -1, threadId: 2, messageId: 5 }, open: true });
+  const closed = await bot(200, 'POST', `/ban-votes/${third.id}/close`, { status: 'cancelled', requesterId: caller.telegramId });
+  assert.equal(closed.status, 'cancelled');
+  // Um chamado encerrado não impede o pedido formal logo depois, mas impede outro chamado.
+  await report(409, caller, person);
+  await bot(201, 'POST', '/ban-votes', { author: { id: voters[1].telegramId }, target: { id: person.telegramId }, chatId: group.chatId, messageId: 1 });
+});
+
 test('a promoted target, the deadline, a veto and a restart end the vote safely', options, async () => {
   const group = await place(true, ON);
   const [author, a, b, c] = await Promise.all([1, 2, 3, 4].map(() => subscriber()));

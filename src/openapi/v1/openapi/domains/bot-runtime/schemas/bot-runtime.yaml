@@ -1634,6 +1634,7 @@ BanVote:
   type: object
   required:
   - id
+  - kind
   - status
   - chatId
   - groupName
@@ -1660,6 +1661,8 @@ BanVote:
   properties:
     id:
       type: string
+    kind:
+      $ref: '#/BanVoteKind'
     status:
       type: string
       enum:
@@ -1752,6 +1755,12 @@ BanVote:
           messageId:
             type: integer
             format: int64
+BanVoteKind:
+  type: string
+  enum:
+  - request
+  - report
+  description: "`request`: a subscriber asked for the vote and the person is muted meanwhile. `report`: someone called the staff; nobody is muted."
 RuntimeBanVoteRequest:
   type: object
   additionalProperties: false
@@ -1775,12 +1784,18 @@ RuntimeBanVoteRequest:
       type: string
       maxLength: 500
       nullable: true
+    kind:
+      $ref: '#/BanVoteKind'
 RuntimeBanVoteCreated:
   type: object
   required:
+  - isNew
   - vote
   - voterIds
   properties:
+    isNew:
+      type: boolean
+      description: False when a report joins the one already open about the same person.
     vote:
       $ref: '#/BanVote'
     voterIds:
@@ -1894,6 +1909,10 @@ RuntimeBanVoteClose:
       type: integer
       format: int64
       description: Required for a veto.
+    requesterId:
+      type: integer
+      format: int64
+      description: Author of a report who gives up on it. Refused after the first vote.
 RuntimeBanVoteDue:
   type: object
   required:

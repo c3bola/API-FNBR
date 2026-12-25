@@ -290,6 +290,8 @@ components:
       $ref: ./schemas/bot-runtime.yaml#/RuntimePromotionsDue
     BanVote:
       $ref: ./schemas/bot-runtime.yaml#/BanVote
+    BanVoteKind:
+      $ref: ./schemas/bot-runtime.yaml#/BanVoteKind
     RuntimeBanVoteRequest:
       $ref: ./schemas/bot-runtime.yaml#/RuntimeBanVoteRequest
     RuntimeBanVoteCreated:
