@@ -258,6 +258,7 @@ CashConfig:
   properties:
     baseValue:
       type: number
+      description: Minimum monthly amount. No plan on sale may cost less, and it is the base of the cash split.
       minimum: 0.01
       maximum: 100000
     rafflePercent:
@@ -690,6 +691,8 @@ MercadoPagoPixPayment:
   - payerName
   - payerCpf
   - payerEmail
+  - payerBank
+  - endToEndId
   - matchMethod
   - isAutomatic
   - planPending
@@ -729,6 +732,14 @@ MercadoPagoPixPayment:
     payerEmail:
       type: string
       nullable: true
+    payerBank:
+      type: string
+      nullable: true
+      description: Institution the transfer came from. For transfers from other banks Mercado Pago does not identify the payer.
+    endToEndId:
+      type: string
+      nullable: true
+      description: Pix end-to-end id, the same one printed on the payer's receipt.
     matchMethod:
       type: string
       nullable: true

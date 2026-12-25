@@ -286,13 +286,14 @@ class VipsService {
     return result.rows[0];
   }
 
+  /** `baseValue` é o valor mínimo: piso do preço dos planos e base da divisão do caixa. Não muda o preço de nenhum plano. */
   async saveCashConfig(input: CashConfig): Promise<CashConfig> {
     if (Math.abs(input.rafflePercent + input.communityPercent - 100) > 0.001) throw new HttpError(400, 'Os percentuais devem somar 100.');
     await transaction(async (client) => {
       await client.query(
         `UPDATE economy.tb_cash_config SET base_value = $1, raffle_percent = $2, community_percent = $3, pix_key = $4, pix_holder = $5, updated_at = NOW()`,
         [input.baseValue, input.rafflePercent, 100 - input.rafflePercent, input.pixKey || null, input.pixHolder || null]);
-      await clubPlansService.syncDefaultPrice(client, input.baseValue);
+      await clubPlansService.requireNoPlanBelow(client, input.baseValue);
     });
     return this.cashConfig();
   }
@@ -301,7 +302,7 @@ class VipsService {
   async setCashValue(field: 'baseValue' | 'rafflePercent' | 'communityPercent', value: number): Promise<CashConfig> {
     const config = await this.cashConfig();
     if (field === 'baseValue') {
-      if (value <= 0) throw new HttpError(400, 'O valor base deve ser maior que zero.');
+      if (value <= 0) throw new HttpError(400, 'O valor mínimo deve ser maior que zero.');
       return this.saveCashConfig({ ...config, baseValue: value });
     }
     if (value > 100) throw new HttpError(400, 'O percentual vai de 0 a 100.');

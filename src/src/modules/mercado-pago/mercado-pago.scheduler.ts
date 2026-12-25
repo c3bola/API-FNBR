@@ -9,6 +9,12 @@ async function tick(): Promise<void> {
   if (running || !process.env.MERCADO_PAGO_ACCESS_TOKEN?.trim()) return;
   running = true;
   try {
+    // Desligue com MERCADO_PAGO_POLL=0 numa máquina de desenvolvimento que use o token de produção.
+    if (process.env.MERCADO_PAGO_POLL !== '0') {
+      await mercadoPagoService.syncRecentPayments().catch((error) => {
+        console.error('[MercadoPago] Erro ao conferir os recebimentos da conta:', error instanceof Error ? error.message : error);
+      });
+    }
     await mercadoPagoService.retryNotifications();
   } catch (error) {
     console.error('[MercadoPago] Erro ao repetir avisos de pagamento:', error instanceof Error ? error.message : error);
@@ -21,6 +27,7 @@ export function startMercadoPagoRetries(): void {
   if (timer) return;
   timer = setInterval(() => void tick(), POLL_MS);
   timer.unref();
+  void tick();
 }
 
 export function stopMercadoPagoRetries(): void {

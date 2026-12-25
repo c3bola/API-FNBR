@@ -32,6 +32,8 @@ export interface MercadoPagoPaymentPayload {
     type?: string | null;
     sub_type?: string | null;
     transaction_data?: {
+      e2e_id?: string | null;
+      transaction_id?: string | null;
       bank_info?: {
         payer?: {
           first_name?: string | null;
@@ -57,6 +59,10 @@ export interface ExtractedPayerInfo {
   cpfMiddle6: string | null;
   emailRaw: string | null;
   emailNormalized: string | null;
+  /** Banco de onde o Pix saiu: num Pix de outro banco é só isto que o Mercado Pago informa sobre a origem. */
+  bankName: string | null;
+  /** Identificador do Pix (E2E), o mesmo que aparece no comprovante de quem pagou. */
+  endToEndId: string | null;
 }
 
 export interface StoredPayerProfile {
@@ -266,14 +272,20 @@ export function isIncomingPixPayment(payment: MercadoPagoPaymentPayload, expecte
   return { ok: true };
 }
 
-/** Extrai nome, CPF e e-mail do pagador, combinando `payer` e `point_of_interaction.transaction_data.bank_info.payer`. */
+/**
+ * Extrai nome, CPF e e-mail do pagador, combinando `payer` e `point_of_interaction.transaction_data.bank_info.payer`.
+ * Num Pix enviado de outro banco direto para a chave (`INTER_PSP`), o Mercado Pago não diz quem pagou: `payer` é um
+ * cadastro genérico (e-mail `XXXXXXXXXXX` e um CNPJ que se repete em todos). Esses dados são descartados.
+ */
 export function extractPayerInfo(payment: MercadoPagoPaymentPayload): ExtractedPayerInfo {
-  const payer = payment.payer ?? {};
-  const bankPayer = payment.point_of_interaction?.transaction_data?.bank_info?.payer ?? {};
+  const data = payment.point_of_interaction?.transaction_data;
+  const bankPayer = data?.bank_info?.payer ?? {};
+  const generic = /^x+$/i.test(payment.payer?.email?.trim() ?? '');
+  const payer = generic ? {} : payment.payer ?? {};
 
   const fullFromPayer = [payer.first_name, payer.last_name].filter((part) => part && part.trim()).join(' ').trim();
   const fullFromBank = [bankPayer.first_name, bankPayer.last_name].filter((part) => part && part.trim()).join(' ').trim();
-  const rawName = fullFromPayer || bankPayer.account_holder_name?.trim() || fullFromBank || bankPayer.long_name?.trim() || null;
+  const rawName = fullFromPayer || bankPayer.account_holder_name?.trim() || fullFromBank || null;
   const cleanName = rawName && !/^\*+$/.test(rawName.replace(/\s+/g, '')) ? rawName : null;
 
   const cpfRaw = payer.identification?.number?.trim() || bankPayer.identification?.number?.trim() || null;
@@ -290,6 +302,9 @@ export function extractPayerInfo(payment: MercadoPagoPaymentPayload): ExtractedP
     cpfMiddle6: middle6,
     emailRaw,
     emailNormalized,
+    // `long_name` é o nome da instituição, não o da pessoa.
+    bankName: bankPayer.long_name?.trim() || null,
+    endToEndId: data?.e2e_id?.trim() || data?.transaction_id?.trim() || null,
   };
 }
 

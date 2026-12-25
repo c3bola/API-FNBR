@@ -132,8 +132,12 @@ A simulação manda `live_mode: false` e um `data.id` que não existe (`123456`)
 
 Um pagamento real que não existe mais na conta também recebe 200 (`payment_not_found`), para o Mercado Pago não repetir o aviso por dias.
 
-### O que só um PIX real confirma
-A documentação do Mercado Pago descreve o webhook `payment` para cobranças criadas pela API ou pelo Checkout. Ela não diz se um PIX enviado direto para a chave da conta também gera o evento. Faça o teste do Passo 5 com um valor baixo antes de divulgar o `/cadastro`. Se o evento não chegar, o caminho é o bot gerar a cobrança PIX (`POST /v1/payments`) em vez de divulgar a chave.
+### Pix enviado direto para a chave (verificado em 25/12/2026)
+Um Pix de outro banco para a chave da conta aparece na API de pagamentos (`PSP_TRANSFER` / `INTER_PSP`), mas:
+- **Não gerou webhook**, mesmo com a URL e o tópico `payment` configurados desde 21/12. Por isso a API confere a conta a cada minuto (`syncRecentPayments`, `GET /v1/payments/search`, últimos 3 dias), com ou sem webhook. Os dois caminhos usam o mesmo `mp_payment_id` único e não duplicam. `MERCADO_PAGO_POLL=0` desliga a conferência: use em máquinas de desenvolvimento que tenham o token de produção.
+- **Não identifica quem pagou.** O e-mail vem `XXXXXXXXXXX`, o documento é um CNPJ genérico igual em todos os pagamentos e `long_name` é o nome do banco. O `/cadastro` não consegue cruzar esses pagamentos: eles entram como **Não identificado**, com o banco de origem e o ID do Pix (E2E), que é o mesmo do comprovante, e a equipe registra no painel.
+
+Para liberar a assinatura sem a equipe, o bot precisa gerar a cobrança Pix (`POST /v1/payments` com `external_reference`) em vez de divulgar a chave.
 
 ### Servidor MCP do Mercado Pago (opcional, só para desenvolvimento)
 O endereço é `https://mcp.mercadopago.com/mcp`, com login pelo navegador. `https://mercadopago.com` é o site e não responde como servidor MCP.

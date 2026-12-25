@@ -70,7 +70,14 @@ const about = (id) => sent.filter((item) => item.body.mpPaymentId === id);
 
 before(async () => {
   if (!enabled) return;
-  api = await listen((request, _text, reply) => { const found = payments.get(decodeURIComponent(request.url.split('/').pop())); reply(found ? 200 : 404, found ?? {}); });
+  api = await listen((request, _text, reply) => {
+    const url = new URL(request.url, 'http://mp');
+    if (url.pathname === '/v1/payments/search') {
+      const [offset, limit] = ['offset', 'limit'].map((key) => Number(url.searchParams.get(key)));
+      return reply(200, { results: [...payments.values()].slice(offset, offset + limit) });
+    }
+    const found = payments.get(decodeURIComponent(request.url.split('/').pop())); return reply(found ? 200 : 404, found ?? {});
+  });
   gateway = await listen((request, text, reply) => {
     if (!gatewayUp) return reply(503, {});
     sent.push({ url: request.url, body: JSON.parse(text || '{}') });
@@ -129,6 +136,31 @@ test('identifica quem pagou, avisa uma vez e registra o plano escolhido', option
   await hook(id); await hook(id);
   assert.equal((await row(id)).status, 'refunded');
   assert.deepEqual(about(id).map((item) => item.url), ['/internal/mercado-pago/notify', '/internal/mercado-pago/unmatched']);
+});
+
+test('sem webhook, a conferência da conta registra o Pix, avisa uma vez e percebe a devolução', options, async () => {
+  const known = pay(await register(await newUser()));
+  const anonymous = pay(await newUser(), {
+    payer: { email: 'XXXXXXXXXXX', identification: { type: 'CNPJ', number: '12345678000199' } },
+    point_of_interaction: { type: 'PSP_TRANSFER', transaction_data: { e2e_id: 'E-teste', bank_info: { payer: { long_name: 'Banco Exemplo S.A.' } } } } });
+  const sentOut = pay(await newUser(), { collector_id: 111, operation_type: 'money_transfer' });
+  // Mais de uma página de resultados.
+  for (let index = 0; index < 55; index += 1) pay(await newUser(), { status: 'pending' });
+  const last = pay(await newUser());
+  await Promise.all([service.syncRecentPayments(), hook(known)]);
+  await service.syncRecentPayments();
+  assert.equal((await row(known)).status, 'awaiting_choice');
+  assert.equal((await row(anonymous)).status, 'unmatched');
+  assert.equal((await row(last)).status, 'unmatched');
+  assert.equal(await row(sentOut), undefined);
+  assert.deepEqual([known, anonymous].map((id) => about(id).length), [1, 1]);
+  assert.deepEqual([about(anonymous)[0].body.payerName, about(anonymous)[0].body.payerBank, about(anonymous)[0].body.endToEndId], [null, 'Banco Exemplo S.A.', 'E-teste']);
+  const listed = (await call(200, 'GET', '/vips/mp-payments?status=unmatched', undefined, admin)).find((item) => item.mpPaymentId === anonymous);
+  assert.deepEqual([listed.payerName, listed.payerBank, listed.endToEndId], [null, 'Banco Exemplo S.A.', 'E-teste']);
+  payments.get(known).status = 'refunded';
+  await service.syncRecentPayments(); await service.syncRecentPayments();
+  assert.equal((await row(known)).status, 'refunded');
+  assert.equal(about(known).length, 2);
 });
 
 test('um aviso que falhou é entregue depois', options, async () => {

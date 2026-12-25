@@ -193,6 +193,16 @@ describe('Incoming PIX payment filter and payer extraction', () => {
     assert.equal(fromBank.cpfMiddle6, '111222');
     assert.equal(fromBank.emailNormalized, 'maria@example.com');
   });
+
+  test('um Pix de outro banco não identifica ninguém: nem o banco nem o cadastro genérico são o pagador', () => {
+    const info = extractPayerInfo({
+      id: 202,
+      payer: { email: 'XXXXXXXXXXX', first_name: null, identification: { type: 'CNPJ', number: '12345678000199' } },
+      point_of_interaction: { type: 'PSP_TRANSFER', sub_type: 'INTER_PSP', transaction_data: { e2e_id: 'E123', bank_info: { payer: { long_name: 'Banco Exemplo S.A.', identification: {} } } } },
+    });
+    assert.deepEqual([info.name, info.cpfRaw, info.emailRaw], [null, null, null]);
+    assert.deepEqual([info.bankName, info.endToEndId], ['Banco Exemplo S.A.', 'E123']);
+  });
 });
 
 describe('Payer profile matching', () => {

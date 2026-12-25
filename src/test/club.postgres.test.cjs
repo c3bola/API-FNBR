@@ -87,12 +87,17 @@ test('plans are versioned, editable and keep what was already contracted', optio
 
   await panel(409, 'PUT', `/club-plans/${simples.id}`, { ...editable(simples), isActive: false });
   await panel(400, 'PUT', `/club-plans/${simples.id}`, { ...editable(simples), monthlyPrice: null });
-  // O preço do plano padrão e o valor base do caixa são um número só, editável nos dois lugares.
+  // O valor mínimo é o piso dos planos e não acompanha o preço de nenhum deles.
   await panel(200, 'PUT', `/club-plans/${simples.id}`, { ...editable(simples), monthlyPrice: 4 });
   const cash = await panel(200, 'GET', '/vips/cash/config');
-  assert.equal(cash.baseValue, 4);
+  assert.equal(cash.baseValue, 3);
+  await panel(409, 'PUT', '/vips/cash/config', { ...cash, baseValue: 4.01 });
+  await panel(200, 'PUT', '/vips/cash/config', { ...cash, baseValue: 4 });
+  assert.equal((await plans()).simples.monthlyPrice, 4);
+  await panel(400, 'PUT', `/club-plans/${simples.id}`, { ...editable(simples), monthlyPrice: 3 });
+  await panel(400, 'POST', '/club-plans', { name: `Barato ${unique()}`, monthlyPrice: 3.99, groupQuota: 0, channelQuota: 0, cycleDays: 30, benefits: simples.benefits });
   await panel(200, 'PUT', '/vips/cash/config', { ...cash, baseValue: 3 });
-  assert.equal((await plans()).simples.monthlyPrice, 3);
+  await panel(200, 'PUT', `/club-plans/${simples.id}`, { ...editable(simples), monthlyPrice: 3 });
 
   await panel(200, 'PUT', `/club-plans/${plan.id}`, { ...editable(later), isActive: false });
   await panel(409, 'POST', '/vips/payments', { telegramId: unique(), amount: 8, planId: plan.id });

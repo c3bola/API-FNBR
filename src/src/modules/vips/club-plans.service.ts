@@ -20,6 +20,8 @@ export interface PlanInput {
 }
 export interface PlanUpdate extends PlanInput { isActive: boolean; applyToCurrent: boolean }
 
+const formatBrl = (value: number): string => `R$ ${value.toFixed(2).replace('.', ',')}`;
+
 const PLANS = `
   SELECT p.id_plan AS id, v.id_plan_version AS "versionId", v.version, p.code, p.name, p.is_default AS "isDefault", p.is_active AS "isActive",
          v.monthly_price::float8 AS "monthlyPrice", v.group_quota AS "groupQuota", v.channel_quota AS "channelQuota", v.cycle_days AS "cycleDays",
@@ -44,6 +46,7 @@ class ClubPlansService {
     const code = input.name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30);
     if (!code) throw new HttpError(400, 'O nome do plano precisa ter letras ou números.');
     return transaction(async (client) => {
+      await this.requireMinimum(client, input.monthlyPrice);
       const created = await client.query(
         `INSERT INTO economy.tb_club_plan (code, name, sort_order) VALUES ($1, $2, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM economy.tb_club_plan))
          ON CONFLICT (code) DO NOTHING RETURNING id_plan`, [code, input.name.trim()]);
@@ -59,14 +62,12 @@ class ClubPlansService {
       await client.query('SELECT 1 FROM economy.tb_club_plan WHERE id_plan = $1 FOR UPDATE', [id]);
       const current = await this.get(id, client);
       if (current.isDefault && !input.isActive) throw new HttpError(409, 'O plano padrão não pode ser desligado.');
-      if (current.isDefault && input.monthlyPrice === null) throw new HttpError(400, 'O plano padrão precisa de um preço: ele é o valor base do caixa.');
+      if (current.isDefault && input.monthlyPrice === null) throw new HttpError(400, 'O plano padrão precisa de um preço.');
+      if (input.isActive) await this.requireMinimum(client, input.monthlyPrice);
       await client.query('UPDATE economy.tb_club_plan SET name = $2, is_active = $3 WHERE id_plan = $1', [id, input.name.trim(), input.isActive]);
       const changed = (['monthlyPrice', 'groupQuota', 'channelQuota', 'cycleDays'] as const).some((key) => current[key] !== input[key])
         || BENEFIT_KEYS.some((key) => current.benefits[key] !== input.benefits[key]);
       if (changed) await this.publish(client, id, input, userId);
-      if (current.isDefault && changed) {
-        await client.query('UPDATE economy.tb_cash_config SET base_value = $1, updated_at = NOW() WHERE base_value <> $1', [input.monthlyPrice]);
-      }
       const saved = await this.get(id, client);
       if (input.applyToCurrent) {
         await client.query(
@@ -77,13 +78,19 @@ class ClubPlansService {
     });
   }
 
-  /** O valor base do caixa e o preço do plano padrão são o mesmo número, editável nos dois lugares. */
-  async syncDefaultPrice(db: Queryable, price: number): Promise<void> {
-    await db.query(
-      `INSERT INTO economy.tb_club_plan_version (fk_id_plan, version, monthly_price, group_quota, channel_quota, cycle_days, benefits)
-       SELECT fk_id_plan, version + 1, $1::numeric, group_quota, channel_quota, cycle_days, benefits FROM (
-         SELECT v.* FROM economy.tb_club_plan_version v JOIN economy.tb_club_plan p ON p.id_plan = v.fk_id_plan
-         WHERE p.is_default ORDER BY v.version DESC LIMIT 1) last WHERE last.monthly_price IS DISTINCT FROM $1::numeric`, [price]);
+  /** Nenhum plano à venda pode custar menos que o valor mínimo. A trava na configuração impede que ele mude no meio. */
+  private async requireMinimum(client: PoolClient, price: number | null): Promise<void> {
+    if (price === null) return;
+    const minimum = (await client.query('SELECT base_value::float8 AS value FROM economy.tb_cash_config FOR SHARE')).rows[0]?.value as number | undefined;
+    if (minimum !== undefined && price < minimum) throw new HttpError(400, `O preço do plano não pode ser menor que o valor mínimo (${formatBrl(minimum)}).`);
+  }
+
+  /** O valor mínimo só sobe até o preço do plano à venda mais barato. Chame com a configuração já travada. */
+  async requireNoPlanBelow(client: PoolClient, minimum: number): Promise<void> {
+    const below = (await this.list(true, client)).filter((plan) => plan.monthlyPrice !== null && plan.monthlyPrice < minimum);
+    if (!below.length) return;
+    const names = below.map((plan) => `${plan.name} (${formatBrl(plan.monthlyPrice!)})`).join(', ');
+    throw new HttpError(409, `Há planos mais baratos que ${formatBrl(minimum)}: ${names}. Ajuste o preço deles antes de subir o valor mínimo.`);
   }
 
   /** Plano de um pagamento: o escolhido, o da última assinatura ou o padrão. */

@@ -52,6 +52,9 @@ const NOTIFY_PENDING = `
   notified_at IS NULL AND notify_attempts < 30 AND (last_notify_at IS NULL OR last_notify_at < NOW() - INTERVAL '90 seconds')
   AND status IN ('awaiting_choice', 'unmatched', 'ambiguous', 'refunded')`;
 
+/** Quanto tempo atrás a conferência da conta olha: cobre a API parada por até alguns dias. */
+const SYNC_DAYS = 3;
+
 const formatBrl = (value: number): string => `R$ ${value.toFixed(2).replace('.', ',')}`;
 
 const headerString = (headers: WebhookInput['headers'], key: string): string | undefined => {
@@ -170,6 +173,37 @@ class MercadoPagoService {
       if (error instanceof HttpError && error.statusCode === 404) return { status: 'ignored', paymentId, reason: 'payment_not_found' };
       throw error;
     }
+    return this.processPayment(paymentId, payment);
+  }
+
+  /**
+   * Confere os recebimentos direto na conta. O webhook não basta: um Pix enviado para a chave, sem cobrança criada
+   * pela API, pode não gerar notificação nenhuma. O `mp_payment_id` único impede que os dois caminhos dupliquem.
+   */
+  async syncRecentPayments(): Promise<number> {
+    const payments = await this.client.recentPayments(SYNC_DAYS);
+    const ids = payments.map((payment) => String(payment.id));
+    const known = new Map<string, string>((await pool.query(
+      'SELECT mp_payment_id AS id, mp_status AS status FROM economy.tb_mp_pix_payment WHERE mp_payment_id = ANY($1::text[])', [ids],
+    )).rows.map((row) => [row.id, row.status]));
+    let processed = 0;
+    for (const payment of payments) {
+      const id = String(payment.id);
+      const status = String(payment.status ?? '').toLowerCase();
+      if (known.has(id) && (known.get(id) === status || !REVERSED_STATUSES.includes(status))) continue;
+      try {
+        const result = await this.processPayment(id, payment);
+        if (!['ignored', 'duplicate'].includes(result.status)) processed += 1;
+      } catch (error) {
+        // Um pagamento com problema não pode segurar os outros; ele volta na próxima conferência.
+        console.error(`[MercadoPago] Falha ao registrar o recebimento ${id}:`, error instanceof Error ? error.message : error);
+      }
+    }
+    return processed;
+  }
+
+  /** Grava um recebimento Pix novo, ou a devolução de um já gravado, e avisa. Repetir não duplica. */
+  private async processPayment(paymentId: string, payment: MercadoPagoPaymentPayload): Promise<{ status: string; paymentId: string; reason?: string }> {
     const existing = (await pool.query('SELECT id_mp_payment AS id FROM economy.tb_mp_pix_payment WHERE mp_payment_id = $1', [paymentId])).rows[0];
     if (existing) {
       const mpStatus = String(payment.status ?? '').toLowerCase();
@@ -210,6 +244,8 @@ class MercadoPagoService {
       payer_name: payerInfo.name,
       payer_cpf_raw: payerCpf,
       payer_email: payerInfo.emailRaw,
+      payer_bank: payerInfo.bankName,
+      e2e_id: payerInfo.endToEndId,
     };
 
     const inserted = await pool.query(
@@ -255,6 +291,7 @@ class MercadoPagoService {
     const row = (await pool.query(
       `SELECT mp.mp_payment_id AS "mpPaymentId", mp.status, mp.amount::float8 AS amount, mp.payer_name AS "payerName",
               mp.payer_cpf_raw AS "payerCpf", mp.payer_email AS "payerEmail", mp.calculated_options AS options,
+              mp.raw_payload->>'payer_bank' AS "payerBank", mp.raw_payload->>'e2e_id' AS "endToEndId",
               u.id_user AS "userId", u.telegram_id::float8 AS "telegramId", u.name, u.username
        FROM economy.tb_mp_pix_payment mp LEFT JOIN iam.vw_user_profile u ON u.id_user = mp.fk_id_user
        WHERE mp.id_mp_payment = $1`, [recordId])).rows[0];
@@ -267,7 +304,7 @@ class MercadoPagoService {
         });
       } else {
         const { supportAlerted } = await callGateway<{ supportAlerted: boolean }>('/internal/mercado-pago/unmatched', {
-          ...base, payerName: row.payerName, payerEmail: row.payerEmail,
+          ...base, payerName: row.payerName, payerEmail: row.payerEmail, payerBank: row.payerBank, endToEndId: row.endToEndId,
           status: row.status === 'awaiting_choice' ? 'unmatched' : row.status,
         });
         if (!supportAlerted) throw new Error('nenhum grupo de atendimento recebeu o aviso');
@@ -478,6 +515,7 @@ class MercadoPagoService {
     const result = await pool.query(
       `SELECT mp.id_mp_payment AS id, mp.mp_payment_id AS "mpPaymentId", mp.status, mp.amount::float8 AS amount,
               mp.payer_name AS "payerName", mp.payer_cpf_raw AS "payerCpf", mp.payer_email AS "payerEmail",
+              mp.raw_payload->>'payer_bank' AS "payerBank", mp.raw_payload->>'e2e_id' AS "endToEndId",
               mp.match_method AS "matchMethod", mp.is_automatic AS "isAutomatic", mp.plan_pending AS "planPending",
               mp.chosen_months AS "chosenMonths", pl.name AS "chosenPlanName", mp.fk_id_transaction AS "transactionId",
               mp.fk_id_ticket AS "ticketId", mp.notified_at AS "notifiedAt", mp.resolved_at AS "resolvedAt", mp.created_at AS "createdAt",
