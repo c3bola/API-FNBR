@@ -505,3 +505,95 @@
         $ref: ../../../components/responses.yaml#/responses/Conflict
       default:
         $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/vips/mp-accounts:
+  get:
+    summary: Lists the origin accounts linked to people.
+    operationId: listMercadoPagoAccounts
+    tags:
+    - VIPs
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/vips.yaml#/MercadoPagoPayerAccount
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/vips/mp-accounts/{accountId}:
+  put:
+    summary: Moves an origin account, and its open payments, to another person.
+    operationId: transferMercadoPagoAccount
+    tags:
+    - VIPs
+    parameters:
+    - in: path
+      name: accountId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/vips.yaml#/MercadoPagoAccountTransfer
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/vips.yaml#/MercadoPagoPayerAccount
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+  delete:
+    summary: Forgets an origin account.
+    operationId: unlinkMercadoPagoAccount
+    tags:
+    - VIPs
+    parameters:
+    - in: path
+      name: accountId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deleted]
+              properties:
+                deleted:
+                  type: boolean
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError

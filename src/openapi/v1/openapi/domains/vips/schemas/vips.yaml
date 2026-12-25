@@ -195,6 +195,9 @@ NewVipPayment:
       type: string
       format: uuid
       description: Settles a received Mercado Pago PIX. The amount is then the received one.
+    linkAccount:
+      type: boolean
+      description: With mpPaymentRecordId, makes the origin account belong to this person, even if it belonged to someone else.
 VipPayment:
   type: object
   required:
@@ -693,6 +696,8 @@ MercadoPagoPixPayment:
   - payerEmail
   - payerBank
   - endToEndId
+  - accountLabel
+  - accountOwner
   - matchMethod
   - isAutomatic
   - planPending
@@ -740,6 +745,35 @@ MercadoPagoPixPayment:
       type: string
       nullable: true
       description: Pix end-to-end id, the same one printed on the payer's receipt.
+    accountLabel:
+      type: string
+      nullable: true
+      description: Masked origin account.
+    accountOwner:
+      type: object
+      nullable: true
+      required:
+      - id
+      - telegramId
+      - name
+      - username
+      - avatar
+      properties:
+        id:
+          type: string
+          format: uuid
+        telegramId:
+          type: integer
+          format: int64
+          nullable: true
+        name:
+          type: string
+        username:
+          type: string
+          nullable: true
+        avatar:
+          type: string
+          nullable: true
     matchMethod:
       type: string
       nullable: true
@@ -796,3 +830,58 @@ MercadoPagoPixPayment:
         avatar:
           type: string
           nullable: true
+MercadoPagoPayerAccount:
+  type: object
+  required: [id, label, user, linkedBy, linkedAt, paymentCount, lastPaymentAt]
+  properties:
+    id:
+      type: string
+      format: uuid
+    label:
+      type: string
+    user:
+      type: object
+      required:
+      - id
+      - telegramId
+      - name
+      - username
+      - avatar
+      properties:
+        id:
+          type: string
+          format: uuid
+        telegramId:
+          type: integer
+          format: int64
+          nullable: true
+        name:
+          type: string
+        username:
+          type: string
+          nullable: true
+        avatar:
+          type: string
+          nullable: true
+    linkedBy:
+      type: string
+      nullable: true
+      description: Staff member who linked it; null when the person confirmed the payment.
+    linkedAt:
+      type: string
+      format: date-time
+    paymentCount:
+      type: integer
+    lastPaymentAt:
+      type: string
+      format: date-time
+      nullable: true
+MercadoPagoAccountTransfer:
+  type: object
+  additionalProperties: false
+  required: [telegramId]
+  properties:
+    telegramId:
+      type: integer
+      format: int64
+      minimum: 1

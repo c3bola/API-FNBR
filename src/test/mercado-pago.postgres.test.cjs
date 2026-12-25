@@ -163,6 +163,65 @@ test('sem webhook, a conferência da conta registra o Pix, avisa uma vez e perce
   assert.equal(about(known).length, 2);
 });
 
+test('uma pessoa pode pagar de várias contas, e uma conta atribuída errado muda de dono', options, async () => {
+  const [ana, bia] = [await newUser(), await newUser()];
+  const from = (account_id, extra) => pay(ana, {
+    payer: { id: 1, email: 'XXXXXXXXXXX' },
+    point_of_interaction: { sub_type: 'INTER_PSP', transaction_data: { bank_info: { payer: { long_name: 'Banco Exemplo S.A.', branch: '1', account_id } } } }, ...extra });
+  const accounts = () => call(200, 'GET', '/vips/mp-accounts', undefined, admin);
+  const settle = async (id, person, linkAccount) => call(201, 'POST', '/vips/payments', { telegramId: person.telegramId, months: 1, amount: 3, mpPaymentRecordId: (await row(id)).id_mp_payment, linkAccount }, admin);
+  const [a, b] = [String(unique()), String(unique())];
+
+  // Sem pedir, a conta não é lembrada.
+  const first = from(a); await hook(first); await settle(first, ana, false);
+  const second = from(a); await hook(second);
+  assert.equal((await row(second)).status, 'unmatched');
+  // Vinculada, o recebimento em aberto da mesma conta já vai para a pessoa, e os próximos também.
+  const third = from(a); await hook(third); await settle(third, ana, true);
+  assert.deepEqual([(await row(second)).status, (await row(second)).fk_id_user], ['awaiting_choice', ana.id]);
+  const other = from(b); await hook(other); await settle(other, ana, true);
+  for (const account of [a, b]) {
+    const id = from(account); await hook(id);
+    assert.deepEqual([(await row(id)).fk_id_user, (await row(id)).match_method], [ana.id, 'account']);
+    assert.equal(about(id)[0].url, '/internal/mercado-pago/notify');
+  }
+  const mine = (await accounts()).filter((item) => item.user.id === ana.id);
+  assert.equal(mine.length, 2);
+  assert.ok(!JSON.stringify(mine).includes(a) && !JSON.stringify(await row(first)).includes(a), 'o número da conta não pode ficar gravado nem aparecer');
+
+  // Transferir leva os recebimentos em aberto; o que já virou assinatura fica como está.
+  const target = mine.find((item) => item.label.endsWith(a.slice(-4)) && item.paymentCount === 4);
+  assert.equal((await call(200, 'PUT', `/vips/mp-accounts/${target.id}`, { telegramId: bia.telegramId }, admin)).user.id, bia.id);
+  assert.deepEqual([(await row(second)).fk_id_user, (await row(second)).status], [bia.id, 'awaiting_choice']);
+  assert.deepEqual([(await row(first)).fk_id_user, (await row(first)).status], [ana.id, 'confirmed']);
+  const [option] = (await row(second)).calculated_options;
+  await assert.rejects(service.choosePlan((await row(second)).id_mp_payment, ana.id, option.planId, 1), { statusCode: 403 });
+
+  // Pagamento de uma conta que já tem dono: sem pedir a troca, o dono continua.
+  const paidByBia = from(a); await hook(paidByBia); await settle(paidByBia, ana, false);
+  assert.equal((await accounts()).find((item) => item.id === target.id).user.id, bia.id);
+  await call(200, 'DELETE', `/vips/mp-accounts/${target.id}`, undefined, admin);
+  await call(404, 'DELETE', `/vips/mp-accounts/${target.id}`, undefined, admin);
+  const last = from(a); await hook(last);
+  assert.equal((await row(last)).status, 'unmatched');
+});
+
+test('quem confirma um pagamento reconhecido pelo cadastro tem a conta lembrada, e os antigos ganham a conta depois', options, async () => {
+  const person = await register(await newUser());
+  const account_id = String(unique());
+  const point_of_interaction = { sub_type: 'INTER_PSP', transaction_data: { bank_info: { payer: { long_name: 'Banco Exemplo S.A.', branch: '1', account_id } } } };
+  const id = pay(person, { point_of_interaction });
+  await hook(id);
+  await pool.query('UPDATE economy.tb_mp_pix_payment SET payer_account_key = NULL, payer_account_label = NULL WHERE mp_payment_id = $1', [id]);
+  await service.syncRecentPayments();
+  const saved = await row(id);
+  assert.ok(saved.payer_account_key);
+  await service.choosePlan(saved.id_mp_payment, person.id, saved.calculated_options[0].planId, 1);
+  const next = pay(person, { payer: { email: 'XXXXXXXXXXX' }, point_of_interaction });
+  await hook(next);
+  assert.deepEqual([(await row(next)).fk_id_user, (await row(next)).match_method], [person.id, 'account']);
+});
+
 test('um aviso que falhou é entregue depois', options, async () => {
   const id = pay(await register(await newUser()));
   gatewayUp = false;

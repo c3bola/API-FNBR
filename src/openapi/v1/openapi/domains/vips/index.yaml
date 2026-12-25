@@ -26,6 +26,10 @@ paths:
     $ref: ./paths/vips.yaml#/~1vips~1mp-payments
   /vips/mp-payments/{paymentId}/dismiss:
     $ref: ./paths/vips.yaml#/~1vips~1mp-payments~1{paymentId}~1dismiss
+  /vips/mp-accounts:
+    $ref: ./paths/vips.yaml#/~1vips~1mp-accounts
+  /vips/mp-accounts/{accountId}:
+    $ref: ./paths/vips.yaml#/~1vips~1mp-accounts~1{accountId}
   /vips/{memberId}/usage:
     $ref: ./paths/vips.yaml#/~1vips~1{memberId}~1usage
 components:
@@ -74,3 +78,7 @@ components:
       $ref: ./schemas/vips.yaml#/VipUsage
     MercadoPagoPixPayment:
       $ref: ./schemas/vips.yaml#/MercadoPagoPixPayment
+    MercadoPagoPayerAccount:
+      $ref: ./schemas/vips.yaml#/MercadoPagoPayerAccount
+    MercadoPagoAccountTransfer:
+      $ref: ./schemas/vips.yaml#/MercadoPagoAccountTransfer

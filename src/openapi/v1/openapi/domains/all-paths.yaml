@@ -522,6 +522,10 @@ paths:
     $ref: ./vips/paths/vips.yaml#/~1vips~1mp-payments
   /vips/mp-payments/{paymentId}/dismiss:
     $ref: ./vips/paths/vips.yaml#/~1vips~1mp-payments~1{paymentId}~1dismiss
+  /vips/mp-accounts:
+    $ref: ./vips/paths/vips.yaml#/~1vips~1mp-accounts
+  /vips/mp-accounts/{accountId}:
+    $ref: ./vips/paths/vips.yaml#/~1vips~1mp-accounts~1{accountId}
   /bot-runtime/{botId}/mercado-pago/profile/{telegramUserId}:
     $ref: ./bot-runtime/paths/bot-runtime.yaml#/~1bot-runtime~1{botId}~1mercado-pago~1profile~1{telegramUserId}
   /bot-runtime/{botId}/mercado-pago/profile:

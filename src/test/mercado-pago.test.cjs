@@ -205,6 +205,26 @@ describe('Incoming PIX payment filter and payer extraction', () => {
   });
 });
 
+describe('conta de origem do Pix', () => {
+  const { payerAccount } = require('../dist/modules/mercado-pago/mercado-pago.utils.js');
+  const inter = (extra) => ({ payer: { id: 1 }, point_of_interaction: { sub_type: 'INTER_PSP', transaction_data: { bank_info: { payer: { long_name: 'Banco Exemplo S.A.', branch: '1', account_id: '12345678', ...extra } } } } });
+  const wallet = (id) => ({ payer: { id }, point_of_interaction: { sub_type: 'INTRA_PSP', transaction_data: { bank_info: { payer: {} } } } });
+
+  test('a mesma conta tem sempre a mesma chave, e o número não aparece', () => {
+    const first = payerAccount(inter());
+    assert.equal(payerAccount(inter({ long_name: 'BANCO EXEMPLO S.A.' })).key, first.key);
+    for (const other of [{ account_id: '12345679' }, { branch: '2' }, { long_name: 'Outro Banco' }]) assert.notEqual(payerAccount(inter(other)).key, first.key);
+    assert.equal(first.label, 'Banco Exemplo S.A. · conta ••••5678');
+  });
+
+  test('entre contas do Mercado Pago vale o id do pagador; sem dados, não há conta', () => {
+    assert.notEqual(payerAccount(wallet(111)).key, payerAccount(wallet(222)).key);
+    // O id genérico de um Pix de outro banco se repete para todo mundo.
+    assert.equal(payerAccount(inter({ account_id: null })), null);
+    assert.equal(payerAccount(inter({ long_name: null })), null);
+  });
+});
+
 describe('Payer profile matching', () => {
   const joao = {
     userId: 'u-joao',

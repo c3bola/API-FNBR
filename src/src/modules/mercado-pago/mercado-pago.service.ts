@@ -4,7 +4,7 @@ import { callGateway } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { personJson } from '../../shared/person';
 import { supportService } from '../support/support.service';
-import { clubPlansService } from '../vips/club-plans.service';
+import { ClubPlan, clubPlansService } from '../vips/club-plans.service';
 import { NewPayment, vipsService } from '../vips/vips.service';
 import { MercadoPagoClient, mercadoPagoClient } from './mercado-pago.client';
 import {
@@ -22,6 +22,8 @@ import {
   MercadoPagoPaymentPayload,
   normalizeEmail,
   normalizeText,
+  PayerAccount,
+  payerAccount,
   REVERSED_STATUSES,
   StoredPayerProfile,
   verifyMercadoPagoSignature,
@@ -54,6 +56,15 @@ const NOTIFY_PENDING = `
 
 /** Quanto tempo atrás a conferência da conta olha: cobre a API parada por até alguns dias. */
 const SYNC_DAYS = 3;
+
+const ACCOUNTS_BASE = `
+  SELECT a.id_payer_account AS id, a.label, ${personJson('u')} AS user, l.name AS "linkedBy", a.updated_at AS "linkedAt",
+         p.total AS "paymentCount", p.last AS "lastPaymentAt"
+  FROM economy.tb_mp_payer_account a
+  JOIN iam.vw_user_profile u ON u.id_user = a.fk_id_user
+  LEFT JOIN iam.vw_user_profile l ON l.id_user = a.fk_id_linked_by
+  CROSS JOIN LATERAL (SELECT COUNT(*)::int AS total, MAX(created_at) AS last FROM economy.tb_mp_pix_payment WHERE payer_account_key = a.account_key) p`;
+const ACCOUNTS = `${ACCOUNTS_BASE} ORDER BY u.name, a.created_at`;
 
 const formatBrl = (value: number): string => `R$ ${value.toFixed(2).replace('.', ',')}`;
 
@@ -183,15 +194,22 @@ class MercadoPagoService {
   async syncRecentPayments(): Promise<number> {
     const payments = await this.client.recentPayments(SYNC_DAYS);
     const ids = payments.map((payment) => String(payment.id));
-    const known = new Map<string, string>((await pool.query(
-      'SELECT mp_payment_id AS id, mp_status AS status FROM economy.tb_mp_pix_payment WHERE mp_payment_id = ANY($1::text[])', [ids],
-    )).rows.map((row) => [row.id, row.status]));
+    const known = new Map<string, { status: string; hasAccount: boolean }>((await pool.query(
+      `SELECT mp_payment_id AS id, mp_status AS status, payer_account_key IS NOT NULL AS "hasAccount"
+       FROM economy.tb_mp_pix_payment WHERE mp_payment_id = ANY($1::text[])`, [ids],
+    )).rows.map((row) => [row.id, row]));
     let processed = 0;
     for (const payment of payments) {
       const id = String(payment.id);
       const status = String(payment.status ?? '').toLowerCase();
-      if (known.has(id) && (known.get(id) === status || !REVERSED_STATUSES.includes(status))) continue;
+      const saved = known.get(id);
       try {
+        // Recebimentos gravados antes de a conta de origem ser guardada.
+        const account = saved && !saved.hasAccount ? payerAccount(payment) : null;
+        if (account) {
+          await pool.query('UPDATE economy.tb_mp_pix_payment SET payer_account_key = $2, payer_account_label = $3 WHERE mp_payment_id = $1', [id, account.key, account.label]);
+        }
+        if (saved && (saved.status === status || !REVERSED_STATUSES.includes(status))) continue;
         const result = await this.processPayment(id, payment);
         if (!['ignored', 'duplicate'].includes(result.status)) processed += 1;
       } catch (error) {
@@ -227,8 +245,14 @@ class MercadoPagoService {
 
     const amount = Math.round(Number(payment.transaction_amount) * 100) / 100;
     const payerInfo = extractPayerInfo(payment);
-    const match = matchPayerProfile(payerInfo, await this.loadProfiles());
-    const options = match.status === 'matched' ? calculatePlanOptions(amount, await clubPlansService.list(true)) : [];
+    const account = payerAccount(payment);
+    const accountOwner = account && await this.accountOwner(account.key);
+    // A conta que a equipe (ou a própria pessoa) já confirmou vale mais do que a comparação de nomes.
+    const profileMatch = accountOwner ? null : matchPayerProfile(payerInfo, await this.loadProfiles());
+    const matched = accountOwner ? { userId: accountOwner, method: 'account' }
+      : profileMatch?.status === 'matched' ? { userId: profileMatch.profile.userId, method: profileMatch.method } : null;
+    const unresolved = profileMatch?.status === 'ambiguous' ? 'ambiguous' : 'unmatched';
+    const options = matched ? calculatePlanOptions(amount, await clubPlansService.list(true)) : [];
     const payerCpf = maskDocument(payerInfo.cpfRaw);
 
     const sanitizedRaw = {
@@ -251,13 +275,14 @@ class MercadoPagoService {
     const inserted = await pool.query(
       `INSERT INTO economy.tb_mp_pix_payment
          (mp_payment_id, status, amount, currency_id, mp_status, mp_payment_method, mp_payment_type,
-          payer_name, payer_cpf_raw, payer_email, match_method, fk_id_user, is_automatic, plan_pending, calculated_options, raw_payload)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, TRUE, $13, $14::jsonb, $15::jsonb)
+          payer_name, payer_cpf_raw, payer_email, match_method, fk_id_user, is_automatic, plan_pending, calculated_options, raw_payload,
+          payer_account_key, payer_account_label)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, TRUE, $13, $14::jsonb, $15::jsonb, $16, $17)
        ON CONFLICT (mp_payment_id) DO NOTHING
        RETURNING id_mp_payment AS id`,
       [
         paymentId,
-        match.status === 'matched' ? 'awaiting_choice' : match.status,
+        matched ? 'awaiting_choice' : unresolved,
         amount,
         payment.currency_id ?? 'BRL',
         String(payment.status ?? 'approved'),
@@ -266,17 +291,19 @@ class MercadoPagoService {
         payerInfo.name,
         payerCpf,
         payerInfo.emailRaw,
-        match.status === 'matched' ? match.method : match.status === 'ambiguous' ? 'ambiguous' : 'none',
-        match.status === 'matched' ? match.profile.userId : null,
-        match.status !== 'matched',
+        matched?.method ?? (unresolved === 'ambiguous' ? 'ambiguous' : 'none'),
+        matched?.userId ?? null,
+        !matched,
         JSON.stringify(options),
         JSON.stringify(sanitizedRaw),
+        account?.key ?? null,
+        account?.label ?? null,
       ],
     );
     if (!inserted.rows[0]) return { status: 'duplicate', paymentId };
 
     await this.notify(inserted.rows[0].id);
-    return { status: match.status, paymentId };
+    return { status: matched ? 'matched' : unresolved, paymentId };
   }
 
   /**
@@ -344,22 +371,80 @@ class MercadoPagoService {
       const match = matchPayerProfile(info, profiles);
       // Só os 6 dígitos não bastam para entregar um pagamento antigo a quem acabou de se cadastrar.
       if (match.status !== 'matched' || match.profile.userId !== userId || match.method === 'cpf_middle_unique') continue;
-      const updated = await pool.query(
-        `UPDATE economy.tb_mp_pix_payment SET status = 'awaiting_choice', fk_id_user = $2, match_method = $3, plan_pending = FALSE,
-                calculated_options = $4::jsonb, notified_at = NULL, notify_attempts = 0, last_notify_at = NULL, updated_at = NOW()
-         WHERE id_mp_payment = $1 AND status = 'unmatched'`,
-        [row.id, userId, match.method, JSON.stringify(calculatePlanOptions(row.amount, plans))]);
-      if (updated.rowCount) await this.notify(row.id);
+      await this.offer(row, userId, match.method, plans);
     }
+  }
+
+  /** Entrega a alguém um recebimento ainda em aberto: a pessoa recebe as opções de plano no privado. */
+  private async offer(payment: { id: string; amount: number }, userId: string, method: string, plans: ClubPlan[]): Promise<void> {
+    const updated = await pool.query(
+      `UPDATE economy.tb_mp_pix_payment SET status = 'awaiting_choice', fk_id_user = $2, match_method = $3, plan_pending = FALSE,
+              calculated_options = $4::jsonb, notified_at = NULL, notify_attempts = 0, last_notify_at = NULL, updated_at = NOW()
+       WHERE id_mp_payment = $1 AND status IN ('unmatched', 'ambiguous', 'awaiting_choice') AND fk_id_user IS DISTINCT FROM $2`,
+      [payment.id, userId, method, JSON.stringify(calculatePlanOptions(payment.amount, plans))]);
+    if (updated.rowCount) await this.notify(payment.id);
+  }
+
+  // ---- Contas de onde saem os Pix de cada pessoa ----
+
+  private async accountOwner(accountKey: string): Promise<string | null> {
+    const result = await pool.query(
+      `SELECT a.fk_id_user AS "userId" FROM economy.tb_mp_payer_account a JOIN iam.tb_user u ON u.id_user = a.fk_id_user
+       WHERE a.account_key = $1 AND u.status = 'active'`, [accountKey]);
+    return result.rows[0]?.userId ?? null;
+  }
+
+  /** Cada conta é de uma pessoa só. Sem `replace`, uma conta que já tem dono continua com ele. */
+  private async linkAccount(db: Queryable, account: PayerAccount, userId: string, linkedBy: string | null, replace: boolean): Promise<void> {
+    await db.query(
+      `INSERT INTO economy.tb_mp_payer_account (account_key, label, fk_id_user, fk_id_linked_by) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (account_key) DO UPDATE SET fk_id_user = EXCLUDED.fk_id_user, fk_id_linked_by = EXCLUDED.fk_id_linked_by, updated_at = NOW()
+       WHERE $5 AND tb_mp_payer_account.fk_id_user <> EXCLUDED.fk_id_user`,
+      [account.key, account.label, userId, linkedBy, replace]);
+  }
+
+  /** Os recebimentos em aberto da conta vão para o dono dela, inclusive os que esperavam a escolha do dono anterior. */
+  private async offerOpenPayments(accountKey: string, userId: string): Promise<void> {
+    const open = await pool.query(
+      `SELECT id_mp_payment AS id, amount::float8 AS amount FROM economy.tb_mp_pix_payment
+       WHERE payer_account_key = $1 AND status IN ('unmatched', 'ambiguous', 'awaiting_choice') AND fk_id_user IS DISTINCT FROM $2
+         AND created_at > NOW() - INTERVAL '30 days' ORDER BY created_at`, [accountKey, userId]);
+    if (!open.rowCount) return;
+    const plans = await clubPlansService.list(true);
+    for (const payment of open.rows) await this.offer(payment, userId, 'account', plans);
+  }
+
+  async listAccounts() {
+    return (await pool.query(ACCOUNTS)).rows;
+  }
+
+  /** Corrige o dono de uma conta. Pagamentos já registrados não mudam de assinatura. */
+  async transferAccount(accountId: string, userId: string, changedBy: string) {
+    const updated = await pool.query(
+      `UPDATE economy.tb_mp_payer_account SET fk_id_user = $2, fk_id_linked_by = $3, updated_at = NOW() WHERE id_payer_account = $1 RETURNING account_key AS key`,
+      [accountId, userId, changedBy]);
+    if (!updated.rows[0]) throw new HttpError(404, 'Conta não encontrada.');
+    await this.offerOpenPayments(updated.rows[0].key, userId);
+    return (await pool.query(`${ACCOUNTS_BASE} WHERE a.id_payer_account = $1`, [accountId])).rows[0];
+  }
+
+  async unlinkAccount(accountId: string): Promise<{ deleted: boolean }> {
+    const result = await pool.query('DELETE FROM economy.tb_mp_payer_account WHERE id_payer_account = $1', [accountId]);
+    if (!result.rowCount) throw new HttpError(404, 'Conta não encontrada.');
+    return { deleted: true };
   }
 
   // ---- Conferência pela equipe no painel ----
 
-  /** Registra a assinatura de um recebimento que o bot não resolveu sozinho. O valor é sempre o recebido. */
-  async registerByStaff(paymentRecordId: string, input: NewPayment) {
-    const vip = await transaction(async (client) => {
+  /**
+   * Registra a assinatura de um recebimento que o bot não resolveu sozinho. O valor é sempre o recebido.
+   * Com `linkAccount`, a conta de origem passa a ser desta pessoa e os próximos Pix dela são reconhecidos.
+   */
+  async registerByStaff(paymentRecordId: string, input: NewPayment, linkAccount = false) {
+    const { vip, accountKey } = await transaction(async (client) => {
       const row = (await client.query(
-        `SELECT mp_payment_id AS "mpPaymentId", status, amount::float8 AS amount FROM economy.tb_mp_pix_payment WHERE id_mp_payment = $1 FOR UPDATE`,
+        `SELECT mp_payment_id AS "mpPaymentId", status, amount::float8 AS amount, payer_account_key AS key, payer_account_label AS label
+         FROM economy.tb_mp_pix_payment WHERE id_mp_payment = $1 FOR UPDATE`,
         [paymentRecordId])).rows[0];
       if (!row) throw new HttpError(404, 'Pagamento não encontrado.');
       if (['confirmed', 'refunded', 'ignored'].includes(row.status)) throw new HttpError(409, 'Este pagamento já foi resolvido.');
@@ -373,9 +458,16 @@ class MercadoPagoService {
              chosen_plan_id = $3, chosen_months = $4, fk_id_transaction = $5, resolved_at = NOW(), updated_at = NOW()
          WHERE id_mp_payment = $1`,
         [paymentRecordId, input.userId, registered.plan.id, registered.months, registered.transactionId]);
-      return registered.vip;
+      if (linkAccount && row.key) await this.linkAccount(client, row, input.userId, input.registeredBy, true);
+      return { vip: registered.vip, accountKey: linkAccount ? row.key as string | null : null };
     });
     await vipsService.applyOnTelegram(vip);
+    // A assinatura já está salva: uma falha aqui só deixa os outros recebimentos da conta para a equipe.
+    if (accountKey) {
+      await this.offerOpenPayments(accountKey, input.userId).catch((error) => {
+        console.warn('[MercadoPago] Conta vinculada, mas os outros recebimentos dela não foram entregues:', error instanceof Error ? error.message : error);
+      });
+    }
     return vip;
   }
 
@@ -394,7 +486,8 @@ class MercadoPagoService {
     return transaction(async (client) => {
       const row = (await client.query(
         `SELECT id_mp_payment AS id, mp_payment_id AS "mpPaymentId", status, amount::float8 AS amount,
-                fk_id_user AS "userId", calculated_options AS options, fk_id_transaction AS "transactionId"
+                fk_id_user AS "userId", calculated_options AS options, fk_id_transaction AS "transactionId",
+                payer_account_key AS key, payer_account_label AS label
          FROM economy.tb_mp_pix_payment WHERE id_mp_payment = $1 FOR UPDATE`,
         [paymentRecordId],
       )).rows[0];
@@ -430,6 +523,8 @@ class MercadoPagoService {
          WHERE id_mp_payment = $1`,
         [paymentRecordId, planId, months, registered.transactionId],
       );
+      // Identificada pelo cadastro, a pessoa confirmou o pagamento: a conta passa a ser reconhecida sozinha.
+      if (row.key) await this.linkAccount(client, row, userId, null, false);
 
       return {
         paymentRecordId,
@@ -516,12 +611,15 @@ class MercadoPagoService {
       `SELECT mp.id_mp_payment AS id, mp.mp_payment_id AS "mpPaymentId", mp.status, mp.amount::float8 AS amount,
               mp.payer_name AS "payerName", mp.payer_cpf_raw AS "payerCpf", mp.payer_email AS "payerEmail",
               mp.raw_payload->>'payer_bank' AS "payerBank", mp.raw_payload->>'e2e_id' AS "endToEndId",
+              mp.payer_account_label AS "accountLabel", CASE WHEN o.id_user IS NOT NULL THEN ${personJson('o')} END AS "accountOwner",
               mp.match_method AS "matchMethod", mp.is_automatic AS "isAutomatic", mp.plan_pending AS "planPending",
               mp.chosen_months AS "chosenMonths", pl.name AS "chosenPlanName", mp.fk_id_transaction AS "transactionId",
               mp.fk_id_ticket AS "ticketId", mp.notified_at AS "notifiedAt", mp.resolved_at AS "resolvedAt", mp.created_at AS "createdAt",
               CASE WHEN u.id_user IS NOT NULL THEN ${personJson('u')} ELSE NULL END AS user
        FROM economy.tb_mp_pix_payment mp
        LEFT JOIN iam.vw_user_profile u ON u.id_user = mp.fk_id_user
+       LEFT JOIN economy.tb_mp_payer_account a ON a.account_key = mp.payer_account_key
+       LEFT JOIN iam.vw_user_profile o ON o.id_user = a.fk_id_user
        LEFT JOIN economy.tb_club_plan pl ON pl.id_plan = mp.chosen_plan_id
        WHERE $1::text IS NULL OR mp.status = $1
        ORDER BY mp.created_at DESC

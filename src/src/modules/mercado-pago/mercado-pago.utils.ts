@@ -41,6 +41,8 @@ export interface MercadoPagoPaymentPayload {
           account_holder_name?: string | null;
           long_name?: string | null;
           email?: string | null;
+          branch?: string | null;
+          account_id?: string | number | null;
           identification?: {
             type?: string | null;
             number?: string | null;
@@ -305,6 +307,31 @@ export function extractPayerInfo(payment: MercadoPagoPaymentPayload): ExtractedP
     // `long_name` é o nome da instituição, não o da pessoa.
     bankName: bankPayer.long_name?.trim() || null,
     endToEndId: data?.e2e_id?.trim() || data?.transaction_id?.trim() || null,
+  };
+}
+
+export interface PayerAccount { key: string; label: string }
+
+/**
+ * Conta de onde o Pix saiu. É o único dado estável sobre a origem num Pix de outro banco (banco, agência e conta);
+ * entre contas do Mercado Pago é o id de quem pagou. Só o hash com segredo e os últimos dígitos são guardados.
+ */
+export function payerAccount(payment: MercadoPagoPaymentPayload): PayerAccount | null {
+  const pepper = process.env.MERCADO_PAGO_CPF_HASH_SALT?.trim();
+  if (!pepper) return null;
+  const poi = payment.point_of_interaction;
+  const bank = poi?.transaction_data?.bank_info?.payer;
+  const number = bank?.account_id ? String(bank.account_id).trim() : '';
+  const wallet = poi?.sub_type === 'INTRA_PSP' && payment.payer?.id ? String(payment.payer.id) : '';
+  const bankName = bank?.long_name?.trim();
+  // Sem o nome do banco, a mesma conta poderia existir em dois bancos.
+  if (!wallet && (!number || !bankName)) return null;
+  const [identity, name, digits] = number && bankName
+    ? [`${normalizeText(bankName)}|${String(bank?.branch ?? '').trim()}|${number}`, bankName, number]
+    : [`mercado pago|${wallet}`, 'Mercado Pago', wallet];
+  return {
+    key: crypto.createHash('sha256').update(`${pepper}:conta:${identity}`).digest('hex'),
+    label: `${name.slice(0, 150)} · conta ••••${digits.slice(-4)}`,
   };
 }
 

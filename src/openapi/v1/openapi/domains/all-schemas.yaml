@@ -632,6 +632,10 @@ schemas:
     $ref: ./bots/schemas/bots.yaml#/BotEventEdit
   MercadoPagoPixPayment:
     $ref: ./vips/schemas/vips.yaml#/MercadoPagoPixPayment
+  MercadoPagoPayerAccount:
+    $ref: ./vips/schemas/vips.yaml#/MercadoPagoPayerAccount
+  MercadoPagoAccountTransfer:
+    $ref: ./vips/schemas/vips.yaml#/MercadoPagoAccountTransfer
   MercadoPagoProfile:
     $ref: ./bot-runtime/schemas/bot-runtime.yaml#/MercadoPagoProfile
   RuntimeMercadoPagoProfileResponse:

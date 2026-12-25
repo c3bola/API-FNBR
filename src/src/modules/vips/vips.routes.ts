@@ -12,9 +12,9 @@ const vipsRoutes = Router();
 
 vipsRoutes.get('/vips', route(() => vipsService.overview()));
 vipsRoutes.post('/vips/payments', route(async (request) => {
-  const { telegramId, mpPaymentRecordId, ...payment } = request.body;
+  const { telegramId, mpPaymentRecordId, linkAccount, ...payment } = request.body;
   const { userId } = await ensureTelegramUser(pool, { id: telegramId });
-  if (mpPaymentRecordId) return mercadoPagoService.registerByStaff(mpPaymentRecordId, { ...payment, userId, registeredBy: currentUserId(request) });
+  if (mpPaymentRecordId) return mercadoPagoService.registerByStaff(mpPaymentRecordId, { ...payment, userId, registeredBy: currentUserId(request) }, linkAccount);
   return vipsService.registerPaymentFromPanel({ ...payment, userId, registeredBy: currentUserId(request) });
 }, 201));
 vipsRoutes.post('/vips/sync-telegram', route(() => vipsService.syncTelegram()));
@@ -27,6 +27,12 @@ vipsRoutes.put('/club-plans/:planId', route((request) => clubPlansService.update
 vipsRoutes.get('/vips/promotions', route((request) => promotionsService.list({ status: request.query.status as string | undefined })));
 vipsRoutes.get('/vips/mp-payments', route((request) => mercadoPagoService.listPayments(request.query.status as string | undefined)));
 vipsRoutes.post('/vips/mp-payments/:paymentId/dismiss', route((request) => mercadoPagoService.dismiss(request.params.paymentId)));
+vipsRoutes.get('/vips/mp-accounts', route(() => mercadoPagoService.listAccounts()));
+vipsRoutes.put('/vips/mp-accounts/:accountId', route(async (request) => {
+  const { userId } = await ensureTelegramUser(pool, { id: request.body.telegramId });
+  return mercadoPagoService.transferAccount(request.params.accountId, userId, currentUserId(request));
+}));
+vipsRoutes.delete('/vips/mp-accounts/:accountId', route((request) => mercadoPagoService.unlinkAccount(request.params.accountId)));
 vipsRoutes.get('/vips/:memberId/usage', route((request) => vipsService.usage(request.params.memberId)));
 vipsRoutes.get('/vips/:memberId/payments', route((request) => vipsService.payments(request.params.memberId)));
 vipsRoutes.put('/vips/:memberId', route((request) => vipsService.updateFromPanel(
