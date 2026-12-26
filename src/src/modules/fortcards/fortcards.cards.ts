@@ -24,17 +24,18 @@ export const CARD_COLUMNS = `
   k.source, k.status, k.price, COALESCE(k.image_url, c.featured_url, c.icon_url) AS "imageUrl"`;
 
 export interface CardFilter {
-  search?: string; rarity?: string; source?: string; status?: string; season?: string; groupId?: number;
+  search?: string; rarity?: string; source?: string; status?: string; season?: string; groupId?: number; needsReview?: boolean;
   /** Zero: os que o catálogo não diz quando saíram. */
   chapter?: number;
 }
 
 /** Os mesmos filtros no painel, no site e nas ações em lote. */
-export function cardFilter({ search, rarity, source, status, chapter, season, groupId }: CardFilter): Filter {
+export function cardFilter({ search, rarity, source, status, chapter, season, groupId, needsReview }: CardFilter): Filter {
   const filter = new Filter()
     .add(search?.trim(), (value) => `(POSITION(LOWER(${value}) IN LOWER(c.name)) > 0 OR k.id_card::text = LTRIM(${value}, '#') OR LOWER(c.game_id) = LOWER(${value}))`)
     .add(source, (value) => `k.source = ${value}`).add(status, (value) => `k.status = ${value}`)
     .add(chapter, (value) => `COALESCE(c.intro_chapter, 0) = ${value}`).add(season, (value) => `c.intro_season = ${value}`)
+    .add(needsReview, (value) => `k.needs_review = ${value}`)
     .add(groupId, (value) => `EXISTS (SELECT 1 FROM gamification.tb_fortcards_group_card m WHERE m.fk_id_card = k.id_card AND m.fk_id_group = ${value} AND m.is_member)`);
   if (!rarity) return filter;
   // A série vale mais que a raridade, como em `rarityKey`.

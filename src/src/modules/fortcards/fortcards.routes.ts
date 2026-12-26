@@ -4,15 +4,18 @@ import { currentUserId } from '../../shared/middlewares/admin.middleware';
 import { fortcardsBot } from './fortcards.bot';
 import { readSettings, saveSettings } from './fortcards.config';
 import { CardFilter } from './fortcards.cards';
+import { fortcardsCatalog } from './fortcards.catalog';
 import { fortcardsGroups } from './fortcards.groups';
 import { fortcardsPanel } from './fortcards.panel';
+import { fortcardsSchedules } from './fortcards.schedules';
 
 const fortcardsRoutes = Router();
 const text = (request: ApiRequest, name: string) => request.query[name] as string | undefined;
 const number = (request: ApiRequest, name: string) => request.query[name] === undefined ? undefined : Number(request.query[name]);
 const filter = (request: ApiRequest): CardFilter => ({
   search: text(request, 'search'), source: text(request, 'source'), status: text(request, 'status'), rarity: text(request, 'rarity'),
-  chapter: number(request, 'chapter'), season: text(request, 'season'), groupId: number(request, 'groupId') });
+  chapter: number(request, 'chapter'), season: text(request, 'season'), groupId: number(request, 'groupId'),
+  needsReview: request.query.needsReview === undefined ? undefined : String(request.query.needsReview) === 'true' });
 const page = (request: ApiRequest) => ({ page: Number(request.query.page ?? 1), pageSize: Number(request.query.pageSize ?? 40) });
 
 // Bot, com o token de serviço
@@ -26,9 +29,13 @@ fortcardsRoutes.put('/fortcards/settings', route((request) => saveSettings(reque
 
 fortcardsRoutes.get('/fortcards/cards', route((request) => fortcardsPanel.cards({ ...filter(request), ...page(request) })));
 fortcardsRoutes.post('/fortcards/cards', route((request) => fortcardsPanel.createCard(request.body, currentUserId(request)), 201));
-fortcardsRoutes.post('/fortcards/cards/status', route((request) => fortcardsPanel.setStatus(request.body)));
-fortcardsRoutes.post('/fortcards/cards/sync', route(() => fortcardsPanel.sync()));
+fortcardsRoutes.post('/fortcards/cards/status', route((request) => fortcardsPanel.change(request.body)));
+fortcardsRoutes.post('/fortcards/cards/sync', route(() => fortcardsCatalog.sync()));
 fortcardsRoutes.put('/fortcards/cards/:cardId', route((request) => fortcardsPanel.updateCard(Number(request.params.cardId), request.body, currentUserId(request))));
+
+fortcardsRoutes.get('/fortcards/schedules', route(() => fortcardsSchedules.list()));
+fortcardsRoutes.post('/fortcards/schedules', route((request) => fortcardsSchedules.create(request.body, currentUserId(request)), 201));
+fortcardsRoutes.delete('/fortcards/schedules/:scheduleId', route((request) => fortcardsSchedules.remove(Number(request.params.scheduleId))));
 
 fortcardsRoutes.get('/fortcards/seasons', route(() => fortcardsPanel.seasons()));
 fortcardsRoutes.get('/fortcards/groups', route(() => fortcardsGroups.list()));

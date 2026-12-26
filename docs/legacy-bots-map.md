@@ -83,12 +83,12 @@ O card tem quatro modelos prontos (Clássico, o padrão, Medalha, Órbita e Pôs
 Eventos (Natal, Páscoa, Verão...) e grupos do painel reúnem cards para filtrar e para liberar ou recolher em lote. O catálogo não diz o evento de uma skin:
 `fortcards.events.ts` classifica pelo conjunto, pelo nome e pelo código interno, e o que alguém corrige no painel nunca é desfeito.
 
-A coleção começa do zero: nada do bot antigo é importado. Os cards nascem do catálogo de cosméticos, pelo botão **Trazer skins novas** do painel.
+A coleção começa do zero: nada do bot antigo é importado. Os cards nascem do catálogo de cosméticos, sozinhos, e o botão **Trazer skins novas** do painel adianta isso.
 
 ### Para colocar no ar
 
-1. Publicar a API (que aplica as migrações `022` e `023`), o gateway, o painel e o site.
-2. No painel, usar **Trazer skins novas** e revisar a origem e o preço: as do Clube são reconhecidas sozinhas, as demais ficam pendentes e não saem em pacotinho até a revisão.
+1. Publicar a API (que aplica as migrações), o gateway, o painel e o site.
+2. Os cards são criados e liberados sozinhos quando a API inicia e depois da atualização diária do catálogo. A origem vem da lista do bot antigo (`fortcards.origins.ts`); nas temporadas mais novas, conferir no painel os cards marcados com **Conferir origem**, que podem ser do Passe de Batalha.
 3. Gerar um token novo no BotFather e gravá-lo em `bot_engine.tb_bot.bot_token` (bot `fortcards`). O antigo está nos arquivos do legado.
 4. No painel, enviar ao menos uma capa e vincular o canal `trocas`. Dar ao bot administração nesse canal e nos canais das missões.
 5. Em **Configurações**, usar **Ativar bot**, que registra o webhook.

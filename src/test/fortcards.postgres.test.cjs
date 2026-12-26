@@ -216,10 +216,11 @@ test('join quests are checked on Telegram and pay once', options, async () => {
 test('the panel manages cards, bonuses and trades', options, async () => {
   const before = (await call(200, 'GET', `/fortcards/cards?search=${tag}`));
   assert.equal(before.total, 5);
-  assert.ok((await call(200, 'POST', '/fortcards/cards/sync')).created >= 1);
-  assert.equal((await call(200, 'POST', '/fortcards/cards/sync')).created, 0);
-  const pending = await call(200, 'GET', `/fortcards/cards?search=${tag}&status=pending`);
-  assert.equal(pending.total, 1);
+  const synced = await call(200, 'POST', '/fortcards/cards/sync');
+  assert.ok(synced.created >= 1 && synced.released >= 1);
+  assert.deepEqual(await call(200, 'POST', '/fortcards/cards/sync'), { created: 0, released: 0 });
+  const pending = await call(200, 'GET', `/fortcards/cards?search=${tag}6`);
+  assert.deepEqual(pending.items.map((card) => card.status), ['available'], 'uma skin lançada já sai liberada');
   assert.deepEqual(await call(200, 'POST', '/fortcards/cards/status', { cardIds: [pending.items[0].id], status: 'hidden' }), { updated: 1 });
   assert.equal((await call(200, 'PUT', `/fortcards/cards/${pending.items[0].id}`, { source: 'crew', status: 'hidden', price: null, imageUrl: null })).source, 'crew');
   const lia = await collector('Lia', [cards[0]]);
@@ -384,7 +385,8 @@ test('cards are filtered and released in batch by season, rarity, event or own g
   assert.equal((await found('&chapter=9&season=Remix'))[0].id, plain.id);
   assert.equal((await found('&chapter=9')).length, 3);
   assert.equal((await found('&chapter=8')).length, 0);
-  assert.ok((await call(200, 'GET', '/fortcards/seasons')).some((item) => item.chapter === 9 && item.season === '3' && item.cards >= 2));
+  assert.ok((await call(200, 'GET', '/fortcards/seasons')).some((item) => item.chapter === 9 && item.season === '3' && item.cards >= 2 && item.availableCards >= 2));
+  await call(200, 'POST', '/fortcards/cards/status', { filter: { search: mark }, status: 'hidden' });
 
   // Em lote pelo filtro: só os que ele alcança mudam.
   assert.deepEqual(await call(200, 'POST', '/fortcards/cards/status', { filter: { chapter: 9, season: '3', search: mark }, status: 'available' }), { updated: 2 });
@@ -428,4 +430,90 @@ test('a join quest can use a chat of the community, by its name', options, async
   const seen = review.quests.find((item) => item.id === quest.id);
   assert.deepEqual([seen.chatName, seen.chatUrl, seen.isDone], [name, 'https://t.me/canalteste', false]);
   await call(204, 'DELETE', `/fortcards/quests/${quest.id}`);
+});
+
+test('the sync finds the origin, releases what was launched and never undoes a person', options, async () => {
+  const { rows: [type] } = await pool.query(`SELECT f.id_family AS family, t.id_type AS type FROM cosmetics.tb_cosmetic_family f JOIN cosmetics.tb_cosmetic_type t ON t.fk_id_family = f.id_family AND t.code = 'outfit' WHERE f.code = 'br'`);
+  const [mark, season] = [`sy${unique()}`, `S${crypto.randomInt(1e6)}`];
+  const add = (gameId, name, chapter, day) => pool.query(
+    `INSERT INTO cosmetics.tb_cosmetic (fk_id_family, fk_id_type, game_id, name, featured_url, intro_chapter, intro_season, added_at) VALUES ($1, $2, $3, $4, 'https://fortnite-api.com/x.png', $5, $6, $7)
+     ON CONFLICT DO NOTHING`, [type.family, type.type, gameId, name, chapter, chapter && season, day]);
+  // Cinco no mesmo dia abrem a temporada; a seguinte veio depois.
+  for (let index = 1; index <= 5; index++) await add(`${mark}_open${index}`, `Abertura ${mark}`, 9, '2031-01-01');
+  await add(`${mark}_shop`, `Depois ${mark}`, 9, '2031-01-09');
+  await add(`${mark}_NPC`, `Guarda ${mark}`, 9, '2031-01-09');
+  await add(`${mark}_tbd`, `TBD ${mark}`, 9, '2031-01-09');
+  await add(`${mark}_none`, `Sem temporada ${mark}`, null, '2031-01-09');
+  await add('CID_017_Athena_Commando_M', 'Patrulheiro de Assalto Aéreo', 1, '2019-11-20');
+  await add('CID_010_Athena_Commando_M', 'Guarda', 1, '2019-11-20');
+  await call(200, 'POST', '/fortcards/cards/sync');
+  const find = async (search) => (await call(200, 'GET', `/fortcards/cards?pageSize=100&search=${search}`)).items;
+  const card = async (gameId) => (await find(gameId)).find((item) => item.gameId.toLowerCase() === gameId.toLowerCase());
+  assert.equal((await card('CID_017_Athena_Commando_M')).source, 'battlepass');
+  assert.deepEqual([(await card('CID_010_Athena_Commando_M')).source, (await card('CID_010_Athena_Commando_M')).price], ['itemshop', 800]);
+  const status = Object.fromEntries((await find(mark)).map((item) => [item.gameId.replace(`${mark}_`, ''), [item.status, item.needsReview]]));
+  assert.deepEqual(status, {
+    ...Object.fromEntries([1, 2, 3, 4, 5].map((index) => [`open${index}`, ['available', true]])),
+    shop: ['available', false], NPC: ['pending', false], tbd: ['pending', false], none: ['pending', false] });
+
+  // Origem em lote, também para confirmar a que já estava.
+  const review = (await call(200, 'GET', `/fortcards/cards?search=${mark}&needsReview=true`)).items;
+  assert.equal(review.length, 5);
+  assert.deepEqual(await call(200, 'POST', '/fortcards/cards/status', { cardIds: [review[0].id, review[1].id], source: 'battlepass' }), { updated: 2 });
+  assert.deepEqual(await call(200, 'POST', '/fortcards/cards/status', { filter: { search: mark, needsReview: true }, source: 'itemshop' }), { updated: 3 });
+  await call(400, 'POST', '/fortcards/cards/status', { cardIds: [review[0].id] });
+  await call(200, 'POST', '/fortcards/cards/status', { cardIds: [review[2].id], status: 'pending' });
+  assert.deepEqual(await call(200, 'POST', '/fortcards/cards/sync'), { created: 0, released: 0 });
+  const after = await find(mark);
+  assert.equal(after.find((item) => item.id === review[0].id).source, 'battlepass');
+  assert.equal(after.find((item) => item.id === review[2].id).status, 'pending');
+  assert.ok(after.every((item) => !item.needsReview));
+
+  // Uma skin do Clube nunca muda de origem.
+  const [crew] = await crewCards(1);
+  assert.deepEqual(await call(200, 'POST', '/fortcards/cards/status', { cardIds: [crew.id], source: 'itemshop' }), { updated: 0 });
+});
+
+test('a schedule releases and takes back its cards on time, once', options, async () => {
+  const { fortcardsSchedules } = require('../dist/modules/fortcards/fortcards.schedules.js');
+  const [first, second] = [cards[0], cards[1]];
+  await call(200, 'POST', '/fortcards/cards/status', { cardIds: [first, second], status: 'available' });
+  const statuses = async () => (await pool.query('SELECT status FROM gamification.tb_fortcards_card WHERE id_card = ANY($1::int[]) ORDER BY id_card', [[first, second]])).rows.map((row) => row.status);
+  const inDays = (days) => new Date(Date.now() + days * 86_400_000).toISOString();
+  const make = (status, input) => call(status, 'POST', '/fortcards/schedules', { name: 'Natal', cardIds: [first, second], ...input });
+  await make(400, {});
+  await make(400, { startsAt: inDays(-1) });
+  await make(400, { startsAt: inDays(3), endsAt: inDays(2) });
+  const kept = await make(201, { startsAt: inDays(5) });
+  assert.deepEqual(await statuses(), ['available', 'available'], 'sem pedir, nada muda antes da data');
+  await call(204, 'DELETE', `/fortcards/schedules/${kept.id}`);
+  await call(404, 'DELETE', `/fortcards/schedules/${kept.id}`);
+
+  const schedule = await make(201, { startsAt: inDays(1), endsAt: inDays(2), hideUntilStart: true });
+  assert.deepEqual([schedule.cards, schedule.state], [2, 'waiting']);
+  assert.deepEqual(await statuses(), ['hidden', 'hidden']);
+  assert.ok((await call(200, 'GET', `/fortcards/cards?search=%23${first}`)).items[0].scheduledFor);
+  await call(200, 'POST', '/fortcards/cards/sync');
+  assert.deepEqual(await statuses(), ['hidden', 'hidden'], 'a sincronização espera a data');
+  assert.equal(await fortcardsSchedules.runDue(), 0);
+
+  const state = async () => (await call(200, 'GET', '/fortcards/schedules')).find((item) => item.id === schedule.id).state;
+  await pool.query(`UPDATE gamification.tb_fortcards_schedule SET starts_at = NOW() - INTERVAL '1 minute' WHERE id_schedule = $1`, [schedule.id]);
+  const runs = await Promise.all([fortcardsSchedules.runDue(), fortcardsSchedules.runDue()]);
+  assert.equal(runs[0] + runs[1], 1, 'duas instâncias, uma execução');
+  assert.deepEqual([await statuses(), await state()], [['available', 'available'], 'running']);
+  await pool.query(`UPDATE gamification.tb_fortcards_schedule SET starts_at = NOW() - INTERVAL '2 minutes', ends_at = NOW() - INTERVAL '1 minute' WHERE id_schedule = $1`, [schedule.id]);
+  await fortcardsSchedules.runDue();
+  assert.deepEqual([await statuses(), await state()], [['hidden', 'hidden'], 'done']);
+
+  // Fora do ar durante o período todo: entra e sai, na ordem.
+  const missed = await make(201, { startsAt: inDays(1), endsAt: inDays(2) });
+  await pool.query(`UPDATE gamification.tb_fortcards_schedule SET starts_at = NOW() - INTERVAL '2 minutes', ends_at = NOW() - INTERVAL '1 minute' WHERE id_schedule = $1`, [missed.id]);
+  assert.equal(await fortcardsSchedules.runDue(), 2);
+  assert.deepEqual(await statuses(), ['hidden', 'hidden']);
+
+  // Quem já tem o card continua abrindo a página dele no site.
+  await collector('Sol', [first]);
+  await call(200, 'GET', `/fortcards-site/cards/${first}`);
+  await call(200, 'POST', '/fortcards/cards/status', { cardIds: [first, second], status: 'available' });
 });

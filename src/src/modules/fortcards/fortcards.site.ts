@@ -61,11 +61,12 @@ class FortcardsSite {
     return { items: (items as Card[]).map(siteCard), total };
   }
 
+  /** Um card que saiu dos pacotinhos continua com página enquanto estiver no álbum de alguém. */
   async card(cardId: number) {
     const card = (await pool.query<Card & { owners: number; copies: number }>(
       `SELECT ${CARD_COLUMNS}, (SELECT COUNT(*)::int FROM gamification.tb_fortcards_album a WHERE a.fk_id_card = k.id_card) AS owners,
               (SELECT COALESCE(SUM(a.amount), 0)::int FROM gamification.tb_fortcards_album a WHERE a.fk_id_card = k.id_card) AS copies
-       ${CARD_FROM} WHERE k.id_card = $1 AND k.status = 'available'`, [cardId])).rows[0];
+       ${CARD_FROM} WHERE k.id_card = $1 AND (k.status = 'available' OR EXISTS (SELECT 1 FROM gamification.tb_fortcards_album a WHERE a.fk_id_card = k.id_card))`, [cardId])).rows[0];
     if (!card) throw new HttpError(404, 'Card não encontrado.');
     return { ...siteCard(card), owners: card.owners, copies: card.copies };
   }

@@ -3,6 +3,7 @@ import { PoolClient } from 'pg';
 import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
+import { fortcardsCatalog } from '../fortcards/fortcards.catalog';
 import { fetchFortniteApi, FORTNITE_API_LANGUAGE, readEnvelope } from './fortnite-api.client';
 import { mapBanners, mapNews, mapPlaylists, nextDailyRun } from './knowledge.mappers';
 
@@ -153,6 +154,8 @@ class KnowledgeService {
       results[source] = await syncSource(source);
       await pool.query('UPDATE cosmetics.tb_knowledge_sync_run SET results = $2 WHERE id_run = $1', [runId, JSON.stringify(results)]);
     }
+    // As skins novas viram cards do FortCards na hora.
+    if (results.cosmetics?.status === 'ok') await fortcardsCatalog.sync().catch((error) => console.error('[FortCards] Não foi possível sincronizar os cards:', error));
     const failed = sources.filter((source) => results[source]?.status !== 'ok');
     const status = failed.length === 0 ? 'success' : failed.length === sources.length ? 'failed' : 'partial';
     await pool.query(
