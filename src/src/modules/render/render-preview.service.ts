@@ -5,6 +5,7 @@ import { cardPayload } from '../fortme/elementals/elemental.images';
 import { mosaicPayload } from '../fortme/elementals/mosaic-payload';
 import { isRarityKey, rarityArt, RARITY_LABELS, RarityKey } from '../cosmetics/rarity-art';
 import { combosService } from '../combos/combos.service';
+import { cardPayload as fortcardsPayload, findCards, tradePayload, Card } from '../fortcards/fortcards.cards';
 import { AWARDS_LOGO } from './awards-card.template';
 import { drawImage } from './render-queue';
 import { checkCanvas, renderService } from './render.service';
@@ -52,6 +53,16 @@ class RenderPreviewService {
         images: { 'skin.image': await this.skin(), 'skin.background': background, 'skin.frame': frame, 'skin.gradient': gradient }, variant: rarity,
       };
     }
+    if (baseCode === 'fortcards_card') {
+      const [card] = await this.fortcards();
+      const { background, frame, gradient } = rarityArt(rarity);
+      const payload = fortcardsPayload(card);
+      return { ...payload, variant: rarity, images: { ...payload.images, 'card.background': background, 'card.frame': frame, 'card.gradient': gradient } };
+    }
+    if (baseCode === 'fortcards_trade') {
+      const [give, take] = await this.fortcards();
+      return tradePayload(give, take ?? give);
+    }
     if (baseCode === 'awards_skin') {
       const skin = await pool.query(
         `SELECT c.name, c.featured_url AS url FROM cosmetics.tb_cosmetic c JOIN cosmetics.tb_cosmetic_type t ON t.id_type = c.fk_id_type
@@ -78,6 +89,13 @@ class RenderPreviewService {
     const owned = Math.round((chosen.length * (scenario.ownedPercent ?? 60)) / 100);
     return mosaicPayload(botId, chosen.map((variant, index) => ({ ...variant, isOwned: index < owned, isDominated: index < owned / 3 })),
       { single: Boolean(scenario.isSingle), isMissing: false, collector: COLLECTOR });
+  }
+
+  private async fortcards(): Promise<Card[]> {
+    const ids = await pool.query(`SELECT id_card AS id FROM gamification.tb_fortcards_card WHERE status = 'available' ORDER BY id_card LIMIT 2`);
+    const cards = [...(await findCards(ids.rows.map((row) => row.id))).values()];
+    if (!cards.length) throw new HttpError(409, 'Libere ao menos um card do FortCards para ver a prévia deste modelo.');
+    return cards;
   }
 
   private async skin(): Promise<string | null> {

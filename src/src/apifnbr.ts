@@ -10,6 +10,7 @@ import { announcementsRoutes } from './modules/announcements/announcements.route
 import { cosmeticsRoutes } from './modules/cosmetics/cosmetics.routes';
 import { contentsRoutes } from './modules/contents/contents.routes';
 import { elementarioRoutes } from './modules/elementario/elementario.routes';
+import { fortcardsRoutes } from './modules/fortcards/fortcards.routes';
 import { giveawaysRoutes } from './modules/giveaways/giveaways.routes';
 import { membersRoutes } from './modules/members/members.routes';
 import { renderRoutes } from './modules/render/render.routes';
@@ -39,9 +40,10 @@ app.set('query parser', 'extended');
 export const PANEL_PREFIXES = [
   '/dashboard', '/bots', '/modules', '/commands', '/dynamic-variables', '/groups', '/members', '/vips', '/club-plans', '/announcements', '/giveaways',
   '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/extras', '/cosmetics', '/awards', '/knowledge',
+  '/fortcards',
 ];
 /** Operações do bot_gateway, com o token de serviço. */
-export const SERVICE_PREFIXES = ['/bot-runtime', '/bot-deliveries'];
+export const SERVICE_PREFIXES = ['/bot-runtime', '/bot-deliveries', '/fortcards-bot'];
 /** Site Elementário: a leitura é pública; só o que está em `/me` exige login, de qualquer conta ativa. */
 export const SITE_PREFIX = '/elementario';
 /** Site FNBR Awards: a leitura é pública; só `/me` exige login, de qualquer conta ativa. */
@@ -95,6 +97,8 @@ app.get('/uploads/assets/:id', (req: Request<{ id: string }>, res: Response, nex
 app.use('/uploads/rarities', express.static(path.join(__dirname, '..', 'public', 'rarities'), { maxAge: '7d' }));
 // O troféu do FNBR Awards, usado no card dos indicados.
 app.use('/uploads/awards', express.static(path.join(__dirname, '..', 'public', 'awards'), { maxAge: '7d' }));
+// Ícones de origem e arte das trocas do FortCards.
+app.use('/uploads/fortcards', express.static(path.join(__dirname, '..', 'public', 'fortcards'), { maxAge: '7d' }));
 app.use('/uploads', express.static(uploadsDirectory()));
 
 app.get('/health', async (_req: Request, res: Response) => {
@@ -117,7 +121,7 @@ app.use('/api/v1/matches', replayContainerRoutes);
 app.use(panelAccess(PANEL_PREFIXES));
 app.use(contractValidation([...PANEL_PREFIXES, ...SERVICE_PREFIXES, SITE_PREFIX, AWARDS_SITE_PREFIX]));
 app.use('/api/v1', botsRoutes, resourcesRoutes, cosmeticsRoutes, groupsRoutes, membersRoutes, vipsRoutes, announcementsRoutes, giveawaysRoutes,
-  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes, knowledgeRoutes);
+  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes, knowledgeRoutes, fortcardsRoutes);
 
 app.use(contractErrors);
 app.use(async (err: Error, req: Request, res: Response, _next: NextFunction) => {

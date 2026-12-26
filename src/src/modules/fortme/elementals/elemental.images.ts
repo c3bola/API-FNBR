@@ -63,7 +63,7 @@ export class ElementalImages {
     return text(`${options.caption}\n\n⚠️ <i>Imagem indisponível.</i>`, options.keyboard, { ephemeral: options.ephemeral });
   }
 
-  /** Renderiza qualquer saída de imagem do FortMe que tenha um modelo Fabric.js publicado. */
+  /** Renderiza qualquer saída de imagem dos bots que tenha um modelo Fabric.js publicado. */
   async renderPublishedTemplate(
     session: Session,
     templateCode: string,
@@ -95,6 +95,14 @@ export class ElementalImages {
       this.applyOptions(session, options),
       '⏳ <i>Gerando imagem...</i>',
     );
+  }
+
+  /** Imagem de um modelo que já foi enviada por este bot, para reaproveitar em outro chat. */
+  async sentTemplate(botId: string, templateCode: string, payload: object): Promise<string | null> {
+    const version = await this.publishedTemplate(botId, templateCode);
+    if (!version) return null;
+    const cacheKey = cacheKeyOf([version, payload]);
+    return (await this.jobs.cachedFileIds(botId, [cacheKey])).get(cacheKey) ?? null;
   }
 
   /** Um único personagem usa o layout de cartas grandes; os demais casos, uma faixa por categoria. */

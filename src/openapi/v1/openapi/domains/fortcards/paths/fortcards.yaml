@@ -1,0 +1,758 @@
+# Operations of the fortcards domain.
+/fortcards/summary:
+  get:
+    summary: Totals shown at the top of the FortCards page.
+    operationId: getFortcardsSummary
+    tags:
+    - Fortcards
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/fortcards.yaml#/FortcardsSummary
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/fortcards/settings:
+  get:
+    summary: Gets the economy and trade settings.
+    operationId: getFortcardsSettings
+    tags:
+    - Fortcards
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/fortcards.yaml#/FortcardsSettings
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+  put:
+    summary: Replaces the economy and trade settings.
+    operationId: updateFortcardsSettings
+    tags:
+    - Fortcards
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/fortcards.yaml#/FortcardsSettings
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/fortcards.yaml#/FortcardsSettings
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/fortcards/cards:
+  get:
+    summary: Searches the card catalogue.
+    operationId: listFortcardsCards
+    tags:
+    - Fortcards
+    parameters:
+    - in: query
+      name: search
+      schema:
+        type: string
+        maxLength: 100
+    - in: query
+      name: source
+      schema:
+        $ref: ../schemas/fortcards.yaml#/FortcardsSource
+    - in: query
+      name: status
+      schema:
+        $ref: ../schemas/fortcards.yaml#/FortcardsCardStatus
+    - in: query
+      name: page
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100000
+    - in: query
+      name: pageSize
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/fortcards.yaml#/FortcardsCardPage
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+  post:
+    summary: Creates a card for a cosmetic that has none.
+    operationId: createFortcardsCard
+    tags:
+    - Fortcards
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/fortcards.yaml#/FortcardsNewCard
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/fortcards.yaml#/FortcardsCard
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/fortcards/cards/status:
+  post:
+    summary: Changes the status of several cards.
+    operationId: setFortcardsCardStatus
+    tags:
+    - Fortcards
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/fortcards.yaml#/FortcardsCardStatusInput
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/fortcards.yaml#/FortcardsStatusResult
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/fortcards/cards/sync:
+  post:
+    summary: Creates a pending card for every outfit of the catalogue without one.
+    operationId: syncFortcardsCards
+    tags:
+    - Fortcards
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/fortcards.yaml#/FortcardsSyncResult
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/fortcards/cards/{cardId}:
+  put:
+    summary: Updates a card.
+    operationId: updateFortcardsCard
+    tags:
+    - Fortcards
+    parameters:
+    - in: path
+      name: cardId
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 2147483647
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/fortcards.yaml#/FortcardsCardInput
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/fortcards.yaml#/FortcardsCard
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/fortcards/covers:
+  get:
+    summary: Lists the album covers.
+    operationId: listFortcardsCovers
+    tags:
+    - Fortcards
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/fortcards.yaml#/FortcardsCover
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+  post:
+    summary: Creates an album cover.
+    operationId: createFortcardsCover
+    tags:
+    - Fortcards
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/fortcards.yaml#/FortcardsCoverInput
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/fortcards.yaml#/FortcardsCover
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/fortcards/covers/{coverId}:
+  put:
+    summary: Updates an album cover.
+    operationId: updateFortcardsCover
+    tags:
+    - Fortcards
+    parameters:
+    - in: path
+      name: coverId
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 2147483647
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/fortcards.yaml#/FortcardsCoverInput
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/fortcards.yaml#/FortcardsCover
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+  delete:
+    summary: Deletes an album cover. Albums that use it keep working without a cover.
+    operationId: deleteFortcardsCover
+    tags:
+    - Fortcards
+    parameters:
+    - in: path
+      name: coverId
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 2147483647
+    responses:
+      '204':
+        description: Deleted.
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/fortcards/quests:
+  get:
+    summary: Lists the quests.
+    operationId: listFortcardsQuests
+    tags:
+    - Fortcards
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: ../schemas/fortcards.yaml#/FortcardsQuest
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+  post:
+    summary: Creates a quest.
+    operationId: createFortcardsQuest
+    tags:
+    - Fortcards
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/fortcards.yaml#/FortcardsQuestInput
+    responses:
+      '201':
+        description: Created.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/fortcards.yaml#/FortcardsQuest
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/fortcards/quests/{questId}:
+  put:
+    summary: Updates a quest.
+    operationId: updateFortcardsQuest
+    tags:
+    - Fortcards
+    parameters:
+    - in: path
+      name: questId
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 2147483647
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/fortcards.yaml#/FortcardsQuestInput
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/fortcards.yaml#/FortcardsQuest
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+  delete:
+    summary: Deletes a quest nobody completed.
+    operationId: deleteFortcardsQuest
+    tags:
+    - Fortcards
+    parameters:
+    - in: path
+      name: questId
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 2147483647
+    responses:
+      '204':
+        description: Deleted.
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/fortcards/players:
+  get:
+    summary: Searches the players.
+    operationId: listFortcardsPlayers
+    tags:
+    - Fortcards
+    parameters:
+    - in: query
+      name: search
+      schema:
+        type: string
+        maxLength: 100
+    - in: query
+      name: page
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100000
+    - in: query
+      name: pageSize
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/fortcards.yaml#/FortcardsPlayerPage
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/fortcards/players/{userId}:
+  get:
+    summary: Gets a player with the album and the last 50 statement entries.
+    operationId: getFortcardsPlayer
+    tags:
+    - Fortcards
+    parameters:
+    - in: path
+      name: userId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/fortcards.yaml#/FortcardsPlayerDetail
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/fortcards/players/{userId}/bonus:
+  post:
+    summary: Adds to or removes from a balance.
+    operationId: giveFortcardsBonus
+    tags:
+    - Fortcards
+    parameters:
+    - in: path
+      name: userId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/fortcards.yaml#/FortcardsBonus
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/fortcards.yaml#/FortcardsPlayerDetail
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/fortcards/trades:
+  get:
+    summary: Lists the trades.
+    operationId: listFortcardsTrades
+    tags:
+    - Fortcards
+    parameters:
+    - in: query
+      name: status
+      schema:
+        $ref: ../schemas/fortcards.yaml#/FortcardsTradeStatus
+    - in: query
+      name: page
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100000
+    - in: query
+      name: pageSize
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+    responses:
+      '200':
+        description: OK.
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/fortcards.yaml#/FortcardsTradePage
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/fortcards/trades/{tradeId}/cancel:
+  post:
+    summary: Cancels a trade that is still open.
+    operationId: cancelFortcardsTrade
+    tags:
+    - Fortcards
+    parameters:
+    - in: path
+      name: tradeId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '204':
+        description: Cancelled.
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '403':
+        $ref: ../../../components/responses.yaml#/responses/Forbidden
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/fortcards-bot/commands/{command}:
+  post:
+    summary: Runs a command of the FortCards bot.
+    operationId: fortcardsCommand
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    parameters:
+    - in: path
+      name: command
+      required: true
+      schema:
+        type: string
+        pattern: '^[a-z0-9_]{1,32}$'
+      description: Command name or alias, without the slash.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../../fortme/schemas/fortme.yaml#/FortmeTelegramContext
+    responses:
+      '200':
+        description: What the gateway must show, in the format shared with FortMe.
+        content:
+          application/json:
+            schema:
+              $ref: ../../fortme/schemas/fortme.yaml#/FortmeApiResponse
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError
+/fortcards-bot/callbacks:
+  post:
+    summary: Runs a button of the FortCards bot.
+    operationId: fortcardsCallback
+    tags:
+    - Bot Runtime
+    security:
+    - serviceToken: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../../fortme/schemas/fortme.yaml#/FortmeTelegramContext
+    responses:
+      '200':
+        description: What the gateway must show, in the format shared with FortMe.
+        content:
+          application/json:
+            schema:
+              $ref: ../../fortme/schemas/fortme.yaml#/FortmeApiResponse
+      '400':
+        $ref: ../../../components/responses.yaml#/responses/BadRequest
+      '401':
+        $ref: ../../../components/responses.yaml#/responses/Unauthorized
+      '404':
+        $ref: ../../../components/responses.yaml#/responses/NotFound
+      '409':
+        $ref: ../../../components/responses.yaml#/responses/Conflict
+      default:
+        $ref: ../../../components/responses.yaml#/responses/UnexpectedError

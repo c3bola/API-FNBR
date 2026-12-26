@@ -173,7 +173,7 @@ test('com o modelo publicado, a imagem é pedida ao worker com a raridade da ski
   t.after(() => Promise.all(before.map((row) => pool.query(
     'UPDATE bot_engine.tb_render_template SET fk_id_published_version = $2 WHERE id_template = $1', [row.id_template, row.fk_id_published_version]))));
   await pool.query(`DELETE FROM bot_engine.tb_render_template WHERE fk_id_bot = 'fortme' AND code = 'skin_combo'`);
-  await require('../dist/modules/render/render.service.js').renderService.ensureFortmeDefaults();
+  await require('../dist/modules/render/render.service.js').renderService.ensureAllDefaults();
   const reply = await combo(person('Gil'), `${tag} outfit um`);
   assert.match(reply.text, /Gerando imagem/);
   const { rows: [job] } = await pool.query('SELECT * FROM gamification.tb_fortme_async_job ORDER BY created_at DESC LIMIT 1');

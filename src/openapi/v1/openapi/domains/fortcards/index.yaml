@@ -1,0 +1,94 @@
+# fortcards domain aggregator.
+paths:
+  /fortcards/summary:
+    $ref: ./paths/fortcards.yaml#/~1fortcards~1summary
+  /fortcards/settings:
+    $ref: ./paths/fortcards.yaml#/~1fortcards~1settings
+  /fortcards/cards:
+    $ref: ./paths/fortcards.yaml#/~1fortcards~1cards
+  /fortcards/cards/status:
+    $ref: ./paths/fortcards.yaml#/~1fortcards~1cards~1status
+  /fortcards/cards/sync:
+    $ref: ./paths/fortcards.yaml#/~1fortcards~1cards~1sync
+  /fortcards/cards/{cardId}:
+    $ref: ./paths/fortcards.yaml#/~1fortcards~1cards~1{cardId}
+  /fortcards/covers:
+    $ref: ./paths/fortcards.yaml#/~1fortcards~1covers
+  /fortcards/covers/{coverId}:
+    $ref: ./paths/fortcards.yaml#/~1fortcards~1covers~1{coverId}
+  /fortcards/quests:
+    $ref: ./paths/fortcards.yaml#/~1fortcards~1quests
+  /fortcards/quests/{questId}:
+    $ref: ./paths/fortcards.yaml#/~1fortcards~1quests~1{questId}
+  /fortcards/players:
+    $ref: ./paths/fortcards.yaml#/~1fortcards~1players
+  /fortcards/players/{userId}:
+    $ref: ./paths/fortcards.yaml#/~1fortcards~1players~1{userId}
+  /fortcards/players/{userId}/bonus:
+    $ref: ./paths/fortcards.yaml#/~1fortcards~1players~1{userId}~1bonus
+  /fortcards/trades:
+    $ref: ./paths/fortcards.yaml#/~1fortcards~1trades
+  /fortcards/trades/{tradeId}/cancel:
+    $ref: ./paths/fortcards.yaml#/~1fortcards~1trades~1{tradeId}~1cancel
+  /fortcards-bot/commands/{command}:
+    $ref: ./paths/fortcards.yaml#/~1fortcards-bot~1commands~1{command}
+  /fortcards-bot/callbacks:
+    $ref: ./paths/fortcards.yaml#/~1fortcards-bot~1callbacks
+components:
+  schemas:
+    FortcardsSource:
+      $ref: ./schemas/fortcards.yaml#/FortcardsSource
+    FortcardsCardStatus:
+      $ref: ./schemas/fortcards.yaml#/FortcardsCardStatus
+    FortcardsCoin:
+      $ref: ./schemas/fortcards.yaml#/FortcardsCoin
+    FortcardsTradeStatus:
+      $ref: ./schemas/fortcards.yaml#/FortcardsTradeStatus
+    FortcardsPerson:
+      $ref: ./schemas/fortcards.yaml#/FortcardsPerson
+    FortcardsSummary:
+      $ref: ./schemas/fortcards.yaml#/FortcardsSummary
+    FortcardsSettings:
+      $ref: ./schemas/fortcards.yaml#/FortcardsSettings
+    FortcardsCardInput:
+      $ref: ./schemas/fortcards.yaml#/FortcardsCardInput
+    FortcardsNewCard:
+      $ref: ./schemas/fortcards.yaml#/FortcardsNewCard
+    FortcardsCard:
+      $ref: ./schemas/fortcards.yaml#/FortcardsCard
+    FortcardsCardPage:
+      $ref: ./schemas/fortcards.yaml#/FortcardsCardPage
+    FortcardsCardStatusInput:
+      $ref: ./schemas/fortcards.yaml#/FortcardsCardStatusInput
+    FortcardsStatusResult:
+      $ref: ./schemas/fortcards.yaml#/FortcardsStatusResult
+    FortcardsSyncResult:
+      $ref: ./schemas/fortcards.yaml#/FortcardsSyncResult
+    FortcardsCoverInput:
+      $ref: ./schemas/fortcards.yaml#/FortcardsCoverInput
+    FortcardsCover:
+      $ref: ./schemas/fortcards.yaml#/FortcardsCover
+    FortcardsQuestInput:
+      $ref: ./schemas/fortcards.yaml#/FortcardsQuestInput
+    FortcardsQuestKind:
+      $ref: ./schemas/fortcards.yaml#/FortcardsQuestKind
+    FortcardsQuest:
+      $ref: ./schemas/fortcards.yaml#/FortcardsQuest
+    FortcardsPlayer:
+      $ref: ./schemas/fortcards.yaml#/FortcardsPlayer
+    FortcardsPlayerPage:
+      $ref: ./schemas/fortcards.yaml#/FortcardsPlayerPage
+    FortcardsAlbumCard:
+      $ref: ./schemas/fortcards.yaml#/FortcardsAlbumCard
+    FortcardsStatementEntry:
+      $ref: ./schemas/fortcards.yaml#/FortcardsStatementEntry
+    FortcardsPlayerDetail:
+      $ref: ./schemas/fortcards.yaml#/FortcardsPlayerDetail
+    FortcardsBonus:
+      $ref: ./schemas/fortcards.yaml#/FortcardsBonus
+    FortcardsTradeCard:
+      $ref: ./schemas/fortcards.yaml#/FortcardsTradeCard
+    FortcardsTrade:
+      $ref: ./schemas/fortcards.yaml#/FortcardsTrade
+    FortcardsTradePage:
+      $ref: ./schemas/fortcards.yaml#/FortcardsTradePage

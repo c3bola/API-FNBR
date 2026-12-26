@@ -602,3 +602,37 @@ paths:
     $ref: ./knowledge/paths/knowledge.yaml#/~1knowledge~1seasons
   /render-assets/from-knowledge:
     $ref: ./render/paths/render.yaml#/~1render-assets~1from-knowledge
+  /fortcards/summary:
+    $ref: ./fortcards/paths/fortcards.yaml#/~1fortcards~1summary
+  /fortcards/settings:
+    $ref: ./fortcards/paths/fortcards.yaml#/~1fortcards~1settings
+  /fortcards/cards:
+    $ref: ./fortcards/paths/fortcards.yaml#/~1fortcards~1cards
+  /fortcards/cards/status:
+    $ref: ./fortcards/paths/fortcards.yaml#/~1fortcards~1cards~1status
+  /fortcards/cards/sync:
+    $ref: ./fortcards/paths/fortcards.yaml#/~1fortcards~1cards~1sync
+  /fortcards/cards/{cardId}:
+    $ref: ./fortcards/paths/fortcards.yaml#/~1fortcards~1cards~1{cardId}
+  /fortcards/covers:
+    $ref: ./fortcards/paths/fortcards.yaml#/~1fortcards~1covers
+  /fortcards/covers/{coverId}:
+    $ref: ./fortcards/paths/fortcards.yaml#/~1fortcards~1covers~1{coverId}
+  /fortcards/quests:
+    $ref: ./fortcards/paths/fortcards.yaml#/~1fortcards~1quests
+  /fortcards/quests/{questId}:
+    $ref: ./fortcards/paths/fortcards.yaml#/~1fortcards~1quests~1{questId}
+  /fortcards/players:
+    $ref: ./fortcards/paths/fortcards.yaml#/~1fortcards~1players
+  /fortcards/players/{userId}:
+    $ref: ./fortcards/paths/fortcards.yaml#/~1fortcards~1players~1{userId}
+  /fortcards/players/{userId}/bonus:
+    $ref: ./fortcards/paths/fortcards.yaml#/~1fortcards~1players~1{userId}~1bonus
+  /fortcards/trades:
+    $ref: ./fortcards/paths/fortcards.yaml#/~1fortcards~1trades
+  /fortcards/trades/{tradeId}/cancel:
+    $ref: ./fortcards/paths/fortcards.yaml#/~1fortcards~1trades~1{tradeId}~1cancel
+  /fortcards-bot/commands/{command}:
+    $ref: ./fortcards/paths/fortcards.yaml#/~1fortcards-bot~1commands~1{command}
+  /fortcards-bot/callbacks:
+    $ref: ./fortcards/paths/fortcards.yaml#/~1fortcards-bot~1callbacks

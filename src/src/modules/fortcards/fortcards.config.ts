@@ -1,0 +1,100 @@
+import { pool } from '../../infra/database/postgres.config';
+import { Queryable } from '../../infra/database/transaction';
+import { HttpError } from '../../shared/http';
+
+/** Bot original. As cópias usam os mesmos cards, álbuns e ajustes. */
+export const FORTCARDS_BOT = 'fortcards';
+export const FORTCARDS_CATEGORY = 'Coleção de Cards';
+/** Destino da vitrine de trocas, configurado com os demais canais do bot. */
+export const TRADE_CHANNEL = 'trocas';
+
+export type Coin = 'coupon' | 'star' | 'vbuck';
+export const COINS: Record<Coin, { label: string; icon: string; column: 'coupons' | 'stars' | 'vbucks' }> = {
+  coupon: { label: 'Cupom de skin', icon: '🎟', column: 'coupons' },
+  star: { label: 'Estrela de batalha', icon: '⭐️', column: 'stars' },
+  vbuck: { label: 'V-Bucks', icon: '💰', column: 'vbucks' },
+};
+
+/** Como a skin foi lançada no jogo. O /card sorteia as da loja e o /estrela, as do Passe. */
+export const SOURCES = {
+  itemshop: 'Loja de Itens', battlepass: 'Passe de Batalha', smallpass: 'Minipasse', crew: 'Clube do Fortnite', startpack: 'Pacote inicial', cash: 'Pacote pago',
+  savetheworld: 'Salve o Mundo', playstation: 'PlayStation', xbox: 'Xbox', switch: 'Nintendo Switch', mobile: 'Celular', twitch: 'Twitch', nvidia: 'NVIDIA', intel: 'Intel',
+} as const;
+export type Source = keyof typeof SOURCES;
+export const sourceIcon = (source: Source): string => `/uploads/fortcards/types/${source}.webp`;
+
+export interface FortcardsSettings {
+  startCoupons: number;
+  /** Horários de Brasília em que cada pessoa ganha um cupom. */
+  freeCouponTimes: string[];
+  /** Os cupons grátis param de chegar neste saldo. */
+  couponLimit: number;
+  /** Pacotinhos no mesmo dia para ganhar uma estrela. */
+  couponsPerStar: number;
+  starLimit: number;
+  /** Cards por lado numa troca direta. */
+  tradeCards: number;
+  tradeMinutes: number;
+  offerDays: number;
+}
+
+export const DEFAULT_SETTINGS: FortcardsSettings = {
+  startCoupons: 4, freeCouponTimes: ['03:15', '09:15', '15:15', '21:15'], couponLimit: 12, couponsPerStar: 4, starLimit: 1, tradeCards: 3, tradeMinutes: 30, offerDays: 7,
+};
+const LIMITS: Record<Exclude<keyof FortcardsSettings, 'freeCouponTimes'>, [min: number, max: number, label: string]> = {
+  startCoupons: [0, 100, 'Cupons de boas-vindas'], couponLimit: [1, 1000, 'Limite de cupons'], couponsPerStar: [1, 100, 'Pacotinhos por estrela'],
+  starLimit: [1, 100, 'Limite de estrelas'], tradeCards: [1, 5, 'Cards por troca'], tradeMinutes: [1, 1440, 'Prazo da troca'], offerDays: [1, 90, 'Prazo da oferta'],
+};
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** O que falta ou está fora dos limites volta ao padrão: o bot nunca para por um ajuste ruim. */
+export function normalizeSettings(value: unknown): FortcardsSettings {
+  const input = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
+  const settings: FortcardsSettings = { ...DEFAULT_SETTINGS };
+  for (const [key, [min, max]] of Object.entries(LIMITS) as [keyof typeof LIMITS, [number, number, string]][]) {
+    const item = input[key];
+    if (typeof item === 'number' && Number.isInteger(item) && item >= min && item <= max) settings[key] = item;
+  }
+  if (Array.isArray(input.freeCouponTimes)) settings.freeCouponTimes = [...new Set(input.freeCouponTimes.filter((time) => typeof time === 'string' && TIME.test(time)))].sort();
+  return settings;
+}
+
+export async function readSettings(db: Queryable = pool): Promise<FortcardsSettings> {
+  const result = await db.query(`SELECT config_data->'cards' AS config FROM bot_engine.tb_bot WHERE id_bot = $1`, [FORTCARDS_BOT]);
+  return normalizeSettings(result.rows[0]?.config);
+}
+
+export async function saveSettings(input: FortcardsSettings): Promise<FortcardsSettings> {
+  for (const [key, [min, max, label]] of Object.entries(LIMITS) as [keyof typeof LIMITS, [number, number, string]][]) {
+    if (!(input[key] >= min && input[key] <= max)) throw new HttpError(400, `${label}: use de ${min} a ${max}.`);
+  }
+  if (input.freeCouponTimes.some((time) => !TIME.test(time))) throw new HttpError(400, 'Informe os horários dos cupons no formato 09:15.');
+  const settings = normalizeSettings(input);
+  const saved = await pool.query(
+    `UPDATE bot_engine.tb_bot SET config_data = config_data || jsonb_build_object('cards', $2::jsonb), updated_at = NOW() WHERE id_bot = $1`, [FORTCARDS_BOT, JSON.stringify(settings)]);
+  if (!saved.rowCount) throw new HttpError(404, 'O FortCards não está cadastrado.');
+  return settings;
+}
+
+/** O Brasil não tem horário de verão desde 2019. */
+const BRASILIA_OFFSET_MS = 3 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Cupons que a pessoa não veio buscar continuam valendo por este tempo. */
+export const FREE_LOOKBACK_MS = 2 * DAY_MS;
+
+/** Dia de Brasília, no formato 2026-01-31. */
+export const brasiliaDay = (date: Date): string => new Date(date.getTime() - BRASILIA_OFFSET_MS).toISOString().slice(0, 10);
+
+/** Quantos horários de cupom passaram depois de `from`, até `to` inclusive. */
+export function freeCouponSlots(times: string[], from: Date, to: Date): number {
+  const start = Math.max(from.getTime(), to.getTime() - FREE_LOOKBACK_MS);
+  let total = 0;
+  for (let midnight = Math.floor((start - BRASILIA_OFFSET_MS) / DAY_MS) * DAY_MS; midnight <= to.getTime(); midnight += DAY_MS) {
+    for (const time of times) {
+      const [hours, minutes] = time.split(':').map(Number);
+      const slot = midnight + BRASILIA_OFFSET_MS + (hours * 60 + minutes) * 60_000;
+      if (slot > start && slot <= to.getTime()) total += 1;
+    }
+  }
+  return total;
+}

@@ -35,6 +35,8 @@ tags:
   description: FNBR Awards management in the admin panel
 - name: Fnbrawards
   description: FNBR Awards public website and authenticated community voting
+- name: Fortcards
+  description: FortCards card catalogue, albums, quests, players and trades
 - name: Knowledge
   description: Local knowledge base synchronized daily with Fortnite-API (cosmetics, game modes, banners, news)
 - name: Render Templates

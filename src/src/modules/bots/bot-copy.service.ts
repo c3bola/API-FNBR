@@ -6,7 +6,7 @@ import { botsService } from './bots.service';
 
 const TELEGRAM_TIMEOUT_MS = 10_000;
 /** Categorias com código no gateway. */
-const SUPPORTED = ['Engajamento', 'Moderação', 'Sorteios'];
+const SUPPORTED = ['Engajamento', 'Moderação', 'Sorteios', 'Coleção de Cards'];
 /** Ajustes que apontam para um lugar, arquivo ou segredo do bot de origem nunca são copiados. */
 const PRIVATE_KEY = /chat|channel|canal|topic|topico|thread|token|secret|senha|password|file_?id|group|grupo/i;
 

@@ -778,3 +778,59 @@ schemas:
     $ref: ./knowledge/schemas/knowledge.yaml#/KnowledgeSeason
   KnowledgeAssetImport:
     $ref: ./knowledge/schemas/knowledge.yaml#/KnowledgeAssetImport
+  FortcardsSource:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsSource
+  FortcardsCardStatus:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsCardStatus
+  FortcardsCoin:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsCoin
+  FortcardsTradeStatus:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsTradeStatus
+  FortcardsPerson:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsPerson
+  FortcardsSummary:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsSummary
+  FortcardsSettings:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsSettings
+  FortcardsCardInput:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsCardInput
+  FortcardsNewCard:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsNewCard
+  FortcardsCard:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsCard
+  FortcardsCardPage:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsCardPage
+  FortcardsCardStatusInput:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsCardStatusInput
+  FortcardsStatusResult:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsStatusResult
+  FortcardsSyncResult:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsSyncResult
+  FortcardsCoverInput:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsCoverInput
+  FortcardsCover:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsCover
+  FortcardsQuestInput:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsQuestInput
+  FortcardsQuestKind:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsQuestKind
+  FortcardsQuest:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsQuest
+  FortcardsPlayer:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsPlayer
+  FortcardsPlayerPage:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsPlayerPage
+  FortcardsAlbumCard:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsAlbumCard
+  FortcardsStatementEntry:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsStatementEntry
+  FortcardsPlayerDetail:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsPlayerDetail
+  FortcardsBonus:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsBonus
+  FortcardsTradeCard:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsTradeCard
+  FortcardsTrade:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsTrade
+  FortcardsTradePage:
+    $ref: ./fortcards/schemas/fortcards.yaml#/FortcardsTradePage

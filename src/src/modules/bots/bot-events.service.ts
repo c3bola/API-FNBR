@@ -32,6 +32,9 @@ const LOG_PURPOSES: Record<string, { purpose: string; label: string }[]> = {
     { purpose: 'log:subscription', label: 'Assinaturas' }, { purpose: 'log:erro', label: 'Erros' },
   ],
   'Engajamento': [{ purpose: 'log', label: 'Padrão (o que não tem tópico próprio)' }, { purpose: 'log:erro', label: 'Erros' }],
+  'Coleção de Cards': [
+    { purpose: 'log', label: 'Padrão (o que não tem tópico próprio)' }, { purpose: 'log:erro', label: 'Erros' }, { purpose: 'trocas', label: 'Vitrine de trocas (ofertas do /trocar)' },
+  ],
 };
 
 const TOKEN = /\b\d{6,12}:[\w-]{30,}\b/g;

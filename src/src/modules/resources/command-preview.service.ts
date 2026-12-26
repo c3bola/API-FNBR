@@ -3,7 +3,7 @@ import { HttpError } from '../../shared/http';
 import { gardenScenario } from '../fortme/elementals/garden.response';
 import { applyCommandResponseConfig, Reply, Session } from '../fortme/fortme.session';
 import { DEFAULT_MODERATION_CONFIG, moderationConfig } from '../moderation/moderation-config';
-import { Capabilities, commandCapabilities } from './command-capabilities';
+import { Capabilities, commandCapabilities, isApiBot } from './command-capabilities';
 import {
   blockingIssues, compose, ComposedResponse, extractButtons, fill, InlineButton, MAX_CAPTION, MAX_TEXT, ResponseConfig, ResponseVariant, unknownVariables, Values, visibleLength,
 } from './command-response';
@@ -53,7 +53,7 @@ class CommandPreviewService {
     const isGarden = command.family === 'fortme' && command.commandTrigger === '/jardim';
     const values: Values = isGarden ? gardenScenario(scenario.code, responseConfig.rowText) : scenario.values;
     const groupText = groupId ? await this.groupText(command, groupId) : null;
-    const result = command.family === 'fortme' && !command.isCustom
+    const result = isApiBot(command.family) && !command.isCustom
       ? this.fortmePreview(responseConfig, capabilities, variant, values, groupName)
       : this.composedPreview(responseConfig, variant, values, groupText, groupName);
 
@@ -77,7 +77,7 @@ class CommandPreviewService {
     return { text: composed.text, buttons: composed.buttons, origin: composed.origin, image };
   }
 
-  /** Passa pela mesma função que o FortMe usa para responder, com uma sessão de amostra. */
+  /** Passa pela mesma função que o FortMe e o FortCards usam para responder, com uma sessão de amostra. */
   private fortmePreview(config: ResponseConfig, capabilities: Capabilities, variant: ResponseVariant, values: Values, groupName: string) {
     const standard = fill(variant.defaultText, values);
     const session: Session = {

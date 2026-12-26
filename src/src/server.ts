@@ -14,7 +14,7 @@ const PORT = process.env.PORT || 3000;
 
 async function bootstrap() {
   await testDatabaseConnection();
-  await renderService.ensureFortmeDefaults().catch((err) => console.warn('[Render] Não foi possível garantir templates padrão:', err));
+  await renderService.ensureAllDefaults().catch((err) => console.warn('[Render] Não foi possível garantir templates padrão:', err));
   await registerReplayIngestion(app, true);
   startElementalScheduler();
   startMercadoPagoRetries();

@@ -1,0 +1,235 @@
+import { pool } from '../../infra/database/postgres.config';
+import { transaction } from '../../infra/database/transaction';
+import { HttpError } from '../../shared/http';
+import { personJson } from '../../shared/person';
+import { resolveImageField } from '../../shared/storage/image-store';
+import { Notice } from '../fortme/fortme.session';
+import { CARD_COLUMNS, CARD_FROM } from './fortcards.cards';
+import { Coin, COINS, Source } from './fortcards.config';
+import { cancelTrade } from './fortcards.trades';
+import { credit, lockPlayer } from './fortcards.wallet';
+
+interface CardInput { source: Source; status: string; price?: number | null; imageUrl?: string | null }
+interface CoverInput { name: string; imageUrl: string; isActive?: boolean; displayOrder?: number }
+interface QuestInput {
+  kind: string; title: string; description?: string; target?: number; chat?: string | null; rewardCoin: Coin; rewardAmount: number; isActive?: boolean; displayOrder?: number;
+}
+interface Page { page?: number; pageSize?: number }
+
+const PANEL_CARD = `${CARD_COLUMNS}, c.id_cosmetic AS "cosmeticId", c.game_id AS "gameId", k.image_url AS "customImageUrl",
+  (SELECT COALESCE(SUM(a.amount), 0)::int FROM gamification.tb_fortcards_album a WHERE a.fk_id_card = k.id_card) AS "owned"`;
+const COVER = `id_cover AS id, name, image_url AS "imageUrl", is_active AS "isActive", display_order AS "displayOrder",
+  (SELECT COUNT(*)::int FROM gamification.tb_fortcards_player p WHERE p.fk_id_cover = id_cover) AS "usedBy"`;
+const QUEST = `id_quest AS id, kind, title, description, target, chat, reward_coin AS "rewardCoin", reward_amount AS "rewardAmount", is_active AS "isActive",
+  display_order AS "displayOrder", (SELECT COUNT(*)::int FROM gamification.tb_fortcards_quest_done d WHERE d.fk_id_quest = id_quest) AS "completedBy"`;
+const PLAYER = `${personJson('u')} AS "user", p.coupons, p.stars, p.vbucks, p.album_at AS "albumAt", p.created_at AS "createdAt",
+  (SELECT COUNT(*)::int FROM gamification.tb_fortcards_album a WHERE a.fk_id_user = p.fk_id_user) AS "cards",
+  (SELECT COALESCE(SUM(a.amount), 0)::int FROM gamification.tb_fortcards_album a WHERE a.fk_id_user = p.fk_id_user) AS "totalCards"`;
+const PLAYER_FROM = 'FROM gamification.tb_fortcards_player p JOIN iam.vw_user_profile u ON u.id_user = p.fk_id_user';
+
+/** Condições montadas em partes, cada valor com o próprio parâmetro. */
+class Filter {
+  readonly values: unknown[] = [];
+  private readonly parts: string[] = [];
+
+  add(value: unknown, condition: (parameter: string) => string): this {
+    if (value !== undefined && value !== null && value !== '') this.parts.push(condition(`$${this.values.push(value)}`));
+    return this;
+  }
+
+  get where(): string {
+    return this.parts.length ? `WHERE ${this.parts.join(' AND ')}` : '';
+  }
+
+  /** Uma página e o total, com os mesmos filtros. */
+  async page(select: string, from: string, order: string, { page = 1, pageSize = 40 }: Page) {
+    const [total, items] = await Promise.all([
+      pool.query(`SELECT COUNT(*)::int AS total ${from} ${this.where}`, this.values),
+      pool.query(`SELECT ${select} ${from} ${this.where} ORDER BY ${order} LIMIT ${Number(pageSize)} OFFSET ${(Number(page) - 1) * Number(pageSize)}`, this.values),
+    ]);
+    return { items: items.rows, total: total.rows[0].total as number };
+  }
+}
+
+/** O que era feito por comandos administrativos no chat do bot antigo. */
+class FortcardsPanel {
+  async summary() {
+    const result = await pool.query(
+      `SELECT (SELECT COUNT(*)::int FROM gamification.tb_fortcards_card WHERE status = 'available') AS "availableCards",
+              (SELECT COUNT(*)::int FROM gamification.tb_fortcards_card WHERE status = 'pending') AS "pendingCards",
+              (SELECT COUNT(*)::int FROM gamification.tb_fortcards_player) AS players,
+              (SELECT COUNT(*)::int FROM gamification.tb_fortcards_statement WHERE origin = 'card' AND created_at > NOW() - INTERVAL '7 days') AS "packsWeek",
+              (SELECT COUNT(*)::int FROM gamification.tb_fortcards_trade WHERE status = 'done' AND finished_at > NOW() - INTERVAL '7 days') AS "tradesWeek"`);
+    return result.rows[0];
+  }
+
+  // Cards -------------------------------------------------------------------------------------------------------
+  cards({ search, source, status, ...page }: { search?: string; source?: string; status?: string } & Page) {
+    return new Filter()
+      .add(search?.trim(), (value) => `(POSITION(LOWER(${value}) IN LOWER(c.name)) > 0 OR k.id_card::text = ${value} OR LOWER(c.game_id) = LOWER(${value}))`)
+      .add(source, (value) => `k.source = ${value}`).add(status, (value) => `k.status = ${value}`)
+      .page(PANEL_CARD, CARD_FROM, 'k.id_card DESC', page);
+  }
+
+  async card(cardId: number) {
+    const result = await pool.query(`SELECT ${PANEL_CARD} ${CARD_FROM} WHERE k.id_card = $1`, [cardId]);
+    if (!result.rows[0]) throw new HttpError(404, 'Card não encontrado.');
+    return result.rows[0];
+  }
+
+  /** O número novo vem depois do maior: o de um card que já existe nunca muda. */
+  async createCard({ cosmeticId, ...input }: CardInput & { cosmeticId: number }, userId: string | null) {
+    const image = await resolveImageField(input.imageUrl, userId) ?? null;
+    const cardId = await transaction(async (client) => {
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext('fortcards_card'))`);
+      const cosmetic = await client.query('SELECT 1 FROM cosmetics.tb_cosmetic WHERE id_cosmetic = $1', [cosmeticId]);
+      if (!cosmetic.rowCount) throw new HttpError(404, 'Skin não encontrada no catálogo de cosméticos.');
+      const created = await client.query(
+        `INSERT INTO gamification.tb_fortcards_card (id_card, fk_id_cosmetic, source, status, price, image_url)
+         SELECT COALESCE(MAX(id_card), 0) + 1, $1, $2, $3, $4, $5 FROM gamification.tb_fortcards_card
+         ON CONFLICT (fk_id_cosmetic) DO NOTHING RETURNING id_card`, [cosmeticId, input.source, input.status, input.price ?? null, image]);
+      if (!created.rows[0]) throw new HttpError(409, 'Esta skin já tem um card.');
+      return created.rows[0].id_card as number;
+    });
+    return this.card(cardId);
+  }
+
+  async updateCard(cardId: number, input: CardInput, userId: string | null) {
+    const image = await resolveImageField(input.imageUrl, userId) ?? null;
+    await pool.query(
+      `UPDATE gamification.tb_fortcards_card SET source = $2, status = $3, price = $4, image_url = $5, updated_at = NOW() WHERE id_card = $1`,
+      [cardId, input.source, input.status, input.price ?? null, image]);
+    return this.card(cardId);
+  }
+
+  async setStatus({ cardIds, status }: { cardIds: number[]; status: string }) {
+    const result = await pool.query(
+      'UPDATE gamification.tb_fortcards_card SET status = $2, updated_at = NOW() WHERE id_card = ANY($1::int[]) AND status <> $2', [cardIds, status]);
+    return { updated: result.rowCount ?? 0 };
+  }
+
+  /** Cria um card pendente para cada skin do catálogo que ainda não tem um. A origem é conferida no painel. */
+  async sync() {
+    return transaction(async (client) => {
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext('fortcards_card'))`);
+      const result = await client.query(
+        `INSERT INTO gamification.tb_fortcards_card (id_card, fk_id_cosmetic, source, status, price)
+         SELECT (SELECT COALESCE(MAX(id_card), 0) FROM gamification.tb_fortcards_card) + ROW_NUMBER() OVER (ORDER BY c.added_at NULLS LAST, c.id_cosmetic), c.id_cosmetic, 'itemshop', 'pending',
+                (SELECT a.final_price FROM cosmetics.tb_cosmetic_shop_appearance a WHERE a.fk_id_cosmetic = c.id_cosmetic AND NOT a.is_bundle AND a.final_price IS NOT NULL ORDER BY a.in_at DESC LIMIT 1)
+         FROM cosmetics.tb_cosmetic c JOIN cosmetics.tb_cosmetic_type t ON t.id_type = c.fk_id_type AND t.code = 'outfit'
+         JOIN cosmetics.tb_cosmetic_family f ON f.id_family = c.fk_id_family AND f.code = 'br'
+         WHERE COALESCE(c.featured_url, c.icon_url) IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_card k WHERE k.fk_id_cosmetic = c.id_cosmetic)`);
+      return { created: result.rowCount ?? 0 };
+    });
+  }
+
+  // Capas -------------------------------------------------------------------------------------------------------
+  async covers() {
+    return (await pool.query(`SELECT ${COVER} FROM gamification.tb_fortcards_cover ORDER BY display_order, id_cover`)).rows;
+  }
+
+  async saveCover(coverId: number | null, input: CoverInput, userId: string | null) {
+    const image = await resolveImageField(input.imageUrl, userId);
+    if (!image) throw new HttpError(400, 'Envie a imagem da capa.');
+    const values = [input.name.trim(), image, input.isActive ?? true, input.displayOrder ?? 0];
+    if (!values[0]) throw new HttpError(400, 'Informe o nome da capa.');
+    const result = coverId === null
+      ? await pool.query(
+        `INSERT INTO gamification.tb_fortcards_cover (name, image_url, is_active, display_order, fk_id_created_by) VALUES ($1, $2, $3, $4, $5) RETURNING ${COVER}`, [...values, userId])
+      : await pool.query(
+        `UPDATE gamification.tb_fortcards_cover SET name = $1, image_url = $2, is_active = $3, display_order = $4 WHERE id_cover = $5 RETURNING ${COVER}`, [...values, coverId]);
+    if (!result.rows[0]) throw new HttpError(404, 'Capa não encontrada.');
+    return result.rows[0];
+  }
+
+  /** Quem usava a capa continua com o álbum, sem capa. */
+  async deleteCover(coverId: number): Promise<void> {
+    if (!(await pool.query('DELETE FROM gamification.tb_fortcards_cover WHERE id_cover = $1', [coverId])).rowCount) throw new HttpError(404, 'Capa não encontrada.');
+  }
+
+  // Missões -----------------------------------------------------------------------------------------------------
+  async quests() {
+    return (await pool.query(`SELECT ${QUEST} FROM gamification.tb_fortcards_quest ORDER BY display_order, id_quest`)).rows;
+  }
+
+  async saveQuest(questId: number | null, input: QuestInput) {
+    const chat = input.kind === 'join' ? input.chat?.trim() || null : null;
+    if (input.kind === 'join' && !/^(@[A-Za-z]\w{3,31}|-\d{5,20})$/.test(chat ?? '')) throw new HttpError(400, 'Informe o canal ou grupo como @usuario ou pelo ID, que começa com "-".');
+    const title = input.title.trim();
+    if (!title) throw new HttpError(400, 'Informe o título da missão.');
+    const values = [input.kind, title, input.description?.trim() ?? '', input.kind === 'cards' ? input.target ?? 1 : 1, chat, input.rewardCoin, input.rewardAmount,
+      input.isActive ?? true, input.displayOrder ?? 0];
+    const result = questId === null
+      ? await pool.query(
+        `INSERT INTO gamification.tb_fortcards_quest (kind, title, description, target, chat, reward_coin, reward_amount, is_active, display_order)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${QUEST}`, values)
+      : await pool.query(
+        `UPDATE gamification.tb_fortcards_quest SET kind = $1, title = $2, description = $3, target = $4, chat = $5, reward_coin = $6, reward_amount = $7, is_active = $8,
+           display_order = $9 WHERE id_quest = $10 RETURNING ${QUEST}`, [...values, questId]);
+    if (!result.rows[0]) throw new HttpError(404, 'Missão não encontrada.');
+    return result.rows[0];
+  }
+
+  async deleteQuest(questId: number): Promise<void> {
+    const used = await pool.query('SELECT 1 FROM gamification.tb_fortcards_quest_done WHERE fk_id_quest = $1 LIMIT 1', [questId]);
+    if (used.rowCount) throw new HttpError(409, 'Alguém já concluiu esta missão. Desative-a para que pare de aparecer.');
+    if (!(await pool.query('DELETE FROM gamification.tb_fortcards_quest WHERE id_quest = $1', [questId])).rowCount) throw new HttpError(404, 'Missão não encontrada.');
+  }
+
+  // Jogadores ---------------------------------------------------------------------------------------------------
+  players({ search, ...page }: { search?: string } & Page) {
+    return new Filter().add(search?.trim().replace(/^@/, ''), (value) =>
+      `(POSITION(LOWER(${value}) IN LOWER(u.name)) > 0 OR POSITION(LOWER(${value}) IN LOWER(COALESCE(u.username, ''))) > 0 OR u.telegram_id::text = ${value})`)
+      .page(PLAYER, PLAYER_FROM, '"totalCards" DESC, p.created_at', page);
+  }
+
+  async player(userId: string) {
+    const [player, album, statement] = await Promise.all([
+      pool.query(`SELECT ${PLAYER} ${PLAYER_FROM} WHERE p.fk_id_user = $1`, [userId]),
+      pool.query(
+        `SELECT ${CARD_COLUMNS}, a.amount ${CARD_FROM} JOIN gamification.tb_fortcards_album a ON a.fk_id_card = k.id_card WHERE a.fk_id_user = $1 ORDER BY k.id_card`, [userId]),
+      pool.query(
+        `SELECT s.id_statement::float8 AS id, s.coin, s.amount, s.origin, s.note, s.created_at AS "createdAt", author.name AS author
+         FROM gamification.tb_fortcards_statement s LEFT JOIN iam.vw_user_profile author ON author.id_user = s.fk_id_author
+         WHERE s.fk_id_user = $1 ORDER BY s.id_statement DESC LIMIT 50`, [userId]),
+    ]);
+    if (!player.rows[0]) throw new HttpError(404, 'Esta pessoa ainda não joga o FortCards.');
+    return { ...player.rows[0], album: album.rows, statement: statement.rows };
+  }
+
+  /** Quantidade negativa retira do saldo, que nunca fica abaixo de zero. */
+  async bonus(userId: string, { coin, amount, note }: { coin: Coin; amount: number; note?: string | null }, authorId: string | null) {
+    if (!amount) throw new HttpError(400, 'Informe uma quantidade diferente de zero.');
+    await transaction(async (client) => {
+      const player = await lockPlayer(client, userId).catch((error) => {
+        throw error instanceof Notice ? new HttpError(404, 'Esta pessoa ainda não joga o FortCards.') : error;
+      });
+      const { column, label } = COINS[coin];
+      if (player[column] + amount < 0) throw new HttpError(409, `O saldo de ${label} é ${player[column]}: não dá para retirar ${-amount}.`);
+      await credit(client, userId, coin, amount, 'bonus', { note: note?.trim() || null, authorId });
+    });
+    return this.player(userId);
+  }
+
+  // Trocas ------------------------------------------------------------------------------------------------------
+  trades({ status, ...page }: { status?: string } & Page) {
+    const items = (side: string) => `(SELECT COALESCE(json_agg(json_build_object('id', i.fk_id_card, 'name', c.name) ORDER BY i.fk_id_card), '[]'::json)
+      FROM gamification.tb_fortcards_trade_item i JOIN gamification.tb_fortcards_card k ON k.id_card = i.fk_id_card
+      JOIN cosmetics.tb_cosmetic c ON c.id_cosmetic = k.fk_id_cosmetic WHERE i.fk_id_trade = t.id_trade AND i.side = '${side}')`;
+    const current = `CASE WHEN t.status IN ('open', 'draft') AND t.expires_at < NOW() THEN 'expired' ELSE t.status END`;
+    return new Filter().add(status, (value) => `${current} = ${value}`).page(
+      `t.id_trade AS id, t.kind, ${current} AS status, t.created_at AS "createdAt", t.expires_at AS "expiresAt", t.finished_at AS "finishedAt",
+       ${personJson('o')} AS owner, CASE WHEN p.id_user IS NULL THEN NULL ELSE ${personJson('p')} END AS partner, g.name AS "groupName", ${items('give')} AS give, ${items('take')} AS take`,
+      `FROM gamification.tb_fortcards_trade t JOIN iam.vw_user_profile o ON o.id_user = t.fk_id_user LEFT JOIN iam.vw_user_profile p ON p.id_user = t.fk_id_partner
+       LEFT JOIN community.tb_comunidade g ON g.id_comunidade = t.fk_id_comunidade`, 't.created_at DESC', page);
+  }
+
+  async cancelTrade(tradeId: string): Promise<void> {
+    await cancelTrade(tradeId, null).catch((error) => {
+      throw error instanceof Notice ? new HttpError(409, error.message) : error;
+    });
+  }
+}
+
+export const fortcardsPanel = new FortcardsPanel();

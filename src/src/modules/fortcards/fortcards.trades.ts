@@ -1,0 +1,150 @@
+import { PoolClient } from 'pg';
+import { pool } from '../../infra/database/postgres.config';
+import { transaction } from '../../infra/database/transaction';
+import { Notice } from '../fortme/fortme.session';
+import { Card, findCards } from './fortcards.cards';
+import { readSettings } from './fortcards.config';
+import { addCard, completeQuests, removeCard } from './fortcards.wallet';
+
+const MAX_OPEN_OFFERS = 5;
+
+export interface Trader { userId: string; name: string; telegramId: number | null }
+export interface Trade { id: string; kind: 'direct' | 'offer'; status: 'draft' | 'open' | 'done' | 'cancelled'; owner: Trader; partner: Trader | null; give: Card[]; take: Card[]; isExpired: boolean }
+
+/** `/trocar 123,321 > 32,15`: os meus, o sinal e os da outra pessoa. */
+export function parseTrade(input: string, maxCards: number): { give: number[]; take: number[] } | null {
+  const sides = input.split('>');
+  if (sides.length !== 2) return null;
+  const [give, take] = sides.map((side) => side.split(/[\s,;]+/).filter(Boolean));
+  if (![...give, ...take].every((id) => /^\d{1,9}$/.test(id)) || !give.length || !take.length) return null;
+  if (Math.max(give.length, take.length) > maxCards) throw new Notice(`🔁 Cada lado da troca pode ter até ${maxCards} card${maxCards > 1 ? 's' : ''}.`);
+  const ids = [...give, ...take].map(Number);
+  if (new Set(ids).size !== ids.length) throw new Notice('🔁 O mesmo card não pode aparecer duas vezes na troca.');
+  return { give: give.map(Number), take: take.map(Number) };
+}
+
+async function load(id: string, client: PoolClient): Promise<Trade> {
+  const person = (alias: string) => `CASE WHEN ${alias}.id_user IS NULL THEN NULL ELSE json_build_object('userId', ${alias}.id_user, 'name', ${alias}.name, 'telegramId', ${alias}.telegram_id) END`;
+  // A trava fica numa consulta à parte: ela não combina com as junções externas.
+  if (!(await client.query('SELECT 1 FROM gamification.tb_fortcards_trade WHERE id_trade = $1 FOR UPDATE', [id])).rowCount) throw new Notice('🔁 Esta troca não existe mais.');
+  const row = (await client.query(
+    `SELECT t.id_trade AS id, t.kind, t.status, t.expires_at < NOW() AS "isExpired", ${person('o')} AS owner, ${person('p')} AS partner,
+            ARRAY(SELECT fk_id_card FROM gamification.tb_fortcards_trade_item WHERE fk_id_trade = t.id_trade AND side = 'give' ORDER BY fk_id_card) AS give,
+            ARRAY(SELECT fk_id_card FROM gamification.tb_fortcards_trade_item WHERE fk_id_trade = t.id_trade AND side = 'take' ORDER BY fk_id_card) AS take
+     FROM gamification.tb_fortcards_trade t JOIN iam.vw_user_profile o ON o.id_user = t.fk_id_user LEFT JOIN iam.vw_user_profile p ON p.id_user = t.fk_id_partner
+     WHERE t.id_trade = $1`, [id])).rows[0];
+  const cards = await findCards([...row.give, ...row.take], client);
+  const pick = (ids: number[]) => ids.map((cardId) => cards.get(cardId)!);
+  return { ...row, give: pick(row.give), take: pick(row.take) };
+}
+
+/** Quais destes cards a pessoa não tem. */
+async function missing(client: PoolClient, userId: string, ids: number[]): Promise<number[]> {
+  const owned = await client.query('SELECT fk_id_card AS id FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND fk_id_card = ANY($2::int[])', [userId, ids]);
+  const found = new Set(owned.rows.map((row) => row.id));
+  return ids.filter((id) => !found.has(id));
+}
+
+async function requireAlbum(client: PoolClient, userId: string, message: string): Promise<void> {
+  if (!(await client.query('SELECT 1 FROM gamification.tb_fortcards_player WHERE fk_id_user = $1 AND album_at IS NOT NULL', [userId])).rowCount) throw new Notice(message);
+}
+
+const NO_ALBUM = '📔 Você ainda não tem um álbum. Envie /capa no privado do bot para criar o seu!';
+const codes = (ids: number[]) => ids.join(', ');
+
+interface NewTrade { userId: string; partner: { userId: string; name: string } | null; communityId: string | null; give: number[]; take: number[] }
+
+/** Com `partner`, uma troca direta; sem, uma oferta que a pessoa ainda vai publicar. */
+export async function openTrade({ userId, partner, communityId, give, take }: NewTrade): Promise<Trade> {
+  const settings = await readSettings();
+  return transaction(async (client) => {
+    await requireAlbum(client, userId, NO_ALBUM);
+    if (partner) await requireAlbum(client, partner.userId, `📔 ${partner.name} ainda não tem um álbum no FortCards.`);
+    const known = await findCards([...give, ...take], client);
+    const unknown = [...give, ...take].filter((id) => !known.has(id));
+    if (unknown.length) throw new Notice(`🔎 Verifique os números dos cards. Não encontrei: ${codes(unknown)}.`);
+    const mine = await missing(client, userId, give);
+    if (mine.length) throw new Notice(`🔎 Você não tem: ${codes(mine)}. Use /album para ver os seus números.`);
+    if (partner) {
+      const theirs = await missing(client, partner.userId, take);
+      if (theirs.length) throw new Notice(`🔎 ${partner.name} não tem: ${codes(theirs)}.`);
+    }
+    const created = await client.query(
+      `INSERT INTO gamification.tb_fortcards_trade (fk_id_user, fk_id_partner, fk_id_comunidade, kind, status, expires_at)
+       VALUES ($1, $2, $3, $4, $5, NOW() + MAKE_INTERVAL(mins => $6)) RETURNING id_trade AS id`,
+      [userId, partner?.userId ?? null, communityId, partner ? 'direct' : 'offer', partner ? 'open' : 'draft', partner ? settings.tradeMinutes : settings.offerDays * 1440]);
+    const { id } = created.rows[0];
+    await client.query(
+      `INSERT INTO gamification.tb_fortcards_trade_item (fk_id_trade, fk_id_card, side)
+       SELECT $1::uuid, UNNEST($2::int[]), 'give' UNION ALL SELECT $1::uuid, UNNEST($3::int[]), 'take'`, [id, give, take]);
+    return load(id, client);
+  });
+}
+
+function requireOpen(trade: Trade): void {
+  if (trade.status === 'done') throw new Notice('🏆 Esta troca já foi feita.');
+  if (trade.status === 'cancelled') throw new Notice('❌ Esta troca foi cancelada.');
+  if (trade.isExpired) throw new Notice('⌛ O prazo desta troca acabou.');
+}
+
+/** A oferta passa a valer para qualquer pessoa. */
+export async function publishOffer(id: string, userId: string): Promise<Trade> {
+  const { offerDays } = await readSettings();
+  return transaction(async (client) => {
+    const trade = await load(id, client);
+    if (trade.owner.userId !== userId) throw new Notice('⚠️ Esta oferta é de outra pessoa.');
+    requireOpen(trade);
+    if (trade.status !== 'draft') throw new Notice('📣 Esta oferta já está na vitrine.');
+    const open = await client.query(
+      `SELECT COUNT(*)::int AS total FROM gamification.tb_fortcards_trade WHERE fk_id_user = $1 AND kind = 'offer' AND status = 'open' AND expires_at > NOW()`, [userId]);
+    if (open.rows[0].total >= MAX_OPEN_OFFERS) throw new Notice(`📣 Você já tem ${MAX_OPEN_OFFERS} ofertas na vitrine. Cancele uma antes de publicar outra.`);
+    const gone = await missing(client, userId, trade.give.map((card) => card.id));
+    if (gone.length) throw new Notice(`🔎 Você não tem mais: ${codes(gone)}.`);
+    await client.query(`UPDATE gamification.tb_fortcards_trade SET status = 'open', expires_at = NOW() + MAKE_INTERVAL(days => $2) WHERE id_trade = $1`, [id, offerDays]);
+    return trade;
+  });
+}
+
+/** Troca os cards dos dois lados de uma vez, ou de nenhum. */
+export async function acceptTrade(id: string, userId: string): Promise<Trade> {
+  return transaction(async (client) => {
+    const trade = await load(id, client);
+    requireOpen(trade);
+    const { owner, partner } = trade;
+    if (trade.status !== 'open') throw new Notice('📣 Esta oferta ainda não foi publicada.');
+    if (trade.kind === 'direct' && partner?.userId !== userId) throw new Notice(`⚠️ Só ${partner?.name ?? 'quem recebeu a proposta'} pode aceitar esta troca.`);
+    if (owner.userId === userId) throw new Notice('⚠️ Você não pode aceitar a sua própria oferta.');
+    await requireAlbum(client, userId, NO_ALBUM);
+    // Sempre na mesma ordem: duas trocas entre as mesmas pessoas não travam uma à outra.
+    await client.query('SELECT 1 FROM gamification.tb_fortcards_player WHERE fk_id_user = ANY($1::uuid[]) ORDER BY fk_id_user FOR UPDATE', [[owner.userId, userId]]);
+    for (const [cards, from, to] of [[trade.give, owner.userId, userId], [trade.take, userId, owner.userId]] as [Card[], string, string][]) {
+      for (const card of cards) {
+        if (!await removeCard(client, from, card.id)) {
+          throw new Notice(from === userId ? `🔎 Você não tem o card ${card.id} (${card.name}).` : `🔎 ${owner.name} não tem mais o card ${card.id} (${card.name}).`);
+        }
+        await addCard(client, to, card.id);
+      }
+    }
+    await client.query(`UPDATE gamification.tb_fortcards_trade SET status = 'done', fk_id_partner = $2, finished_at = NOW() WHERE id_trade = $1`, [id, userId]);
+    for (const person of [owner.userId, userId]) await completeQuests(client, person);
+    return load(id, client);
+  });
+}
+
+/** Pelo bot, só quem participa. O painel cancela sem informar a pessoa. */
+export async function cancelTrade(id: string, userId: string | null): Promise<Trade> {
+  return transaction(async (client) => {
+    const trade = await load(id, client);
+    if (userId && trade.owner.userId !== userId && (trade.kind === 'offer' || trade.partner?.userId !== userId)) throw new Notice('⚠️ Só quem participa da troca pode cancelar.');
+    if (trade.status === 'done') throw new Notice('🏆 Esta troca já foi feita.');
+    if (trade.status !== 'cancelled') await client.query(`UPDATE gamification.tb_fortcards_trade SET status = 'cancelled', finished_at = NOW() WHERE id_trade = $1`, [id]);
+    return trade;
+  });
+}
+
+/** Destino da vitrine deste bot, ou nada se o painel ainda não configurou. */
+export async function tradeChannel(botId: string, purpose: string): Promise<{ chatId: number; threadId: number | null } | null> {
+  const result = await pool.query(
+    'SELECT chat_id::float8 AS "chatId", thread_id::float8 AS "threadId" FROM bot_engine.tb_bot_channel WHERE fk_id_bot = $1 AND purpose = $2', [botId, purpose]);
+  return result.rows[0] ?? null;
+}

@@ -1,7 +1,7 @@
 import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
-import { defaultTemplateByCode, DefaultRenderTemplate, FORTME_DEFAULT_TEMPLATES } from './default-templates';
+import { defaultTemplateByCode, DefaultRenderTemplate, DEFAULT_TEMPLATES } from './default-templates';
 import { isRarityKey } from '../cosmetics/rarity-art';
 import { MOSAIC_PROPERTIES } from './mosaic-theme';
 
@@ -24,28 +24,28 @@ interface VersionInput { width: number; height: number; fabricVersion: string; c
 
 class RenderService {
   async list(botId?: string) {
-    if (!botId || botId === 'fortme') await this.ensureFortmeDefaults();
+    if (!botId || botId in DEFAULT_TEMPLATES) await this.ensureAllDefaults();
     return (await pool.query(`${TEMPLATES} WHERE $1::text IS NULL OR t.fk_id_bot = $1 ORDER BY t.name`, [botId ?? null])).rows;
   }
 
-  /** Garante que todos os modelos padrão do FortMe existam e tenham versão inicial pronta no canvas. */
-  async ensureFortmeDefaults(): Promise<void> {
-    const bot = await pool.query('SELECT 1 FROM bot_engine.tb_bot WHERE id_bot = $1', ['fortme']);
-    if (!bot.rows[0]) return;
+  /** Garante que todos os modelos padrão dos bots existam e tenham versão inicial pronta no canvas. */
+  async ensureAllDefaults(): Promise<void> {
     // As cópias criadas antes de um modelo novo existir também precisam dele.
-    const copies = (await pool.query(`SELECT id_bot AS id FROM bot_engine.tb_bot WHERE fk_id_source_bot = 'fortme'`)).rows;
-    for (const botId of ['fortme', ...copies.map(({ id }) => id as string)]) await this.ensureDefaults(botId);
+    const bots = await pool.query(
+      `SELECT id_bot AS id, COALESCE(fk_id_source_bot, id_bot) AS family FROM bot_engine.tb_bot
+       WHERE COALESCE(fk_id_source_bot, id_bot) = ANY($1::text[]) ORDER BY fk_id_source_bot IS NOT NULL, sort_order`, [Object.keys(DEFAULT_TEMPLATES)]);
+    for (const { id, family } of bots.rows) await this.ensureDefaults(id, family);
   }
 
-  private async ensureDefaults(botId: string): Promise<void> {
-    for (const preset of FORTME_DEFAULT_TEMPLATES) {
-      if (preset.originalOnly && botId !== 'fortme') continue;
+  private async ensureDefaults(botId: string, family: string): Promise<void> {
+    for (const preset of DEFAULT_TEMPLATES[family]) {
+      if (preset.originalOnly && botId !== family) continue;
       const created = await pool.query(
         `INSERT INTO bot_engine.tb_render_template (fk_id_bot, code, name)
          VALUES ($3, $1, $2)
-         ON CONFLICT (fk_id_bot, code) DO UPDATE SET name = CASE WHEN $3 = 'fortme' THEN EXCLUDED.name ELSE tb_render_template.name END
+         ON CONFLICT (fk_id_bot, code) DO UPDATE SET name = CASE WHEN $4 THEN EXCLUDED.name ELSE tb_render_template.name END
          RETURNING id_template`,
-        [preset.code, preset.name, botId],
+        [preset.code, preset.name, botId, botId === family],
       );
       const templateId = created.rows[0]?.id_template as string | undefined;
       if (!templateId) continue;

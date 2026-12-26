@@ -1,4 +1,5 @@
 import { AWARDS_SKIN } from './awards-card.template';
+import { FORTCARDS_DEFAULT_TEMPLATES } from './fortcards.templates';
 import { SKIN_COMBO } from './skin-combo.template';
 import { boundImage, FABRIC_VERSION, rect, textbox } from './template-parts';
 
@@ -127,6 +128,9 @@ export const FORTME_DEFAULT_TEMPLATES: DefaultRenderTemplate[] = [
   },
 ];
 
+/** Modelos padrão de cada bot original. As cópias recebem os do bot de origem. */
+export const DEFAULT_TEMPLATES: Record<string, DefaultRenderTemplate[]> = { fortme: FORTME_DEFAULT_TEMPLATES, fortcards: FORTCARDS_DEFAULT_TEMPLATES };
+
 export function defaultTemplateByCode(code: string): DefaultRenderTemplate | undefined {
-  return FORTME_DEFAULT_TEMPLATES.find((template) => template.code === code);
+  return Object.values(DEFAULT_TEMPLATES).flat().find((template) => template.code === code);
 }

@@ -57,6 +57,12 @@ const TEMPLATES: Record<string, string> = {
   '/sprite': 'elemental_card', '/elementais': 'elemental_card', '/ajuda': 'elemental_card', '/colecao': 'elemental_mosaic', '/faltam': 'elemental_mosaic',
   '/jardim': 'garden_cover', '/fortme': 'fortme_skin', '/fortgirl': 'fortme_skin', '/jonesyme': 'fortme_skin', '/tryhardme': 'tryhardme_card', '/combo': 'skin_combo',
 };
+const FORTCARDS_TEMPLATES: Record<string, string> = {
+  '/card': 'fortcards_card', '/estrela': 'fortcards_card', '/album': 'fortcards_card', '/trocar': 'fortcards_trade',
+};
+/** Bots cuja resposta inteira vem da API, com texto, imagem e botões trocáveis pelo painel. */
+const API_BOTS: Record<string, Record<string, string>> = { fortme: TEMPLATES, fortcards: FORTCARDS_TEMPLATES };
+export const isApiBot = (family: string): boolean => family in API_BOTS;
 
 const variant = (defaultText: string): ResponseVariant => ({ code: 'main', name: 'Resposta', defaultText, variables: [], scenarios: [{ code: 'sample', name: 'Exemplo', values: {} }] });
 
@@ -64,9 +70,9 @@ const variant = (defaultText: string): ResponseVariant => ({ code: 'main', name:
 export function commandCapabilities({ family, commandTrigger, isCustom }: { family: string; commandTrigger: string; isCustom: boolean }): Capabilities {
   if (isCustom) return { text: true, image: true, fabric: false, buttons: true, rows: false, defaultTemplate: null, variants: [variant('')] };
   const variants = NATIVE[`${family}${commandTrigger}`];
-  if (family === 'fortme') {
+  if (isApiBot(family)) {
     return {
-      text: true, image: true, fabric: true, buttons: true, rows: commandTrigger === '/jardim', defaultTemplate: TEMPLATES[commandTrigger] ?? null,
+      text: true, image: true, fabric: true, buttons: true, rows: commandTrigger === '/jardim', defaultTemplate: API_BOTS[family][commandTrigger] ?? null,
       variants: variants ?? [variant('<i>Texto automático do bot para este comando.</i>')],
     };
   }

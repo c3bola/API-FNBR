@@ -35,9 +35,9 @@ Responsável por:
 
 Responsável por:
 
-* coleção de cards
-* progressão
-* funcionalidades futuras
+* coleção de cards das skins (pacotinhos, estrelas e álbum)
+* trocas entre colecionadores
+* missões
 
 ---
 

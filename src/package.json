@@ -11,6 +11,7 @@
     "db:migrate": "node database/migrate.cjs",
     "db:import-guardaoi": "node database/import-guardaoi.cjs",
     "db:import-cosmetics": "node database/import-cosmetics.cjs",
+    "db:import-fortcards": "node database/import-fortcards.cjs",
     "predev": "npm run generate:api && npm run generate:fortme",
     "build": "rimraf dist && tsc",
     "prebuild": "npm run generate:api && npm run generate:fortme",
