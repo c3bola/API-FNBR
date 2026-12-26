@@ -15,12 +15,16 @@ export const COINS: Record<Coin, { label: string; icon: string; column: 'coupons
   vbuck: { label: 'V-Bucks', icon: '💰', column: 'vbucks' },
 };
 
-/** Como a skin foi lançada no jogo. O /card sorteia as da loja e o /estrela, as do Passe. */
+/** Como a skin foi lançada no jogo. O /card sorteia as da loja, o /estrela, as do Passe, e o /clube, as do Clube. */
 export const SOURCES = {
   itemshop: 'Loja de Itens', battlepass: 'Passe de Batalha', smallpass: 'Minipasse', crew: 'Clube do Fortnite', startpack: 'Pacote inicial', cash: 'Pacote pago',
   savetheworld: 'Salve o Mundo', playstation: 'PlayStation', xbox: 'Xbox', switch: 'Nintendo Switch', mobile: 'Celular', twitch: 'Twitch', nvidia: 'NVIDIA', intel: 'Intel',
 } as const;
 export type Source = keyof typeof SOURCES;
+/** Só assinantes do Clubinho recebem, pelo /clube, e só trocam entre si. */
+export const CREW: Source = 'crew';
+/** Série que o catálogo dá às skins do Clube do Fortnite. */
+export const CREW_SERIES = 'CrewSeries';
 export const sourceIcon = (source: Source): string => `/uploads/fortcards/types/${source}.webp`;
 
 export interface FortcardsSettings {
@@ -36,14 +40,17 @@ export interface FortcardsSettings {
   tradeCards: number;
   tradeMinutes: number;
   offerDays: number;
+  /** Skins do Clube do Fortnite que cada assinante do Clubinho recebe por mês. */
+  crewPerMonth: number;
 }
 
 export const DEFAULT_SETTINGS: FortcardsSettings = {
-  startCoupons: 4, freeCouponTimes: ['03:15', '09:15', '15:15', '21:15'], couponLimit: 12, couponsPerStar: 4, starLimit: 1, tradeCards: 3, tradeMinutes: 30, offerDays: 7,
+  startCoupons: 4, freeCouponTimes: ['03:15', '09:15', '15:15', '21:15'], couponLimit: 12, couponsPerStar: 4, starLimit: 1, tradeCards: 3, tradeMinutes: 30, offerDays: 7, crewPerMonth: 1,
 };
 const LIMITS: Record<Exclude<keyof FortcardsSettings, 'freeCouponTimes'>, [min: number, max: number, label: string]> = {
   startCoupons: [0, 100, 'Cupons de boas-vindas'], couponLimit: [1, 1000, 'Limite de cupons'], couponsPerStar: [1, 100, 'Pacotinhos por estrela'],
   starLimit: [1, 100, 'Limite de estrelas'], tradeCards: [1, 5, 'Cards por troca'], tradeMinutes: [1, 1440, 'Prazo da troca'], offerDays: [1, 90, 'Prazo da oferta'],
+  crewPerMonth: [1, 31, 'Skins do Clube por mês'],
 };
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -64,7 +71,9 @@ export async function readSettings(db: Queryable = pool): Promise<FortcardsSetti
   return normalizeSettings(result.rows[0]?.config);
 }
 
-export async function saveSettings(input: FortcardsSettings): Promise<FortcardsSettings> {
+/** O que não vier fica como está: um painel anterior não conhece os ajustes novos. */
+export async function saveSettings(changes: Partial<FortcardsSettings>): Promise<FortcardsSettings> {
+  const input = { ...await readSettings(), ...changes };
   for (const [key, [min, max, label]] of Object.entries(LIMITS) as [keyof typeof LIMITS, [number, number, string]][]) {
     if (!(input[key] >= min && input[key] <= max)) throw new HttpError(400, `${label}: use de ${min} a ${max}.`);
   }
@@ -84,6 +93,9 @@ export const FREE_LOOKBACK_MS = 2 * DAY_MS;
 
 /** Dia de Brasília, no formato 2026-01-31. */
 export const brasiliaDay = (date: Date): string => new Date(date.getTime() - BRASILIA_OFFSET_MS).toISOString().slice(0, 10);
+
+/** Mês de Brasília, no formato 2026-01. */
+export const brasiliaMonth = (date: Date): string => brasiliaDay(date).slice(0, 7);
 
 /** Quantos horários de cupom passaram depois de `from`, até `to` inclusive. */
 export function freeCouponSlots(times: string[], from: Date, to: Date): number {

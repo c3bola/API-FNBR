@@ -3,8 +3,8 @@ import { NextFunction, Request, RequestHandler, Response } from 'express';
 import * as OpenApiValidator from 'express-openapi-validator';
 import { HttpError } from '../http';
 
-/** O mesmo arquivo publicado para os clientes; gerado por `npm run openapi:build`. */
-const CONTRACT = path.resolve(__dirname, '../../../openapi/v1/openapi/dist/openapi.yaml');
+/** Cópia do contrato montado em /openapi, feita por `npm run generate:api`: a API no ar não muda quando o contrato é montado de novo. */
+const CONTRACT = path.resolve(__dirname, '../../../contract/openapi.yaml');
 /** O conteúdo dos uploads é conferido por quem grava a imagem. */
 const UPLOAD = /\/(render-assets|assets)$/;
 

@@ -70,7 +70,8 @@ Firebase) virou alias de `/novosorteio`.
 | `album`, `capa` | Álbum da pessoa e escolha da capa, que cria o álbum. `/album <número>` mostra um card que a pessoa tem (novo) |
 | `saldo`, `tarefas` (`missoes`) | Cupons, estrelas e V-Bucks; missões, pagas uma única vez |
 | `trocar` | Nos grupos, respondendo a alguém: até três cards de cada lado, 30 minutos para aceitar. No privado: oferta de um card por outro, com prévia, publicada no canal `trocas` e aceita por qualquer pessoa em até 7 dias |
-| `start`, `ajuda`, `apoie`, `sobre` (`squad`) | Em silêncio nos grupos, porque o FortMe também responde a `/ajuda` |
+| `clube` (novo) | Só no privado e só para assinante ativo do Clubinho: entrega uma skin do Clube Fortnite por mês (quantidade nas Configurações). Essas skins não saem em pacotinho e só são trocadas entre dois assinantes ativos |
+| `start`, `ajuda`, `apoie`, `sobre` (`squad`) | `/start` e `/ajuda` existem em mais de um bot: nos grupos só respondem com o @ do bot (`/ajuda@…`) e só quem pediu vê |
 | Administração (migrada para o painel) | Cards, capas, missões, bônus, extrato e trocas: página **Coleção de Cards** do bot. Banir, ligar e desligar o bot, textos e grupos: páginas comuns a todos os bots |
 
 Os cupons grátis valem às 03:15, 09:15, 15:15 e 21:15 de Brasília e param no limite de 12. O bot antigo anunciava 00:15 e creditava em outro horário.
@@ -78,12 +79,12 @@ Os cupons grátis valem às 03:15, 09:15, 15:15 e 21:15 de Brasília e param no 
 O que não foi portado: a oferta do bot antigo não chegava a concluir a troca, e agora conclui; a loja de V-Bucks nunca existiu; as capas eram arquivos do Telegram do
 bot antigo e precisam ser enviadas de novo. Os cards ganharam o desenho no Fabric (`fortcards_card` e `fortcards_trade`) no lugar das imagens prontas.
 
-`npm run db:import-fortcards` traz o número, a origem e o preço dos cards. Nenhum dado de pessoa é lido. Dos 2.121, 67 (LEGO, testes e cinemática) não existem no catálogo de cosméticos.
+A coleção começa do zero: nada do bot antigo é importado. Os cards nascem do catálogo de cosméticos, pelo botão **Trazer skins novas** do painel.
 
 ### Para colocar no ar
 
-1. Aplicar a migração `022`, rodar `db:import-cosmetics` e depois `db:import-fortcards`. Só então usar **Trazer skins novas** no painel: o importador não muda o número de um card que já existe.
-2. Publicar a API, o gateway e o painel.
+1. Publicar a API (que aplica as migrações `022` e `023`), o gateway, o painel e o site.
+2. No painel, usar **Trazer skins novas** e revisar a origem e o preço: as do Clube são reconhecidas sozinhas, as demais ficam pendentes e não saem em pacotinho até a revisão.
 3. Gerar um token novo no BotFather e gravá-lo em `bot_engine.tb_bot.bot_token` (bot `fortcards`). O antigo está nos arquivos do legado.
 4. No painel, enviar ao menos uma capa e vincular o canal `trocas`. Dar ao bot administração nesse canal e nos canais das missões.
 5. Em **Configurações**, usar **Ativar bot**, que registra o webhook.

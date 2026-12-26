@@ -1,11 +1,12 @@
 import { pool } from '../../infra/database/postgres.config';
-import { transaction } from '../../infra/database/transaction';
+import { Queryable, transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { personJson } from '../../shared/person';
 import { resolveImageField } from '../../shared/storage/image-store';
 import { Notice } from '../fortme/fortme.session';
 import { CARD_COLUMNS, CARD_FROM } from './fortcards.cards';
-import { Coin, COINS, Source } from './fortcards.config';
+import { Coin, COINS, CREW, CREW_SERIES, Source } from './fortcards.config';
+import { Filter, Page } from './fortcards.filter';
 import { cancelTrade } from './fortcards.trades';
 import { credit, lockPlayer } from './fortcards.wallet';
 
@@ -14,7 +15,6 @@ interface CoverInput { name: string; imageUrl: string; isActive?: boolean; displ
 interface QuestInput {
   kind: string; title: string; description?: string; target?: number; chat?: string | null; rewardCoin: Coin; rewardAmount: number; isActive?: boolean; displayOrder?: number;
 }
-interface Page { page?: number; pageSize?: number }
 
 const PANEL_CARD = `${CARD_COLUMNS}, c.id_cosmetic AS "cosmeticId", c.game_id AS "gameId", k.image_url AS "customImageUrl",
   (SELECT COALESCE(SUM(a.amount), 0)::int FROM gamification.tb_fortcards_album a WHERE a.fk_id_card = k.id_card) AS "owned"`;
@@ -26,30 +26,6 @@ const PLAYER = `${personJson('u')} AS "user", p.coupons, p.stars, p.vbucks, p.al
   (SELECT COUNT(*)::int FROM gamification.tb_fortcards_album a WHERE a.fk_id_user = p.fk_id_user) AS "cards",
   (SELECT COALESCE(SUM(a.amount), 0)::int FROM gamification.tb_fortcards_album a WHERE a.fk_id_user = p.fk_id_user) AS "totalCards"`;
 const PLAYER_FROM = 'FROM gamification.tb_fortcards_player p JOIN iam.vw_user_profile u ON u.id_user = p.fk_id_user';
-
-/** Condições montadas em partes, cada valor com o próprio parâmetro. */
-class Filter {
-  readonly values: unknown[] = [];
-  private readonly parts: string[] = [];
-
-  add(value: unknown, condition: (parameter: string) => string): this {
-    if (value !== undefined && value !== null && value !== '') this.parts.push(condition(`$${this.values.push(value)}`));
-    return this;
-  }
-
-  get where(): string {
-    return this.parts.length ? `WHERE ${this.parts.join(' AND ')}` : '';
-  }
-
-  /** Uma página e o total, com os mesmos filtros. */
-  async page(select: string, from: string, order: string, { page = 1, pageSize = 40 }: Page) {
-    const [total, items] = await Promise.all([
-      pool.query(`SELECT COUNT(*)::int AS total ${from} ${this.where}`, this.values),
-      pool.query(`SELECT ${select} ${from} ${this.where} ORDER BY ${order} LIMIT ${Number(pageSize)} OFFSET ${(Number(page) - 1) * Number(pageSize)}`, this.values),
-    ]);
-    return { items: items.rows, total: total.rows[0].total as number };
-  }
-}
 
 /** O que era feito por comandos administrativos no chat do bot antigo. */
 class FortcardsPanel {
@@ -77,6 +53,14 @@ class FortcardsPanel {
     return result.rows[0];
   }
 
+  /** O catálogo diz quais são do Clube. Com outra origem, uma delas sairia no pacotinho de quem não assina. */
+  private async requireSource(db: Queryable, column: 'c.id_cosmetic' | 'k.id_card', id: number, source: Source): Promise<void> {
+    if (source === CREW) return;
+    const crew = await db.query(`SELECT 1 FROM cosmetics.tb_cosmetic c JOIN cosmetics.tb_cosmetic_series s ON s.id_series = c.fk_id_series AND s.code = '${CREW_SERIES}'
+      LEFT JOIN gamification.tb_fortcards_card k ON k.fk_id_cosmetic = c.id_cosmetic WHERE ${column} = $1`, [id]);
+    if (crew.rowCount) throw new HttpError(409, 'Esta skin é da Série do Clube: a origem precisa ser "Clube do Fortnite".');
+  }
+
   /** O número novo vem depois do maior: o de um card que já existe nunca muda. */
   async createCard({ cosmeticId, ...input }: CardInput & { cosmeticId: number }, userId: string | null) {
     const image = await resolveImageField(input.imageUrl, userId) ?? null;
@@ -84,6 +68,7 @@ class FortcardsPanel {
       await client.query(`SELECT pg_advisory_xact_lock(hashtext('fortcards_card'))`);
       const cosmetic = await client.query('SELECT 1 FROM cosmetics.tb_cosmetic WHERE id_cosmetic = $1', [cosmeticId]);
       if (!cosmetic.rowCount) throw new HttpError(404, 'Skin não encontrada no catálogo de cosméticos.');
+      await this.requireSource(client, 'c.id_cosmetic', cosmeticId, input.source);
       const created = await client.query(
         `INSERT INTO gamification.tb_fortcards_card (id_card, fk_id_cosmetic, source, status, price, image_url)
          SELECT COALESCE(MAX(id_card), 0) + 1, $1, $2, $3, $4, $5 FROM gamification.tb_fortcards_card
@@ -95,6 +80,7 @@ class FortcardsPanel {
   }
 
   async updateCard(cardId: number, input: CardInput, userId: string | null) {
+    await this.requireSource(pool, 'k.id_card', cardId, input.source);
     const image = await resolveImageField(input.imageUrl, userId) ?? null;
     await pool.query(
       `UPDATE gamification.tb_fortcards_card SET source = $2, status = $3, price = $4, image_url = $5, updated_at = NOW() WHERE id_card = $1`,
@@ -108,16 +94,21 @@ class FortcardsPanel {
     return { updated: result.rowCount ?? 0 };
   }
 
-  /** Cria um card pendente para cada skin do catálogo que ainda não tem um. A origem é conferida no painel. */
+  /**
+   * Cria um card para cada skin do catálogo que ainda não tem um. As da Série do Clube já saem liberadas, porque o catálogo diz a origem;
+   * as demais ficam pendentes até a origem ser conferida no painel.
+   */
   async sync() {
     return transaction(async (client) => {
       await client.query(`SELECT pg_advisory_xact_lock(hashtext('fortcards_card'))`);
       const result = await client.query(
         `INSERT INTO gamification.tb_fortcards_card (id_card, fk_id_cosmetic, source, status, price)
-         SELECT (SELECT COALESCE(MAX(id_card), 0) FROM gamification.tb_fortcards_card) + ROW_NUMBER() OVER (ORDER BY c.added_at NULLS LAST, c.id_cosmetic), c.id_cosmetic, 'itemshop', 'pending',
+         SELECT (SELECT COALESCE(MAX(id_card), 0) FROM gamification.tb_fortcards_card) + ROW_NUMBER() OVER (ORDER BY c.added_at NULLS LAST, c.id_cosmetic), c.id_cosmetic,
+                CASE WHEN s.code = '${CREW_SERIES}' THEN 'crew' ELSE 'itemshop' END, CASE WHEN s.code = '${CREW_SERIES}' THEN 'available' ELSE 'pending' END,
                 (SELECT a.final_price FROM cosmetics.tb_cosmetic_shop_appearance a WHERE a.fk_id_cosmetic = c.id_cosmetic AND NOT a.is_bundle AND a.final_price IS NOT NULL ORDER BY a.in_at DESC LIMIT 1)
          FROM cosmetics.tb_cosmetic c JOIN cosmetics.tb_cosmetic_type t ON t.id_type = c.fk_id_type AND t.code = 'outfit'
          JOIN cosmetics.tb_cosmetic_family f ON f.id_family = c.fk_id_family AND f.code = 'br'
+         LEFT JOIN cosmetics.tb_cosmetic_series s ON s.id_series = c.fk_id_series
          WHERE COALESCE(c.featured_url, c.icon_url) IS NOT NULL
            AND NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_card k WHERE k.fk_id_cosmetic = c.id_cosmetic)`);
       return { created: result.rowCount ?? 0 };

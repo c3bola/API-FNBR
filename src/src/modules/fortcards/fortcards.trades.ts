@@ -3,8 +3,8 @@ import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { Notice } from '../fortme/fortme.session';
 import { Card, findCards } from './fortcards.cards';
-import { readSettings } from './fortcards.config';
-import { addCard, completeQuests, removeCard } from './fortcards.wallet';
+import { CREW, readSettings } from './fortcards.config';
+import { addCard, completeQuests, removeCard, requireClub } from './fortcards.wallet';
 
 const MAX_OPEN_OFFERS = 5;
 
@@ -49,6 +49,15 @@ async function requireAlbum(client: PoolClient, userId: string, message: string)
   if (!(await client.query('SELECT 1 FROM gamification.tb_fortcards_player WHERE fk_id_user = $1 AND album_at IS NOT NULL', [userId])).rowCount) throw new Notice(message);
 }
 
+/** Skins do Clube só circulam entre assinantes: basta uma na troca para os dois lados precisarem da assinatura ativa. */
+async function requireClubTrade(client: PoolClient, cards: Card[], people: { userId: string; name: string }[], actorId: string): Promise<void> {
+  const crew = cards.find((card) => card.source === CREW);
+  if (!crew) return;
+  for (const { userId, name } of people) {
+    await requireClub(client, userId, `💎 ${crew.name} é uma skin do Clube do Fortnite: só pode ser trocada entre assinantes ativos do Clubinho, e ${userId === actorId ? 'você não é um' : `${name} não é um`}.`);
+  }
+}
+
 const NO_ALBUM = '📔 Você ainda não tem um álbum. Envie /capa no privado do bot para criar o seu!';
 const codes = (ids: number[]) => ids.join(', ');
 
@@ -69,6 +78,7 @@ export async function openTrade({ userId, partner, communityId, give, take }: Ne
       const theirs = await missing(client, partner.userId, take);
       if (theirs.length) throw new Notice(`🔎 ${partner.name} não tem: ${codes(theirs)}.`);
     }
+    await requireClubTrade(client, [...known.values()], [{ userId, name: '' }, ...(partner ? [partner] : [])], userId);
     const created = await client.query(
       `INSERT INTO gamification.tb_fortcards_trade (fk_id_user, fk_id_partner, fk_id_comunidade, kind, status, expires_at)
        VALUES ($1, $2, $3, $4, $5, NOW() + MAKE_INTERVAL(mins => $6)) RETURNING id_trade AS id`,
@@ -95,6 +105,7 @@ export async function publishOffer(id: string, userId: string): Promise<Trade> {
     if (trade.owner.userId !== userId) throw new Notice('⚠️ Esta oferta é de outra pessoa.');
     requireOpen(trade);
     if (trade.status !== 'draft') throw new Notice('📣 Esta oferta já está na vitrine.');
+    await requireClubTrade(client, [...trade.give, ...trade.take], [trade.owner], userId);
     const open = await client.query(
       `SELECT COUNT(*)::int AS total FROM gamification.tb_fortcards_trade WHERE fk_id_user = $1 AND kind = 'offer' AND status = 'open' AND expires_at > NOW()`, [userId]);
     if (open.rows[0].total >= MAX_OPEN_OFFERS) throw new Notice(`📣 Você já tem ${MAX_OPEN_OFFERS} ofertas na vitrine. Cancele uma antes de publicar outra.`);
@@ -115,6 +126,7 @@ export async function acceptTrade(id: string, userId: string): Promise<Trade> {
     if (trade.kind === 'direct' && partner?.userId !== userId) throw new Notice(`⚠️ Só ${partner?.name ?? 'quem recebeu a proposta'} pode aceitar esta troca.`);
     if (owner.userId === userId) throw new Notice('⚠️ Você não pode aceitar a sua própria oferta.');
     await requireAlbum(client, userId, NO_ALBUM);
+    await requireClubTrade(client, [...trade.give, ...trade.take], [{ userId, name: '' }, owner], userId);
     // Sempre na mesma ordem: duas trocas entre as mesmas pessoas não travam uma à outra.
     await client.query('SELECT 1 FROM gamification.tb_fortcards_player WHERE fk_id_user = ANY($1::uuid[]) ORDER BY fk_id_user FOR UPDATE', [[owner.userId, userId]]);
     for (const [cards, from, to] of [[trade.give, owner.userId, userId], [trade.take, userId, owner.userId]] as [Card[], string, string][]) {

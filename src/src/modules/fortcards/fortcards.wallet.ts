@@ -3,8 +3,9 @@ import { pool } from '../../infra/database/postgres.config';
 import { Queryable, transaction } from '../../infra/database/transaction';
 import { callGateway } from '../../shared/gateway-client';
 import { Notice } from '../fortme/fortme.session';
-import { Card, drawCard } from './fortcards.cards';
-import { brasiliaDay, Coin, COINS, FortcardsSettings, freeCouponSlots, readSettings, Source } from './fortcards.config';
+import { clubRightsService } from '../vips/club-rights.service';
+import { Card, drawCard, drawCrewCard } from './fortcards.cards';
+import { brasiliaDay, brasiliaMonth, Coin, COINS, FortcardsSettings, freeCouponSlots, readSettings, Source } from './fortcards.config';
 
 const MEMBERSHIP_TIMEOUT_MS = 5_000;
 
@@ -86,14 +87,14 @@ export async function completeQuests(client: PoolClient, userId: string, joinedC
 }
 
 /** Confere os canais no Telegram, pelo gateway, e devolve todas as missões com a situação de cada uma. */
-export async function reviewQuests(botId: string, telegramUserId: number, userId: string): Promise<{ completed: Quest[]; quests: (Quest & { isDone: boolean })[] }> {
+export async function reviewQuests(botId: string, telegramUserId: number | null, userId: string): Promise<{ completed: Quest[]; quests: (Quest & { isDone: boolean })[] }> {
   await openAccount(userId);
   const pending = await pool.query<{ chat: string }>(
     `SELECT DISTINCT q.chat FROM gamification.tb_fortcards_quest q WHERE q.is_active AND q.kind = 'join'
        AND NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_quest_done d WHERE d.fk_id_quest = q.id_quest AND d.fk_id_user = $1)`, [userId]);
   const chats = pending.rows.map((row) => row.chat);
   // Sem o gateway, as missões de canal só ficam para a próxima conferência.
-  const joined = chats.length ? await callGateway<{ joined: string[] }>(
+  const joined = chats.length && telegramUserId ? await callGateway<{ joined: string[] }>(
     `/internal/bots/${encodeURIComponent(botId)}/memberships`, { userId: telegramUserId, chats }, MEMBERSHIP_TIMEOUT_MS).then((result) => result.joined, () => []) : [];
   const completed = joined.length ? await transaction(async (client) => {
     await lockPlayer(client, userId);
@@ -132,6 +133,37 @@ export async function openPack(userId: string, coin: 'coupon' | 'star'): Promise
     }
     const quests = await completeQuests(client, userId);
     return { card, amount, gainedStar, quests: [...entry.quests, ...quests], player: (await findPlayer(userId, client))! };
+  });
+}
+
+export const CLUB_ONLY = '💎 As skins do Clube do Fortnite são exclusivas para quem tem assinatura ativa do Clubinho Fortnite Brasil.';
+
+export async function requireClub(client: Queryable, userId: string, message = CLUB_ONLY): Promise<void> {
+  if (!await clubRightsService.isActive(userId, client)) throw new Notice(message);
+}
+
+/** Quantas skins do Clube a pessoa já recebeu neste mês. */
+export async function crewClaims(userId: string, db: Queryable = pool): Promise<number> {
+  return (await db.query('SELECT COUNT(*)::int AS total FROM gamification.tb_fortcards_crew_claim WHERE fk_id_user = $1 AND month = $2', [userId, brasiliaMonth(new Date())])).rows[0].total;
+}
+
+/** A skin do Clube do mês: não gasta moeda, só a cota de quem assina. Primeiro saem as que a pessoa ainda não tem. */
+export async function claimCrewCard(userId: string): Promise<{ card: Card; amount: number; remaining: number; quests: Quest[] }> {
+  const { crewPerMonth } = await readSettings();
+  await requireClub(pool, userId);
+  const entry = await openAccount(userId);
+  return transaction(async (client) => {
+    const player = await lockPlayer(client, userId);
+    if (!player.hasAlbum) throw new Notice(NO_ALBUM);
+    const claimed = await crewClaims(userId, client);
+    if (claimed >= crewPerMonth) {
+      throw new Notice(crewPerMonth === 1 ? '💎 Você já recebeu a skin do Clube deste mês. A próxima chega no dia 1º!' : `💎 Você já recebeu as ${crewPerMonth} skins do Clube deste mês. As próximas chegam no dia 1º!`);
+    }
+    const card = await drawCrewCard(userId, client);
+    await client.query('INSERT INTO gamification.tb_fortcards_crew_claim (fk_id_user, fk_id_card, month) VALUES ($1, $2, $3)', [userId, card.id, brasiliaMonth(new Date())]);
+    const amount = await addCard(client, userId, card.id);
+    const quests = await completeQuests(client, userId);
+    return { card, amount, remaining: crewPerMonth - claimed - 1, quests: [...entry.quests, ...quests] };
   });
 }
 

@@ -12,7 +12,7 @@ import {
 } from './fortcards.cards';
 import { brasiliaDay, COINS, readSettings, TRADE_CHANNEL } from './fortcards.config';
 import { acceptTrade, cancelTrade, openTrade, parseTrade, publishOffer, Trade, tradeChannel, Trader } from './fortcards.trades';
-import { chooseCover, findPlayer, openAccount, openPack, Quest, reviewQuests } from './fortcards.wallet';
+import { chooseCover, claimCrewCard, findPlayer, openAccount, openPack, Quest, reviewQuests } from './fortcards.wallet';
 
 /** Com a capa do álbum, a lista é a legenda de uma foto, que tem limite de 1024 caracteres. */
 const ALBUM_PAGE = 12;
@@ -23,8 +23,6 @@ const owner = (session: Session) => session.context.telegramUserId;
 const person = (trader: Trader) => mention(trader.telegramId, trader.name);
 const reward = (quest: Quest) => `${COINS[quest.rewardCoin].icon} ${quest.rewardAmount.toLocaleString('pt-BR')} ${COINS[quest.rewardCoin].label}`;
 
-/** Estes comandos existem em outros bots dos mesmos grupos: fora do privado, o FortCards não responde a eles. */
-const quietInGroups = (run: (session: Session) => Reply | Promise<Reply>) => (session: Session) => isPrivate(session) ? run(session) : SILENT;
 const privateOnly = (run: (session: Session) => Reply | Promise<Reply>) => (session: Session) => {
   if (!isPrivate(session)) throw new Notice('💬 Este comando só funciona no privado do bot.');
   return run(session);
@@ -35,6 +33,7 @@ const HOW_TO: string[] = [
   '📔 <b>O álbum</b>\n\nEnvie /capa para escolher a capa e criar o seu álbum. Depois, /album mostra todos os seus cards.\n\nPara rever um card, envie o número dele: <code>/album 123</code>.',
   '🎟 <b>Cupons de skin</b>\n\nCada cupom abre um pacotinho com uma skin da Loja: é só enviar /card.\n\n{{coupons}}',
   '⭐️ <b>Estrelas de batalha</b>\n\nAbra {{perStar}} pacotinhos no mesmo dia para ganhar uma estrela e use /estrela para receber uma skin do Passe de Batalha.',
+  '💎 <b>Skins do Clube</b>\n\nQuem assina o Clubinho recebe todo mês uma skin do Clube do Fortnite com /clube. Ela é exclusiva: só pode ser trocada entre assinantes.',
   '🔁 <b>Trocas</b>\n\nNum grupo, responda à mensagem da pessoa com os seus cards, o sinal <b>&gt;</b> e os dela:\n<code>/trocar 123,321 &gt; 32,15</code>\n\nAqui no privado, <code>/trocar 12 &gt; 34</code> publica uma oferta na vitrine.',
   '📋 <b>Saldo e missões</b>\n\n/saldo mostra os seus cupons, estrelas e V-Bucks.\n/tarefas lista as missões que dão V-Bucks.\n\nBoa sorte e boa coleção! 🏆',
 ];
@@ -43,12 +42,13 @@ class FortcardsBot {
   private readonly images = new ElementalImages(new FortmeJobs());
   private readonly dispatcher = new CommandDispatcher({
     commands: {
-      start: quietInGroups((session) => this.start(session)),
-      ajuda: quietInGroups((session) => this.tutorial(session, 0)),
-      apoie: quietInGroups((session) => this.support(session)),
-      sobre: quietInGroups(() => text('🃏 <b>FortCards</b>\n\nO bot de cards da comunidade Fortnite Brasil. As imagens e os nomes das skins pertencem à Epic Games; o bot não tem vínculo com ela.')),
+      start: (session) => this.start(session),
+      ajuda: (session) => this.tutorial(session, 0),
+      apoie: (session) => this.support(session),
+      sobre: () => text('🃏 <b>FortCards</b>\n\nO bot de cards da comunidade Fortnite Brasil. As imagens e os nomes das skins pertencem à Epic Games; o bot não tem vínculo com ela.\n\n🌐 Sua coleção também está em https://fortcards.me'),
       card: privateOnly((session) => this.pack(session, 'coupon')),
       estrela: privateOnly((session) => this.pack(session, 'star')),
+      clube: privateOnly((session) => this.crew(session)),
       capa: privateOnly((session) => this.covers(session, 0)),
       tarefas: privateOnly((session) => this.quests(session)),
       saldo: (session) => this.balance(session),
@@ -69,6 +69,7 @@ class FortcardsBot {
     ],
     commandsOf: (data) => /^fc_(pub|ok|no)_/.test(data) ? ['trocar'] : data.startsWith('fc_alb_') ? ['album'] : /^fc_(cov|set)_/.test(data) ? ['capa']
       : data.startsWith('fc_quest_') ? ['tarefas'] : data.startsWith('fc_tut_') ? ['ajuda', 'start'] : [],
+    publicCommands: ['trocar'],
   });
 
   command(command: string, context: FortmeTelegramContext): Promise<FortmeApiResponse> {
@@ -115,6 +116,14 @@ class FortcardsBot {
       ...this.announce(session, quests),
     ];
     return this.withMessages(await this.showCard(session, card, coin === 'star' ? 'estrela' : 'card', caption), messages);
+  }
+
+  /** Só para quem assina o Clubinho agora: administrar o bot não basta. */
+  private async crew(session: Session): Promise<Reply> {
+    const { card, amount, remaining, quests } = await claimCrewCard(session.userId);
+    const left = remaining ? `Você ainda pode receber ${remaining} neste mês.` : 'A próxima chega no dia 1º.';
+    const caption = `${cardCaption(card, `💎 ${self(session)}, esta é a sua skin do Clube:`, amount)}\n<i>${left} Ela só pode ser trocada com outros assinantes do Clubinho.</i>`;
+    return this.withMessages(await this.showCard(session, card, 'clube', caption), this.announce(session, quests));
   }
 
   private async showCard(session: Session, card: Card, command: string, caption: string): Promise<Reply> {

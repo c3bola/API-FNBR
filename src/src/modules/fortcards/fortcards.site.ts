@@ -1,0 +1,255 @@
+import { pool } from '../../infra/database/postgres.config';
+import { callGateway } from '../../shared/gateway-client';
+import { HttpError } from '../../shared/http';
+import { KNOWN_RARITY_CODES, rarityCodes } from '../cosmetics/rarity-art';
+import { elementarioMembers, MemberUpdate } from '../elementario/elementario.members';
+import { loginSettings } from '../elementario/member-identity';
+import { html, Notice } from '../fortme/fortme.session';
+import { clubRightsService } from '../vips/club-rights.service';
+import { Card, CARD_COLUMNS, CARD_FROM, cardRarity, cardSeal } from './fortcards.cards';
+import { CREW, FORTCARDS_BOT, readSettings, SOURCES } from './fortcards.config';
+import { Filter, Page } from './fortcards.filter';
+import { acceptTrade, cancelTrade, openTrade, publishOffer, Trade } from './fortcards.trades';
+import { chooseCover, claimCrewCard, crewClaims, findPlayer, openAccount, openPack, Quest, reviewQuests } from './fortcards.wallet';
+
+export interface CardFilter extends Page { search?: string; rarity?: string; source?: string; order?: string; repeated?: boolean }
+
+/** Colunas pelas quais o site ordena. O valor recebido só escolhe entre elas, então pode compor o SQL. */
+const ORDERS: Record<string, string> = { newest: 'c.added_at DESC NULLS LAST, k.id_card DESC', number: 'k.id_card', name: 'c.name, k.id_card' };
+const orderOf = (order?: string) => ORDERS[order ?? ''] ?? ORDERS.number;
+
+/** Nome e endereço do perfil, que é o mesmo do Elementário. O endereço só aparece para quem deixou o perfil público. */
+const person = (user: string, config: string) => `json_build_object('name', COALESCE(${config}.display_name, ${user}.name),
+  'avatarUrl', COALESCE(${config}.avatar_url, ${user}.avatar_url), 'handle', CASE WHEN ${config}.is_public THEN ${config}.handle END)`;
+const CONFIG = 'gamification.tb_elemental_user_config';
+
+/** O card como o site desenha: a mesma raridade, selo e origem da imagem do bot. */
+export const siteCard = <T extends Card>({ id, name, description, chapter, season, price, imageUrl, ...card }: T) => ({
+  id, name, description, rarity: cardRarity(card), seal: cardSeal(card), source: card.source, sourceLabel: SOURCES[card.source], isCrew: card.source === CREW,
+  chapter, season, price: card.source === 'itemshop' ? price : null, imageUrl,
+});
+
+const cardFilter = ({ search, rarity, source }: CardFilter): Filter => {
+  const filter = new Filter()
+    .add(search?.trim(), (value) => `(POSITION(LOWER(${value}) IN LOWER(c.name)) > 0 OR k.id_card::text = LTRIM(${value}, '#'))`)
+    .add(source, (value) => `k.source = ${value}`);
+  if (!rarity) return filter;
+  // A série vale mais que a raridade, como em `rarityKey`.
+  return filter.add(rarityCodes(rarity), (codes) => `(LOWER(s.code) = ANY(${codes}::text[]) OR (LOWER(r.code) = ANY(${codes}::text[])
+    AND NOT COALESCE(LOWER(s.code) = ANY('{${KNOWN_RARITY_CODES.join(',')}}'::text[]), FALSE)))`);
+};
+
+/** Recados do domínio foram escritos para o Telegram, mas servem ao site; aqui viram a resposta de erro. */
+async function told<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (error instanceof Notice) throw new HttpError(409, error.message);
+    throw error;
+  }
+}
+
+/** O site fortcards.me: os mesmos cards, saldos e trocas do bot, com a conta usada também no Elementário. */
+class FortcardsSite {
+  // Leitura pública ---------------------------------------------------------------------------------------------
+  async settings() {
+    const bot = await pool.query('SELECT LTRIM(username, \'@\') AS username FROM bot_engine.tb_bot WHERE id_bot = $1', [FORTCARDS_BOT]);
+    const { freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, crewPerMonth } = await readSettings();
+    return { ...loginSettings(), botUsername: bot.rows[0]?.username ?? null, freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, crewPerMonth };
+  }
+
+  async overview() {
+    const totals = await pool.query(
+      `SELECT (SELECT COUNT(*)::int FROM gamification.tb_fortcards_card WHERE status = 'available') AS cards,
+              (SELECT COUNT(*)::int FROM gamification.tb_fortcards_card WHERE status = 'available' AND source = '${CREW}') AS "crewCards",
+              (SELECT COUNT(*)::int FROM gamification.tb_fortcards_player WHERE album_at IS NOT NULL) AS collectors,
+              (SELECT COUNT(*)::int FROM gamification.tb_fortcards_trade WHERE status = 'done') AS trades`);
+    return totals.rows[0];
+  }
+
+  async cards(filter: CardFilter) {
+    const { items, total } = await cardFilter(filter).add('available', (value) => `k.status = ${value}`).page(CARD_COLUMNS, CARD_FROM, orderOf(filter.order), filter);
+    return { items: (items as Card[]).map(siteCard), total };
+  }
+
+  async card(cardId: number) {
+    const card = (await pool.query<Card & { owners: number; copies: number }>(
+      `SELECT ${CARD_COLUMNS}, (SELECT COUNT(*)::int FROM gamification.tb_fortcards_album a WHERE a.fk_id_card = k.id_card) AS owners,
+              (SELECT COALESCE(SUM(a.amount), 0)::int FROM gamification.tb_fortcards_album a WHERE a.fk_id_card = k.id_card) AS copies
+       ${CARD_FROM} WHERE k.id_card = $1 AND k.status = 'available'`, [cardId])).rows[0];
+    if (!card) throw new HttpError(404, 'Card não encontrado.');
+    return { ...siteCard(card), owners: card.owners, copies: card.copies };
+  }
+
+  async covers() {
+    return (await pool.query(`SELECT id_cover AS id, name, image_url AS "imageUrl" FROM gamification.tb_fortcards_cover WHERE is_active ORDER BY display_order, id_cover`)).rows;
+  }
+
+  async ranking(limit = 50) {
+    const result = await pool.query(
+      `SELECT (ROW_NUMBER() OVER (ORDER BY album.cards DESC, album.total DESC, p.created_at))::int AS position, ${person('u', 'config')} AS person, album.cards, album.total AS "totalCards"
+       FROM gamification.tb_fortcards_player p JOIN iam.vw_user_profile u ON u.id_user = p.fk_id_user AND u.status = 'active'
+       JOIN (SELECT fk_id_user, COUNT(*)::int AS cards, SUM(amount)::int AS total FROM gamification.tb_fortcards_album GROUP BY fk_id_user) album ON album.fk_id_user = p.fk_id_user
+       LEFT JOIN ${CONFIG} config ON config.fk_id_user = p.fk_id_user WHERE COALESCE(config.ranking_enabled, TRUE) ORDER BY position LIMIT $1`, [limit]);
+    return result.rows;
+  }
+
+  /** Um perfil privado responde o mesmo que um inexistente. */
+  async collector(handle: string, filter: CardFilter) {
+    const found = (await pool.query(
+      `SELECT u.id_user AS "userId", ${person('u', 'config')} AS person, p.created_at AS since, cover.image_url AS "coverUrl"
+       FROM ${CONFIG} config JOIN iam.vw_user_profile u ON u.id_user = config.fk_id_user AND u.status = 'active'
+       JOIN gamification.tb_fortcards_player p ON p.fk_id_user = u.id_user LEFT JOIN gamification.tb_fortcards_cover cover ON cover.id_cover = p.fk_id_cover
+       WHERE config.handle = LOWER($1) AND config.is_public`, [handle])).rows[0];
+    if (!found) throw new HttpError(404, 'Este colecionador não existe ou tem o perfil privado.');
+    const { userId, ...profile } = found;
+    const [totals, album] = await Promise.all([this.totals(userId), this.album(userId, filter)]);
+    return { ...profile, ...totals, album };
+  }
+
+  /** Ofertas abertas, feitas no bot ou no site. */
+  offers(filter: { search?: string } & Page) {
+    return this.trades(new Filter()
+      .add('offer', (value) => `t.kind = ${value}`).add('open', (value) => `t.status = ${value} AND t.expires_at > NOW()`)
+      .add(filter.search?.trim(), (value) => `EXISTS (SELECT 1 FROM gamification.tb_fortcards_trade_item i JOIN gamification.tb_fortcards_card k ON k.id_card = i.fk_id_card
+        JOIN cosmetics.tb_cosmetic c ON c.id_cosmetic = k.fk_id_cosmetic WHERE i.fk_id_trade = t.id_trade
+          AND (POSITION(LOWER(${value}) IN LOWER(c.name)) > 0 OR k.id_card::text = LTRIM(${value}, '#')))`), filter, null);
+  }
+
+  // Quem entrou no site -----------------------------------------------------------------------------------------
+  /** A primeira visita abre a conta, com os mesmos cupons de boas-vindas do bot. */
+  async me(userId: string) {
+    const { unreadNotifications: _unread, canPublishCombos: _combos, defaultSeasonId: _season, helpEnabled: _help, dmEnabled: _dm, mentionsEnabled: _mentions, ...profile } =
+      await elementarioMembers.profile(userId);
+    const { player } = await openAccount(userId);
+    const [totals, claimed, isClubMember, cover, settings] = await Promise.all([
+      this.totals(userId), crewClaims(userId), clubRightsService.isActive(userId),
+      pool.query('SELECT image_url AS url FROM gamification.tb_fortcards_cover WHERE id_cover = $1', [player.coverId]), readSettings()]);
+    return {
+      ...profile, ...totals, isClubMember, wallet: { coupons: player.coupons, stars: player.stars, vbucks: player.vbucks }, coverId: player.coverId,
+      coverUrl: cover.rows[0]?.url ?? null, hasAlbum: player.hasAlbum, crewAvailable: isClubMember ? Math.max(0, settings.crewPerMonth - claimed) : 0,
+    };
+  }
+
+  async update(userId: string, input: MemberUpdate) {
+    await elementarioMembers.update(userId, input);
+    return this.me(userId);
+  }
+
+  async album(userId: string, filter: CardFilter) {
+    const owned = `${CARD_FROM} JOIN gamification.tb_fortcards_album a ON a.fk_id_card = k.id_card`;
+    const { items, total } = await cardFilter(filter).add(userId, (value) => `a.fk_id_user = ${value}`).add(filter.repeated ? 1 : null, (value) => `a.amount > ${value}`)
+      .page(`${CARD_COLUMNS}, a.amount`, owned, orderOf(filter.order), filter);
+    return { items: (items as (Card & { amount: number })[]).map((card) => ({ ...siteCard(card), amount: card.amount })), total };
+  }
+
+  async chooseCover(userId: string, coverId: number | null) {
+    await told(() => chooseCover(userId, coverId));
+    return this.me(userId);
+  }
+
+  async openPack(userId: string, coin: 'coupon' | 'star') {
+    await this.ensureAlbum(userId);
+    const { card, amount, gainedStar, quests } = await told(() => openPack(userId, coin));
+    return this.received(card, amount, quests, gainedStar);
+  }
+
+  async claimCrew(userId: string) {
+    await this.ensureAlbum(userId);
+    const { card, amount, quests } = await told(() => claimCrewCard(userId));
+    return this.received(card, amount, quests, false);
+  }
+
+  /** As missões de canal só são conferidas para quem ligou o Telegram. */
+  async quests(userId: string) {
+    const telegramId = await this.telegramId(userId);
+    const { completed, quests } = await reviewQuests(FORTCARDS_BOT, telegramId, userId);
+    return { completed: completed.map((quest) => quest.id), quests: quests.map((quest) => ({ ...questView(quest), isDone: quest.isDone })) };
+  }
+
+  myTrades(userId: string, page: Page) {
+    return this.trades(new Filter().add(userId, (value) => `(t.fk_id_user = ${value} OR t.fk_id_partner = ${value})`), page, userId);
+  }
+
+  async createOffer(userId: string, { give, take }: { give: number[]; take: number[] }): Promise<{ id: string }> {
+    await this.requireTelegram(userId);
+    await this.ensureAlbum(userId);
+    const { tradeCards } = await readSettings();
+    if (Math.max(give.length, take.length) > tradeCards) throw new HttpError(400, `Cada lado da troca pode ter até ${tradeCards} cards.`);
+    if (new Set([...give, ...take]).size !== give.length + take.length) throw new HttpError(400, 'O mesmo card não pode aparecer duas vezes na troca.');
+    return told(async () => {
+      const { id } = await openTrade({ userId, partner: null, communityId: null, give, take });
+      try {
+        await publishOffer(id, userId);
+      } catch (error) {
+        // Recusada na publicação (limite de ofertas): o rascunho não fica para trás.
+        await cancelTrade(id, userId);
+        throw error;
+      }
+      return { id };
+    });
+  }
+
+  async accept(userId: string, tradeId: string): Promise<void> {
+    await this.requireTelegram(userId);
+    await this.ensureAlbum(userId);
+    notifyOwner(await told(() => acceptTrade(tradeId, userId)));
+  }
+
+  async cancel(userId: string, tradeId: string): Promise<void> {
+    await told(() => cancelTrade(tradeId, userId));
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
+  private async trades(filter: Filter, page: Page, viewerId: string | null) {
+    const status = `CASE WHEN t.status IN ('open', 'draft') AND t.expires_at < NOW() THEN 'expired' ELSE t.status END`;
+    const viewer = viewerId ? 't.fk_id_user = $1' : 'FALSE';
+    const { items, total } = await filter.page(
+      `t.id_trade AS id, t.kind, ${status} AS status, t.created_at AS "createdAt", t.expires_at AS "expiresAt", t.finished_at AS "finishedAt", ${viewer} AS "isMine",
+       ${person('o', 'oc')} AS owner, CASE WHEN p.id_user IS NULL THEN NULL ELSE ${person('p', 'pc')} END AS partner,
+       ARRAY(SELECT fk_id_card FROM gamification.tb_fortcards_trade_item WHERE fk_id_trade = t.id_trade AND side = 'give' ORDER BY fk_id_card) AS give,
+       ARRAY(SELECT fk_id_card FROM gamification.tb_fortcards_trade_item WHERE fk_id_trade = t.id_trade AND side = 'take' ORDER BY fk_id_card) AS take`,
+      `FROM gamification.tb_fortcards_trade t JOIN iam.vw_user_profile o ON o.id_user = t.fk_id_user LEFT JOIN ${CONFIG} oc ON oc.fk_id_user = o.id_user
+       LEFT JOIN iam.vw_user_profile p ON p.id_user = t.fk_id_partner LEFT JOIN ${CONFIG} pc ON pc.fk_id_user = p.id_user`, 't.created_at DESC, t.id_trade', page);
+    const ids = [...new Set(items.flatMap((trade) => [...trade.give, ...trade.take] as number[]))];
+    const cards = new Map((await pool.query<Card>(`SELECT ${CARD_COLUMNS} ${CARD_FROM} WHERE k.id_card = ANY($1::int[])`, [ids])).rows.map((card) => [card.id, siteCard(card)]));
+    const pick = (list: number[]) => list.map((id) => cards.get(id)!);
+    return { items: items.map((trade) => ({ ...trade, give: pick(trade.give), take: pick(trade.take) })), total };
+  }
+
+  private async totals(userId: string): Promise<{ cards: number; totalCards: number }> {
+    return (await pool.query(
+      `SELECT COUNT(*)::int AS cards, COALESCE(SUM(amount), 0)::int AS "totalCards" FROM gamification.tb_fortcards_album WHERE fk_id_user = $1`, [userId])).rows[0];
+  }
+
+  private received(card: Card, amount: number, quests: Quest[], gainedStar: boolean) {
+    return { card: siteCard(card), amount, gainedStar, quests: quests.map(questView) };
+  }
+
+  /** No site ninguém precisa enviar /capa antes: o álbum nasce na primeira ação. */
+  private async ensureAlbum(userId: string): Promise<void> {
+    if (!(await findPlayer(userId))?.hasAlbum) await told(() => chooseCover(userId, null));
+  }
+
+  private async telegramId(userId: string): Promise<number | null> {
+    const result = await pool.query('SELECT telegram_id::float8 AS id FROM iam.vw_user_profile WHERE id_user = $1', [userId]);
+    return result.rows[0]?.id ?? null;
+  }
+
+  /** Contas do Google são grátis e ilimitadas: sem isto, os cupons de boas-vindas de várias iriam parar num álbum só. */
+  private async requireTelegram(userId: string): Promise<void> {
+    if (!await this.telegramId(userId)) throw new HttpError(403, 'Para trocar cards, ligue a sua conta do Telegram no seu perfil.');
+  }
+}
+
+const questView = ({ id, kind, title, description, chat, rewardCoin, rewardAmount }: Quest) => ({ id, kind, title, description, chat, rewardCoin, rewardAmount });
+
+/** Quem fez a oferta pode não estar no site. Sem o gateway, a troca vale do mesmo jeito. */
+function notifyOwner({ owner, partner, give, take }: Trade): void {
+  if (!owner.telegramId) return;
+  const names = (cards: Card[]) => cards.map((card) => `#${card.id} ${html(card.name)}`).join(', ');
+  const text = `🏆 <b>Troca Royale!!!</b>\n\n${html(partner?.name ?? 'Alguém')} aceitou a sua oferta no fortcards.me.\n\nVocê recebeu: ${names(take)}\nVocê entregou: ${names(give)}`;
+  callGateway(`/internal/bots/${FORTCARDS_BOT}/message`, { userId: owner.telegramId, text }).catch(() => undefined);
+}
+
+export const fortcardsSite = new FortcardsSite();

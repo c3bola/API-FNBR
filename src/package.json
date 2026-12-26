@@ -11,17 +11,10 @@
     "db:migrate": "node database/migrate.cjs",
     "db:import-guardaoi": "node database/import-guardaoi.cjs",
     "db:import-cosmetics": "node database/import-cosmetics.cjs",
-    "db:import-fortcards": "node database/import-fortcards.cjs",
-    "predev": "npm run generate:api && npm run generate:fortme",
+    "predev": "npm run generate:api",
     "build": "rimraf dist && tsc",
-    "prebuild": "npm run generate:api && npm run generate:fortme",
-    "clean:api": "rimraf src/generated/v1",
-    "pregenerate:api": "npm run clean:api",
-    "openapi:bundle": "redocly bundle --config openapi/v1/redocly.yaml openapi/v1/openapi/index.yaml -o openapi/v1/openapi/dist/openapi.yaml",
-    "openapi:lint": "redocly lint --config openapi/v1/redocly.yaml openapi/v1/openapi/index.yaml",
-    "openapi:build": "npm run openapi:lint && npm run openapi:bundle",
-    "generate:api": "npm run openapi:build && cd openapi && openapi-generator-cli --openapitools openapitools.json generate -i v1/openapi/dist/openapi.yaml -g typescript-nestjs-server --global-property apis=ReplayFiles:ReplayIngestion,models,supportingFiles -o ../src/generated/v1",
-    "generate:fortme": "redocly bundle --config openapi/v1/redocly.yaml scripts/fortme-openapi.yaml -o src/generated/fortme/openapi.yaml && cd openapi && openapi-generator-cli --openapitools openapitools.json generate -i ../src/generated/fortme/openapi.yaml -g typescript-nestjs-server --global-property apis=Fortme,models,supportingFiles -o ../src/generated/fortme",
+    "prebuild": "npm run generate:api",
+    "generate:api": "node scripts/generate-api.mjs",
     "lint": "eslint . --ext .ts",
     "format": "prettier --write \"src/**/*.ts\"",
     "test": "npm run build && node --test test/*.test.cjs"
@@ -46,7 +39,6 @@
   },
   "devDependencies": {
     "@openapitools/openapi-generator-cli": "^2.44.1",
-    "@redocly/cli": "^2.57.0",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
@@ -54,7 +46,8 @@
     "@types/pg": "^8.23.1",
     "rimraf": "^6.1.6",
     "ts-node-dev": "^2.0.0",
-    "typescript": "^5.5.4"
+    "typescript": "^5.5.4",
+    "js-yaml": "^4.1.0"
   },
   "engines": {
     "node": ">=20.0.0",

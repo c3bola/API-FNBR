@@ -6,7 +6,6 @@ const { brasiliaDay, DEFAULT_SETTINGS, freeCouponSlots, normalizeSettings } = re
 const { cardCaption, cardPayload, tradePayload } = require('../dist/modules/fortcards/fortcards.cards');
 const { parseTrade } = require('../dist/modules/fortcards/fortcards.trades');
 const { defaultTemplateByCode } = require('../dist/modules/render/default-templates');
-const { readCards } = require('../database/import-fortcards.cjs');
 
 const card = { id: 12, name: 'A <b> & C', description: 'Traje', rarity: 'epic', series: null, chapter: 1, season: '6', source: 'itemshop', status: 'available', price: 1500, imageUrl: 'https://x/y.png' };
 const at = (value) => new Date(`${value}-03:00`);
@@ -45,8 +44,9 @@ test('images carry no personal data and every field of the default templates exi
   assert.match(cardCaption(card, 'Título', 2), /🟣 <code>12<\/code> \| <b>A &lt;b&gt; &amp; C<\/b>[\s\S]*1\.500 V-Bucks[\s\S]*<b>Total:<\/b> 2$/);
 });
 
-test('the legacy catalogue keeps its numbers and drops what cannot be a card', () => {
-  const { cards, rejected } = readCards({ itens: { CID_1: { idCard: 7, type: 'crew' }, CID_2: { idCard: 7, type: 'crew' }, CID_3: { idCard: 8, type: 'outro' }, CID_4: { type: 'crew' } } }, () => 800);
-  assert.deepEqual(cards, [{ id: 7, game_id: 'CID_1', source: 'crew', price: 800 }]);
-  assert.equal(rejected.length, 3);
+test('the seal names the rarity, crew outfits have their own and only the item shop shows a price', () => {
+  const { fields } = cardPayload(card);
+  assert.deepEqual([fields['card.seal'], fields['card.price'], fields['card.release']], ['ÉPICO', '1.500', 'Capítulo 1, Temp. 6']);
+  const crew = cardPayload({ ...card, source: 'crew', season: null }).fields;
+  assert.deepEqual([crew['card.seal'], crew['card.price'], crew['card.release']], ['CLUBE', '', '']);
 });

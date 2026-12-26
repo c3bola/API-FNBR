@@ -35,7 +35,7 @@ botRuntimeRoutes.post('/bot-deliveries/claim', route(() => announcementsService.
 botRuntimeRoutes.post('/bot-deliveries/:announcementId/:communityId', route((request) => announcementsService.recordDelivery(
   request.params.announcementId, request.params.communityId, request.body)));
 
-botRuntimeRoutes.post(`${base}/context`, bot((botId, { body }) => botContextService.resolve(botId, body.user, body.chat, body.command)));
+botRuntimeRoutes.post(`${base}/context`, bot((botId, { body }) => botContextService.resolve(botId, body.user, body.chat, body.command, 'all', body.isAddressed)));
 
 botRuntimeRoutes.post(`${base}/authorize`, bot(async (botId, { body }) => botContextService.authorize(
   botId, await runtime.userId(body.userId), await runtime.optionalCommunityId(body.chatId), body.command)));

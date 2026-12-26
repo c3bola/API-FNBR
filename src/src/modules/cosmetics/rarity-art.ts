@@ -23,6 +23,11 @@ export function rarityKey(series: string | null | undefined, rarity: string | nu
   return BY_CODE.get(series?.toLowerCase() ?? '') ?? BY_CODE.get(rarity?.toLowerCase() ?? '') ?? fallback;
 }
 
+/** Todos os códigos do catálogo que têm arte própria, em minúsculas. */
+export const KNOWN_RARITY_CODES = [...BY_CODE.keys()];
+/** Os códigos do catálogo que viram esta raridade, para filtrar no banco com a mesma regra de `rarityKey`. */
+export const rarityCodes = (key: string): string[] => KNOWN_RARITY_CODES.filter((code) => BY_CODE.get(code) === key);
+
 export const isRarityKey = (value: unknown): value is RarityKey => RARITY_KEYS.includes(value as RarityKey);
 
 /** Servidas pela própria API: o image-worker e o painel usam o mesmo endereço. */

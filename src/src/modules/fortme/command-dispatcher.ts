@@ -25,6 +25,8 @@ export interface BotRoutes {
   commandsOf(data: string): string[];
   /** Botões de um menu que pertence a quem enviou o comando respondido por ele. */
   isMenuOfReply?(data: string): boolean;
+  /** Comandos que outra pessoa precisa ver para responder: ficam públicos mesmo quando o nome é de mais de um bot. */
+  publicCommands?: string[];
 }
 
 export const UUID = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
@@ -59,13 +61,14 @@ export class CommandDispatcher {
     const handler = this.routes.commands[name];
     // Comandos criados no painel são respondidos pelo gateway.
     if (entry.reason === 'unknown' || !handler) throw new FortmeError(404, 'Command not found.');
-    if (!available(access)) return silent(context);
-    const session = await this.session(access, context);
+    if (!available(access) || entry.reason === 'not_addressed') return silent(context);
+    const isPersonal = entry.isShared && !this.routes.publicCommands?.includes(name);
+    const session = { ...await this.session(access, context), isPersonal };
     const reply = !entry.allowed ? refusal(entry)
       : await this.run(async () => applyCommandResponseConfig(await handler(session), session), (message) => text(html(message)));
     // Nos grupos, a resposta fica presa ao comando, a não ser que o domínio aponte outra mensagem.
     const response = reply.response && session.communityId && context.telegramMessageId
-      ? { replyToMessageId: context.telegramMessageId, ...reply.response } : reply.response;
+      ? { replyToMessageId: context.telegramMessageId, ...reply.response, ...(isPersonal ? { ephemeral: true } : {}) } : reply.response;
     return { ...reply, response, correlationId: context.correlationId };
   }
 
@@ -94,7 +97,7 @@ export class CommandDispatcher {
     const chat = context.chatType === 'private' ? null : {
       id: context.telegramChatId, type: context.chatType, title: context.chatTitle, username: context.chatUsername, isForum: context.chatIsForum };
     return botContextService.resolve(
-      context.botId, { id: context.telegramUserId, firstName: context.displayName, username: context.username }, chat, command, 'native');
+      context.botId, { id: context.telegramUserId, firstName: context.displayName, username: context.username }, chat, command, 'native', context.isAddressed);
   }
 
   /** Motivo para um botão não agir: o comando que o criou foi desligado ou bloqueado depois que a mensagem saiu. */
@@ -187,7 +190,7 @@ export function validateContext(value: unknown): asserts value is FortmeTelegram
   if (!isObject(value) || !isBotId(value.botId) || !isPositive(value.telegramUserId) || !isChatId(value.telegramChatId) || !isUuid(value.correlationId)
     || !['private', 'group', 'supergroup', 'channel'].includes(String(value.chatType))
     || ['telegramMessageId', 'repliedMessageId', 'repliedUserId'].some((key) => value[key] !== undefined && !isPositive(value[key]))
-    || ['repliedUserIsBot', 'chatIsForum'].some((key) => value[key] !== undefined && typeof value[key] !== 'boolean')
+    || ['repliedUserIsBot', 'chatIsForum', 'isAddressed'].some((key) => value[key] !== undefined && typeof value[key] !== 'boolean')
     || TEXT_FIELDS.some((key) => !missing(value[key]) && typeof value[key] !== 'string')
     || (!missing(value.telegramMediaType) && !['photo', 'video', 'animation'].includes(String(value.telegramMediaType)))
     || (!missing(value.repliedAssetUrl) && !String(value.repliedAssetUrl).startsWith('/uploads/assets/'))) {

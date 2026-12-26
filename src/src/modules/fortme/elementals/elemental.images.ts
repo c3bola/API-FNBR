@@ -185,11 +185,11 @@ export class ElementalImages {
       chatId: context.telegramChatId, telegramUserId: context.telegramUserId,
       // Nos botões, a mensagem do contexto é o próprio menu, que pode ser apagado antes da entrega.
       commandMessageId: context.callbackData ? undefined : context.telegramMessageId,
-      caption: options.caption, keyboard: options.keyboard, ephemeral: options.ephemeral,
+      caption: options.caption, keyboard: options.keyboard, ephemeral: options.ephemeral || session.isPersonal,
     });
     return {
       status: 'processing', jobId,
-      response: { type: 'temporary_message', text: waiting, parseMode: 'HTML', ...(options.ephemeral ? { ephemeral: true } : {}) },
+      response: { type: 'temporary_message', text: waiting, parseMode: 'HTML', ...(options.ephemeral || session.isPersonal ? { ephemeral: true } : {}) },
     };
   }
 }

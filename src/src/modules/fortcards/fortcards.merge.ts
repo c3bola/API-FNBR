@@ -1,0 +1,39 @@
+import { PoolClient } from 'pg';
+import { COINS } from './fortcards.config';
+
+/**
+ * Leva o FortCards da conta criada só pelo Google para a do Telegram, dentro da transação de quem chama.
+ * O que se ganha uma vez só (boas-vindas, estrela do dia, missão) e já foi pago à outra conta não conta em dobro.
+ */
+export async function mergeFortcards(client: PoolClient, from: string, into: string): Promise<void> {
+  const moved = await client.query(
+    `INSERT INTO gamification.tb_fortcards_player AS p (fk_id_user, fk_id_cover, album_at, free_until, created_at)
+     SELECT $2, fk_id_cover, album_at, free_until, created_at FROM gamification.tb_fortcards_player WHERE fk_id_user = $1
+     ON CONFLICT (fk_id_user) DO UPDATE SET fk_id_cover = COALESCE(p.fk_id_cover, EXCLUDED.fk_id_cover), album_at = LEAST(p.album_at, EXCLUDED.album_at),
+       free_until = GREATEST(p.free_until, EXCLUDED.free_until), created_at = LEAST(p.created_at, EXCLUDED.created_at)`, [from, into]);
+  if (!moved.rowCount) return;
+  const values = [from, into];
+  await client.query('SELECT 1 FROM gamification.tb_fortcards_player WHERE fk_id_user = ANY($1::uuid[]) ORDER BY fk_id_user FOR UPDATE', [values]);
+  await client.query(
+    `DELETE FROM gamification.tb_fortcards_statement s USING gamification.tb_fortcards_statement kept
+     WHERE s.fk_id_user = $1 AND kept.fk_id_user = $2 AND s.origin IN ('start', 'daily', 'quest')
+       AND (kept.origin, kept.coin, kept.reference) = (s.origin, s.coin, s.reference)`, values);
+  // Quem já gastou o crédito repetido ficaria devendo: o saldo para em zero.
+  const sum = (coin: string) => `COALESCE(SUM(amount) FILTER (WHERE coin = '${coin}'), 0)::int`;
+  await client.query(
+    `UPDATE gamification.tb_fortcards_player p SET ${Object.entries(COINS).map(([coin, { column }]) => `${column} = GREATEST(0, p.${column} + extra.${coin})`).join(', ')}
+     FROM (SELECT ${Object.keys(COINS).map((coin) => `${sum(coin)} AS ${coin}`).join(', ')} FROM gamification.tb_fortcards_statement WHERE fk_id_user = $1) extra
+     WHERE p.fk_id_user = $2`, values);
+  await client.query('UPDATE gamification.tb_fortcards_statement SET fk_id_user = $2 WHERE fk_id_user = $1', values);
+  await client.query(
+    `INSERT INTO gamification.tb_fortcards_album AS a (fk_id_user, fk_id_card, amount, created_at)
+     SELECT $2, fk_id_card, amount, created_at FROM gamification.tb_fortcards_album WHERE fk_id_user = $1
+     ON CONFLICT (fk_id_user, fk_id_card) DO UPDATE SET amount = a.amount + EXCLUDED.amount`, values);
+  await client.query(
+    `INSERT INTO gamification.tb_fortcards_quest_done (fk_id_user, fk_id_quest, created_at)
+     SELECT $2, fk_id_quest, created_at FROM gamification.tb_fortcards_quest_done WHERE fk_id_user = $1 ON CONFLICT DO NOTHING`, values);
+  await client.query('UPDATE gamification.tb_fortcards_crew_claim SET fk_id_user = $2 WHERE fk_id_user = $1', values);
+  await client.query('UPDATE gamification.tb_fortcards_trade SET fk_id_user = $2 WHERE fk_id_user = $1', values);
+  await client.query('UPDATE gamification.tb_fortcards_trade SET fk_id_partner = $2 WHERE fk_id_partner = $1', values);
+  await client.query('DELETE FROM gamification.tb_fortcards_player WHERE fk_id_user = $1', [from]);
+}

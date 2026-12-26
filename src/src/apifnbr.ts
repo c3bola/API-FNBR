@@ -11,6 +11,7 @@ import { cosmeticsRoutes } from './modules/cosmetics/cosmetics.routes';
 import { contentsRoutes } from './modules/contents/contents.routes';
 import { elementarioRoutes } from './modules/elementario/elementario.routes';
 import { fortcardsRoutes } from './modules/fortcards/fortcards.routes';
+import { fortcardsSiteRoutes } from './modules/fortcards/fortcards.site.routes';
 import { giveawaysRoutes } from './modules/giveaways/giveaways.routes';
 import { membersRoutes } from './modules/members/members.routes';
 import { renderRoutes } from './modules/render/render.routes';
@@ -48,6 +49,8 @@ export const SERVICE_PREFIXES = ['/bot-runtime', '/bot-deliveries', '/fortcards-
 export const SITE_PREFIX = '/elementario';
 /** Site FNBR Awards: a leitura é pública; só `/me` exige login, de qualquer conta ativa. */
 export const AWARDS_SITE_PREFIX = '/fnbrawards';
+/** Site fortcards.me: a leitura é pública; só `/me` exige login, de qualquer conta ativa. */
+export const FORTCARDS_SITE_PREFIX = '/fortcards-site';
 
 app.use(helmet({
   crossOriginResourcePolicy: false, 
@@ -66,6 +69,7 @@ app.use(['/fortme', ...SERVICE_PREFIXES].map((prefix) => `/api/v1${prefix}`), fo
 app.use(PANEL_PREFIXES.map((prefix) => `/api/v1${prefix}`), adminAuth);
 app.use(`/api/v1${SITE_PREFIX}/me`, memberAuth);
 app.use(`/api/v1${AWARDS_SITE_PREFIX}/me`, memberAuth);
+app.use(`/api/v1${FORTCARDS_SITE_PREFIX}/me`, memberAuth);
 
 app.use(express.json({
   limit: '50mb',
@@ -119,9 +123,9 @@ app.use('/api/v1/webhooks', mercadoPagoWebhookRoutes);
 app.use('/api/v1/admin/replays', replayDiagnosticsRoutes);
 app.use('/api/v1/matches', replayContainerRoutes);
 app.use(panelAccess(PANEL_PREFIXES));
-app.use(contractValidation([...PANEL_PREFIXES, ...SERVICE_PREFIXES, SITE_PREFIX, AWARDS_SITE_PREFIX]));
+app.use(contractValidation([...PANEL_PREFIXES, ...SERVICE_PREFIXES, SITE_PREFIX, AWARDS_SITE_PREFIX, FORTCARDS_SITE_PREFIX]));
 app.use('/api/v1', botsRoutes, resourcesRoutes, cosmeticsRoutes, groupsRoutes, membersRoutes, vipsRoutes, announcementsRoutes, giveawaysRoutes,
-  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes, knowledgeRoutes, fortcardsRoutes);
+  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes, knowledgeRoutes, fortcardsRoutes, fortcardsSiteRoutes);
 
 app.use(contractErrors);
 app.use(async (err: Error, req: Request, res: Response, _next: NextFunction) => {

@@ -56,7 +56,7 @@ Foi implementada a integração de **recebimento de PIX via Mercado Pago** reuti
 - `src/src/modules/vips/vips.service.ts` e `vips.routes.ts` — suporte às flags `isAutomatic`, `planPending`, `mpPaymentId`, transação compartilhada e rota `GET /api/v1/vips/mp-payments`.
 - `src/src/modules/bot-runtime/bot-runtime.routes.ts` — rotas `/bot-runtime/:botId/mercado-pago/*`.
 - `src/src/apifnbr.ts` — registro de `/api/v1/webhooks`.
-- `src/openapi/v1/openapi/domains/{vips,bot-runtime,all-paths,all-schemas}` — contrato OpenAPI atualizado e empacotado.
+- `openapi/src/domains/{vips,bot-runtime,all-paths,all-schemas}` — contrato OpenAPI atualizado e empacotado.
 - `src/test/mercado-pago.test.cjs` — testes unitários da assinatura, CPF, filtro PIX, matching e cálculo de planos.
 
 ### `bot_gateway`

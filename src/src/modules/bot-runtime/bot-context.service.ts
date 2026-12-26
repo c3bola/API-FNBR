@@ -8,7 +8,7 @@ import { vipsService } from '../vips/vips.service';
 export interface CommandAccess {
   trigger: string;
   allowed: boolean;
-  reason: 'ok' | 'unknown' | 'disabled' | 'group_not_authorized' | 'club_only' | 'admin_only';
+  reason: 'ok' | 'unknown' | 'disabled' | 'group_not_authorized' | 'club_only' | 'admin_only' | 'not_addressed';
   responseText: string | null;
   responseMediaUrl: string | null;
   responseConfig: Record<string, unknown>;
@@ -18,7 +18,23 @@ export interface CommandAccess {
   /** Aviso escrito no painel para o bloqueio neste grupo. Nulo = o bot não responde. */
   blockMessage: string | null;
   blockSource: GroupDecision['source'] | null;
+  /** Num grupo, outro bot no ar também atende por este nome: só responde a `/comando@Bot`, e a resposta aparece só para quem pediu. */
+  isShared: boolean;
 }
+
+/**
+ * Outro bot no ar responde pelo mesmo gatilho ou apelido. Uma cópia é o mesmo bot: só conta quando está no mesmo grupo.
+ * $1 bot, $2 gatilho digitado, $3 grupo.
+ */
+const SHARED = `EXISTS (
+  SELECT 1 FROM bot_engine.tb_bot other
+  JOIN bot_engine.tb_module om ON om.fk_id_bot = other.id_bot AND om.status <> 'inactive'
+  JOIN bot_engine.tb_command oc ON oc.fk_id_module = om.id_module AND oc.is_active AND (oc.command_trigger = $2 OR $2 = ANY(oc.aliases))
+  JOIN bot_engine.tb_bot self ON self.id_bot = $1
+  WHERE other.id_bot <> $1 AND other.is_active AND other.status <> 'offline'
+    AND (COALESCE(other.fk_id_source_bot, other.id_bot) <> COALESCE(self.fk_id_source_bot, self.id_bot)
+      OR EXISTS (SELECT 1 FROM bot_engine.tb_comunidade_bot_setting place
+                 WHERE place.fk_id_bot = other.id_bot AND place.fk_id_comunidade = $3 AND place.presence = 'present')))`;
 
 /** Quais execuções entram nas métricas: o FortMe consulta o acesso antes do gateway e deixa os comandos do painel para ele contar. */
 export type UsageCount = 'all' | 'native' | 'none';
@@ -41,7 +57,7 @@ class BotContextService {
    * Ponto único de entrada dos bots: registra pessoa e chat no primeiro contato e decide se o comando pode rodar.
    * Bots de moderação só passam a valer num grupo depois do /registergroup ou da ativação no painel.
    */
-  async resolve(botId: string, user: TelegramProfile, chat?: TelegramChat | null, command?: string, count: UsageCount = 'all'): Promise<BotContext> {
+  async resolve(botId: string, user: TelegramProfile, chat?: TelegramChat | null, command?: string, count: UsageCount = 'all', isAddressed?: boolean): Promise<BotContext> {
     const bot = await pool.query('SELECT category, status FROM bot_engine.tb_bot WHERE id_bot = $1 AND is_active', [botId]);
     if (!bot.rows[0]) throw new HttpError(404, 'Bot não encontrado ou inativo.');
     const botStatus = bot.rows[0].status as string;
@@ -56,7 +72,7 @@ class BotContextService {
       isEnabled: (community?.isEnabled ?? true) && botAllowsExecution,
       role, isSubscriber, command: null,
     };
-    if (command) context.command = await this.evaluate(botId, command, context, count);
+    if (command) context.command = await this.evaluate(botId, command, context, count, isAddressed);
     return context;
   }
 
@@ -101,12 +117,14 @@ class BotContextService {
     return result.rows[0] as { id: string; name: string; status: string; isVip: boolean; isEnabled: boolean };
   }
 
+  /** `isAddressed`: a pessoa escreveu `/comando@Bot`. Sem a informação, o comando em comum continua valendo. */
   async evaluate(
     botId: string, command: string, context: Pick<BotContext, 'userId' | 'userStatus' | 'communityId' | 'role' | 'isSubscriber' | 'isEnabled'>, count: UsageCount,
+    isAddressed?: boolean,
   ): Promise<CommandAccess> {
     const trigger = `/${command.replace(/^\/+/, '').toLowerCase()}`;
     const result = await pool.query(
-      `SELECT c.id_command, c.access_level, c.min_access_level, c.response_config, c.custom_config, c.is_active, m.status AS module_status, ${GROUP_RULE_COLUMNS}
+      `SELECT c.id_command, c.access_level, c.min_access_level, c.response_config, c.custom_config, c.is_active, m.status AS module_status, $3::uuid IS NOT NULL AND ${SHARED} AS is_shared, ${GROUP_RULE_COLUMNS}
        FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module ${groupRuleJoins('$3')}
        WHERE m.fk_id_bot = $1 AND (c.command_trigger = $2 OR $2 = ANY(c.aliases)) ORDER BY (c.command_trigger = $2) DESC LIMIT 1`,
       [botId, trigger, context.communityId]);
@@ -114,7 +132,7 @@ class BotContextService {
     if (!row) {
       return {
         trigger, allowed: false, reason: 'unknown', responseText: null, responseMediaUrl: null, responseConfig: {}, customConfig: {}, isCustom: false,
-        blockMessage: null, blockSource: null,
+        blockMessage: null, blockSource: null, isShared: false,
       };
     }
     const isAdmin = context.role !== null;
@@ -122,7 +140,8 @@ class BotContextService {
     const level = strictest(row.access_level, row.min_access_level, row.module_status === 'testing' ? 'admin' : 'community');
     const group = context.communityId ? groupDecision(row) : null;
     // Estado global, depois o grupo e só então a pessoa: um bloqueio superior prevalece.
-    const reason = !row.is_active || row.module_status === 'inactive' ? 'disabled'
+    const reason = row.is_shared && isAddressed === false ? 'not_addressed'
+      : !row.is_active || row.module_status === 'inactive' ? 'disabled'
       : group && !group.allowed ? 'group_not_authorized'
         : level === 'admin' && !isAdmin ? 'admin_only'
           : level === 'club' && !isAdmin && !context.isSubscriber ? 'club_only' : 'ok';
@@ -136,7 +155,7 @@ class BotContextService {
       responseText: row.response_config?.text || null, responseMediaUrl: row.response_config?.mediaUrl || null,
       responseConfig: (row.response_config && typeof row.response_config === 'object' ? row.response_config : {}) as Record<string, unknown>,
       blockMessage: reason === 'group_not_authorized' ? group!.message : null,
-      blockSource: reason === 'group_not_authorized' ? group!.source : null,
+      blockSource: reason === 'group_not_authorized' ? group!.source : null, isShared: row.is_shared,
     };
   }
 }

@@ -117,7 +117,7 @@ export class FortmeService {
       on(`aw_ok${OWNER}`, (session) => awards.submit(session), 'owner'),
       on(`aw_x${OWNER}`, () => awards.close(), 'owner'),
     ];
-    this.dispatcher = new CommandDispatcher({ commands, callbacks: this.callbacks, commandsOf, isMenuOfReply: (data) => data.startsWith('el_') });
+    this.dispatcher = new CommandDispatcher({ commands, callbacks: this.callbacks, commandsOf, isMenuOfReply: (data) => data.startsWith('el_'), publicCommands: ['x1', 'agradecer'] });
   }
 
   command(command: string, context: FortmeTelegramContext): Promise<FortmeApiResponse> {

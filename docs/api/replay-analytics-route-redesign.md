@@ -1,7 +1,7 @@
 # Replay e Analytics
 
 Este documento descreve as rotas e os limites de dados definidos em
-`source/openapi/v1/openapi/index.yaml`. O OpenAPI é a fonte dos nomes, tipos,
+`openapi/src/index.yaml` (projeto `openapi`). O OpenAPI é a fonte dos nomes, tipos,
 parâmetros e respostas; o dicionário do parser é a fonte dos campos de entrada.
 
 ## Replay
@@ -221,7 +221,7 @@ Verificações locais sem banco real:
 
 ```powershell
 Set-Location source
-npm run openapi:lint
+npm run generate:api
 .\node_modules\.bin\tsc.cmd --noEmit
 .\node_modules\.bin\tsc.cmd
 node --test test/container-classifier.test.cjs test/player-analytics.test.cjs

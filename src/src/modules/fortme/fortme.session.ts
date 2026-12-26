@@ -11,6 +11,8 @@ export interface Session {
   isAdmin: boolean;
   /** Assinantes do Clubinho e administradores. */
   isVip: boolean;
+  /** Num grupo, só quem pediu vê a resposta: o comando existe em mais de um bot. */
+  isPersonal?: boolean;
   /** Nome já escapado para HTML. */
   name: string;
   argument: string;

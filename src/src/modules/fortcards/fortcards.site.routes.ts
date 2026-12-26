@@ -1,0 +1,40 @@
+import { Request, Router } from 'express';
+import { ApiRequest, route } from '../../shared/http';
+import { currentUserId } from '../../shared/middlewares/admin.middleware';
+import { linkGoogle, linkTelegram } from '../elementario/member-identity';
+import { CardFilter, fortcardsSite as site } from './fortcards.site';
+
+/** Site fortcards.me: a leitura é pública; `/me` age sempre sobre quem está no token. */
+const fortcardsSiteRoutes = Router();
+const text = (request: Request, name: string) => request.query[name] as string | undefined;
+const page = (request: Request) => ({ page: Number(request.query.page ?? 1), pageSize: Number(request.query.pageSize ?? 24) });
+const filter = (request: Request): CardFilter => ({
+  search: text(request, 'search'), rarity: text(request, 'rarity'), source: text(request, 'source'), order: text(request, 'order'),
+  repeated: String(request.query.repeated) === 'true', ...page(request) });
+const base = '/fortcards-site';
+
+fortcardsSiteRoutes.get(`${base}/settings`, route(() => site.settings()));
+fortcardsSiteRoutes.get(`${base}/overview`, route(() => site.overview()));
+fortcardsSiteRoutes.get(`${base}/cards`, route((request) => site.cards(filter(request))));
+fortcardsSiteRoutes.get(`${base}/cards/:cardId`, route((request) => site.card(Number(request.params.cardId))));
+fortcardsSiteRoutes.get(`${base}/covers`, route(() => site.covers()));
+fortcardsSiteRoutes.get(`${base}/offers`, route((request) => site.offers({ search: text(request, 'search'), ...page(request) })));
+fortcardsSiteRoutes.get(`${base}/ranking`, route((request) => site.ranking(Number(request.query.limit ?? 50))));
+fortcardsSiteRoutes.get(`${base}/collectors/:handle`, route((request) => site.collector(request.params.handle, filter(request))));
+
+const me = (run: (userId: string, request: ApiRequest) => Promise<unknown>, status = 200) => route((request) => run(currentUserId(request), request), status);
+fortcardsSiteRoutes.get(`${base}/me`, me((userId) => site.me(userId)));
+fortcardsSiteRoutes.patch(`${base}/me`, me((userId, { body }) => site.update(userId, body)));
+fortcardsSiteRoutes.get(`${base}/me/album`, me((userId, request) => site.album(userId, filter(request))));
+fortcardsSiteRoutes.put(`${base}/me/cover`, me((userId, { body }) => site.chooseCover(userId, body.coverId)));
+fortcardsSiteRoutes.post(`${base}/me/packs`, me((userId, { body }) => site.openPack(userId, body.coin), 201));
+fortcardsSiteRoutes.post(`${base}/me/crew-card`, me((userId) => site.claimCrew(userId), 201));
+fortcardsSiteRoutes.post(`${base}/me/quests/review`, me((userId) => site.quests(userId)));
+fortcardsSiteRoutes.get(`${base}/me/trades`, me((userId, request) => site.myTrades(userId, page(request))));
+fortcardsSiteRoutes.post(`${base}/me/offers`, me((userId, { body }) => site.createOffer(userId, body), 201));
+fortcardsSiteRoutes.post(`${base}/me/trades/:tradeId/accept`, me((userId, { params }) => site.accept(userId, params.tradeId)));
+fortcardsSiteRoutes.post(`${base}/me/trades/:tradeId/cancel`, me((userId, { params }) => site.cancel(userId, params.tradeId)));
+fortcardsSiteRoutes.post(`${base}/me/identities/telegram`, me((userId, { body }) => linkTelegram(userId, body)));
+fortcardsSiteRoutes.post(`${base}/me/identities/google`, me((userId, { body }) => linkGoogle(userId, body.credential)));
+
+export { fortcardsSiteRoutes };

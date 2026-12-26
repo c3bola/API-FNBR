@@ -2,7 +2,7 @@ import { pool } from '../../infra/database/postgres.config';
 import { Queryable } from '../../infra/database/transaction';
 import { rarityArt, rarityKey, RarityKey } from '../cosmetics/rarity-art';
 import { html, Notice } from '../fortme/fortme.session';
-import { Source, sourceIcon, SOURCES } from './fortcards.config';
+import { CREW, Source, sourceIcon, SOURCES } from './fortcards.config';
 
 export const CARD_TEMPLATE = 'fortcards_card';
 export const TRADE_TEMPLATE = 'fortcards_trade';
@@ -43,6 +43,22 @@ export async function drawCard(source: Source, db: Queryable): Promise<Card> {
   return result.rows[0];
 }
 
+/** Uma skin do Clube; as repetidas só saem para quem já tem todas. */
+export async function drawCrewCard(userId: string, db: Queryable): Promise<Card> {
+  const result = await db.query<Card>(
+    `SELECT ${CARD_COLUMNS} ${CARD_FROM} LEFT JOIN gamification.tb_fortcards_album a ON a.fk_id_card = k.id_card AND a.fk_id_user = $2
+     WHERE k.status = 'available' AND k.source = $1 ORDER BY a.fk_id_card IS NOT NULL, RANDOM() LIMIT 1`, [CREW, userId]);
+  if (!result.rows[0]) throw new Notice('😕 Ainda não há skins do Clube liberadas. Tente mais tarde!');
+  return result.rows[0];
+}
+
+/** Escrito no selo do card, que é pequeno. */
+const SEALS: Record<RarityKey, string> = {
+  Common: 'COMUM', Uncommon: 'INCOMUM', Rare: 'RARO', Epic: 'ÉPICO', Legendary: 'LENDÁRIO', CreatorCollabSeries: 'ÍCONES', MarvelSeries: 'MARVEL', DCUSeries: 'DC',
+  PlatformSeries: 'LENDAS', ColumbusSeries: 'STAR WARS', FrozenSeries: 'GELO', LavaSeries: 'LAVA', ShadowSeries: 'SOMBRA', SlurpSeries: 'GLUP', CUBESeries: 'OBSCURA',
+};
+export const cardSeal = (card: Pick<Card, 'rarity' | 'series' | 'source'>): string => card.source === CREW ? 'CLUBE' : SEALS[cardRarity(card)];
+
 const seasonText = ({ chapter, season }: Card): string => chapter && season ? `C${chapter}\nT${season}` : '';
 
 /** O desenho não leva nada da pessoa: a mesma imagem serve para todos que ganharem o card. */
@@ -52,6 +68,9 @@ export function cardPayload(card: Card) {
   return {
     fields: {
       'card.name': card.name, 'card.description': card.description ?? '', 'card.season': seasonText(card), 'card.number': `#${card.id}`, 'card.source': SOURCES[card.source],
+      'card.seal': cardSeal(card), 'card.release': card.chapter && card.season ? `Capítulo ${card.chapter}, Temp. ${card.season}` : '',
+      // Só as skins da loja têm preço no jogo; sem ele, a moeda sai do desenho.
+      'card.price': card.source === 'itemshop' && card.price ? card.price.toLocaleString('pt-BR') : '',
     },
     images: { 'card.image': card.imageUrl, 'card.background': background, 'card.frame': frame, 'card.gradient': gradient, 'card.type': sourceIcon(card.source) },
     variant: key,

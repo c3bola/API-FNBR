@@ -46,6 +46,10 @@ before(async () => {
   admin = (await call(200, 'POST', '/auth/mock')).token;
   // Sem modelo publicado o bot responde na hora, em texto. O caminho com imagem tem um teste próprio.
   await pool.query(`UPDATE bot_engine.tb_render_template SET fk_id_published_version = NULL WHERE fk_id_bot = 'fortme' AND code = 'skin_combo'`);
+  // Um banco novo não tem os tipos, que chegam com o catálogo importado.
+  await pool.query(`INSERT INTO cosmetics.tb_cosmetic_family (code, name) VALUES ('br', 'br') ON CONFLICT DO NOTHING`);
+  await pool.query(`INSERT INTO cosmetics.tb_cosmetic_type (fk_id_family, code) SELECT id_family, UNNEST($1::text[]) FROM cosmetics.tb_cosmetic_family WHERE code = 'br' ON CONFLICT DO NOTHING`,
+    [['outfit', 'backpack', 'pickaxe', 'glider', 'wrap', 'sidekick', 'petcarrier']]);
   for (const type of ['outfit', 'backpack', 'pickaxe', 'glider', 'wrap']) for (const name of ['Um', 'Dois']) {
     await pool.query(
       `INSERT INTO cosmetics.tb_cosmetic (fk_id_family, fk_id_type, game_id, name, icon_url)

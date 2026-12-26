@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { once } = require('node:events');
 const http = require('node:http');
+const jwt = require('jsonwebtoken');
 const { after, before, test } = require('node:test');
 
 const enabled = Boolean(process.env.CORE_TEST_DATABASE) && process.env.CORE_TEST_DATABASE === process.env.DB_NAME
@@ -13,7 +14,8 @@ const options = { skip: !enabled && 'CORE_TEST_DATABASE não configurado' };
 const unique = () => 800000000 + crypto.randomInt(90_000_000);
 const tag = `fc${unique()}`;
 let pool; let server; let gateway; let base; let admin; let messageId = 1000; let joined = [];
-let cards;
+let cards; let vips;
+const plan = { months: 1, paymentMethod: 'pix', amount: 3, registeredBy: null };
 
 async function call(status, method, url, body, token = admin) {
   const response = await fetch(base + url, { method, headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
@@ -27,6 +29,8 @@ const raw = (path, user, extra) => call(200, 'POST', `/fortcards-bot${path}`, {
 const send = async (command, user, extra) => (await raw(`/commands/${command}`, user, extra)).response;
 const press = async (callbackData, user, extra) => (await raw('/callbacks', user, { callbackData, ...extra })).response;
 const button = (reply, prefix) => reply.replyMarkup.inline_keyboard.flat().map((item) => item.callback_data).find((data) => data.startsWith(prefix));
+const signSession = (userId) => jwt.sign({ sub: userId, role: 'Membro' }, 'fortcards-test');
+const subscribe = async (user) => vips.registerPayment({ ...plan, userId: await idOf(user) });
 const idOf = async (user) => (await pool.query(`SELECT fk_id_user AS id FROM iam.tb_user_identity WHERE provider = 'telegram' AND provider_user_id = $1`, [String(user.telegramUserId)])).rows[0].id;
 const player = async (user) => call(200, 'GET', `/fortcards/players/${await idOf(user)}`);
 const own = async (user, ids) => { for (const id of ids) await pool.query('INSERT INTO gamification.tb_fortcards_album (fk_id_user, fk_id_card) VALUES ($1, $2) ON CONFLICT DO NOTHING', [await idOf(user), id]); };
@@ -53,7 +57,8 @@ before(async () => {
     NODE_ENV: 'development', JWT_SECRET: 'fortcards-test', FNBR_API_TOKEN: 'service-test', OPENAPI_VALIDATE_RESPONSES: '1',
     GATEWAY_URL: `http://127.0.0.1:${gateway.address().port}`, GATEWAY_SECRET: 'x' });
   ({ pool } = require('../dist/infra/database/postgres.config.js'));
-  await pool.query(`UPDATE bot_engine.tb_bot SET status = 'online', is_active = TRUE WHERE id_bot = 'fortcards'`);
+  ({ vipsService: vips } = require('../dist/modules/vips/vips.service.js'));
+  await pool.query(`UPDATE bot_engine.tb_bot SET status = 'online', is_active = TRUE WHERE id_bot IN ('fortcards', 'fortme', 'sorteio', 'guardaoi')`);
   await require('../dist/modules/render/render.service.js').renderService.ensureAllDefaults();
   server = require('../dist/apifnbr.js').default.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -230,9 +235,131 @@ test('the panel manages cards, bonuses and trades', options, async () => {
 test('the bot stays quiet where it should', options, async () => {
   const mara = person('Mara');
   const group = inGroup(-2000000 - unique());
-  assert.equal((await send('ajuda', mara, group)).type, 'none', 'o FortMe também tem /ajuda');
+  assert.equal((await send('ajuda', mara, { ...group, isAddressed: false })).type, 'none', 'o FortMe também tem /ajuda: sem o @ ninguém responde');
+  const help = await send('ajuda', mara, { ...group, isAddressed: true });
+  assert.deepEqual([help.type, help.ephemeral], ['text', true], 'com o @ a resposta só aparece para quem pediu');
+  assert.notEqual((await send('ajuda', mara, { isAddressed: false })).type, 'none', 'no privado só há este bot');
+  assert.notEqual((await send('card', mara, { ...group, isAddressed: false })).type, 'none', '/card é só do FortCards');
+  await pool.query(`UPDATE bot_engine.tb_bot SET status = 'offline' WHERE id_bot IN ('fortme', 'sorteio', 'guardaoi')`);
+  assert.equal((await send('ajuda', mara, { ...group, isAddressed: false })).type, 'text', 'sem outro bot no ar, o comando não é disputado');
+  await pool.query(`UPDATE bot_engine.tb_bot SET status = 'online' WHERE id_bot IN ('fortme', 'sorteio', 'guardaoi')`);
   assert.match((await send('card', mara, group)).text, /privado/);
   assert.match((await send('tutorial', mara)).text, /Bem-vindo/);
   await call(404, 'POST', '/fortcards-bot/commands/naoexiste', { botId: 'fortcards', correlationId: crypto.randomUUID(), telegramChatId: 1, telegramUserId: 1, chatType: 'private' }, 'service-test');
   await call(400, 'POST', '/fortcards-bot/callbacks', { botId: 'fortcards', correlationId: crypto.randomUUID(), telegramChatId: 1, telegramUserId: 1, chatType: 'private', callbackData: 'fc_nada' }, 'service-test');
+});
+
+/** Skin da série do Clube do Fortnite, criada como card pela sincronização. */
+async function crewCards(total) {
+  await pool.query(`INSERT INTO cosmetics.tb_cosmetic_series (code, name) VALUES ('CrewSeries', 'Série do Clube') ON CONFLICT DO NOTHING`);
+  const name = `Clube ${unique()}`;
+  await pool.query(
+    `INSERT INTO cosmetics.tb_cosmetic (fk_id_family, fk_id_type, fk_id_series, game_id, name, featured_url)
+     SELECT t.fk_id_family, t.id_type, s.id_series, $1 || n, $1 || ' ' || n, 'https://fortnite-api.com/c.png' FROM GENERATE_SERIES(1, $2::int) n
+     CROSS JOIN cosmetics.tb_cosmetic_type t JOIN cosmetics.tb_cosmetic_series s ON s.code = 'CrewSeries' WHERE t.code = 'outfit'`, [name, total]);
+  await call(200, 'POST', '/fortcards/cards/sync');
+  return (await call(200, 'GET', `/fortcards/cards?search=${encodeURIComponent(name)}`)).items;
+}
+
+test('crew outfits only come from /clube, for subscribers, within the monthly quota', options, async () => {
+  const created = await crewCards(2);
+  assert.deepEqual(created.map((card) => [card.source, card.status]), [['crew', 'available'], ['crew', 'available']]);
+  await call(409, 'PUT', `/fortcards/cards/${created[0].id}`, { source: 'itemshop', status: 'available', price: 800, imageUrl: null });
+  const [nina, otto] = [await collector('Nina'), await collector('Otto')];
+  assert.match((await send('clube', otto)).text, /Clubinho/, 'sem assinatura');
+  await subscribe(nina);
+  const results = await Promise.all([raw('/commands/clube', nina), raw('/commands/clube', nina)]);
+  assert.equal(results.filter((reply) => reply.status === 'processing').length, 1, 'dois toques, uma skin');
+  assert.equal((await player(nina)).totalCards, 1);
+  const owned = Number(Object.keys(await albumOf(nina))[0]);
+  const { rows } = await pool.query('SELECT source FROM gamification.tb_fortcards_card WHERE id_card = $1', [owned]);
+  assert.equal(rows[0].source, 'crew');
+  // Os pacotinhos nunca entregam skin do Clube.
+  await call(200, 'POST', `/fortcards/players/${await idOf(otto)}/bonus`, { coin: 'coupon', amount: 8, note: 'Teste' });
+  for (let index = 0; index < 12; index++) await send('card', otto);
+  const drawn = await pool.query(`SELECT COUNT(*)::int AS total FROM gamification.tb_fortcards_album a JOIN gamification.tb_fortcards_card k ON k.id_card = a.fk_id_card
+    WHERE a.fk_id_user = $1 AND k.source = 'crew'`, [await idOf(otto)]);
+  assert.equal(drawn.rows[0].total, 0);
+});
+
+test('crew outfits are only traded between active subscribers, also when the subscription ends in between', options, async () => {
+  const [crew] = await crewCards(1);
+  const [paula, rui] = [await collector('Paula', [crew.id]), await collector('Rui', [cards[0]])];
+  await subscribe(paula);
+  const chat = -3000000 - unique();
+  const place = inGroup(chat, rui);
+  const input = { ...place, arguments: `${crew.id} > ${cards[0]}` };
+  assert.match((await send('trocar', paula, input)).text, /Rui não é um/);
+  await subscribe(rui);
+  const accept = button(await send('trocar', paula, input), 'fc_ok_');
+  await pool.query('UPDATE economy.tb_subscription SET start_date = start_date - 60, end_date = end_date - 60 WHERE fk_id_user = $1', [await idOf(rui)]);
+  assert.match((await press(accept, rui, inGroup(chat))).callbackAnswer.text, /Clubinho/);
+  assert.deepEqual(await albumOf(paula), { [crew.id]: 1 }, 'nada muda');
+  await subscribe(rui);
+  assert.match((await press(accept, rui, inGroup(chat))).text, /Troca Royale/);
+  assert.deepEqual([await albumOf(paula), await albumOf(rui)], [{ [cards[0]]: 1 }, { [crew.id]: 1 }]);
+});
+
+test('the site reads the same data and acts only on who is in the token', options, async () => {
+  const site = (status, method, path, body, token) => call(status, method, `/fortcards-site${path}`, body, token ?? 'nenhum');
+  const [sara, tom] = [await collector('Sara', [cards[0], cards[1]]), await collector('Tom', [cards[2]])];
+  const [saraToken, tomToken] = await Promise.all([sara, tom].map(async (user) => signSession(await idOf(user))));
+
+  assert.ok((await site(200, 'GET', '/overview')).cards >= 5);
+  assert.equal((await site(200, 'GET', '/settings')).tradeCards, 3);
+  assert.equal((await site(200, 'GET', `/cards?search=${tag}`)).total, 5);
+  assert.equal((await site(200, 'GET', `/cards?search=${tag}&rarity=Epic`)).total, 0);
+  assert.equal((await site(200, 'GET', `/cards?search=%23${cards[0]}`)).items[0].id, cards[0]);
+  assert.equal((await site(200, 'GET', `/cards/${cards[0]}`)).id, cards[0]);
+  await site(404, 'GET', '/cards/2147483647');
+  await site(400, 'GET', '/cards?rarity=Outra');
+  await site(200, 'GET', '/covers');
+  await site(401, 'GET', '/me');
+
+  const me = await site(200, 'GET', '/me', undefined, saraToken);
+  assert.deepEqual([me.name, me.cards, me.isClubMember, me.crewAvailable], ['Sara', 2, false, 0]);
+  await site(404, 'GET', `/collectors/${me.handle}`, undefined, saraToken);
+  await site(200, 'PATCH', '/me', { isPublic: true }, saraToken);
+  assert.equal((await site(200, 'GET', `/collectors/${me.handle}`)).album.total, 2);
+  assert.ok((await site(200, 'GET', '/ranking?limit=100')).some((entry) => entry.person.handle === me.handle));
+  await site(200, 'PATCH', '/me', { rankingEnabled: false }, saraToken);
+  assert.ok(!(await site(200, 'GET', '/ranking?limit=100')).some((entry) => entry.person.handle === me.handle));
+
+  const pack = await site(201, 'POST', '/me/packs', { coin: 'coupon' }, saraToken);
+  assert.ok(pack.card.id && !pack.card.isCrew);
+  await site(409, 'POST', '/me/packs', { coin: 'star' }, saraToken);
+  await site(409, 'POST', '/me/crew-card', undefined, saraToken);
+  assert.ok((await site(200, 'POST', '/me/quests/review', undefined, saraToken)).quests.length);
+
+  await site(400, 'POST', '/me/offers', { give: [cards[0]], take: [cards[0]] }, saraToken);
+  const { id } = await site(201, 'POST', '/me/offers', { give: [cards[0]], take: [cards[2]] }, saraToken);
+  const open = (await site(200, 'GET', '/offers')).items.find((trade) => trade.id === id);
+  assert.deepEqual([open.isMine, open.give[0].id, open.take[0].id], [false, cards[0], cards[2]]);
+  await site(409, 'POST', `/me/trades/${id}/accept`, undefined, saraToken);
+  await site(204, 'POST', `/me/trades/${id}/accept`, undefined, tomToken);
+  assert.equal((await albumOf(tom))[cards[0]], 1);
+  const [done] = (await site(200, 'GET', '/me/trades', undefined, saraToken)).items;
+  assert.deepEqual([done.id, done.status, done.isMine, done.partner.name], [id, 'done', true, 'Tom']);
+  const other = await site(201, 'POST', '/me/offers', { give: [cards[1]], take: [cards[3]] }, saraToken);
+  await site(409, 'POST', `/me/trades/${other.id}/cancel`, undefined, tomToken);
+  await site(204, 'POST', `/me/trades/${other.id}/cancel`, undefined, saraToken);
+});
+
+test('an account made with Google opens packs but only trades with Telegram, and takes the album along when linked', options, async () => {
+  const { transaction } = require('../dist/infra/database/transaction.js');
+  const { mergeFortcards } = require('../dist/modules/fortcards/fortcards.merge.js');
+  const { rows: [{ id: google }] } = await pool.query(`INSERT INTO iam.tb_user (fk_id_role) SELECT id_role FROM iam.tb_role WHERE NOT is_admin LIMIT 1 RETURNING id_user AS id`);
+  await pool.query(`INSERT INTO iam.tb_user_identity (fk_id_user, provider, provider_user_id, provider_data) VALUES ($1, 'google', $2, '{"first_name":"Uli"}')`, [google, `g${unique()}`]);
+  const token = signSession(google);
+  const before = await call(200, 'GET', '/fortcards-site/me', undefined, token);
+  assert.deepEqual([before.hasAlbum, before.wallet.coupons], [false, 4]);
+  const { card } = await call(201, 'POST', '/fortcards-site/me/packs', { coin: 'coupon' }, token);
+  await call(403, 'POST', '/fortcards-site/me/offers', { give: [card.id], take: [cards.find((id) => id !== card.id)] }, token);
+  const vera = await collector('Vera', [card.id]);
+  const veraId = await idOf(vera);
+  await transaction((client) => mergeFortcards(client, google, veraId));
+  const merged = await player(vera);
+  // Boas-vindas não contam em dobro: 4 dela, menos o cupom gasto na outra conta.
+  assert.deepEqual([merged.coupons, (await albumOf(vera))[card.id]], [3, 2]);
+  assert.equal((await pool.query('SELECT 1 FROM gamification.tb_fortcards_player WHERE fk_id_user = $1', [google])).rowCount, 0);
 });
