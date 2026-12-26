@@ -1,5 +1,4 @@
 import express, { Application, Request, Response, NextFunction } from 'express';
-import cors from 'cors';
 import helmet from 'helmet';
 import { pool } from './infra/database/postgres.config';
 import { authRoutes } from './modules/auth/auth.routes';
@@ -27,6 +26,7 @@ import { authMiddleware } from './shared/middlewares/auth.middleware';
 import { panelAccess } from './shared/middlewares/panel-access';
 import { contractErrors, contractValidation } from './shared/middlewares/contract.middleware';
 import path from 'path';
+import { corsPolicy } from './shared/cors-origins';
 import { findAssetFile, uploadsDirectory } from './shared/storage/image-store';
 import { HttpError } from './shared/http';
 import { fortmeServiceAuth } from './modules/fortme/fortme.auth';
@@ -55,13 +55,7 @@ export const FORTCARDS_SITE_PREFIX = '/fortcards-site';
 app.use(helmet({
   crossOriginResourcePolicy: false, 
 }));
-const corsOrigins = (process.env.CORS_ORIGIN || '*')
-  .split(',')
-  .map((origin) => origin.trim())
-  .filter(Boolean);
-app.use(cors({
-  origin: corsOrigins.includes('*') ? '*' : corsOrigins.length === 1 ? corsOrigins[0] : corsOrigins,
-}));
+app.use(corsPolicy);
 
 app.use('/api/v1/replay-files', authMiddleware);
 app.use('/api/v1/matches/:match_id/processing-attempts', authMiddleware);

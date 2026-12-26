@@ -13,7 +13,7 @@ as the input for the generated FortMe Nest module. The HTTP routes are:
 FortMe routes use the service-token middleware configured through
 `FNBR_API_TOKEN`; the gateway must send the matching bearer token. Regenerate
 the models with `npm run generate:api` after building the contract in the
-`openapi` project (`npm run build`), which also validates it.
+`openapi-fnbr` project (`npm run build`), which also validates it.
 
 The Telegram context carries the actor, chat, callback data, replied-message
 author and bot flag, and optional `telegramPhotoFileId`. The gateway must

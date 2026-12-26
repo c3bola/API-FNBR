@@ -1,4 +1,4 @@
-// Lê o contrato montado em /openapi (pasta ao lado do repositório da API) e gera o que a API usa dele. Não monta o contrato.
+// Lê o contrato montado em /openapi-fnbr (pasta ao lado do repositório da API) e gera o que a API usa dele. Não monta o contrato.
 //   contract/openapi.yaml   cópia com que esta versão da API valida as requisições
 //   src/generated/{v1,fortme}   controladores e modelos do NestJS
 // Cada parte só é refeita quando a entrada dela muda, então repetir é instantâneo. `--force` refaz tudo.
@@ -11,7 +11,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const contract = process.env.FNBR_API_CONTRACT ? resolve(process.env.FNBR_API_CONTRACT) : resolve(root, '../../openapi/dist/openapi.yaml');
+const contract = process.env.FNBR_API_CONTRACT ? resolve(process.env.FNBR_API_CONTRACT) : resolve(root, '../../openapi-fnbr/dist/openapi.yaml');
 const sources = dirname(contract);
 const TARGETS = [
   { name: 'v1', input: contract, apis: 'ReplayFiles:ReplayIngestion' },
@@ -20,7 +20,7 @@ const TARGETS = [
 
 const missing = [contract, ...TARGETS.map((target) => target.input)].find((file) => !existsSync(file));
 if (missing) {
-  console.error(`Contrato não encontrado em ${missing}. Rode "npm ci && npm run build" na pasta openapi.`);
+  console.error(`Contrato não encontrado em ${missing}. Rode "npm ci && npm run build" na pasta openapi-fnbr.`);
   process.exit(1);
 }
 

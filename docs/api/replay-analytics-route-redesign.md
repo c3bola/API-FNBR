@@ -1,7 +1,7 @@
 # Replay e Analytics
 
 Este documento descreve as rotas e os limites de dados definidos em
-`openapi/src/index.yaml` (projeto `openapi`). O OpenAPI é a fonte dos nomes, tipos,
+`src/index.yaml`, no projeto `openapi-fnbr`. O OpenAPI é a fonte dos nomes, tipos,
 parâmetros e respostas; o dicionário do parser é a fonte dos campos de entrada.
 
 ## Replay

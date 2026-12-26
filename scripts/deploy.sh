@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Instala, compila e reinicia a API e o Image Worker a partir do que está versionado: `deploy.sh api`, `deploy.sh worker` ou os dois.
-# O build da API lê o contrato montado em ../openapi/dist: rode antes o deploy do openapi.
+# O build da API lê o contrato montado em ../openapi-fnbr/dist: rode antes o deploy do openapi-fnbr.
 # Rode depois de `git pull --ff-only`: este script não atualiza o repositório, porque o bash lê o arquivo enquanto o executa.
 # Ordem: dependências exatas do lockfile -> build -> migrações pendentes -> reinício. Qualquer falha interrompe antes de reiniciar.
 set -euo pipefail
