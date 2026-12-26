@@ -4,9 +4,10 @@ import { HttpError } from '../../shared/http';
 import { personJson } from '../../shared/person';
 import { resolveImageField } from '../../shared/storage/image-store';
 import { Notice } from '../fortme/fortme.session';
-import { CARD_COLUMNS, CARD_FROM } from './fortcards.cards';
-import { Coin, COINS, CREW, CREW_SERIES, Source } from './fortcards.config';
+import { CARD_COLUMNS, CARD_FROM, cardFilter, CardFilter, cardScope, CardScope } from './fortcards.cards';
+import { Coin, COINS, CREW, CREW_SERIES, FORTCARDS_BOT, Source } from './fortcards.config';
 import { Filter, Page } from './fortcards.filter';
+import { fortcardsGroups } from './fortcards.groups';
 import { cancelTrade } from './fortcards.trades';
 import { credit, lockPlayer } from './fortcards.wallet';
 
@@ -17,7 +18,8 @@ interface QuestInput {
 }
 
 const PANEL_CARD = `${CARD_COLUMNS}, c.id_cosmetic AS "cosmeticId", c.game_id AS "gameId", k.image_url AS "customImageUrl",
-  (SELECT COALESCE(SUM(a.amount), 0)::int FROM gamification.tb_fortcards_album a WHERE a.fk_id_card = k.id_card) AS "owned"`;
+  (SELECT COALESCE(SUM(a.amount), 0)::int FROM gamification.tb_fortcards_album a WHERE a.fk_id_card = k.id_card) AS "owned",
+  ARRAY(SELECT m.fk_id_group FROM gamification.tb_fortcards_group_card m WHERE m.fk_id_card = k.id_card AND m.is_member ORDER BY 1) AS "groupIds"`;
 const COVER = `id_cover AS id, name, image_url AS "imageUrl", is_active AS "isActive", display_order AS "displayOrder",
   (SELECT COUNT(*)::int FROM gamification.tb_fortcards_player p WHERE p.fk_id_cover = id_cover) AS "usedBy"`;
 const QUEST = `id_quest AS id, kind, title, description, target, chat, reward_coin AS "rewardCoin", reward_amount AS "rewardAmount", is_active AS "isActive",
@@ -40,11 +42,17 @@ class FortcardsPanel {
   }
 
   // Cards -------------------------------------------------------------------------------------------------------
-  cards({ search, source, status, ...page }: { search?: string; source?: string; status?: string } & Page) {
-    return new Filter()
-      .add(search?.trim(), (value) => `(POSITION(LOWER(${value}) IN LOWER(c.name)) > 0 OR k.id_card::text = ${value} OR LOWER(c.game_id) = LOWER(${value}))`)
-      .add(source, (value) => `k.source = ${value}`).add(status, (value) => `k.status = ${value}`)
-      .page(PANEL_CARD, CARD_FROM, 'k.id_card DESC', page);
+  cards({ page, pageSize, ...filter }: CardFilter & Page) {
+    return cardFilter(filter).page(PANEL_CARD, CARD_FROM, 'k.id_card DESC', { page, pageSize });
+  }
+
+  /** Temporadas que têm cards, para os filtros. */
+  async seasons() {
+    return (await pool.query(
+      `SELECT COALESCE(c.intro_chapter, 0) AS chapter, c.intro_season AS season, COUNT(*)::int AS cards,
+              (COUNT(*) FILTER (WHERE k.status = 'available'))::int AS "availableCards"
+       FROM gamification.tb_fortcards_card k JOIN cosmetics.tb_cosmetic c ON c.id_cosmetic = k.fk_id_cosmetic
+       GROUP BY 1, 2 ORDER BY 1 DESC, MIN(c.added_at) DESC NULLS LAST, 2`)).rows;
   }
 
   async card(cardId: number) {
@@ -88,9 +96,12 @@ class FortcardsPanel {
     return this.card(cardId);
   }
 
-  async setStatus({ cardIds, status }: { cardIds: number[]; status: string }) {
+  /** Libera ou tira dos pacotinhos os cards marcados ou todos os de um filtro. */
+  async setStatus({ status, ...scope }: CardScope & { status: string }) {
+    const { ids, values } = cardScope(scope);
+    const parameter = `$${values.push(status)}`;
     const result = await pool.query(
-      'UPDATE gamification.tb_fortcards_card SET status = $2, updated_at = NOW() WHERE id_card = ANY($1::int[]) AND status <> $2', [cardIds, status]);
+      `UPDATE gamification.tb_fortcards_card SET status = ${parameter}, updated_at = NOW() WHERE status <> ${parameter} AND id_card IN (${ids})`, values);
     return { updated: result.rowCount ?? 0 };
   }
 
@@ -99,7 +110,7 @@ class FortcardsPanel {
    * as demais ficam pendentes até a origem ser conferida no painel.
    */
   async sync() {
-    return transaction(async (client) => {
+    const created = await transaction(async (client) => {
       await client.query(`SELECT pg_advisory_xact_lock(hashtext('fortcards_card'))`);
       const result = await client.query(
         `INSERT INTO gamification.tb_fortcards_card (id_card, fk_id_cosmetic, source, status, price)
@@ -111,8 +122,10 @@ class FortcardsPanel {
          LEFT JOIN cosmetics.tb_cosmetic_series s ON s.id_series = c.fk_id_series
          WHERE COALESCE(c.featured_url, c.icon_url) IS NOT NULL
            AND NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_card k WHERE k.fk_id_cosmetic = c.id_cosmetic)`);
-      return { created: result.rowCount ?? 0 };
+      return result.rowCount ?? 0;
     });
+    if (created) await fortcardsGroups.classify();
+    return { created };
   }
 
   // Capas -------------------------------------------------------------------------------------------------------
@@ -142,6 +155,18 @@ class FortcardsPanel {
   // Missões -----------------------------------------------------------------------------------------------------
   async quests() {
     return (await pool.query(`SELECT ${QUEST} FROM gamification.tb_fortcards_quest ORDER BY display_order, id_quest`)).rows;
+  }
+
+  /** Canais e grupos da comunidade que uma missão pode pedir. Os da equipe (logs e atendimento) ficam de fora. */
+  async chats() {
+    return (await pool.query(
+      `SELECT c.platform_id AS chat, c.name, c.username, CASE WHEN c.type = 'channel' THEN 'channel' ELSE 'group' END AS type, c.is_official AS "isOfficial",
+              EXISTS (SELECT 1 FROM bot_engine.tb_comunidade_bot_setting s JOIN bot_engine.tb_bot b ON b.id_bot = s.fk_id_bot AND COALESCE(b.fk_id_source_bot, b.id_bot) = $1
+                      WHERE s.fk_id_comunidade = c.id_comunidade AND s.presence = 'present' AND s.bot_status IN ('administrator', 'creator')) AS "isBotAdmin"
+       FROM community.tb_comunidade c
+       WHERE c.platform = 'telegram' AND c.status = 'active' AND c.type <> 'community' AND c.platform_id LIKE '-%' AND NOT EXISTS (
+         SELECT 1 FROM bot_engine.tb_bot_channel ch WHERE ch.chat_id::text = c.platform_id AND (ch.purpose LIKE 'log%' OR ch.purpose LIKE 'ticket:%'))
+       ORDER BY c.is_official DESC, LOWER(c.name)`, [FORTCARDS_BOT])).rows;
   }
 
   async saveQuest(questId: number | null, input: QuestInput) {

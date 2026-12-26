@@ -81,7 +81,24 @@ class VipsService {
     return result.rows[0];
   }
 
-  /** Assinatura vigente e sem punição: é o que abre comandos e benefícios. */
+  /**
+   * De quem o bot cuida do título: quem assina ou já assinou e os Super Admins, que o têm sem assinar. Um Super Admin aparece uma vez,
+   * sempre com os benefícios ligados.
+   */
+  async titleHolders() {
+    const owners = (await pool.query(
+      `SELECT p.id_user AS id, p.telegram_id::float8 AS "telegramId", p.name, v.custom_tag AS "customTag", ${clubSuspended('p.id_user')} AS "isSuspended"
+       FROM iam.vw_user_profile p LEFT JOIN economy.tb_vip_profile v ON v.fk_id_user = p.id_user
+       WHERE p.is_owner AND p.status = 'active' AND p.telegram_id IS NOT NULL ORDER BY p.name`)).rows;
+    const ids = new Set(owners.map((owner) => owner.id));
+    const members = (await this.list()).filter((vip) => vip.telegramId && !ids.has(vip.id));
+    return [
+      ...owners.map(({ id: _id, ...owner }) => ({ ...owner, status: 'Ativo', benefits: JSON.parse(ALL_BENEFITS), isOwner: true })),
+      ...members.map(({ telegramId, name, customTag, isSuspended, status, benefits }) => ({ telegramId, name, customTag, isSuspended, status, benefits, isOwner: false })),
+    ];
+  }
+
+  /** Assinatura vigente ou Super Admin, sem punição: é o que abre comandos e benefícios. */
   isSubscriber(userId: string, db: Queryable = pool): Promise<boolean> {
     return clubRightsService.isActive(userId, db);
   }
@@ -112,7 +129,7 @@ class VipsService {
     const plan = await clubPlansService.forPayment(client, input.userId, input.planId);
     const amount = input.amount ?? (plan.monthlyPrice === null ? null : plan.monthlyPrice * months);
     if (amount === null) throw new HttpError(400, `O plano ${plan.name} ainda não tem preço. Informe o valor pago.`);
-    const before = await clubRightsService.of(input.userId, client);
+    const before = await clubRightsService.paid(input.userId, client);
 
     const saved = subscriptionId
       ? await client.query(

@@ -8,6 +8,7 @@ import { startComboImages, stopComboImages } from './modules/combos/combos.servi
 import { startElementalScheduler, stopElementalScheduler } from './modules/contents/elemental-scheduler';
 import { startKnowledgeScheduler, stopKnowledgeScheduler } from './modules/knowledge/knowledge.scheduler';
 import { startMercadoPagoRetries, stopMercadoPagoRetries } from './modules/mercado-pago/mercado-pago.scheduler';
+import { fortcardsGroups } from './modules/fortcards/fortcards.groups';
 import { renderService } from './modules/render/render.service';
 import { registerReplayIngestion, stopReplayIngestion } from './modules/replays/replays.bootstrap';
 const PORT = process.env.PORT || 3000;
@@ -15,6 +16,8 @@ const PORT = process.env.PORT || 3000;
 async function bootstrap() {
   await testDatabaseConnection();
   await renderService.ensureAllDefaults().catch((err) => console.warn('[Render] Não foi possível garantir templates padrão:', err));
+  // Os eventos do FortCards seguem as regras desta versão; sem a migração `024` aplicada, só ficam para a próxima vez.
+  await fortcardsGroups.classify().catch((err) => console.warn('[FortCards] Não foi possível classificar os eventos:', err));
   await registerReplayIngestion(app, true);
   startElementalScheduler();
   startMercadoPagoRetries();

@@ -211,7 +211,8 @@ class FortcardsBot {
   private async quests(session: Session): Promise<Reply> {
     const { quests, completed } = await reviewQuests(session.context.botId, owner(session), session.userId);
     if (!quests.length) return text('📋 Não há missões no momento. Volte mais tarde!');
-    const lines = quests.map((quest) => `${quest.isDone ? '✅' : '🔄'} <b>${html(quest.title)}</b> · ${reward(quest)}${quest.isDone || !quest.description ? '' : `\n<i>${html(quest.description)}</i>`}`);
+    const lines = quests.map((quest) => `${quest.isDone ? '✅' : '🔄'} <b>${html(quest.title)}</b> · ${reward(quest)}${quest.isDone || !quest.description ? '' : `\n<i>${html(quest.description)}</i>`}${
+      quest.isDone || !quest.chatUrl ? '' : `\n👉 <a href="${html(quest.chatUrl)}">${html(quest.chatName!)}</a>`}`);
     const done = quests.filter((quest) => quest.isDone).length;
     return text(`📋 <b>Missões</b> (${done}/${quests.length})\n\n${lines.join('\n\n')}`,
       done < quests.length ? [[button('🔄 Conferir de novo', `fc_quest_${owner(session)}`)]] : [], { directMessages: this.announce(session, completed) });

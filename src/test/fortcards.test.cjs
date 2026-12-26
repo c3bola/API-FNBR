@@ -4,8 +4,10 @@ const { test } = require('node:test');
 
 const { brasiliaDay, DEFAULT_SETTINGS, freeCouponSlots, normalizeSettings } = require('../dist/modules/fortcards/fortcards.config');
 const { cardCaption, cardPayload, tradePayload } = require('../dist/modules/fortcards/fortcards.cards');
+const { eventsOf } = require('../dist/modules/fortcards/fortcards.events');
 const { parseTrade } = require('../dist/modules/fortcards/fortcards.trades');
-const { defaultTemplateByCode } = require('../dist/modules/render/default-templates');
+const { defaultTemplateByCode, DEFAULT_TEMPLATES } = require('../dist/modules/render/default-templates');
+const { movePath } = require('../dist/modules/render/template-parts');
 
 const card = { id: 12, name: 'A <b> & C', description: 'Traje', rarity: 'epic', series: null, chapter: 1, season: '6', source: 'itemshop', status: 'available', price: 1500, imageUrl: 'https://x/y.png' };
 const at = (value) => new Date(`${value}-03:00`);
@@ -49,4 +51,27 @@ test('the seal names the rarity, crew outfits have their own and only the item s
   assert.deepEqual([fields['card.seal'], fields['card.price'], fields['card.release']], ['ÉPICO', '1.500', 'Capítulo 1, Temp. 6']);
   const crew = cardPayload({ ...card, source: 'crew', season: null }).fields;
   assert.deepEqual([crew['card.seal'], crew['card.price'], crew['card.release']], ['CLUBE', '', '']);
+});
+
+test('there are four card designs, and the classic one is the default', () => {
+  const designs = DEFAULT_TEMPLATES.fortcards.filter((template) => (template.baseCode ?? template.code) === 'fortcards_card');
+  assert.deepEqual(designs.map((template) => template.code), ['fortcards_card', 'fortcards_card_medalha', 'fortcards_card_orbita', 'fortcards_card_poster']);
+  assert.match(designs[0].name, /Clássico/);
+  const fields = (template) => [...JSON.stringify(template.canvas).matchAll(/"bindField":"([^"]+)"/g)].map(([, field]) => field);
+  for (const design of designs) assert.ok(['card.image', 'card.name'].every((field) => fields(design).includes(field)), design.code);
+});
+
+test('events are read from the name, the set and the internal code', () => {
+  const skin = (name, rest = {}) => eventsOf({ gameId: 'CID_1', name, setCode: null, setName: null, ...rest });
+  assert.deepEqual(skin('Coelhinha da Páscoa'), ['pascoa']);
+  assert.ok(skin('Papai Noel').includes('natal'));
+  assert.ok(skin('Qualquer', { setCode: 'Pumpkin' }).includes('halloween'));
+  assert.ok(skin('Qualquer', { gameId: 'CID_9_Summer' }).includes('verao'));
+  assert.deepEqual(skin('Cavaleiro Negro'), []);
+});
+
+test('a path is scaled and moved without touching the flags of the arcs', () => {
+  assert.equal(movePath('M 0 0 L 10 20 Z', 0.5, 3, 4).replace(/\s+/g, ' ').trim(), 'M 3 4 L 8 14 Z');
+  assert.equal(movePath('m 2 4', 2, 9, 9).replace(/\s+/g, ' ').trim(), 'm 4 8');
+  assert.match(movePath('A 10 10 45 1 0 20 20', 2, 1, 1), /20 20 45 1 0 41 41/);
 });

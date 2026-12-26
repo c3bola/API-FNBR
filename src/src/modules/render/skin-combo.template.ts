@@ -45,7 +45,7 @@ const SPARKS: [number, number, number][] = [[92, 296, 7], [394, 268, 5], [700, 2
  * Traços de cada raridade: `lines` são os contornos, `dots` os detalhes preenchidos e `ring` o enfeite em volta de cada item.
  * Ficam atrás da skin e só entram no card da própria raridade; o `ring` só aparece com o item.
  */
-const DETAILS: Record<RarityKey, { color: string; lines: string; ring: (x: number, y: number) => string; dots?: string; width?: number }> = {
+export const RARITY_DETAILS: Record<RarityKey, { color: string; lines: string; ring: (x: number, y: number) => string; dots?: string; width?: number }> = {
   // Uma órbita simples.
   Common: {
     color: '#e5e7eb', ring: (x, y) => arc(x, y, 118, 200, 320), lines: `${ellipse(540, 700, 330, 480, 0)}`,
@@ -153,7 +153,7 @@ const DETAILS: Record<RarityKey, { color: string; lines: string; ring: (x: numbe
   },
 };
 
-const details = (Object.entries(DETAILS) as [RarityKey, typeof DETAILS[RarityKey]][]).flatMap(([key, { color, lines, ring, dots, width }]) => {
+const details = (Object.entries(RARITY_DETAILS) as [RarityKey, typeof RARITY_DETAILS[RarityKey]][]).flatMap(([key, { color, lines, ring, dots, width }]) => {
   const own = { showFor: [key], opacity: 0.5 };
   const stroke = { ...own, stroke: color, strokeWidth: width ?? 2 };
   return [

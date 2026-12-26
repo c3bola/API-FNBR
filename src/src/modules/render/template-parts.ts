@@ -29,6 +29,27 @@ export const path = (name: string, d: string, extra: Extra = {}) => ({
   customName: name, customType: 'static_shape', bindField: null, ...extra,
 });
 
+/** Quantos números cada comando de um traçado consome. */
+const ARGUMENTS: Record<string, number> = { M: 2, L: 2, T: 2, Q: 4, S: 4, C: 6, A: 7, Z: 0 };
+
+/** O mesmo traçado, menor ou maior e em outro lugar. Aceita os comandos usados nos modelos: M, L, Q, S, T, C, A e Z, absolutos ou relativos. */
+export function movePath(d: string, scale: number, dx: number, dy: number): string {
+  const round = (value: number) => Math.round(value * 10) / 10;
+  return d.replace(/([a-z])([^a-z]*)/gi, (_match, command: string, text: string) => {
+    const values = (text.match(/-?\d*\.?\d+/g) ?? []).map(Number);
+    const size = ARGUMENTS[command.toUpperCase()];
+    if (size === undefined || (size ? values.length % size : values.length)) throw new Error(`Traçado não suportado: ${command}${text}`);
+    const [x, y] = command === command.toLowerCase() ? [0, 0] : [dx, dy];
+    const moved = values.map((value, index) => {
+      const at = index % size;
+      // No arco, o ângulo e as duas opções (posições 2 a 4) não são medidas, e os raios não mudam de lugar.
+      if (size === 7) return at < 2 ? round(value * scale) : at < 5 ? value : round(value * scale + (at === 5 ? x : y));
+      return round(value * scale + (at % 2 ? y : x));
+    });
+    return `${command} ${moved.join(' ')} `;
+  }).trim();
+}
+
 export type Stop = [offset: number, color: string];
 const stops = (list: Stop[]) => list.map(([offset, color]) => ({ offset, color }));
 

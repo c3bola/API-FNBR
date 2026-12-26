@@ -1,8 +1,10 @@
 import { pool } from '../../infra/database/postgres.config';
 import { Queryable } from '../../infra/database/transaction';
-import { rarityArt, rarityKey, RarityKey } from '../cosmetics/rarity-art';
+import { HttpError } from '../../shared/http';
+import { KNOWN_RARITY_CODES, rarityArt, rarityCodes, rarityKey, RarityKey } from '../cosmetics/rarity-art';
 import { html, Notice } from '../fortme/fortme.session';
 import { CREW, Source, sourceIcon, SOURCES } from './fortcards.config';
+import { Filter } from './fortcards.filter';
 
 export const CARD_TEMPLATE = 'fortcards_card';
 export const TRADE_TEMPLATE = 'fortcards_trade';
@@ -20,6 +22,36 @@ export const CARD_FROM = `
 export const CARD_COLUMNS = `
   k.id_card AS id, c.name, c.description, r.code AS rarity, s.code AS series, c.intro_chapter AS chapter, c.intro_season AS season,
   k.source, k.status, k.price, COALESCE(k.image_url, c.featured_url, c.icon_url) AS "imageUrl"`;
+
+export interface CardFilter {
+  search?: string; rarity?: string; source?: string; status?: string; season?: string; groupId?: number;
+  /** Zero: os que o catálogo não diz quando saíram. */
+  chapter?: number;
+}
+
+/** Os mesmos filtros no painel, no site e nas ações em lote. */
+export function cardFilter({ search, rarity, source, status, chapter, season, groupId }: CardFilter): Filter {
+  const filter = new Filter()
+    .add(search?.trim(), (value) => `(POSITION(LOWER(${value}) IN LOWER(c.name)) > 0 OR k.id_card::text = LTRIM(${value}, '#') OR LOWER(c.game_id) = LOWER(${value}))`)
+    .add(source, (value) => `k.source = ${value}`).add(status, (value) => `k.status = ${value}`)
+    .add(chapter, (value) => `COALESCE(c.intro_chapter, 0) = ${value}`).add(season, (value) => `c.intro_season = ${value}`)
+    .add(groupId, (value) => `EXISTS (SELECT 1 FROM gamification.tb_fortcards_group_card m WHERE m.fk_id_card = k.id_card AND m.fk_id_group = ${value} AND m.is_member)`);
+  if (!rarity) return filter;
+  // A série vale mais que a raridade, como em `rarityKey`.
+  return filter.add(rarityCodes(rarity), (codes) => `(LOWER(s.code) = ANY(${codes}::text[]) OR (LOWER(r.code) = ANY(${codes}::text[])
+    AND NOT COALESCE(LOWER(s.code) = ANY('{${KNOWN_RARITY_CODES.join(',')}}'::text[]), FALSE)))`);
+}
+
+/** Os cards de uma ação em lote: os marcados um a um ou todos os de um filtro. */
+export interface CardScope { cardIds?: number[]; filter?: CardFilter }
+
+/** Consulta que devolve `id_card`, com os parâmetros dela. */
+export function cardScope({ cardIds, filter }: CardScope): { ids: string; values: unknown[] } {
+  if (Boolean(cardIds) === Boolean(filter)) throw new HttpError(400, 'Escolha os cards ou um filtro.');
+  if (cardIds) return { ids: 'SELECT id_card FROM gamification.tb_fortcards_card WHERE id_card = ANY($1::int[])', values: [cardIds] };
+  const chosen = cardFilter(filter!);
+  return { ids: `SELECT k.id_card ${CARD_FROM} ${chosen.where}`, values: chosen.values };
+}
 
 const ICONS: Record<RarityKey, string> = {
   Common: '⚪️', Uncommon: '🟢', Rare: '🔵', Epic: '🟣', Legendary: '🟠', CreatorCollabSeries: '✨', MarvelSeries: '♦️', DCUSeries: '🔷', PlatformSeries: '👾',
@@ -59,7 +91,8 @@ const SEALS: Record<RarityKey, string> = {
 };
 export const cardSeal = (card: Pick<Card, 'rarity' | 'series' | 'source'>): string => card.source === CREW ? 'CLUBE' : SEALS[cardRarity(card)];
 
-const seasonText = ({ chapter, season }: Card): string => chapter && season ? `C${chapter}\nT${season}` : '';
+/** Temporada com nome (Remix, OG) não leva o "T". */
+const seasonText = ({ chapter, season }: Card): string => chapter && season ? `C${chapter}\n${/^(\d+|X)$/.test(season) ? 'T' : ''}${season}` : '';
 
 /** O desenho não leva nada da pessoa: a mesma imagem serve para todos que ganharem o card. */
 export function cardPayload(card: Card) {

@@ -10,7 +10,7 @@ const COIN = { x: 668, y: 868, radius: 62 };
 const [LEFT, TEXT_WIDTH] = [72, 480];
 
 /** `glow` ilumina atrás da skin, `base` é a cor do card, `deep` a do painel e `line` a dos traços e do selo. */
-const COLORS: Record<RarityKey, { glow: string; base: string; deep: string; line: string }> = {
+export const CARD_COLORS: Record<RarityKey, { glow: string; base: string; deep: string; line: string }> = {
   Common: { glow: '#b9c0c9', base: '#69727d', deep: '#2b3037', line: '#e8ecf1' },
   Uncommon: { glow: '#7fe05a', base: '#2f8f1f', deep: '#123d0d', line: '#c9ffb0' },
   Rare: { glow: '#4fc0ff', base: '#1767b5', deep: '#0b2f5c', line: '#a8e2ff' },
@@ -49,7 +49,7 @@ const CIRCUIT = [
 const PANEL_CIRCUIT = 'M 640 776 L 750 776 L 766 792 L 766 850 M 56 960 L 56 1034 L 88 1066 L 250 1066 M 766 960 L 766 1034 L 734 1066 L 572 1066';
 
 function rarityLayers(key: RarityKey) {
-  const { glow, base, deep, line } = COLORS[key];
+  const { glow, base, deep, line } = CARD_COLORS[key];
   const only = { showFor: [key] };
   const name = (part: string) => `${part} · ${RARITY_LABELS[key]}`;
   const metal: Stop[] = [[0, line], [0.35, base], [0.6, glow], [1, base]];
@@ -78,12 +78,12 @@ const left = (name: string, field: string | null, text: string, top: number, siz
 const priced = { showIf: 'card.price' };
 
 /** Medalha da raridade, arte grande e a ficha embaixo. As cores mudam pelas camadas com `showFor`; o preço só entra nas skins da loja. */
-export const FORTCARDS_CARD: DefaultRenderTemplate = {
-  code: 'fortcards_card',
-  name: 'Card da coleção (/card, /estrela, /clube, /album)',
+export const MEDAL_CARD: DefaultRenderTemplate = {
+  code: 'fortcards_card_medalha',
+  baseCode: 'fortcards_card',
+  name: 'Card · Medalha',
   width: WIDTH,
   height: HEIGHT,
-  revision: 2,
   canvas: {
     version: FABRIC_VERSION,
     objects: [

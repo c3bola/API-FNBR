@@ -10,6 +10,8 @@ import { boundImage, FABRIC_VERSION, rect, textbox } from './template-parts';
 export interface DefaultRenderTemplate {
   code: string;
   name: string;
+  /** Variação de outro modelo: recebe os mesmos dados dele e aparece nos mesmos comandos. */
+  baseCode?: string;
   /** Mudou o padrão: a versão publicada que ainda é um padrão anterior, sem edição, é trocada por este. */
   revision?: number;
   /** Só no bot original: as cópias não recebem este modelo. */

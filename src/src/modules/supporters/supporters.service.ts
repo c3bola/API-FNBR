@@ -2,13 +2,7 @@ import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { resolveImageField } from '../../shared/storage/image-store';
-import { TODAY } from '../bots/bots.service';
-import { clubSuspended } from '../moderation/in-force';
-
-/** Assinatura em vigor, sem punição: a mesma regra de `clubRightsService.isActive`, para usar dentro de outra consulta. */
-export const activeMember = (userColumn: string) => `EXISTS (
-  SELECT 1 FROM economy.tb_subscription sub WHERE sub.fk_id_user = ${userColumn} AND sub.status = 'active' AND sub.end_date >= ${TODAY}
-    AND NOT ${clubSuspended('sub.fk_id_user')})`;
+import { subscribesNow } from '../vips/club-rights.service';
 
 export interface SupporterCodeInput {
   code: string; ownerName: string; description?: string; imageUrl?: string | null; linkUrl?: string | null; sortOrder?: number; isActive?: boolean;
@@ -63,7 +57,7 @@ class SupportersService {
          LEFT JOIN economy.tb_subscription_transaction t ON t.fk_id_subscription = s.id_subscription
          WHERE s.fk_id_user = person.id_user
        ) history ON TRUE
-       WHERE person.status = 'active' AND ${activeMember('person.id_user')}
+       WHERE person.status = 'active' AND ${subscribesNow('person.id_user')}
        ORDER BY history.total_paid DESC, history.total_months DESC, history.total_days DESC, history.first_start ASC NULLS LAST,
                 LOWER(COALESCE(config.display_name, person.name)), person.id_user`);
     const members = result.rows.filter((row) => row.visible).map(({ visible: _visible, ...member }) => member);

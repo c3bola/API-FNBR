@@ -167,8 +167,9 @@ botRuntimeRoutes.put(`${base}/subscriptions/tag`, bot(async (_botId, { body }) =
   if (rights.isSuspended) throw new HttpError(409, 'Seus benefícios do Clubinho estão suspensos. Use /atendimento para falar com a equipe.');
   if (!rights.benefits.tagCustomizada) throw new HttpError(409, 'O título personalizado está desligado para esta assinatura.');
   await vipsService.saveTag(userId, body.tag);
-  return vipsService.get(userId);
+  return { customTag: body.tag.trim() || null };
 }));
+botRuntimeRoutes.get(`${base}/club/title-holders`, bot(() => vipsService.titleHolders()));
 botRuntimeRoutes.get(`${base}/club/plans`, bot(() => clubPlansService.list(true)));
 botRuntimeRoutes.get(`${base}/club/rights/:telegramUserId`, bot(async (_botId, { params }) => ({
   rights: await clubRightsService.of(await runtime.userId(Number(params.telegramUserId))) })));

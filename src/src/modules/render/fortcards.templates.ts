@@ -1,9 +1,35 @@
 import type { DefaultRenderTemplate } from './default-templates';
-import { FORTCARDS_CARD } from './fortcards-card.template';
+import { MEDAL_CARD } from './fortcards-medal.template';
+import { ORBIT_CARD } from './fortcards-orbit.template';
+import { POSTER_CARD } from './fortcards-poster.template';
 import { boundImage, FABRIC_VERSION, textbox } from './template-parts';
 
 /** Medidas das molduras de raridade. */
 const [WIDTH, HEIGHT] = [822, 1122];
+
+/** O padrão: a montagem dos cards antigos, com fundo, skin, degradê e moldura da raridade e o ícone da origem no canto. */
+const CLASSIC_CARD: DefaultRenderTemplate = {
+  code: 'fortcards_card',
+  name: 'Card · Clássico (padrão)',
+  // A revisão 2 foi o modelo da medalha, que agora é uma opção à parte.
+  revision: 3,
+  width: WIDTH,
+  height: HEIGHT,
+  canvas: {
+    version: FABRIC_VERSION,
+    objects: [
+      boundImage('Fundo da raridade', 'card.background', 411, 561, WIDTH, HEIGHT, 'background_layer', 'cover'),
+      boundImage('Arte da skin', 'card.image', 411, 600, 780, 980, 'dynamic_image'),
+      boundImage('Degradê da raridade', 'card.gradient', 411, 561, WIDTH, HEIGHT, 'dynamic_image', 'stretch'),
+      boundImage('Moldura da raridade', 'card.frame', 411, 561, WIDTH, HEIGHT, 'dynamic_image', 'stretch'),
+      boundImage('Ícone da origem', 'card.type', 733, 91, 120, 110, 'dynamic_image', 'contain'),
+      textbox('Capítulo e temporada', 'card.season', 'C1\nT6', 95, 92, 130, 54, '#ffffff', { strokeWidth: 0, lineHeight: 0.9 }),
+      textbox('Nome da skin', 'card.name', 'Cavaleiro Negro', 411, 925, 720, 76, '#ffffff', { strokeWidth: 0 }),
+      textbox('Descrição', 'card.description', 'Traje Lendário Cavaleiro Negro.', 411, 996, 680, 26, '#ffffff', { strokeWidth: 0, opacity: 0.9 }),
+      textbox('Número do card', 'card.number', '#123', 411, 1046, 300, 24, '#ffffff', { strokeWidth: 0, opacity: 0.75 }),
+    ],
+  },
+};
 
 /** Um card pequeno e inclinado: cada camada gira junto com ele em volta do centro. */
 function tiltedCard(side: 'give' | 'take', label: string, sample: string, centerX: number, centerY: number, height: number, angle: number) {
@@ -35,4 +61,4 @@ const TRADE: DefaultRenderTemplate = {
   },
 };
 
-export const FORTCARDS_DEFAULT_TEMPLATES: DefaultRenderTemplate[] = [FORTCARDS_CARD, TRADE];
+export const FORTCARDS_DEFAULT_TEMPLATES: DefaultRenderTemplate[] = [CLASSIC_CARD, MEDAL_CARD, ORBIT_CARD, POSTER_CARD, TRADE];

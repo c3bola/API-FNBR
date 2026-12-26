@@ -2,14 +2,16 @@ import { Request, Router } from 'express';
 import { ApiRequest, route } from '../../shared/http';
 import { currentUserId } from '../../shared/middlewares/admin.middleware';
 import { linkGoogle, linkTelegram } from '../elementario/member-identity';
-import { CardFilter, fortcardsSite as site } from './fortcards.site';
+import { fortcardsGroups } from './fortcards.groups';
+import { CardQuery, fortcardsSite as site } from './fortcards.site';
 
 /** Site fortcards.me: a leitura é pública; `/me` age sempre sobre quem está no token. */
 const fortcardsSiteRoutes = Router();
 const text = (request: Request, name: string) => request.query[name] as string | undefined;
 const page = (request: Request) => ({ page: Number(request.query.page ?? 1), pageSize: Number(request.query.pageSize ?? 24) });
-const filter = (request: Request): CardFilter => ({
-  search: text(request, 'search'), rarity: text(request, 'rarity'), source: text(request, 'source'), order: text(request, 'order'),
+const filter = (request: Request): CardQuery => ({
+  search: text(request, 'search'), rarity: text(request, 'rarity'), source: text(request, 'source'),
+  groupId: request.query.event === undefined ? undefined : Number(request.query.event), order: text(request, 'order'),
   repeated: String(request.query.repeated) === 'true', ...page(request) });
 const base = '/fortcards-site';
 
@@ -17,6 +19,7 @@ fortcardsSiteRoutes.get(`${base}/settings`, route(() => site.settings()));
 fortcardsSiteRoutes.get(`${base}/overview`, route(() => site.overview()));
 fortcardsSiteRoutes.get(`${base}/cards`, route((request) => site.cards(filter(request))));
 fortcardsSiteRoutes.get(`${base}/cards/:cardId`, route((request) => site.card(Number(request.params.cardId))));
+fortcardsSiteRoutes.get(`${base}/events`, route(() => fortcardsGroups.publicEvents()));
 fortcardsSiteRoutes.get(`${base}/covers`, route(() => site.covers()));
 fortcardsSiteRoutes.get(`${base}/offers`, route((request) => site.offers({ search: text(request, 'search'), ...page(request) })));
 fortcardsSiteRoutes.get(`${base}/ranking`, route((request) => site.ranking(Number(request.query.limit ?? 50))));

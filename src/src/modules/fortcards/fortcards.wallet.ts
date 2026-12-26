@@ -11,13 +11,18 @@ const MEMBERSHIP_TIMEOUT_MS = 5_000;
 
 export interface Player { userId: string; coverId: number | null; coupons: number; stars: number; vbucks: number; hasAlbum: boolean; freeUntil: Date }
 export interface Quest {
-  id: number; kind: 'start' | 'album' | 'cards' | 'star' | 'join'; title: string; description: string; target: number; chat: string | null; rewardCoin: Coin; rewardAmount: number;
+  id: number; kind: 'start' | 'album' | 'cards' | 'star' | 'join'; title: string; description: string; target: number; chat: string | null; chatName: string | null; chatUrl: string | null; rewardCoin: Coin; rewardAmount: number;
 }
 export interface OpenedPack { card: Card; amount: number; player: Player; gainedStar: boolean; quests: Quest[] }
 
 const PLAYER = `SELECT fk_id_user AS "userId", fk_id_cover AS "coverId", coupons, stars, vbucks, album_at IS NOT NULL AS "hasAlbum", free_until AS "freeUntil"
   FROM gamification.tb_fortcards_player WHERE fk_id_user = $1`;
-const QUEST = `q.id_quest AS id, q.kind, q.title, q.description, q.target, q.chat, q.reward_coin AS "rewardCoin", q.reward_amount AS "rewardAmount"`;
+const CHAT = `FROM community.tb_comunidade c WHERE c.platform = 'telegram' AND (c.platform_id = q.chat OR '@' || LOWER(c.username) = LOWER(q.chat)) LIMIT 1`;
+/** Um canal sem @ só tem link pelo convite salvo no painel. O convite do grupo exclusivo do Clubinho nunca sai daqui. */
+const QUEST = `q.id_quest AS id, q.kind, q.title, q.description, q.target, q.chat, q.reward_coin AS "rewardCoin", q.reward_amount AS "rewardAmount",
+  COALESCE((SELECT c.name ${CHAT}), q.chat) AS "chatName",
+  COALESCE((SELECT COALESCE('https://t.me/' || c.username, CASE WHEN NOT c.is_vip THEN c.invite_link END) ${CHAT}),
+           CASE WHEN q.chat LIKE '@%' THEN 'https://t.me/' || SUBSTRING(q.chat FROM 2) END) AS "chatUrl"`;
 const NO_ALBUM = '📔 Você ainda não tem um álbum. Envie /capa no privado para escolher a capa e criar o seu!';
 
 export async function findPlayer(userId: string, db: Queryable = pool): Promise<Player | null> {

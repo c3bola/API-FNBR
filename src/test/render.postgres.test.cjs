@@ -58,6 +58,19 @@ test('a copy keeps the data of its source, stays unpublished and can only be del
   await call(409, 'DELETE', `/render-templates/${origin.id}`);
 });
 
+test('the four FortCards designs come with the system, and an untouched earlier default gives way to the classic one', options, async () => {
+  const list = async () => (await call(200, 'GET', '/render-templates?botId=fortcards')).filter((item) => item.baseCode === 'fortcards_card');
+  const designs = await list();
+  assert.deepEqual(designs.map((item) => item.code).sort(), ['fortcards_card', 'fortcards_card_medalha', 'fortcards_card_orbita', 'fortcards_card_poster']);
+  assert.ok(designs.every((item) => item.isBuiltIn && item.publishedVersion));
+  for (const { id } of designs) await call(409, 'DELETE', `/render-templates/${id}`);
+  const { id } = designs.find((item) => item.code === 'fortcards_card_poster');
+  const copy = await call(201, 'POST', `/render-templates/${id}/copy`, { name: 'Pôster de Natal', source: 'latest' });
+  assert.deepEqual([copy.baseCode, copy.isBuiltIn], ['fortcards_card', false]);
+  await call(201, 'POST', `/render-templates/${copy.id}/reset-default`);
+  await call(204, 'DELETE', `/render-templates/${copy.id}`);
+});
+
 test('the grid settings saved in a template stay inside their limits', options, async () => {
   const { id } = await template('elemental_mosaic');
   const save = (status, theme) => call(status, 'POST', `/render-templates/${id}/versions`, { width: 800, height: 600, fabricVersion: '7.4.0', canvas: grid(theme) });

@@ -22,10 +22,16 @@ const VERSION = `
 
 interface VersionInput { width: number; height: number; fabricVersion: string; canvas: object }
 
+interface TemplateRow { code: string; baseCode: string }
+/** O formato pronto do próprio modelo ou, numa cópia, o do modelo que lhe deu os dados. */
+const presetOf = ({ code, baseCode }: TemplateRow) => defaultTemplateByCode(code) ?? defaultTemplateByCode(baseCode);
+/** Os que vêm com o sistema são refeitos sozinhos, por isso não podem ser excluídos. */
+const described = <T extends TemplateRow>(row: T) => ({ ...row, isBuiltIn: row.code === row.baseCode || Boolean(defaultTemplateByCode(row.code)) });
+
 class RenderService {
   async list(botId?: string) {
     if (!botId || botId in DEFAULT_TEMPLATES) await this.ensureAllDefaults();
-    return (await pool.query(`${TEMPLATES} WHERE $1::text IS NULL OR t.fk_id_bot = $1 ORDER BY t.name`, [botId ?? null])).rows;
+    return (await pool.query(`${TEMPLATES} WHERE $1::text IS NULL OR t.fk_id_bot = $1 ORDER BY t.name`, [botId ?? null])).rows.map(described);
   }
 
   /** Garante que todos os modelos padrão dos bots existam e tenham versão inicial pronta no canvas. */
@@ -41,11 +47,11 @@ class RenderService {
     for (const preset of DEFAULT_TEMPLATES[family]) {
       if (preset.originalOnly && botId !== family) continue;
       const created = await pool.query(
-        `INSERT INTO bot_engine.tb_render_template (fk_id_bot, code, name)
-         VALUES ($3, $1, $2)
+        `INSERT INTO bot_engine.tb_render_template (fk_id_bot, code, name, base_code)
+         VALUES ($3, $1, $2, $5)
          ON CONFLICT (fk_id_bot, code) DO UPDATE SET name = CASE WHEN $4 THEN EXCLUDED.name ELSE tb_render_template.name END
          RETURNING id_template`,
-        [preset.code, preset.name, botId, botId === family],
+        [preset.code, preset.name, botId, botId === family, preset.baseCode ?? null],
       );
       const templateId = created.rows[0]?.id_template as string | undefined;
       if (!templateId) continue;
@@ -93,7 +99,7 @@ class RenderService {
 
   async resetDefault(templateId: string, userId: string) {
     const current = await this.get(templateId);
-    const preset = defaultTemplateByCode(current.baseCode);
+    const preset = presetOf(current);
     if (!preset) throw new HttpError(404, 'Este modelo não possui um formato padrão cadastrado.');
     return this.createVersion(templateId, {
       width: preset.width,
@@ -113,7 +119,7 @@ class RenderService {
        LEFT JOIN iam.vw_user_profile p ON p.id_user = v.fk_id_created_by
        WHERE v.fk_id_template = $1 ORDER BY v.version DESC LIMIT 50`, [templateId]);
     const latest = await pool.query(`${VERSION} WHERE v.fk_id_template = $1 ORDER BY v.version DESC LIMIT 1`, [templateId]);
-    return { ...template.rows[0], versions: versions.rows, latest: latest.rows[0] ?? null };
+    return { ...described(template.rows[0]), versions: versions.rows, latest: latest.rows[0] ?? null };
   }
 
   async create(input: { botId: string; code: string; name: string }) {
@@ -128,7 +134,7 @@ class RenderService {
   /** Cópia independente: nasce sem publicação e recebe os mesmos dados do modelo de origem. */
   async copy(templateId: string, input: { name: string; source: 'latest' | 'default' }, userId: string) {
     const origin = await this.get(templateId);
-    const preset = input.source === 'default' ? defaultTemplateByCode(origin.baseCode) : undefined;
+    const preset = input.source === 'default' ? presetOf(origin) : undefined;
     const content = preset ? { width: preset.width, height: preset.height, fabricVersion: '7.4.0', canvas: preset.canvas } : origin.latest;
     if (!content) throw new HttpError(409, 'O modelo de origem ainda não tem conteúdo.');
     const name = input.name.trim();
@@ -145,7 +151,7 @@ class RenderService {
   /** Só cópias podem ser excluídas, e só quando nenhum comando as usa. */
   async remove(templateId: string): Promise<void> {
     const template = await this.get(templateId);
-    if (template.baseCode === template.code) throw new HttpError(409, 'Os modelos originais não podem ser excluídos.');
+    if (template.isBuiltIn) throw new HttpError(409, 'Os modelos originais não podem ser excluídos.');
     const used = await pool.query(
       `SELECT c.command_trigger AS trigger FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module
        WHERE m.fk_id_bot = $1 AND c.response_config->>'fabricTemplateCode' = $2 ORDER BY c.command_trigger`, [template.botId, template.code]);

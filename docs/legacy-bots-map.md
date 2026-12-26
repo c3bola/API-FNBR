@@ -37,7 +37,7 @@ Comandos inativos no legado e não portados: `manageFortGirls`, `manageJonesy`, 
 | `parceiro` | No legado, mídia com `#parceiro`/`#parceira` enviada por parceiro era fixada e contada. O programa acabou: o comando agora é `/divulgar`, com as cotas do plano do Clubinho (ver `auditoria-implementacao.md`) |
 | `extralist` | Lista `#palavras` disponíveis; resposta automática a `#palavra` com `{{user}}`, `{{username}}`, `{{userid}}` e botões. Cadastro e exclusão (`extra`, `extradel`) gerenciados pelo Dashboard |
 | `livre` | Exige participar do canal de regras. Silenciamento manual não é liberado |
-| `tag` | Título personalizado de até 16 caracteres para assinantes do Clubinho |
+| `tag` | Título personalizado de até 16 caracteres para assinantes do Clubinho e Super Admins, que têm os benefícios de todos os planos sem assinar, menos os sorteios do Clubinho |
 | `myid`, `help`, `listtopics` | Utilitários e registro rápido de tópicos de fórum. Configurações de grupos, canais de log e administradores (`config`, `logoi`, `registergroup`, `unregistergroup`, `listgroups`, `groupstatus`, `addadmin`, `rmadmin`, `listadmins`, `settag`, `listclub`, `rmclub`, `getidmsg`) gerenciadas pelo Dashboard |
 
 Eventos automáticos: boas-vindas (apaga a anterior, mensagem própria no modo noturno), banimento
@@ -78,6 +78,10 @@ Os cupons grátis valem às 03:15, 09:15, 15:15 e 21:15 de Brasília e param no 
 
 O que não foi portado: a oferta do bot antigo não chegava a concluir a troca, e agora conclui; a loja de V-Bucks nunca existiu; as capas eram arquivos do Telegram do
 bot antigo e precisam ser enviadas de novo. Os cards ganharam o desenho no Fabric (`fortcards_card` e `fortcards_trade`) no lugar das imagens prontas.
+O card tem quatro modelos prontos (Clássico, o padrão, Medalha, Órbita e Pôster); cada comando escolhe o seu em Recursos.
+
+Eventos (Natal, Páscoa, Verão...) e grupos do painel reúnem cards para filtrar e para liberar ou recolher em lote. O catálogo não diz o evento de uma skin:
+`fortcards.events.ts` classifica pelo conjunto, pelo nome e pelo código interno, e o que alguém corrige no painel nunca é desfeito.
 
 A coleção começa do zero: nada do bot antigo é importado. Os cards nascem do catálogo de cosméticos, pelo botão **Trazer skins novas** do painel.
 

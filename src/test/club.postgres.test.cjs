@@ -44,6 +44,13 @@ async function place(isOfficial = true, banVote = null) {
   if (banVote) await bot(200, 'PATCH', `/communities/${chatId}`, { config: { banVote } });
   return { ...group, chatId };
 }
+/** Conta com o cargo de Super Admin e sem assinatura. */
+async function ownerAccount(telegramId) {
+  const { rows: [{ id }] } = await pool.query(
+    `INSERT INTO iam.tb_user (fk_id_role, status) SELECT id_role, 'active' FROM iam.tb_role WHERE is_owner LIMIT 1 RETURNING id_user AS id`);
+  await pool.query(`INSERT INTO iam.tb_user_identity (fk_id_user, provider, provider_user_id, provider_data) VALUES ($1, 'telegram', $2, '{"first_name":"Chefe"}')`, [id, String(telegramId)]);
+  return id;
+}
 let lastMessage = 0;
 const pin = (person, group, messageId = ++lastMessage) => bot(200, 'POST', '/promotions/group', {
   user: { id: person.telegramId }, chatId: group.chatId, messageId, caption: 'Meu canal #div' });
@@ -428,4 +435,35 @@ test('a group has one moderator bot, and turning another on turns the previous o
   assert.deepEqual(await enabled(), ['guarda_copia']);
   await panel(204, 'PUT', `/groups/${id}/moderation-bots/guardaoi/status`, { isEnabled: true });
   assert.deepEqual(await enabled(), ['guardaoi']);
+});
+
+test('a Super Admin has every benefit without subscribing, except the giveaways', options, async () => {
+  const [telegramId, group] = [unique(), await place()];
+  const rights = async () => (await bot(200, 'GET', `/club/rights/${telegramId}`)).rights;
+  const id = await ownerAccount(telegramId);
+  const best = Object.values(await plans()).filter((plan) => plan.isActive);
+  const current = await rights();
+  assert.equal(current.subscriptionId, null);
+  assert.equal(current.expiresAt, null);
+  assert.deepEqual([current.group.limit, current.channel.limit], [Math.max(...best.map((plan) => plan.groupQuota)), Math.max(...best.map((plan) => plan.channelQuota))]);
+  const off = Object.entries(current.benefits).filter(([, isOn]) => !isOn).map(([key]) => key);
+  assert.deepEqual(off, ['acoesPromocionais']);
+
+  const { clubRightsService } = require('../dist/modules/vips/club-rights.service.js');
+  assert.ok(!(await clubRightsService.holders('acoesPromocionais')).some((person) => person.userId === id));
+  assert.ok((await clubRightsService.holders('publicarCombos')).some((person) => person.userId === id));
+
+  // A divulgação sai sem assinatura e gasta a cota do mês.
+  const reserved = await pin({ telegramId }, group);
+  assert.equal(reserved.outcome, 'reserved', JSON.stringify(reserved));
+  assert.equal((await rights()).group.reserved, 1);
+
+  const holder = (await bot(200, 'GET', '/club/title-holders')).find((person) => person.telegramId === telegramId);
+  assert.deepEqual([holder.isOwner, holder.benefits.acoesPromocionais !== undefined], [true, true]);
+  const supporters = await expect(200, call('GET', '/elementario/supporters', undefined, adminToken));
+  assert.ok(!JSON.stringify(supporters).includes('Chefe'), 'quem não paga não é listado como apoiador');
+
+  // Quem deixa o cargo perde tudo na hora.
+  await pool.query('UPDATE iam.tb_user SET fk_id_role = (SELECT id_role FROM iam.tb_role WHERE is_default LIMIT 1) WHERE id_user = $1', [id]);
+  assert.equal(await rights(), null);
 });

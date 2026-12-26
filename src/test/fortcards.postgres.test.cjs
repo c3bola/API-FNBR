@@ -363,3 +363,69 @@ test('an account made with Google opens packs but only trades with Telegram, and
   assert.deepEqual([merged.coupons, (await albumOf(vera))[card.id]], [3, 2]);
   assert.equal((await pool.query('SELECT 1 FROM gamification.tb_fortcards_player WHERE fk_id_user = $1', [google])).rowCount, 0);
 });
+
+test('cards are filtered and released in batch by season, rarity, event or own group', options, async () => {
+  const groups = async () => Object.fromEntries((await call(200, 'GET', '/fortcards/groups')).map((group) => [group.name, group]));
+  const { rows: [family] } = await pool.query(`SELECT f.id_family, t.id_type FROM cosmetics.tb_cosmetic_family f JOIN cosmetics.tb_cosmetic_type t ON t.fk_id_family = f.id_family AND t.code = 'outfit' WHERE f.code = 'br'`);
+  const mark = `ev${unique()}`;
+  await pool.query(
+    `INSERT INTO cosmetics.tb_cosmetic (fk_id_family, fk_id_type, game_id, name, featured_url, intro_chapter, intro_season)
+     SELECT $1, $2, $3 || '_' || n, name || ' ' || $3, 'https://fortnite-api.com/' || n || '.png', 9, season
+     FROM (VALUES (1, 'Coelho da Páscoa', '3'), (2, 'Papai Noel', '3'), (3, 'Skin comum', 'Remix')) AS v(n, name, season)`, [family.id_family, family.id_type, mark]);
+  assert.equal((await call(200, 'POST', '/fortcards/cards/sync')).created, 3);
+  const found = async (query) => (await call(200, 'GET', `/fortcards/cards?search=${mark}${query}`)).items;
+  const [easter, santa, plain] = await Promise.all(['Páscoa', 'Noel', 'comum'].map(async (name) => (await found('')).find((card) => card.name.includes(name))));
+
+  // A classificação é automática ao trazer as skins.
+  const { Páscoa: easterGroup, Natal: xmas } = await groups();
+  assert.ok(easterGroup.isAutomatic && easterGroup.kind === 'event');
+  assert.deepEqual((await found(`&groupId=${easterGroup.id}`)).map((card) => card.id), [easter.id]);
+  assert.deepEqual(santa.groupIds, [xmas.id]);
+  assert.equal((await found('&chapter=9&season=Remix'))[0].id, plain.id);
+  assert.equal((await found('&chapter=9')).length, 3);
+  assert.equal((await found('&chapter=8')).length, 0);
+  assert.ok((await call(200, 'GET', '/fortcards/seasons')).some((item) => item.chapter === 9 && item.season === '3' && item.cards >= 2));
+
+  // Em lote pelo filtro: só os que ele alcança mudam.
+  assert.deepEqual(await call(200, 'POST', '/fortcards/cards/status', { filter: { chapter: 9, season: '3', search: mark }, status: 'available' }), { updated: 2 });
+  assert.deepEqual((await found('&status=available')).map((card) => card.id).sort(), [easter.id, santa.id].sort());
+  await call(400, 'POST', '/fortcards/cards/status', { status: 'hidden' });
+  await call(400, 'POST', '/fortcards/cards/status', { cardIds: [easter.id], filter: {}, status: 'hidden' });
+  const events = await call(200, 'GET', '/fortcards-site/events');
+  assert.ok(events.some((event) => event.id === easterGroup.id && event.cards >= 1));
+  assert.deepEqual((await call(200, 'GET', `/fortcards-site/cards?search=${mark}&event=${easterGroup.id}`)).items.map((card) => card.id), [easter.id]);
+
+  // Grupo próprio: não aparece no site.
+  const own = await call(201, 'POST', '/fortcards/groups', { name: ` Grupo ${mark} `, kind: 'custom' });
+  assert.deepEqual([own.name, own.isAutomatic, own.cards], [`Grupo ${mark}`, false, 0]);
+  await call(409, 'POST', '/fortcards/groups', { name: `grupo ${mark}`, kind: 'custom' });
+  assert.deepEqual(await call(200, 'POST', `/fortcards/groups/${own.id}/cards`, { filter: { search: mark }, isMember: true }), { updated: 3 });
+  assert.deepEqual(await call(200, 'POST', `/fortcards/groups/${own.id}/cards`, { cardIds: [plain.id], isMember: false }), { updated: 1 });
+  assert.deepEqual(await call(200, 'POST', '/fortcards/cards/status', { filter: { groupId: own.id }, status: 'hidden' }), { updated: 2 });
+  assert.equal((await call(200, 'PUT', `/fortcards/groups/${own.id}`, { name: `Outro ${mark}`, kind: 'custom' })).cards, 2);
+  assert.ok(!(await call(200, 'GET', '/fortcards-site/events')).some((event) => event.id === own.id));
+
+  // O que alguém pôs ou tirou à mão sobrevive à próxima classificação.
+  await call(200, 'POST', `/fortcards/groups/${easterGroup.id}/cards`, { cardIds: [easter.id], isMember: false });
+  await call(200, 'POST', `/fortcards/groups/${easterGroup.id}/cards`, { cardIds: [plain.id], isMember: true });
+  const { fortcardsGroups } = require('../dist/modules/fortcards/fortcards.groups.js');
+  await Promise.all([fortcardsGroups.classify(), fortcardsGroups.classify()]);
+  assert.deepEqual((await found(`&groupId=${easterGroup.id}`)).map((card) => card.id), [plain.id]);
+  await call(204, 'DELETE', `/fortcards/groups/${own.id}`);
+  await call(404, 'DELETE', `/fortcards/groups/${own.id}`);
+  assert.equal((await found('')).length, 3, 'os cards continuam');
+});
+
+test('a join quest can use a chat of the community, by its name', options, async () => {
+  const [chat, name] = [`-100${unique()}`, `Canal ${unique()}`];
+  await pool.query(`INSERT INTO community.tb_comunidade (platform, platform_id, name, username, type, fk_id_mode) SELECT 'telegram', $1, $2, 'canalteste', 'channel', MIN(id_mode) FROM community.tb_mode`, [chat, name]);
+  const listed = (await call(200, 'GET', '/fortcards/chats')).find((item) => item.chat === chat);
+  assert.deepEqual([listed.name, listed.type, listed.isBotAdmin], [name, 'channel', false]);
+  const quest = await call(201, 'POST', '/fortcards/quests', { kind: 'join', title: `Entrar no ${name}`, rewardCoin: 'coupon', rewardAmount: 1, chat });
+  joined = [];
+  const rui = await collector('Rui');
+  const review = await call(200, 'POST', '/fortcards-site/me/quests/review', undefined, signSession(await idOf(rui)));
+  const seen = review.quests.find((item) => item.id === quest.id);
+  assert.deepEqual([seen.chatName, seen.chatUrl, seen.isDone], [name, 'https://t.me/canalteste', false]);
+  await call(204, 'DELETE', `/fortcards/quests/${quest.id}`);
+});

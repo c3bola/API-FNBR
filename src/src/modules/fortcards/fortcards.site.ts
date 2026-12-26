@@ -1,18 +1,17 @@
 import { pool } from '../../infra/database/postgres.config';
 import { callGateway } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
-import { KNOWN_RARITY_CODES, rarityCodes } from '../cosmetics/rarity-art';
 import { elementarioMembers, MemberUpdate } from '../elementario/elementario.members';
 import { loginSettings } from '../elementario/member-identity';
 import { html, Notice } from '../fortme/fortme.session';
 import { clubRightsService } from '../vips/club-rights.service';
-import { Card, CARD_COLUMNS, CARD_FROM, cardRarity, cardSeal } from './fortcards.cards';
+import { Card, CARD_COLUMNS, CARD_FROM, cardFilter, CardFilter, cardRarity, cardSeal } from './fortcards.cards';
 import { CREW, FORTCARDS_BOT, readSettings, SOURCES } from './fortcards.config';
 import { Filter, Page } from './fortcards.filter';
 import { acceptTrade, cancelTrade, openTrade, publishOffer, Trade } from './fortcards.trades';
 import { chooseCover, claimCrewCard, crewClaims, findPlayer, openAccount, openPack, Quest, reviewQuests } from './fortcards.wallet';
 
-export interface CardFilter extends Page { search?: string; rarity?: string; source?: string; order?: string; repeated?: boolean }
+export interface CardQuery extends Page, CardFilter { order?: string; repeated?: boolean }
 
 /** Colunas pelas quais o site ordena. O valor recebido só escolhe entre elas, então pode compor o SQL. */
 const ORDERS: Record<string, string> = { newest: 'c.added_at DESC NULLS LAST, k.id_card DESC', number: 'k.id_card', name: 'c.name, k.id_card' };
@@ -28,16 +27,6 @@ export const siteCard = <T extends Card>({ id, name, description, chapter, seaso
   id, name, description, rarity: cardRarity(card), seal: cardSeal(card), source: card.source, sourceLabel: SOURCES[card.source], isCrew: card.source === CREW,
   chapter, season, price: card.source === 'itemshop' ? price : null, imageUrl,
 });
-
-const cardFilter = ({ search, rarity, source }: CardFilter): Filter => {
-  const filter = new Filter()
-    .add(search?.trim(), (value) => `(POSITION(LOWER(${value}) IN LOWER(c.name)) > 0 OR k.id_card::text = LTRIM(${value}, '#'))`)
-    .add(source, (value) => `k.source = ${value}`);
-  if (!rarity) return filter;
-  // A série vale mais que a raridade, como em `rarityKey`.
-  return filter.add(rarityCodes(rarity), (codes) => `(LOWER(s.code) = ANY(${codes}::text[]) OR (LOWER(r.code) = ANY(${codes}::text[])
-    AND NOT COALESCE(LOWER(s.code) = ANY('{${KNOWN_RARITY_CODES.join(',')}}'::text[]), FALSE)))`);
-};
 
 /** Recados do domínio foram escritos para o Telegram, mas servem ao site; aqui viram a resposta de erro. */
 async function told<T>(operation: () => Promise<T>): Promise<T> {
@@ -67,7 +56,7 @@ class FortcardsSite {
     return totals.rows[0];
   }
 
-  async cards(filter: CardFilter) {
+  async cards(filter: CardQuery) {
     const { items, total } = await cardFilter(filter).add('available', (value) => `k.status = ${value}`).page(CARD_COLUMNS, CARD_FROM, orderOf(filter.order), filter);
     return { items: (items as Card[]).map(siteCard), total };
   }
@@ -95,7 +84,7 @@ class FortcardsSite {
   }
 
   /** Um perfil privado responde o mesmo que um inexistente. */
-  async collector(handle: string, filter: CardFilter) {
+  async collector(handle: string, filter: CardQuery) {
     const found = (await pool.query(
       `SELECT u.id_user AS "userId", ${person('u', 'config')} AS person, p.created_at AS since, cover.image_url AS "coverUrl"
        FROM ${CONFIG} config JOIN iam.vw_user_profile u ON u.id_user = config.fk_id_user AND u.status = 'active'
@@ -136,7 +125,7 @@ class FortcardsSite {
     return this.me(userId);
   }
 
-  async album(userId: string, filter: CardFilter) {
+  async album(userId: string, filter: CardQuery) {
     const owned = `${CARD_FROM} JOIN gamification.tb_fortcards_album a ON a.fk_id_card = k.id_card`;
     const { items, total } = await cardFilter(filter).add(userId, (value) => `a.fk_id_user = ${value}`).add(filter.repeated ? 1 : null, (value) => `a.amount > ${value}`)
       .page(`${CARD_COLUMNS}, a.amount`, owned, orderOf(filter.order), filter);
@@ -242,7 +231,8 @@ class FortcardsSite {
   }
 }
 
-const questView = ({ id, kind, title, description, chat, rewardCoin, rewardAmount }: Quest) => ({ id, kind, title, description, chat, rewardCoin, rewardAmount });
+const questView = ({ id, kind, title, description, chat, chatName, chatUrl, rewardCoin, rewardAmount }: Quest) => (
+  { id, kind, title, description, chat, chatName, chatUrl, rewardCoin, rewardAmount });
 
 /** Quem fez a oferta pode não estar no site. Sem o gateway, a troca vale do mesmo jeito. */
 function notifyOwner({ owner, partner, give, take }: Trade): void {
