@@ -45,7 +45,7 @@ const RULES: [methods: string, path: RegExp, allowed: string[]][] = [
   ['*', /^\/tickets(\/|$)/, ['support.view']],
   ['*', /^\/extras(\/|$)/, ['support.view', '@Moderação']],
   ['*', /^\/fortcards\/(stories|story-pages|story-audio)(\/|$)/, ['fortcards.album', 'fortcards.album.fabric', '@Coleção de Cards']],
-  ['*', /^\/fortcards\/(effects|effect-rules)(\/|$)/, ['fortcards.effects', '@Coleção de Cards']],
+  ['*', /^\/fortcards\/(effects|effect-rules|pack-animation)(\/|$)/, ['fortcards.effects', '@Coleção de Cards']],
   ['*', /^\/fortcards\/rarities(\/|$)/, ['fortcards.rarities', '@Coleção de Cards']],
   ['*', /^\/fortcards\/(notices|notice-settings)(\/|$)/, ['fortcards.notices', '@Coleção de Cards']],
   // O Fabric do álbum escolhe os cards nas mesmas listas da coleção.

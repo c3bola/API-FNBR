@@ -9,6 +9,7 @@ import { clubRightsService } from '../vips/club-rights.service';
 import { Card, CARD_COLUMNS, CARD_FROM, cardFilter, CardFilter, cardRarity, cardSeal } from './fortcards.cards';
 import { Coin, COINS, CREW, FORTCARDS_BOT, readSettings, SOURCES } from './fortcards.config';
 import { evolveMoments, fortcardsEffects, receiveMoments } from './fortcards.effects';
+import { fortcardsPacks } from './fortcards.packs';
 import { cardStyles, evolutionOf, evolutions, evolutionView, evolve, Stage, STAGES } from './fortcards.evolution';
 import { Filter, Page } from './fortcards.filter';
 import { cardGuide } from './fortcards.site-guide';
@@ -237,7 +238,8 @@ class FortcardsSite {
   async openPack(userId: string, coin: 'coupon' | 'star') {
     await this.ensureAlbum(userId);
     const { card, amount, gainedStar, quests } = await told(() => openPack(userId, coin));
-    return this.received(userId, card, amount, quests, gainedStar);
+    const [received, pack] = await Promise.all([this.received(userId, card, amount, quests, gainedStar), fortcardsPacks.play(coin)]);
+    return { ...received, pack };
   }
 
   async buy(userId: string, cardId: number) {

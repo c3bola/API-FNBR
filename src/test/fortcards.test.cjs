@@ -5,6 +5,7 @@ const { test } = require('node:test');
 const { brasiliaDay, DEFAULT_SETTINGS, freeCouponSlots, normalizeSettings } = require('../dist/modules/fortcards/fortcards.config');
 const { cardPayload, cardValues, tradePayload } = require('../dist/modules/fortcards/fortcards.cards');
 const { DEFAULT_DRAW, normalizeDraw, pickCard, realChances } = require('../dist/modules/fortcards/fortcards.draw');
+const { normalizePack, packPlay } = require('../dist/modules/fortcards/fortcards.packs');
 const { DESIGNS, evolveMoments, MOMENTS, receiveMoments } = require('../dist/modules/fortcards/fortcards.effects');
 const { nextStage } = require('../dist/modules/fortcards/fortcards.evolution');
 const { evolutionStyles } = require('../dist/modules/fortcards/fortcards.styles');
@@ -171,6 +172,15 @@ test('an effect is looked for from the most specific moment to the most general'
   for (const code of [...receiveMoments({ ...card, templateCode: 'x' }, 2), ...evolveMoments(4), 'ready']) assert.ok(codes.includes(code), code);
   const contract = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../../openapi-fnbr/dist/openapi.yaml'), 'utf8');
   for (const design of DESIGNS) assert.match(contract, new RegExp(`- ${design}\\b`), design);
+});
+
+test('the pack opens with the default animation until the panel changes it', () => {
+  const usual = normalizePack(undefined);
+  assert.deepEqual(usual, { isEnabled: true, couponDesign: 'random', starDesign: 'random', enterMs: 900, waitMs: 3000, shake: 60, sparks: 60, fallMs: 900 });
+  assert.deepEqual(normalizePack({ ...usual, starDesign: 'orbit', couponDesign: 'x', waitMs: 99_999, shake: 0 }), { ...usual, starDesign: 'orbit', shake: 0 });
+  assert.deepEqual(packPlay({ ...usual, starDesign: 'orbit' }, 'star'), { design: 'orbit', enterMs: 900, waitMs: 3000, shake: 60, sparks: 60, fallMs: 900 });
+  assert.deepEqual([0, 0.999].map((value) => packPlay(usual, 'coupon', () => value).design), ['classic', 'orbit']);
+  assert.equal(packPlay({ ...usual, isEnabled: false }, 'coupon'), undefined);
 });
 
 test('packs are equal for every card until the chances of the rarities are turned on', () => {

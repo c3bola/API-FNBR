@@ -8,6 +8,7 @@ import { CardFilter } from './fortcards.cards';
 import { fortcardsCatalog } from './fortcards.catalog';
 import { fortcardsDraw } from './fortcards.draw';
 import { fortcardsEffects } from './fortcards.effects';
+import { fortcardsPacks } from './fortcards.packs';
 import { fortcardsGroups } from './fortcards.groups';
 import { membershipChanged } from './fortcards.membership';
 import { fortcardsNotices } from './fortcards.notices';
@@ -94,6 +95,8 @@ fortcardsRoutes.post('/fortcards/effects', route((request) => fortcardsEffects.s
 fortcardsRoutes.put('/fortcards/effects/:effectId', route((request) => fortcardsEffects.save(Number(request.params.effectId), request.body)));
 fortcardsRoutes.delete('/fortcards/effects/:effectId', route((request) => fortcardsEffects.remove(Number(request.params.effectId))));
 fortcardsRoutes.put('/fortcards/effect-rules', route((request) => fortcardsEffects.setRules(request.body.rules)));
+fortcardsRoutes.get('/fortcards/pack-animation', route(() => fortcardsPacks.get()));
+fortcardsRoutes.put('/fortcards/pack-animation', route((request) => fortcardsPacks.save(request.body)));
 
 // Raridades
 fortcardsRoutes.get('/fortcards/rarities', route(() => fortcardsRarities.list()));

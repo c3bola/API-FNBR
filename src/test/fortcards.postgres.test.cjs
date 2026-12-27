@@ -594,6 +594,7 @@ test('the site reads the same data and acts only on who is in the token', option
   assert.ok(!(await site(200, 'GET', '/ranking?limit=100')).some((entry) => entry.person.handle === me.handle));
 
   const pack = await site(201, 'POST', '/me/packs', { coin: 'coupon' }, saraToken);
+  assert.ok(pack.pack.design && pack.pack.waitMs, 'o site recebe o pacotinho que vai rasgar');
   assert.ok(pack.card.id && !pack.card.isCrew);
   await site(409, 'POST', '/me/packs', { coin: 'star' }, saraToken);
   await site(409, 'POST', '/me/crew-card', undefined, saraToken);
@@ -1301,6 +1302,21 @@ test('the panel manages the effects, and the site gets the one of the moment', o
   await call(204, 'DELETE', `/fortcards/effects/${effect.id}`);
   await call(404, 'PUT', `/fortcards/effects/${effect.id}`, input);
   await call(409, 'DELETE', `/fortcards/effects/${before.effects[0].id}`);
+});
+
+test('the panel sets the pack animation, and only the coupon and the star bring it', options, async () => {
+  const usual = await call(200, 'GET', '/fortcards/pack-animation');
+  assert.equal(usual.isEnabled, true, 'a animação padrão já vem ligada');
+  await call(400, 'PUT', '/fortcards/pack-animation', { ...usual, waitMs: 1 });
+  await call(400, 'PUT', '/fortcards/pack-animation', { ...usual, couponDesign: 'outro' });
+  const saved = await call(200, 'PUT', '/fortcards/pack-animation', { ...usual, couponDesign: 'prism', shake: 0 });
+  assert.deepEqual(saved, { ...usual, couponDesign: 'prism', shake: 0 });
+  const { fortcardsPacks } = require('../dist/modules/fortcards/fortcards.packs.js');
+  const { enterMs, waitMs, sparks, fallMs } = usual;
+  assert.deepEqual(await fortcardsPacks.play('coupon'), { design: 'prism', enterMs, waitMs, shake: 0, sparks, fallMs });
+  await call(200, 'PUT', '/fortcards/pack-animation', { ...usual, isEnabled: false });
+  assert.equal(await fortcardsPacks.play('star'), undefined);
+  await call(200, 'PUT', '/fortcards/pack-animation', usual);
 });
 
 /** Uma volta do envio, só para as pessoas do teste: o resto do banco não conta. */
