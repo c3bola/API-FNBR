@@ -12,9 +12,10 @@ import { evolveMoments, fortcardsEffects, receiveMoments } from './fortcards.eff
 import { cardStyles, evolutionOf, evolutions, evolutionView, evolve, Stage, STAGES } from './fortcards.evolution';
 import { Filter, Page } from './fortcards.filter';
 import { cardGuide } from './fortcards.site-guide';
+import { lockedCards, reviewQuests } from './fortcards.membership';
 import { fortcardsShop } from './fortcards.shop';
 import { acceptTrade, cancelTrade, openTrade, publishOffer } from './fortcards.trades';
-import { chooseCover, claimCrewCard, credit, crewClaims, findPlayer, lockPlayer, openAccount, openPack, Quest, reviewQuests, todayOf } from './fortcards.wallet';
+import { chooseCover, claimCrewCard, credit, crewClaims, findPlayer, lockPlayer, openAccount, openPack, Quest, todayOf } from './fortcards.wallet';
 
 export interface CardQuery extends Page, CardFilter { order?: string; repeated?: boolean }
 
@@ -180,6 +181,9 @@ class FortcardsSite {
         `UPDATE gamification.tb_fortcards_trade SET status = 'cancelled', finished_at = NOW() WHERE status IN ('draft', 'open') AND (fk_id_user = $1 OR fk_id_partner = $1)`, [userId]);
       await client.query('DELETE FROM gamification.tb_fortcards_evolved WHERE fk_id_user = $1', [userId]);
       await client.query('DELETE FROM gamification.tb_fortcards_album WHERE fk_id_user = $1', [userId]);
+      // O que estava retirado some junto com o resto: voltar ao canal não traz de volta uma coleção apagada.
+      await client.query('DELETE FROM gamification.tb_fortcards_locked_card WHERE fk_id_user = $1', [userId]);
+      await client.query('UPDATE gamification.tb_fortcards_quest_done SET taken = 0, owed = 0 WHERE fk_id_user = $1 AND left_at IS NOT NULL', [userId]);
       for (const [coin, { column }] of Object.entries(COINS) as [Coin, typeof COINS[Coin]][]) if (player[column]) await credit(client, userId, coin, -player[column], 'reset');
       await client.query('UPDATE gamification.tb_fortcards_player SET album_at = NULL, fk_id_cover = NULL, free_until = NOW() WHERE fk_id_user = $1', [userId]);
     });
@@ -239,7 +243,12 @@ class FortcardsSite {
   async quests(userId: string) {
     const telegramId = await this.telegramId(userId);
     const { completed, quests } = await reviewQuests(FORTCARDS_BOT, telegramId, userId);
-    return { completed: completed.map((quest) => quest.id), quests: quests.map((quest) => ({ ...questView(quest), isDone: quest.isDone })) };
+    return { completed: completed.map((quest) => quest.id), quests: quests.map((quest) => ({ ...questView(quest), isDone: quest.isDone, hasLeft: quest.hasLeft, owed: quest.owed })) };
+  }
+
+  /** Cards que saíram do álbum porque a pessoa deixou o canal ou grupo de uma missão. */
+  async lockedCards(userId: string) {
+    return (await lockedCards(userId)).map(({ amount, chats, ...card }) => ({ card: siteCard(card), amount, chats }));
   }
 
   myTrades(userId: string, page: Page) {

@@ -9,6 +9,7 @@ import { startElementalScheduler, stopElementalScheduler } from './modules/conte
 import { startKnowledgeScheduler, stopKnowledgeScheduler } from './modules/knowledge/knowledge.scheduler';
 import { startMercadoPagoRetries, stopMercadoPagoRetries } from './modules/mercado-pago/mercado-pago.scheduler';
 import { fortcardsCatalog } from './modules/fortcards/fortcards.catalog';
+import { startFortcardsMemberships, stopFortcardsMemberships } from './modules/fortcards/fortcards.membership';
 import { startFortcardsNotices, stopFortcardsNotices } from './modules/fortcards/fortcards.notice-sender';
 import { startFortcardsSchedules, stopFortcardsSchedules } from './modules/fortcards/fortcards.schedules';
 import { startFortcardsShop, stopFortcardsShop } from './modules/fortcards/fortcards.shop';
@@ -31,6 +32,7 @@ async function bootstrap() {
   await registerReplayIngestion(app, true);
   startElementalScheduler();
   startFortcardsSchedules();
+  startFortcardsMemberships();
   startFortcardsNotices();
   startFortcardsShop();
   startMercadoPagoRetries();
@@ -55,6 +57,7 @@ async function bootstrap() {
       try {
         stopElementalScheduler();
         stopFortcardsSchedules();
+        stopFortcardsMemberships();
         stopFortcardsNotices();
         stopFortcardsShop();
         stopFortcardsStories();

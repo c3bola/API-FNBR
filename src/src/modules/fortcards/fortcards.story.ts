@@ -25,11 +25,13 @@ export interface StoryInput {
   title: string; description: string; chapter: number | null; chapterLabel: string; isPublished: boolean;
   effectsEnabled: boolean; soundEnabled: boolean; musicUrl: string | null; turnSoundUrl: string | null;
 }
+/** `none`: liberado para todos. `percent`: as últimas páginas. `pages`: as escolhidas uma a uma. */
+export interface StoryClub { access: 'none' | 'percent' | 'pages'; percent: number; text: string }
 export interface PageDraft { content: PageContent; canvas: object }
 /** O que o site mostra de uma página: tudo da mesma versão, para o card nunca sair do lugar da imagem. */
-interface Live { imageUrl: string; slots: Slot[]; content: PageContent }
+interface Live { imageUrl: string; slots: Slot[]; content: PageContent; veilUrl?: string }
 interface PageRow {
-  id: number; storyId: number; seedCode: string | null; isCover: boolean; isHidden: boolean; position: number; publishedVersion: number | null; live: Live | null; liveKey: string | null;
+  id: number; storyId: number; seedCode: string | null; isCover: boolean; isHidden: boolean; isClub: boolean; position: number; publishedVersion: number | null; live: Live | null; liveKey: string | null;
   renderError: string | null; latestVersion: number; content: PageContent; slots: { cardCode: string }[]; key: string | null; order: number | null;
 }
 
@@ -39,16 +41,19 @@ const MAX_SLOTS = 40;
 /** Mudar quando o desenho das páginas mudar no image-worker: todas são refeitas. */
 const RENDER_REVISION = 1;
 const POLL_MS = 60_000;
+/** A versão borrada tem tão poucos pixels que nada da página original dá para recuperar dela. O site a estica e desfoca. */
+const VEIL = { width: 48, height: 32 };
 
 const STORY = `
   SELECT s.id_story AS id, s.code, s.title, s.description, s.chapter, s.chapter_label AS "chapterLabel", s.is_published AS "isPublished", s.effects_enabled AS "effectsEnabled",
-         s.sound_enabled AS "soundEnabled", s.music_url AS "musicUrl", s.turn_sound_url AS "turnSoundUrl" FROM gamification.tb_fortcards_story s`;
+         s.sound_enabled AS "soundEnabled", s.music_url AS "musicUrl", s.turn_sound_url AS "turnSoundUrl",
+         JSON_BUILD_OBJECT('access', s.club_access, 'percent', s.club_percent, 'text', s.club_text) AS club FROM gamification.tb_fortcards_story s`;
 /**
  * Cada página com a última versão salva. `hash` é o da versão publicada e `order`, a posição entre as duplas visíveis: junto com os
  * textos, é do que a imagem depende.
  */
 const PAGES = `
-  SELECT p.id_page AS id, p.fk_id_story AS "storyId", p.seed_code AS "seedCode", p.is_cover AS "isCover", p.is_hidden AS "isHidden", p.position, p.published_version AS "publishedVersion",
+  SELECT p.id_page AS id, p.fk_id_story AS "storyId", p.seed_code AS "seedCode", p.is_cover AS "isCover", p.is_hidden AS "isHidden", p.is_club AS "isClub", p.position, p.published_version AS "publishedVersion",
          p.live, p.live_key AS "liveKey", p.render_error AS "renderError", last.version AS "latestVersion", last.content,
          JSONB_PATH_QUERY_ARRAY(last.canvas_json, '$.objects[*] ? (@.customType == "card_slot")') AS slots,
          published.content AS "publishedContent", MD5(published.canvas_json::text) AS hash, s.chapter_label AS "chapterLabel",
@@ -68,6 +73,13 @@ export async function cardsByCode(codes: string[]): Promise<Map<string, Card>> {
 }
 
 const cardBrief = ({ id, name, imageUrl }: Card, code: string) => ({ code, cardId: id, name, imageUrl });
+
+/** Páginas que só o Clubinho vê, entre as visíveis e na ordem do álbum. A capa é de todos. O painel repete a conta em `stories.ts`. */
+export function clubPages(pages: { id: number; isCover: boolean; isClub: boolean }[], { access, percent }: Pick<StoryClub, 'access' | 'percent'>): Set<number> {
+  const inside = pages.filter((page) => !page.isCover);
+  const chosen = access === 'pages' ? inside.filter((page) => page.isClub) : access === 'percent' ? inside.slice(inside.length - Math.ceil((inside.length * percent) / 100)) : [];
+  return new Set(chosen.map((page) => page.id));
+}
 
 /** Os álbuns ilustrados: cada página é um modelo do Fabric, e o site mostra a imagem pronta com os cards por cima. */
 class FortcardsStory {
@@ -124,6 +136,17 @@ class FortcardsStory {
         'UPDATE gamification.tb_fortcards_story_page p SET position = item.position FROM UNNEST($1::int[]) WITH ORDINALITY AS item(id, position) WHERE p.id_page = item.id', [pageIds]);
     });
     wake();
+    return this.get(storyId);
+  }
+
+  /** O que é só do Clubinho. As páginas marcadas ficam guardadas mesmo com outra opção em uso. */
+  async setClub(storyId: number, { access, percent, text, pageIds }: StoryClub & { pageIds: number[] }) {
+    if (!text.trim()) throw new HttpError(400, 'Escreva o aviso que aparece nas páginas bloqueadas.');
+    await transaction(async (client) => {
+      const saved = await client.query('UPDATE gamification.tb_fortcards_story SET club_access = $2, club_percent = $3, club_text = $4, updated_at = NOW() WHERE id_story = $1', [storyId, access, percent, text.trim()]);
+      if (!saved.rowCount) throw new HttpError(404, 'Álbum não encontrado.');
+      await client.query('UPDATE gamification.tb_fortcards_story_page SET is_club = id_page = ANY($2::int[]) WHERE fk_id_story = $1 AND NOT is_cover', [storyId, pageIds]);
+    });
     return this.get(storyId);
   }
 
@@ -282,6 +305,18 @@ class FortcardsStory {
     return drawn;
   }
 
+  /** Faz a versão borrada das páginas que ainda não têm. Até lá, quem não assina vê só o aviso, sem imagem. */
+  async drawVeils(): Promise<void> {
+    const pages = await pool.query<{ id: number; imageUrl: string }>(
+      `SELECT id_page AS id, live->>'imageUrl' AS "imageUrl" FROM gamification.tb_fortcards_story_page WHERE live IS NOT NULL AND live->>'veilUrl' IS NULL ORDER BY id_page`);
+    for (const { id, imageUrl } of pages.rows) {
+      const canvas = JSON.stringify({ objects: [{ type: 'Image', src: imageUrl, originX: 'left', originY: 'top', left: 0, top: 0, ...PAGE, scaleX: VEIL.width / PAGE.width, scaleY: VEIL.height / PAGE.height }] });
+      const { image } = await drawImage({ kind: 'card', ...VEIL, canvas, payload: { fields: {}, images: {} }, output: 'jpeg' });
+      // A página pode ter sido redesenhada enquanto isso.
+      await pool.query(`UPDATE gamification.tb_fortcards_story_page SET live = live || JSONB_BUILD_OBJECT('veilUrl', $3::text) WHERE id_page = $1 AND live->>'imageUrl' = $2`, [id, imageUrl, await storeFile('album', 'jpg', image)]);
+    }
+  }
+
   // Criação -----------------------------------------------------------------------------------------------------
   /** Cria os álbuns que vêm com o sistema. Um que já existe é do painel: só recebe as correções das páginas em que ninguém mexeu. */
   async ensureDefaults(): Promise<void> {
@@ -332,7 +367,7 @@ export const fortcardsStory = new FortcardsStory();
 const isPending = (page: PageRow) => page.key !== null && page.key !== page.liveKey;
 
 const pageView = (page: PageRow) => ({
-  id: page.id, isCover: page.isCover, isHidden: page.isHidden, isBuiltin: page.seedCode !== null, position: page.position, order: page.order, title: page.content.title, season: page.content.season,
+  id: page.id, isCover: page.isCover, isHidden: page.isHidden, isClub: page.isClub, isBuiltin: page.seedCode !== null, position: page.position, order: page.order, title: page.content.title, season: page.content.season,
   section: page.content.section, effect: page.content.effect, imageUrl: page.live?.imageUrl ?? null, publishedVersion: page.publishedVersion, latestVersion: page.latestVersion,
   isPending: isPending(page), renderError: page.renderError, cardCodes: page.slots.map((slot) => slot.cardCode),
 });
@@ -419,6 +454,7 @@ async function tick(): Promise<void> {
       again = false;
       const drawn = await fortcardsStory.drawPending();
       if (drawn) console.log(`[FortCards] ${drawn} página(s) de álbum desenhada(s).`);
+      await fortcardsStory.drawVeils();
     } while (again);
   } catch (error) {
     console.warn('[FortCards] Páginas de álbum esperando o desenho:', error instanceof Error ? error.message : error);

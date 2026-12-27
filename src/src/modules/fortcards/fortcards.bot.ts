@@ -14,11 +14,14 @@ import {
 import { art, note, say, Art, FORTCARDS_RESPONSES, TUTORIAL } from './fortcards.responses';
 import { brasiliaDay, COINS, readSettings, TRADE_CHANNEL } from './fortcards.config';
 import { evolutionOf, evolutions, evolve } from './fortcards.evolution';
+import { LockedCard, lockedCards, QuestStatus, reviewQuests } from './fortcards.membership';
 import { acceptTrade, cancelTrade, openTrade, parseTrade, publishOffer, Trade, tradeChannel, Trader } from './fortcards.trades';
-import { chooseCover, claimCrewCard, findPlayer, openAccount, openPack, Quest, reviewQuests } from './fortcards.wallet';
+import { chooseCover, claimCrewCard, findPlayer, openAccount, openPack, Quest } from './fortcards.wallet';
 
 /** Com a capa do álbum, a lista é a legenda de uma foto, que tem limite de 1024 caracteres. */
 const ALBUM_PAGE = 12;
+/** Quantos cards bloqueados o /album cita pelo nome. */
+const LOCKED_SHOWN = 5;
 const SILENT: Reply = { status: 'ok', response: { type: 'none' } };
 
 const isPrivate = (session: Session) => session.context.chatType === 'private';
@@ -170,12 +173,13 @@ class FortcardsBot {
 
   private async album(session: Session, page: number): Promise<Reply> {
     const player = await this.withAlbum(session);
-    const [totals, cover] = await Promise.all([
+    const [locked, totals, cover] = await Promise.all([
+      page ? '' : this.lockedNote(session),
       pool.query('SELECT COUNT(*)::int AS cards, COALESCE(SUM(amount), 0)::int AS total FROM gamification.tb_fortcards_album WHERE fk_id_user = $1', [session.userId]),
       pool.query('SELECT image_url AS url FROM gamification.tb_fortcards_cover WHERE id_cover = $1', [player.coverId]),
     ]);
     const { cards, total } = totals.rows[0];
-    if (!cards) return picture(art('criaralbum'), say(session, 'album/empty'));
+    if (!cards) return picture(art('criaralbum'), `${say(session, 'album/empty')}${locked}`);
     const pages = Math.ceil(cards / ALBUM_PAGE);
     const current = Math.min(page, pages - 1);
     const rows = (await pool.query<Card & { amount: number }>(
@@ -186,7 +190,16 @@ class FortcardsBot {
     });
     const move = (label: string, to: number) => button(label, `fc_alb_${to}_${owner(session)}`);
     const keyboard: Keyboard = pages > 1 ? [[move('⬅️', (current + pages - 1) % pages), button(`${current + 1}/${pages}`, 'noop'), move('➡️', (current + 1) % pages)]] : [];
-    return picture(cover.rows[0]?.url ?? art('criaralbum'), content, keyboard);
+    return picture(cover.rows[0]?.url ?? art('criaralbum'), `${content}${locked}`, keyboard);
+  }
+
+  /** Os cards bloqueados, no fim da primeira página do álbum. */
+  private async lockedNote(session: Session): Promise<string> {
+    const locked = await lockedCards(session.userId);
+    if (!locked.length) return '';
+    const shown = locked.slice(0, LOCKED_SHOWN).map(cardLine);
+    const more = locked.length > LOCKED_SHOWN ? [`e mais ${locked.length - LOCKED_SHOWN}`] : [];
+    return `\n\n${note(session, 'album/locked', { total: locked.length, cards: [...shown, ...more].join('\n'), chats: chatLinks(locked) })}`;
   }
 
   private async ownCard(session: Session, cardId: number): Promise<Reply> {
@@ -194,7 +207,11 @@ class FortcardsBot {
     const card = (await pool.query<Card & { amount: number }>(
       `SELECT ${CARD_COLUMNS}, a.amount ${CARD_FROM} JOIN gamification.tb_fortcards_album a ON a.fk_id_card = k.id_card WHERE a.fk_id_user = $1 AND k.id_card = $2`,
       [session.userId, cardId])).rows[0];
-    if (!card) throw new Notice(`🔎 Você não tem o card ${cardId}. Use /album para ver os seus números.`);
+    if (!card) {
+      const locked = (await lockedCards(session.userId)).filter((item) => item.id === cardId);
+      if (locked.length) return text(note(session, 'album/locked', { total: 1, cards: cardLine(locked[0]), chats: chatLinks(locked) }));
+      throw new Notice(`🔎 Você não tem o card ${cardId}. Use /album para ver os seus números.`);
+    }
     return this.showCard(session, card, 'album', say(session, 'album/card', cardValues(card, card.amount)));
   }
 
@@ -231,7 +248,8 @@ class FortcardsBot {
   private async quests(session: Session): Promise<Reply> {
     const { quests, completed } = await reviewQuests(session.context.botId, owner(session), session.userId);
     if (!quests.length) return picture(art('tarefas'), say(session, 'tarefas/empty'));
-    const lines = quests.map((quest) => `${quest.isDone ? '✅' : '🔄'} <b>${html(quest.title)}</b> · ${reward(quest)}${quest.isDone || !quest.description ? '' : `\n<i>${html(quest.description)}</i>`}${
+    const detail = (quest: QuestStatus) => quest.hasLeft ? 'Você saiu e a recompensa foi bloqueada. Volte para liberar tudo de novo.' : quest.isDone ? '' : quest.description;
+    const lines = quests.map((quest) => `${quest.isDone ? '✅' : quest.hasLeft ? '🔒' : '🔄'} <b>${html(quest.title)}</b> · ${reward(quest)}${detail(quest) && `\n<i>${html(detail(quest))}</i>`}${
       quest.isDone || !quest.chatUrl ? '' : `\n👉 <a href="${html(quest.chatUrl)}">${html(quest.chatName!)}</a>`}`);
     const done = quests.filter((quest) => quest.isDone).length;
     return picture(art('tarefas'), say(session, 'tarefas', { done, total: quests.length, quests: lines.join('\n\n') }),
@@ -298,6 +316,9 @@ class FortcardsBot {
     return directMessages.length ? { ...reply, response: { ...reply.response!, directMessages } } : reply;
   }
 }
+
+/** Para onde voltar, sem repetir o canal que segura vários cards. */
+const chatLinks = (locked: LockedCard[]) => [...new Set(locked.flatMap((card) => card.chats).map(({ chatName, chatUrl }) => chatUrl ? `<a href="${html(chatUrl)}">${html(chatName)}</a>` : html(chatName)))].join(', ');
 
 const tradeValues = ({ owner: first, partner, give, take }: Trade) =>
   ({ owner: person(first), partner: partner ? person(partner) : '', give: give.map(cardLine).join('\n'), take: take.map(cardLine).join('\n') });

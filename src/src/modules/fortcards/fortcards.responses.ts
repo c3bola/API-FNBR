@@ -107,6 +107,9 @@ export const FORTCARDS_RESPONSES: Responses = {
       page: ['Página', '1'], pages: ['Total de páginas', '1'],
     }, true),
     nativeResponse('card', 'Um card do álbum', `📔 Do álbum de {{user}}:\n\n${SHEET}`, CARD, true),
+    nativeResponse('locked', 'Cards bloqueados', '🔒 <b>Cards bloqueados</b> ({{total}})\n{{cards}}\n\nEles foram comprados com a recompensa de uma missão. Volte para {{chats}} e envie /tarefas para liberar.', {
+      total: ['Quantos estão bloqueados', '1'], cards: ['Lista de cards', '🟣 <code>12</code> | <b>Ninja</b>'], chats: ['Canais e grupos para onde voltar', '<a href="https://t.me/BrasilFortnite">Brasil Fortnite</a>'],
+    }),
     nativeResponse('empty', 'Álbum vazio', '📔 {{user}}, o seu álbum está vazio. Envie /card no privado para abrir o primeiro pacotinho!', {}, art('criaralbum')),
   ],
   evoluir: [

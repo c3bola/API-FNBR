@@ -15,7 +15,7 @@ const options = { skip: !enabled && 'CORE_TEST_DATABASE não configurado' };
 
 const unique = () => 800000000 + crypto.randomInt(90_000_000);
 const tag = `fc${unique()}`;
-let pool; let server; let gateway; let base; let admin; let messageId = 1000; let joined = []; let told = []; let delivery = { sent: true };
+let pool; let server; let gateway; let base; let admin; let messageId = 1000; let joined = []; let left; let told = []; let delivery = { sent: true };
 let cards; let vips;
 const plan = { months: 1, paymentMethod: 'pix', amount: 3, registeredBy: null };
 
@@ -59,7 +59,7 @@ before(async () => {
     if (isMessage) told.push(JSON.parse(body));
     response.setHeader('content-type', 'application/json');
     if (isMessage && !delivery) response.statusCode = 503;
-    response.end(JSON.stringify(request.url.endsWith('/memberships') ? { joined } : isMessage ? delivery ?? { message: 'O bot não está ativo.' } : { ok: true }));
+    response.end(JSON.stringify(request.url.endsWith('/memberships') ? { joined, left } : isMessage ? delivery ?? { message: 'O bot não está ativo.' } : { ok: true }));
   }).listen(0, '127.0.0.1');
   await once(gateway, 'listening');
   Object.assign(process.env, {
@@ -220,6 +220,120 @@ test('join quests are checked on Telegram and pay once', options, async () => {
   assert.equal((await player(joao)).coupons, 6);
   await call(409, 'DELETE', `/fortcards/quests/${quest.id}`);
   await call(200, 'PUT', `/fortcards/quests/${quest.id}`, { ...{ kind: 'join', title: 'x', rewardCoin: 'coupon', rewardAmount: 2, chat }, isActive: false });
+});
+
+/** Uma missão de canal que paga em V-Bucks e uma pessoa que já entrou nele, com saldo só da missão. */
+async function joinedPlayer(name, amount) {
+  const user = await collector(name);
+  // As missões de começar e de criar o álbum pagam antes, para não se misturarem.
+  [joined, left] = [[], []];
+  await send('tarefas', user);
+  const chat = `@canal${unique()}`;
+  const quest = await call(201, 'POST', '/fortcards/quests', { kind: 'join', title: `Entrar no ${chat}`, rewardCoin: 'vbuck', rewardAmount: amount, chat });
+  await pool.query('UPDATE gamification.tb_fortcards_player SET vbucks = 0 WHERE fk_id_user = $1', [await idOf(user)]);
+  [joined, left] = [[chat], []];
+  await send('tarefas', user);
+  assert.equal((await player(user)).vbucks, amount);
+  return { user, chat, quest, id: await idOf(user) };
+}
+/** Uma compra da loja, sem depender da loja do dia. */
+const purchase = async (userId, cardId, price) => {
+  const wallet = require('../dist/modules/fortcards/fortcards.wallet.js');
+  const { transaction } = require('../dist/infra/database/transaction.js');
+  await transaction(async (client) => {
+    await wallet.credit(client, userId, 'vbuck', -price, 'shop', { reference: String(cardId) });
+    await wallet.addCard(client, userId, cardId);
+  });
+};
+const closeQuest = ({ quest, chat }) => call(200, 'PUT', `/fortcards/quests/${quest.id}`, { kind: 'join', title: quest.title, rewardCoin: 'vbuck', rewardAmount: quest.rewardAmount, chat, isActive: false });
+
+test('who leaves the chat of a quest loses the balance, and gets it back on returning', options, async () => {
+  const it = await joinedPlayer('Saiu', 800);
+  // O bot sem acesso ao canal, ou um gateway anterior, não pune ninguém.
+  [joined, left] = [[], []];
+  await send('tarefas', it.user);
+  left = undefined;
+  await send('tarefas', it.user);
+  assert.equal((await player(it.user)).vbucks, 800);
+
+  [joined, left] = [[], [it.chat]];
+  assert.match((await send('tarefas', it.user)).text, new RegExp(`🔒 <b>Entrar no ${it.chat}`));
+  await send('tarefas', it.user);
+  const gone = await player(it.user);
+  assert.deepEqual([gone.vbucks, gone.statement.filter((entry) => entry.origin === 'left').map((entry) => entry.amount)], [0, [-800]], 'uma vez só');
+  [joined, left] = [[it.chat], []];
+  assert.match((await send('tarefas', it.user)).text, new RegExp(`✅ <b>Entrar no ${it.chat}`));
+  await send('tarefas', it.user);
+  assert.equal((await player(it.user)).vbucks, 800, 'devolve sem pagar de novo');
+  await closeQuest(it);
+});
+
+test('a card bought with the reward is locked out of the album until the person returns', options, async () => {
+  const it = await joinedPlayer('Comprou', 800);
+  const token = signSession(it.id);
+  const locked = () => call(200, 'GET', '/fortcards-site/me/locked-cards', undefined, token);
+  await own(it.user, [cards[1]]);
+  await purchase(it.id, cards[0], 700);
+  await closeQuest(it);
+  [joined, left] = [[], [it.chat]];
+  const { checkMemberships, membershipChanged } = require('../dist/modules/fortcards/fortcards.membership.js');
+  assert.deepEqual(await locked(), []);
+  // A saída chega pelo aviso do gateway, mesmo com a missão já desativada.
+  await call(204, 'POST', '/fortcards-bot/membership-changes', { telegramUserId: it.user.telegramUserId }, 'service-test');
+  assert.ok(await checkMemberships(1000) >= 1);
+  assert.deepEqual([(await player(it.user)).vbucks, await albumOf(it.user)], [0, { [cards[1]]: 1 }]);
+  const [item, ...others] = await locked();
+  assert.deepEqual([item.card.id, item.amount, item.chats.map((chat) => [chat.chatName, chat.chatUrl]), others.length], [cards[0], 1, [[it.chat, `https://t.me/${it.chat.slice(1)}`]], 0]);
+  assert.match((await send('album', it.user)).text, /Cards bloqueados/);
+  assert.match((await send('album', it.user, { argument: String(cards[0]) })).text, new RegExp(it.chat));
+  const review = await call(200, 'POST', '/fortcards-site/me/quests/review', undefined, token);
+  assert.deepEqual(review.quests.filter((quest) => quest.id === it.quest.id).map(({ isDone, hasLeft, owed }) => [isDone, hasLeft, owed]), [[false, true, 0]]);
+
+  [joined, left] = [[it.chat], []];
+  await membershipChanged(it.user.telegramUserId);
+  await checkMemberships(1000);
+  assert.deepEqual([(await player(it.user)).vbucks, await albumOf(it.user), await locked()], [100, { [cards[0]]: 1, [cards[1]]: 1 }, []]);
+});
+
+test('a card held by two quests returns only when both are fulfilled, and what cannot be found becomes a debt', options, async () => {
+  const it = await joinedPlayer('Deve', 800);
+  const other = `@canal${unique()}`;
+  const second = await call(201, 'POST', '/fortcards/quests', { kind: 'join', title: `Entrar no ${other}`, rewardCoin: 'vbuck', rewardAmount: 800, chat: other });
+  joined = [it.chat, other];
+  await send('tarefas', it.user);
+  await purchase(it.id, cards[0], 1500);
+  [joined, left] = [[], [it.chat, other]];
+  await send('tarefas', it.user);
+  const status = async () => (await pool.query('SELECT taken, owed FROM gamification.tb_fortcards_quest_done WHERE fk_id_user = $1 AND chat IS NOT NULL ORDER BY fk_id_quest', [it.id])).rows.map((row) => [row.taken, row.owed]);
+  // 1600 de recompensa: 100 do saldo e o card de 1500 cobrem as duas.
+  assert.deepEqual([await status(), (await player(it.user)).vbucks, await albumOf(it.user)], [[[100, 0], [0, 0]], 0, {}]);
+  [joined, left] = [[it.chat], [other]];
+  await send('tarefas', it.user);
+  assert.deepEqual(await albumOf(it.user), {}, 'a outra missão ainda segura o card');
+  joined = [it.chat, other]; left = [];
+  await send('tarefas', it.user);
+  assert.deepEqual([await albumOf(it.user), (await player(it.user)).vbucks], [{ [cards[0]]: 1 }, 100]);
+
+  // Trocou o card antes de sair: a recompensa sai dos próximos ganhos, e volta com a pessoa.
+  await pool.query('DELETE FROM gamification.tb_fortcards_album WHERE fk_id_user = $1', [it.id]);
+  [joined, left] = [[other], [it.chat]];
+  await send('tarefas', it.user);
+  assert.deepEqual(await status(), [[100, 700], [0, 0]]);
+  await call(200, 'POST', `/fortcards/players/${it.id}/bonus`, { coin: 'vbuck', amount: 1000 });
+  await send('saldo', it.user);
+  assert.deepEqual([await status(), (await player(it.user)).vbucks], [[[800, 0], [0, 0]], 300]);
+  [joined, left] = [[it.chat, other], []];
+  await send('tarefas', it.user);
+  assert.equal((await player(it.user)).vbucks, 1100);
+
+  // Quem apaga a coleção já perdeu tudo: sair depois não cria dívida.
+  await call(204, 'DELETE', '/fortcards-site/me/collection', undefined, signSession(it.id));
+  [joined, left] = [[], [it.chat, other]];
+  await send('tarefas', it.user);
+  assert.deepEqual(await status(), [[0, 0], [0, 0]]);
+  await closeQuest(it);
+  await closeQuest({ quest: second, chat: other });
+  [joined, left] = [[], undefined];
 });
 
 test('the panel manages cards, bonuses and trades', options, async () => {

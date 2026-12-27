@@ -1,7 +1,8 @@
 import { pool } from '../../infra/database/postgres.config';
 import { HttpError } from '../../shared/http';
+import { clubRightsService } from '../vips/club-rights.service';
 import { fortcardsSite, siteCard } from './fortcards.site';
-import { cardsByCode } from './fortcards.story';
+import { cardsByCode, clubPages, StoryClub } from './fortcards.story';
 import { PageContent, Slot } from './fortcards.story-pages';
 
 /**
@@ -13,40 +14,57 @@ export const STORY_READY = `s.is_published AND NOT EXISTS (
   AND EXISTS (SELECT 1 FROM gamification.tb_fortcards_story_page p WHERE p.fk_id_story = s.id_story AND p.is_cover AND p.live IS NOT NULL)`;
 const SHOWN = 'NOT p.is_hidden AND p.published_version IS NOT NULL AND p.live IS NOT NULL';
 
-interface Live { imageUrl: string; slots: Slot[]; content: PageContent }
+interface Live { imageUrl: string; slots: Slot[]; content: PageContent; veilUrl?: string }
+interface LivePage { id: number; isCover: boolean; isClub: boolean; live: Live }
+const CLUB = 's.club_access AS access, s.club_percent AS percent, s.club_text AS text';
 
 /** Os álbuns ilustrados no site: a imagem pronta de cada página e o lugar de cada card. */
 class FortcardsSiteStory {
   async list() {
-    return (await pool.query(
-      `SELECT s.code, s.title, s.description, s.chapter_label AS "chapterLabel", cover.live->>'imageUrl' AS "coverUrl", totals.pages, totals.cards
+    const { rows } = await pool.query(
+      `SELECT ${CLUB}, s.code, s.title, s.description, s.chapter_label AS "chapterLabel", cover.live->>'imageUrl' AS "coverUrl", totals.pages, totals.cards,
+              (SELECT JSON_AGG(JSON_BUILD_OBJECT('id', p.id_page, 'isCover', p.is_cover, 'isClub', p.is_club) ORDER BY p.position, p.id_page) FROM gamification.tb_fortcards_story_page p
+               WHERE p.fk_id_story = s.id_story AND ${SHOWN}) AS shown
        FROM gamification.tb_fortcards_story s JOIN gamification.tb_fortcards_story_page cover ON cover.fk_id_story = s.id_story AND cover.is_cover
        CROSS JOIN LATERAL (SELECT (COUNT(DISTINCT p.id_page) FILTER (WHERE NOT p.is_cover))::int AS pages, COUNT(DISTINCT LOWER(slot->>'code'))::int AS cards
          FROM gamification.tb_fortcards_story_page p LEFT JOIN LATERAL JSONB_ARRAY_ELEMENTS(p.live->'slots') slot ON TRUE WHERE p.fk_id_story = s.id_story AND ${SHOWN}) totals
-       WHERE ${STORY_READY} ORDER BY s.display_order, s.id_story`)).rows;
+       WHERE ${STORY_READY} ORDER BY s.display_order, s.id_story`);
+    return rows.map(({ access, percent, text: _text, shown, ...story }) => ({ ...story, clubPages: clubPages(shown, { access, percent }).size }));
   }
 
-  async get(code: string) {
-    const story = (await pool.query(
-      `SELECT s.id_story AS id, s.code, s.title, s.description, s.chapter_label AS "chapterLabel", s.effects_enabled AS "effectsEnabled", s.sound_enabled AS "soundEnabled",
-              CASE WHEN s.sound_enabled THEN s.music_url END AS "musicUrl", CASE WHEN s.sound_enabled THEN s.turn_sound_url END AS "turnSoundUrl"
-       FROM gamification.tb_fortcards_story s WHERE s.code = $1 AND ${STORY_READY}`, [code])).rows[0];
-    if (!story) throw new HttpError(404, 'Este álbum não existe ou ainda não está no ar.');
-    const { id, ...view } = story;
-    const pages = (await pool.query<{ id: number; isCover: boolean; live: Live }>(
-      `SELECT p.id_page AS id, p.is_cover AS "isCover", p.live FROM gamification.tb_fortcards_story_page p WHERE p.fk_id_story = $1 AND ${SHOWN} ORDER BY p.is_cover DESC, p.position, p.id_page`, [id])).rows;
-    const cards = await cardsByCode(pages.flatMap((page) => page.live.slots.map((slot) => slot.code)));
+  /** Para quem não é do Clubinho, uma página bloqueada sai sem a imagem, os textos e os cards: nada dela chega ao navegador. */
+  async get(code: string, userId: string | null = null) {
+    const { club, pages, ...view } = await this.live(code);
+    const only = clubPages(pages, club);
+    const locked = only.size && !(userId && await clubRightsService.isActive(userId)) ? only : new Set<number>();
+    const open = pages.filter((page) => !locked.has(page.id));
+    const cards = await cardsByCode(open.flatMap((page) => page.live.slots.map((slot) => slot.code)));
     return {
-      ...view, cards: [...cards.values()].map(siteCard),
-      pages: pages.map(({ id: pageId, isCover, live: { imageUrl, content, slots } }) => ({
-        id: pageId, isCover, imageUrl, ...content, slots: slots.map(({ code: cardCode, ...slot }) => ({ cardId: cards.get(cardCode.toLowerCase())?.id ?? null, ...slot })) })),
+      ...view, clubText: locked.size ? club.text : null, cards: [...cards.values()].map(siteCard),
+      pages: pages.map(({ id, isCover, live: { imageUrl, veilUrl, content, slots } }) => locked.has(id)
+        ? { id, isCover, isLocked: true, imageUrl: veilUrl ?? null, ...content, scene: '', story: '', effect: 'none', slots: [] }
+        : { id, isCover, isLocked: false, imageUrl, ...content, slots: slots.map(({ code: cardCode, ...slot }) => ({ cardId: cards.get(cardCode.toLowerCase())?.id ?? null, ...slot })) }),
     };
   }
 
-  /** Só os cards deste álbum que a pessoa tem. */
+  private async live(code: string) {
+    const story = (await pool.query<StoryClub & { id: number; code: string; title: string; description: string; chapterLabel: string; effectsEnabled: boolean; soundEnabled: boolean; musicUrl: string | null; turnSoundUrl: string | null }>(
+      `SELECT ${CLUB}, s.id_story AS id, s.code, s.title, s.description, s.chapter_label AS "chapterLabel", s.effects_enabled AS "effectsEnabled", s.sound_enabled AS "soundEnabled",
+              CASE WHEN s.sound_enabled THEN s.music_url END AS "musicUrl", CASE WHEN s.sound_enabled THEN s.turn_sound_url END AS "turnSoundUrl"
+       FROM gamification.tb_fortcards_story s WHERE s.code = $1 AND ${STORY_READY}`, [code])).rows[0];
+    if (!story) throw new HttpError(404, 'Este álbum não existe ou ainda não está no ar.');
+    const { id, access, percent, text, ...view } = story;
+    const pages = (await pool.query<LivePage>(
+      `SELECT p.id_page AS id, p.is_cover AS "isCover", p.is_club AS "isClub", p.live FROM gamification.tb_fortcards_story_page p
+       WHERE p.fk_id_story = $1 AND ${SHOWN} ORDER BY p.is_cover DESC, p.position, p.id_page`, [id])).rows;
+    return { ...view, club: { access, percent, text }, pages };
+  }
+
+  /** Os cards deste álbum que a pessoa tem, também os das páginas bloqueadas: a coleção é dela. */
   async owned(code: string, userId: string) {
-    const { cards } = await this.get(code);
-    return { cards: (await pool.query('SELECT fk_id_card AS id, GREATEST(amount, 1) AS amount FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND fk_id_card = ANY($2::int[])', [userId, cards.map((card: { id: number }) => card.id)])).rows };
+    const codes = (await this.live(code)).pages.flatMap((page) => page.live.slots.map((slot) => slot.code));
+    const ids = [...(await cardsByCode(codes)).values()].map((card) => card.id);
+    return { cards: (await pool.query('SELECT fk_id_card AS id, GREATEST(amount, 1) AS amount FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND fk_id_card = ANY($2::int[])', [userId, ids])).rows };
   }
 
   /** O álbum de outra pessoa, se o perfil dela for público. */

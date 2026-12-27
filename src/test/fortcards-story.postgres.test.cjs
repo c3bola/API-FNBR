@@ -144,6 +144,50 @@ test('each person sees the own cards, and a private profile looks missing', opti
   assert.equal((await call(200, 'GET', `/fortcards-site/collectors/${handle}/stories/${tag}`, undefined, null)).cards.length, 1);
 });
 
+test('pages of the Clubinho never reach who is not a member', options, async () => {
+  const club = (change, status = 200) => call(status, 'PUT', `/fortcards/stories/${story.id}/club`, { access: 'none', percent: 50, text: 'Só no Clubinho', pageIds: [], ...change });
+  const { rows: [{ id }] } = await pool.query(`INSERT INTO iam.tb_user (fk_id_role) SELECT id_role FROM iam.tb_role WHERE NOT is_admin ORDER BY id_role LIMIT 1 RETURNING id_user AS id`);
+  const token = jwt.sign({ sub: id, role: 'Membro' }, 'story-test');
+  const book = (who) => call(200, 'GET', `/fortcards-site/me/stories/${tag}/book`, undefined, who);
+  const locks = (view) => view.pages.map((page) => page.isLocked);
+
+  const all = await site();
+  assert.deepEqual([locks(all), all.clubText], [[false, false, false], null], 'nasce liberado');
+  await club({ text: '   ' }, 400);
+  await club({ access: 'percent', percent: 0 }, 400);
+  const saved = await club({ access: 'percent', percent: 50 });
+  assert.deepEqual(saved.club, { access: 'percent', percent: 50, text: 'Só no Clubinho' });
+  const half = await site();
+  assert.deepEqual([locks(half), half.clubText], [[false, false, true], 'Só no Clubinho'], 'as últimas, nunca a capa');
+  const [, open, original] = all.pages;
+  const locked = half.pages[2];
+  assert.deepEqual([locked.imageUrl, locked.story, locked.scene, locked.effect, locked.slots], [null, '', '', 'none', []], 'sem a versão borrada, sem imagem');
+  await stories.drawVeils();
+  const veiled = await site();
+  assert.ok(veiled.pages[2].imageUrl && veiled.pages[2].imageUrl !== original.imageUrl);
+  assert.ok(!JSON.stringify(veiled).includes(original.imageUrl), 'o endereço original não aparece em lugar nenhum');
+  assert.equal(veiled.pages[1].imageUrl, open.imageUrl);
+  assert.deepEqual(locks(await book(token)), [false, false, true], 'ter conta não basta');
+  assert.equal((await call(200, 'GET', '/fortcards-site/stories', undefined, null)).find((item) => item.code === tag).clubPages, 1);
+  await call(401, 'GET', `/fortcards-site/me/stories/${tag}/book`, undefined, null);
+
+  const { vipsService } = require('../dist/modules/vips/vips.service.js');
+  await vipsService.registerPayment({ userId: id, months: 1, paymentMethod: 'pix', amount: 3, registeredBy: null });
+  const member = await book(token);
+  assert.deepEqual([locks(member), member.clubText, member.pages[2].imageUrl], [[false, false, false], null, original.imageUrl]);
+  await pool.query(`UPDATE economy.tb_subscription SET start_date = CURRENT_DATE - 40, end_date = CURRENT_DATE - 5 WHERE fk_id_user = $1`, [id]);
+  assert.deepEqual(locks(await book(token)), [false, false, true], 'a assinatura venceu');
+
+  await club({ access: 'pages', pageIds: [all.pages[0].id, open.id] });
+  assert.deepEqual(locks(await site()), [false, true, false], 'a capa não é bloqueada nem marcada');
+  await club({ access: 'percent', percent: 100 });
+  assert.deepEqual(locks(await site()), [false, true, true]);
+  assert.deepEqual((await club({ pageIds: [open.id] })).pages.map((page) => page.isClub), [false, true, false], 'a escolha fica guardada');
+  assert.deepEqual(locks(await site()), [false, false, false], 'liberado para todos');
+  await club({}, 200);
+  await call(404, 'PUT', '/fortcards/stories/2147483647/club', { access: 'none', percent: 50, text: 'x', pageIds: [] });
+});
+
 test('sound only reaches the site when it is on, and only files sent in the panel are accepted', options, async () => {
   const form = new FormData();
   form.set('file', new Blob([Buffer.from('ID3 som')]), 'virar.mp3');

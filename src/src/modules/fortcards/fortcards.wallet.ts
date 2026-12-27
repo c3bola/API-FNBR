@@ -1,15 +1,12 @@
 import { PoolClient } from 'pg';
 import { pool } from '../../infra/database/postgres.config';
 import { Queryable, transaction } from '../../infra/database/transaction';
-import { callGateway } from '../../shared/gateway-client';
 import { Notice } from '../fortme/fortme.session';
 import { clubRightsService } from '../vips/club-rights.service';
 import { CLUB_ONLY, receiverOf } from './fortcards.audiences';
 import { Card, drawCrewCard } from './fortcards.cards';
 import { brasiliaDay, brasiliaMonth, Coin, COINS, FortcardsSettings, freeCouponSlots, readSettings, Source } from './fortcards.config';
 import { drawCard } from './fortcards.draw';
-
-const MEMBERSHIP_TIMEOUT_MS = 5_000;
 
 export interface Player { userId: string; coverId: number | null; coupons: number; stars: number; vbucks: number; hasAlbum: boolean; freeUntil: Date }
 export interface Quest {
@@ -19,12 +16,14 @@ export interface OpenedPack { card: Card; amount: number; player: Player; gained
 
 const PLAYER = `SELECT fk_id_user AS "userId", fk_id_cover AS "coverId", coupons, stars, vbucks, album_at IS NOT NULL AS "hasAlbum", free_until AS "freeUntil"
   FROM gamification.tb_fortcards_player WHERE fk_id_user = $1`;
-const CHAT = `FROM community.tb_comunidade c WHERE c.platform = 'telegram' AND (c.platform_id = q.chat OR '@' || LOWER(c.username) = LOWER(q.chat)) LIMIT 1`;
+const chatFrom = (chat: string) => `FROM community.tb_comunidade c WHERE c.platform = 'telegram' AND (c.platform_id = ${chat} OR '@' || LOWER(c.username) = LOWER(${chat})) LIMIT 1`;
+/** Nome e link de um canal ou grupo. `chat` é a coluna com o @usuario ou o ID. */
+export const chatName = (chat: string) => `COALESCE((SELECT c.name ${chatFrom(chat)}), ${chat})`;
 /** Um canal sem @ só tem link pelo convite salvo no painel. O convite do grupo exclusivo do Clubinho nunca sai daqui. */
-const QUEST = `q.id_quest AS id, q.kind, q.title, q.description, q.target, q.chat, q.reward_coin AS "rewardCoin", q.reward_amount AS "rewardAmount",
-  COALESCE((SELECT c.name ${CHAT}), q.chat) AS "chatName",
-  COALESCE((SELECT COALESCE('https://t.me/' || c.username, CASE WHEN NOT c.is_vip THEN c.invite_link END) ${CHAT}),
-           CASE WHEN q.chat LIKE '@%' THEN 'https://t.me/' || SUBSTRING(q.chat FROM 2) END) AS "chatUrl"`;
+export const chatUrl = (chat: string) => `COALESCE((SELECT COALESCE('https://t.me/' || c.username, CASE WHEN NOT c.is_vip THEN c.invite_link END) ${chatFrom(chat)}),
+           CASE WHEN ${chat} LIKE '@%' THEN 'https://t.me/' || SUBSTRING(${chat} FROM 2) END)`;
+export const questColumns = (chat = 'q.chat') => `q.id_quest AS id, q.kind, q.title, q.description, q.target, ${chat} AS chat, q.reward_coin AS "rewardCoin", q.reward_amount AS "rewardAmount",
+  ${chatName(chat)} AS "chatName", ${chatUrl(chat)} AS "chatUrl"`;
 const NO_ALBUM = '📔 Você ainda não tem um álbum. Envie /capa no privado para escolher a capa e criar o seu!';
 
 export async function findPlayer(userId: string, db: Queryable = pool): Promise<Player | null> {
@@ -32,7 +31,7 @@ export async function findPlayer(userId: string, db: Queryable = pool): Promise<
 }
 
 interface CreditOptions { reference?: string | null; note?: string | null; authorId?: string | null }
-type Origin = 'start' | 'free' | 'card' | 'daily' | 'quest' | 'bonus' | 'shop' | 'reset';
+type Origin = 'start' | 'free' | 'card' | 'daily' | 'quest' | 'bonus' | 'shop' | 'reset' | 'left' | 'back';
 
 /** Lançamento e saldo na mesma transação. `false` quando este crédito único já tinha sido dado. */
 export async function credit(client: PoolClient, userId: string, coin: Coin, amount: number, origin: Origin, options: CreditOptions = {}): Promise<boolean> {
@@ -64,8 +63,22 @@ async function enter(client: PoolClient, userId: string, settings: FortcardsSett
     if (amount > 0) await credit(client, userId, 'coupon', amount, 'free', { reference: now.toISOString() });
     await client.query('UPDATE gamification.tb_fortcards_player SET free_until = $2 WHERE fk_id_user = $1', [userId, now]);
   }
+  await collectOwed(client, userId);
   const quests = await completeQuests(client, userId);
   return { player: (await findPlayer(userId, client))!, isNew: Boolean(created.rowCount), quests };
+}
+
+/** Quem saiu de um canal depois de gastar a recompensa paga o que faltou com o que ganhar (`fortcards.membership.ts`). */
+async function collectOwed(client: PoolClient, userId: string): Promise<void> {
+  const debts = (await client.query<{ questId: number; title: string; coin: Coin; owed: number }>(
+    `SELECT q.id_quest AS "questId", q.title, s.coin, d.owed FROM gamification.tb_fortcards_quest_done d JOIN gamification.tb_fortcards_quest q ON q.id_quest = d.fk_id_quest
+     JOIN gamification.tb_fortcards_statement s ON s.fk_id_user = d.fk_id_user AND s.origin = 'quest' AND s.reference = q.id_quest::text WHERE d.fk_id_user = $1 AND d.owed > 0 ORDER BY q.id_quest`, [userId])).rows;
+  for (const { questId, title, coin, owed } of debts) {
+    const taken = Math.min(owed, (await lockPlayer(client, userId))[COINS[coin].column]);
+    if (!taken) continue;
+    await credit(client, userId, coin, -taken, 'left', { reference: String(questId), note: title });
+    await client.query('UPDATE gamification.tb_fortcards_quest_done SET taken = taken + $3, owed = owed - $3 WHERE fk_id_user = $1 AND fk_id_quest = $2', [userId, questId, taken]);
+  }
 }
 
 export async function openAccount(userId: string): Promise<{ player: Player; isNew: boolean; quests: Quest[] }> {
@@ -76,7 +89,7 @@ export async function openAccount(userId: string): Promise<{ player: Player; isN
 /** Credita as missões que a pessoa já cumpriu. As de participar de um canal só entram com a conferência feita no Telegram. */
 export async function completeQuests(client: PoolClient, userId: string, joinedChats: string[] = []): Promise<Quest[]> {
   const ready = await client.query<Quest>(
-    `SELECT ${QUEST} FROM gamification.tb_fortcards_quest q JOIN gamification.tb_fortcards_player p ON p.fk_id_user = $1
+    `SELECT ${questColumns()} FROM gamification.tb_fortcards_quest q JOIN gamification.tb_fortcards_player p ON p.fk_id_user = $1
      WHERE q.is_active AND NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_quest_done d WHERE d.fk_id_quest = q.id_quest AND d.fk_id_user = $1)
        AND CASE q.kind
          WHEN 'start' THEN TRUE
@@ -87,30 +100,10 @@ export async function completeQuests(client: PoolClient, userId: string, joinedC
      ORDER BY q.display_order, q.id_quest`, [userId, joinedChats]);
   const done: Quest[] = [];
   for (const quest of ready.rows) {
-    const inserted = await client.query('INSERT INTO gamification.tb_fortcards_quest_done (fk_id_user, fk_id_quest) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, quest.id]);
+    const inserted = await client.query('INSERT INTO gamification.tb_fortcards_quest_done (fk_id_user, fk_id_quest, chat) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [userId, quest.id, quest.kind === 'join' ? quest.chat : null]);
     if (inserted.rowCount && await credit(client, userId, quest.rewardCoin, quest.rewardAmount, 'quest', { reference: String(quest.id), note: quest.title })) done.push(quest);
   }
   return done;
-}
-
-/** Confere os canais no Telegram, pelo gateway, e devolve todas as missões com a situação de cada uma. */
-export async function reviewQuests(botId: string, telegramUserId: number | null, userId: string): Promise<{ completed: Quest[]; quests: (Quest & { isDone: boolean })[] }> {
-  await openAccount(userId);
-  const pending = await pool.query<{ chat: string }>(
-    `SELECT DISTINCT q.chat FROM gamification.tb_fortcards_quest q WHERE q.is_active AND q.kind = 'join'
-       AND NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_quest_done d WHERE d.fk_id_quest = q.id_quest AND d.fk_id_user = $1)`, [userId]);
-  const chats = pending.rows.map((row) => row.chat);
-  // Sem o gateway, as missões de canal só ficam para a próxima conferência.
-  const joined = chats.length && telegramUserId ? await callGateway<{ joined: string[] }>(
-    `/internal/bots/${encodeURIComponent(botId)}/memberships`, { userId: telegramUserId, chats }, MEMBERSHIP_TIMEOUT_MS).then((result) => result.joined, () => []) : [];
-  const completed = joined.length ? await transaction(async (client) => {
-    await lockPlayer(client, userId);
-    return completeQuests(client, userId, joined);
-  }) : [];
-  const quests = await pool.query(
-    `SELECT ${QUEST}, d.fk_id_user IS NOT NULL AS "isDone" FROM gamification.tb_fortcards_quest q
-     LEFT JOIN gamification.tb_fortcards_quest_done d ON d.fk_id_quest = q.id_quest AND d.fk_id_user = $1 WHERE q.is_active ORDER BY q.display_order, q.id_quest`, [userId]);
-  return { completed, quests: quests.rows };
 }
 
 /** Pacotinhos de cupom abertos hoje, em Brasília, e se a estrela do dia já saiu. */

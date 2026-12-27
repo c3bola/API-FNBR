@@ -9,6 +9,7 @@ import { fortcardsCatalog } from './fortcards.catalog';
 import { fortcardsDraw } from './fortcards.draw';
 import { fortcardsEffects } from './fortcards.effects';
 import { fortcardsGroups } from './fortcards.groups';
+import { membershipChanged } from './fortcards.membership';
 import { fortcardsNotices } from './fortcards.notices';
 import { fortcardsPanel } from './fortcards.panel';
 import { fortcardsRarities } from './fortcards.rarities-panel';
@@ -28,6 +29,7 @@ const page = (request: ApiRequest) => ({ page: Number(request.query.page ?? 1), 
 // Bot, com o token de serviço
 fortcardsRoutes.post('/fortcards-bot/commands/:command', route((request) => fortcardsBot.command(request.params.command, request.body)));
 fortcardsRoutes.post('/fortcards-bot/callbacks', route((request) => fortcardsBot.callback(request.body)));
+fortcardsRoutes.post('/fortcards-bot/membership-changes', route((request) => membershipChanged(request.body.telegramUserId)));
 
 // Painel
 fortcardsRoutes.get('/fortcards/summary', route(() => fortcardsPanel.summary()));
@@ -111,6 +113,7 @@ fortcardsRoutes.get('/fortcards/stories/:storyId', route((request) => fortcardsS
 fortcardsRoutes.put('/fortcards/stories/:storyId', route((request) => fortcardsStory.update(story(request), request.body)));
 fortcardsRoutes.delete('/fortcards/stories/:storyId', route((request) => fortcardsStory.remove(story(request))));
 fortcardsRoutes.put('/fortcards/stories/:storyId/order', route((request) => fortcardsStory.reorder(story(request), request.body.pageIds)));
+fortcardsRoutes.put('/fortcards/stories/:storyId/club', route((request) => fortcardsStory.setClub(story(request), request.body)));
 fortcardsRoutes.post('/fortcards/stories/:storyId/pages', route((request) => fortcardsStory.addPage(story(request), request.body, currentUserId(request)), 201));
 fortcardsRoutes.get('/fortcards/story-pages/:pageId', route((request) => fortcardsStory.page(storyPage(request))));
 fortcardsRoutes.patch('/fortcards/story-pages/:pageId', route((request) => fortcardsStory.setHidden(storyPage(request), request.body.isHidden)));
