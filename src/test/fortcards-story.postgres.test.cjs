@@ -178,3 +178,19 @@ test('the album of chapter 1 comes with the system: created once, restorable and
   await call(204, 'DELETE', `/fortcards/story-pages/${copy.id}`);
   await call(204, 'DELETE', `/fortcards/stories/${story.id}`);
 });
+
+test('a corrected text reaches the pages nobody edited, and never the ones saved in the panel', options, async () => {
+  await stories.ensureDefaults();
+  const { id } = (await call(200, 'GET', '/fortcards/stories')).find((item) => item.code === 'capitulo-4');
+  const { pages } = await call(200, 'GET', `/fortcards/stories/${id}`);
+  const [, untouched, edited] = await Promise.all(pages.slice(0, 3).map((page) => call(200, 'GET', `/fortcards/story-pages/${page.id}`)));
+  await call(201, 'POST', `/fortcards/story-pages/${edited.id}/versions`, { content: { ...edited.content, story: 'Do painel' }, canvas: edited.canvas, publish: true });
+  await pool.query(`UPDATE gamification.tb_fortcards_story_version SET content = content || '{"story": "Texto antigo"}' WHERE fk_id_page = $1`, [untouched.id]);
+  await stories.ensureDefaults();
+  await stories.ensureDefaults();
+  const [fixed, kept] = await Promise.all([untouched, edited].map((page) => call(200, 'GET', `/fortcards/story-pages/${page.id}`)));
+  assert.deepEqual([fixed.content.story, fixed.publishedVersion, fixed.latestVersion], [untouched.content.story, untouched.latestVersion + 1, untouched.latestVersion + 1], 'uma vez só');
+  assert.equal(kept.content.story, 'Do painel');
+  await pool.query('DELETE FROM gamification.tb_fortcards_story_version WHERE fk_id_page = $1 AND version > $2', [edited.id, edited.latestVersion]);
+  await pool.query('UPDATE gamification.tb_fortcards_story_page SET published_version = $2 WHERE id_page = $1', [edited.id, edited.latestVersion]);
+});

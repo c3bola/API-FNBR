@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { route } from '../../shared/http';
 import { currentUserId } from '../../shared/middlewares/admin.middleware';
+import { blockedChatsService } from './blocked-chats.service';
 import { groupsService } from './groups.service';
 
 const groupsRoutes = Router();
@@ -8,6 +9,9 @@ const groupsRoutes = Router();
 // Os caminhos fixos precisam vir antes de /groups/:groupId.
 groupsRoutes.get('/groups', route(() => groupsService.list()));
 groupsRoutes.post('/groups', route((request) => groupsService.create(request.body, currentUserId(request)), 201));
+groupsRoutes.get('/groups/blocked', route(() => blockedChatsService.list()));
+groupsRoutes.post('/groups/blocked', route((request) => blockedChatsService.block(request.body.chatId, request.body.reason ?? null, currentUserId(request)), 201));
+groupsRoutes.delete('/groups/blocked/:chatId', route((request) => blockedChatsService.unblock(request.params.chatId)));
 groupsRoutes.get('/groups/modes', route(() => groupsService.modes()));
 groupsRoutes.get('/groups/channels/available', route((request) => groupsService.availableChannels(request.query.currentGroupId as string | undefined)));
 groupsRoutes.get('/groups/available-groups', route((request) => groupsService.availableGroups(request.query.currentChannelId as string | undefined)));

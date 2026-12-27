@@ -6,6 +6,7 @@ import { ensureTelegramCommunity, ensureTelegramUser, TelegramChat } from '../..
 import { personJson } from '../../shared/person';
 import { botGroupsService } from '../bots/bot-groups.service';
 import { BotRole, botsService } from '../bots/bots.service';
+import { blockedChatsService } from '../groups/blocked-chats.service';
 import { groupsService } from '../groups/groups.service';
 import { globalChats } from '../moderation/in-force';
 import { moderationConfig } from '../moderation/moderation-config';
@@ -84,6 +85,7 @@ class BotRuntimeService {
   }
 
   async registerCommunity(botId: string, chat: TelegramChat) {
+    if (await blockedChatsService.isBlocked(chat.id)) throw new HttpError(403, 'Este grupo está bloqueado.');
     const { category } = await botsService.get(botId);
     const { communityId } = await ensureTelegramCommunity(pool, chat);
     await pool.query(`UPDATE community.tb_comunidade SET status = 'active', updated_at = NOW() WHERE id_comunidade = $1 AND status <> 'active'`, [communityId]);

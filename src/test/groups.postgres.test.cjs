@@ -291,3 +291,44 @@ test('/caixa has one text per audience and an outdated edit is refused', options
   assert.equal((await panel(200, 'GET', `/commands/${ban}/capabilities`)).text, false);
   await panel(409, 'POST', `/commands/${ban}/preview`, { responseConfig: {} });
 });
+
+test('a blocked chat loses every bot, cannot be registered again and comes back as it was', options, async () => {
+  const place = await group({ isOfficial: false });
+  await context('fortme', place, { id: unique(), firstName: 'Spam' });
+  await context('sorteio', place, { id: unique(), firstName: 'Spam' });
+  gatewayReply = (url) => url === '/internal/chats/leave'
+    ? { status: 200, body: { results: [{ botId: 'fortme', status: 'left', error: null }, { botId: 'sorteio', status: 'failed', error: 'Bad Request' }] } } : { status: 200, body: {} };
+  gatewayCalls.length = 0;
+  const result = await panel(201, 'POST', '/groups/blocked', { chatId: place.platformId, reason: ' Spam ' });
+  assert.deepEqual([result.chat.name, result.chat.reason, result.error], ['Grupo', 'Spam', null]);
+  assert.deepEqual(result.bots.map(({ botId, status }) => [botId, status]), [['fortme', 'left'], ['sorteio', 'failed']]);
+  assert.deepEqual(gatewayCalls.find((item) => item.url === '/internal/chats/leave').body, { chatId: Number(place.platformId) });
+  const settings = await pool.query('SELECT fk_id_bot AS bot, presence FROM bot_engine.tb_comunidade_bot_setting WHERE fk_id_comunidade = $1 ORDER BY 1', [place.id]);
+  assert.deepEqual(settings.rows, [{ bot: 'fortme', presence: 'absent' }, { bot: 'sorteio', presence: 'present' }]);
+
+  assert.ok((await panel(200, 'GET', '/groups/blocked')).some((item) => item.chatId === place.platformId));
+  assert.ok(!(await panel(200, 'GET', '/groups')).some((item) => item.id === place.id));
+  assert.ok((await bot(200, 'GET', '/bot-runtime/fortme/blocked-chats')).includes(Number(place.platformId)));
+  await panel(409, 'POST', '/groups/blocked', { chatId: place.platformId });
+  await panel(409, 'POST', '/groups', { name: 'De novo', platformId: place.platformId, type: 'group' });
+  await bot(403, 'PUT', `/bot-runtime/guardaoi/communities/${place.platformId}`, chat(place));
+
+  await panel(204, 'DELETE', `/groups/blocked/${place.platformId}`);
+  await panel(404, 'DELETE', `/groups/blocked/${place.platformId}`);
+  assert.ok((await panel(200, 'GET', '/groups')).some((item) => item.id === place.id));
+  gatewayReply = () => ({ status: 200, body: {} });
+});
+
+test('a chat never seen can be blocked, with the gateway down too; official groups and staff chats cannot', options, async () => {
+  gatewayReply = () => ({ status: 500, body: { message: 'Fora do ar' } });
+  const chatId = `-100${unique()}`;
+  const result = await panel(201, 'POST', '/groups/blocked', { chatId });
+  assert.deepEqual([result.chat.name, result.bots, result.error], [null, [], 'Fora do ar']);
+  gatewayReply = () => ({ status: 200, body: {} });
+  await panel(204, 'DELETE', `/groups/blocked/${chatId}`);
+  await panel(400, 'POST', '/groups/blocked', { chatId: '12345' });
+  await panel(409, 'POST', '/groups/blocked', { chatId: (await group({ isOfficial: true })).platformId });
+  const staff = `-100${unique()}`;
+  await bot(200, 'PUT', '/bot-runtime/guardaoi/channels/log%3Ateste-bloqueio', { chatId: Number(staff), threadId: null });
+  await panel(409, 'POST', '/groups/blocked', { chatId: staff });
+});

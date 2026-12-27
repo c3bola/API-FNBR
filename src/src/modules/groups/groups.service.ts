@@ -4,6 +4,7 @@ import { callGateway, invalidateGatewayCache, invalidateGatewayConfig } from '..
 import { HttpError } from '../../shared/http';
 import { resolveImageField } from '../../shared/storage/image-store';
 import { moderationConfig } from '../moderation/moderation-config';
+import { blockedChatsService } from './blocked-chats.service';
 
 interface GroupInput {
   name?: string; description?: string | null; language?: string | null; mode?: string; visibility?: string; themeColor?: string | null;
@@ -54,6 +55,7 @@ class GroupsService {
   /** Cadastrar o ID de um grupo desativado o reativa com os novos dados. */
   async create(input: GroupInput, userId: string) {
     if (!/^-?\d{1,20}$/.test(input.platformId ?? '')) throw new HttpError(400, 'O ID do Telegram deve conter apenas números.');
+    if (await blockedChatsService.isBlocked(input.platformId!)) throw new HttpError(409, 'Este chat está bloqueado. Desbloqueie-o antes de cadastrar.');
     const result = await pool.query(
       `INSERT INTO community.tb_comunidade AS c
          (name, description, is_official, is_vip, cover_image_url, icon_name, theme_color, type, visibility, language, fk_id_mode, platform, platform_id)

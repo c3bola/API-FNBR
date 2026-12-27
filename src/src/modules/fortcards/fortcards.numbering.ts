@@ -6,10 +6,13 @@ import { IS_RELEASED } from './fortcards.catalog';
 import { CHAPTER_ONE } from './fortcards.story-chapter1';
 import { CHAPTER_TWO } from './fortcards.story-chapter2';
 import { CHAPTER_THREE } from './fortcards.story-chapter3';
+import { CHAPTER_FOUR } from './fortcards.story-chapter4';
+import { CHAPTER_FIVE } from './fortcards.story-chapter5';
+import { CHAPTER_SIX } from './fortcards.story-chapter6';
 import { CHAPTER_SEVEN } from './fortcards.story-chapter7';
 
 /** Lugar de cada skin no álbum do capítulo dela: dentro de um capítulo, os números seguem as páginas. */
-const PLACES = [CHAPTER_ONE, CHAPTER_TWO, CHAPTER_THREE, CHAPTER_SEVEN].flatMap(({ chapter, pages }) =>
+const PLACES = [CHAPTER_ONE, CHAPTER_TWO, CHAPTER_THREE, CHAPTER_FOUR, CHAPTER_FIVE, CHAPTER_SIX, CHAPTER_SEVEN].flatMap(({ chapter, pages }) =>
   pages.flatMap((page) => page.cards?.split(' ') ?? []).map((gameId, index) => ({ chapter, gameId: gameId.toLowerCase(), index })));
 
 /** Longe de qualquer número em uso, para a troca não esbarrar em outro card no meio do caminho. */

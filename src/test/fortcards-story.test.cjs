@@ -8,14 +8,18 @@ const { audioExtension } = require('../dist/modules/fortcards/fortcards.story');
 const { CHAPTER_ONE } = require('../dist/modules/fortcards/fortcards.story-chapter1');
 const { CHAPTER_TWO } = require('../dist/modules/fortcards/fortcards.story-chapter2');
 const { CHAPTER_THREE } = require('../dist/modules/fortcards/fortcards.story-chapter3');
+const { CHAPTER_FOUR } = require('../dist/modules/fortcards/fortcards.story-chapter4');
+const { CHAPTER_FIVE } = require('../dist/modules/fortcards/fortcards.story-chapter5');
+const { CHAPTER_SIX } = require('../dist/modules/fortcards/fortcards.story-chapter6');
 const { THE_LOOP } = require('../dist/modules/fortcards/fortcards.story-loop');
 const { blankCanvas, LAYOUTS, PAGE, pageFields, seedCanvas, slotNode, slotsOf } = require('../dist/modules/fortcards/fortcards.story-pages');
 
 const art = { reference: 'asset://00000000-0000-4000-8000-000000000001', width: 1200, height: 800 };
 const content = { season: 'X', section: 'A Ilha', title: 'Título à parte', scene: 'Cratera', story: ' Texto ', effect: 'none' };
 
-const ORDER = { X: 10, Remix: 9 };
-for (const [album, total, isPublished] of [[CHAPTER_ONE, 533, true], [CHAPTER_TWO, 719, false], [CHAPTER_THREE, 257, false], [THE_LOOP, 32, false]]) {
+const ORDER = { X: 10, Remix: 9, OG: 5 };
+for (const [album, total, isPublished] of [[CHAPTER_ONE, 533, true], [CHAPTER_TWO, 719, false], [CHAPTER_THREE, 257, false], [CHAPTER_FOUR, 229, false],
+  [CHAPTER_FIVE, 261, false], [CHAPTER_SIX, 485, false], [THE_LOOP, 32, false]]) {
   test(`the album ${album.code} has every outfit once, in the order of the seasons, and each slot inside its page`, () => {
     const [cover, ...pages] = album.pages;
     assert.equal(cover.layout, 'capa');

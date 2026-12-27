@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { promises as fs } from 'fs';
 import path from 'path';
+import { isDeepStrictEqual } from 'util';
 import { PoolClient } from 'pg';
 import { pool } from '../../infra/database/postgres.config';
 import { Queryable, transaction } from '../../infra/database/transaction';
@@ -13,6 +14,9 @@ import { Card, CARD_COLUMNS, CARD_FROM } from './fortcards.cards';
 import { CHAPTER_ONE } from './fortcards.story-chapter1';
 import { CHAPTER_TWO } from './fortcards.story-chapter2';
 import { CHAPTER_THREE } from './fortcards.story-chapter3';
+import { CHAPTER_FOUR } from './fortcards.story-chapter4';
+import { CHAPTER_FIVE } from './fortcards.story-chapter5';
+import { CHAPTER_SIX } from './fortcards.story-chapter6';
 import { CHAPTER_SEVEN } from './fortcards.story-chapter7';
 import { THE_LOOP } from './fortcards.story-loop';
 import { blankCanvas, Layout, PAGE, PageContent, pageFields, seedCanvas, Slot, slotsOf, StoryPageSeed, StorySeed } from './fortcards.story-pages';
@@ -29,7 +33,7 @@ interface PageRow {
   renderError: string | null; latestVersion: number; content: PageContent; slots: { cardCode: string }[]; key: string | null; order: number | null;
 }
 
-const SEEDS: StorySeed[] = [CHAPTER_ONE, CHAPTER_TWO, CHAPTER_THREE, CHAPTER_SEVEN, THE_LOOP];
+const SEEDS: StorySeed[] = [CHAPTER_ONE, CHAPTER_TWO, CHAPTER_THREE, CHAPTER_FOUR, CHAPTER_FIVE, CHAPTER_SIX, CHAPTER_SEVEN, THE_LOOP];
 const ART_DIRECTORY = path.join(__dirname, '..', '..', '..', 'public', 'fortcards', 'album');
 const MAX_SLOTS = 40;
 /** Mudar quando o desenho das páginas mudar no image-worker: todas são refeitas. */
@@ -279,10 +283,13 @@ class FortcardsStory {
   }
 
   // Criação -----------------------------------------------------------------------------------------------------
-  /** Cria os álbuns que vêm com o sistema. Um que já existe nunca é tocado: ele é do painel. */
+  /** Cria os álbuns que vêm com o sistema. Um que já existe é do painel: só recebe as correções das páginas em que ninguém mexeu. */
   async ensureDefaults(): Promise<void> {
     for (const seed of SEEDS) {
-      if ((await pool.query('SELECT 1 FROM gamification.tb_fortcards_story WHERE code = $1', [seed.code])).rowCount) continue;
+      if ((await pool.query('SELECT 1 FROM gamification.tb_fortcards_story WHERE code = $1', [seed.code])).rowCount) {
+        await this.correctPages(seed);
+        continue;
+      }
       const arts = new Map<number, Awaited<ReturnType<typeof seedArt>>>();
       for (const page of seed.pages) if (!arts.has(page.art)) arts.set(page.art, await seedArt(seed, page.art));
       await transaction(async (client) => {
@@ -297,6 +304,26 @@ class FortcardsStory {
       });
       console.log(`[FortCards] Álbum "${seed.title}" criado com ${seed.pages.length} páginas.`);
     }
+  }
+
+  /**
+   * Leva as correções de texto do original às páginas em que toda versão é do sistema. A anterior continua no histórico, e a página que
+   * alguém salvou no painel não muda.
+   */
+  private async correctPages(seed: StorySeed): Promise<void> {
+    const untouched = await pool.query<{ id: number; code: string; content: PageContent }>(
+      `SELECT p.id_page AS id, p.seed_code AS code, v.content FROM gamification.tb_fortcards_story_page p JOIN gamification.tb_fortcards_story s ON s.id_story = p.fk_id_story
+       JOIN gamification.tb_fortcards_story_version v ON v.fk_id_page = p.id_page AND v.version = p.published_version
+       WHERE s.code = $1 AND NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_story_version o WHERE o.fk_id_page = p.id_page AND o.fk_id_created_by IS NOT NULL)`, [seed.code]);
+    let corrected = 0;
+    for (const { id, code, content } of untouched.rows) {
+      const page = seed.pages.find((item) => item.code === code);
+      if (!page || isDeepStrictEqual(content, seedContent(page))) continue;
+      const canvas = JSON.stringify(seedCanvas(seed, page, await seedArt(seed, page.art)));
+      await transaction(async (client) => publishVersion(client, id, await insertVersion(client, id, seedContent(page), canvas, null)));
+      corrected += 1;
+    }
+    if (corrected) console.log(`[FortCards] Álbum "${seed.title}": ${corrected} página(s) corrigida(s).`);
   }
 }
 

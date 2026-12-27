@@ -25,7 +25,7 @@ export async function callGateway<T>(path: string, body: object, timeoutMs = TIM
   return data as T;
 }
 
-export type GatewayCacheScope = 'communities' | 'admins' | 'channels' | 'commands' | 'blacklist' | 'extras';
+export type GatewayCacheScope = 'communities' | 'admins' | 'channels' | 'commands' | 'blacklist' | 'extras' | 'blocked';
 
 export interface GatewayInvalidatePayload {
   botId?: string;

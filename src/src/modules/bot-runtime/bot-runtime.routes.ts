@@ -9,6 +9,7 @@ import { botEventsService } from '../bots/bot-events.service';
 import { botGroupsService } from '../bots/bot-groups.service';
 import { botsService } from '../bots/bots.service';
 import { giveawaysService } from '../giveaways/giveaways.service';
+import { blockedChatsService } from '../groups/blocked-chats.service';
 import { groupsService } from '../groups/groups.service';
 import { banVotesService } from '../moderation/ban-votes.service';
 import { moderationService } from '../moderation/moderation.service';
@@ -42,6 +43,7 @@ botRuntimeRoutes.post(`${base}/authorize`, bot(async (botId, { body }) => botCon
 botRuntimeRoutes.post(`${base}/events`, bot((botId, { body }) => botEventsService.record(botId, body)));
 
 // Presença do bot e vínculo das pessoas, conferidos no Telegram
+botRuntimeRoutes.get(`${base}/blocked-chats`, bot(() => blockedChatsService.ids()));
 botRuntimeRoutes.get(`${base}/presence`, bot((botId) => botGroupsService.knownChats(botId)));
 botRuntimeRoutes.put(`${base}/communities/:chatId/presence`, bot(async (botId, { params, body }) => botGroupsService.reportPresence(
   botId, await runtime.communityId(Number(params.chatId)), body)));
