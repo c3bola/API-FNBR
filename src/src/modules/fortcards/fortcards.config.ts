@@ -43,7 +43,7 @@ export interface FortcardsSettings {
   tradeCards: number;
   tradeMinutes: number;
   offerDays: number;
-  /** Skins do Clube do Fortnite que cada assinante do Clubinho recebe por mês. */
+  /** Não vale mais: a cota vem do plano de cada assinante. Fica só para o painel anterior. */
   crewPerMonth: number;
   /** Skins lançadas que a sincronização libera sozinha: todas, só as do Clube do Fortnite ou nenhuma. */
   autoRelease: AutoRelease;

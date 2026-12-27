@@ -25,21 +25,23 @@ const TRADE: Record<string, [string, string]> = {
 const PARTNER: Record<string, [string, string]> = { ...TRADE, partner: ['A outra pessoa', LEO] };
 const OFFER = '🔁 <b>Oferta de troca</b>\n\n{{owner}} oferece:\n{{give}}\n\nE quer receber:\n{{take}}';
 
-export const art = (name: string) => `/uploads/fortcards/tutorial/${name}.webp`;
+export type Art = 'sobre' | 'criaralbum' | 'card' | 'estrela' | 'clube' | 'evoluir' | 'trocas' | 'oferecer' | 'saldo' | 'tarefas' | 'apoie';
+export const art = (name: Art) => `/uploads/fortcards/tutorial/${name}.webp`;
 
 /** Passos do /ajuda, na ordem dos botões, e a arte de cada um. */
 export const TUTORIAL = [
-  ['main', 'sobre'], ['album', 'criaralbum'], ['coupons', 'card'], ['stars', 'estrela'], ['crew', 'apoie'], ['trades', 'trocas'], ['balance', 'saldo'], ['quests', 'tarefas'],
-] as const;
+  ['main', 'sobre'], ['album', 'criaralbum'], ['coupons', 'card'], ['stars', 'estrela'], ['crew', 'clube'], ['evolution', 'evoluir'], ['trades', 'trocas'],
+  ['balance', 'saldo'], ['quests', 'tarefas'], ['support', 'apoie'],
+] as const satisfies readonly (readonly [string, Art])[];
 
 /** Tudo o que o FortCards escreve, por comando. O painel abre estes textos no editor. */
 export const FORTCARDS_RESPONSES: Responses = {
   start: [
     nativeResponse('main', 'Primeira vez',
       'Olá, {{user}}! 👋\n\nEu sou o <b>FortCards</b>, o bot de coleção de cards do Fortnite.\n\n🎁 Você já começa com <b>{{coupons}}</b> cupom(ns) de skin.',
-      { coupons: ['Cupons de boas-vindas', '3'] }),
+      { coupons: ['Cupons de boas-vindas', '3'] }, art('sobre')),
     nativeResponse('returning', 'Quem já iniciou',
-      'Olá de novo, {{user}}! 👋\n\nVocê já iniciou o bot. Envie /card para abrir um pacotinho ou /album para ver a sua coleção.'),
+      'Olá de novo, {{user}}! 👋\n\nVocê já iniciou o bot. Envie /card para abrir um pacotinho ou /album para ver a sua coleção.', {}, art('sobre')),
   ],
   ajuda: [
     nativeResponse('main', '1. Boas-vindas',
@@ -52,23 +54,28 @@ export const FORTCARDS_RESPONSES: Responses = {
       '⭐️ <b>Estrelas de batalha</b>\n\nAbra {{per_star}} pacotinhos no mesmo dia para ganhar uma estrela e use /estrela para receber uma skin do Passe de Batalha.',
       { per_star: ['Pacotinhos para ganhar uma estrela', '3'] }, art('estrela')),
     nativeResponse('crew', '5. Clube',
-      '💎 <b>Skins do Clube</b>\n\nQuem assina o Clubinho recebe todo mês uma skin do Clube do Fortnite com /clube. Ela é exclusiva: só pode ser trocada entre assinantes.', {}, art('apoie')),
-    nativeResponse('trades', '6. Trocas',
+      '💎 <b>Skins do Clube</b>\n\nQuem assina o Clubinho recebe skins do Clube do Fortnite com /clube. A quantidade por mês depende do plano.\n\nElas são exclusivas: só podem ser trocadas entre assinantes.', {}, art('clube')),
+    nativeResponse('evolution', '6. Evolução',
+      '🧬 <b>Evolução</b>\n\nJunte {{copies}} cópias da mesma skin e envie /evoluir para liberar o próximo estilo dela. Com {{copies}} cópias desse estilo, vem o seguinte.\n\nO card original continua no seu álbum.',
+      { copies: ['Cópias por evolução', '4'] }, art('evoluir')),
+    nativeResponse('trades', '7. Trocas',
       '🔁 <b>Trocas</b>\n\nNum grupo, responda à mensagem da pessoa com os seus cards, o sinal <b>&gt;</b> e os dela:\n<code>/trocar 123,321 &gt; 32,15</code>\n\nAqui no privado, <code>/trocar 12 &gt; 34</code> publica uma oferta na vitrine.', {}, art('trocas')),
-    nativeResponse('balance', '7. Saldo',
+    nativeResponse('balance', '8. Saldo',
       '💰 <b>Saldo</b>\n\n/saldo mostra os seus cupons, estrelas e V-Bucks.\n\nCom os V-Bucks da coleção você compra cards das skins que estão na Loja de hoje em https://fortcards.me/loja', {}, art('saldo')),
-    nativeResponse('quests', '8. Missões', '📋 <b>Missões</b>\n\n/tarefas lista as missões que dão V-Bucks.\n\nBoa sorte e boa coleção! 🏆', {}, art('tarefas')),
+    nativeResponse('quests', '9. Missões', '📋 <b>Missões</b>\n\n/tarefas lista as missões que dão V-Bucks.', {}, art('tarefas')),
+    nativeResponse('support', '10. Apoie',
+      '💜 <b>Apoie a comunidade</b>\n\n/apoie mostra os códigos de criador da comunidade. Use um deles na Loja de Itens do Fortnite: você não paga nada a mais.\n\nBoa sorte e boa coleção! 🏆', {}, art('apoie')),
   ],
   apoie: [
     nativeResponse('main', 'Com códigos', '💜 <b>Apoie a comunidade</b>\n\nUse um destes códigos de criador na Loja de Itens:\n{{codes}}',
-      { codes: ['Lista de códigos', '• <code>FNBR</code>\n• <code>C3BOLA</code>'] }),
-    nativeResponse('empty', 'Sem códigos', '💜 Ainda não há códigos de apoiador cadastrados. Obrigado por querer ajudar!'),
+      { codes: ['Lista de códigos', '• <code>FNBR</code>\n• <code>C3BOLA</code>'] }, art('apoie')),
+    nativeResponse('empty', 'Sem códigos', '💜 Ainda não há códigos de apoiador cadastrados. Obrigado por querer ajudar!', {}, art('apoie')),
   ],
   sobre: [nativeResponse('main', 'Resposta',
     '🃏 <b>FortCards</b>\n\nO bot de cards da comunidade Fortnite Brasil. As imagens e os nomes das skins pertencem à Epic Games; o bot não tem vínculo com ela.\n\n🌐 Sua coleção também está em https://fortcards.me', {}, art('sobre'))],
   card: [
     nativeResponse('main', 'Pacotinho aberto', PACK, REMAINING, true),
-    nativeResponse('star', 'Ganhou uma estrela', 'Ai sim, {{user}}!!! 🎉👏\n\nVocê ganhou uma <b>estrela de batalha</b>. Use o comando /estrela!'),
+    nativeResponse('star', 'Ganhou uma estrela', 'Ai sim, {{user}}!!! 🎉👏\n\nVocê ganhou uma <b>estrela de batalha</b>. Use o comando /estrela!', {}, art('estrela')),
   ],
   estrela: [nativeResponse('main', 'Pacotinho aberto', PACK, { ...REMAINING, coin: ['Símbolo da moeda usada', '⭐️'], remaining: ['Estrelas que restam', '0'] }, true)],
   clube: [nativeResponse('main', 'Skin recebida',
@@ -77,30 +84,30 @@ export const FORTCARDS_RESPONSES: Responses = {
   capa: [
     nativeResponse('main', 'Galeria', '🖼 <b>Escolha a capa do seu álbum</b>\n\n{{cover}} ({{page}}/{{pages}})',
       { cover: ['Nome da capa', 'Capítulo 1'], page: ['Posição na galeria', '1'], pages: ['Total de capas', '6'] }, true),
-    nativeResponse('created', 'Álbum criado', '📔 <b>O seu álbum foi criado!</b>\n\nEnvie /card para abrir o primeiro pacotinho.'),
-    nativeResponse('changed', 'Capa trocada', '✅ A capa do seu álbum foi trocada.'),
-    nativeResponse('empty', 'Sem capas', '🖼 Ainda não há capas para escolher. Volte mais tarde!'),
+    nativeResponse('created', 'Álbum criado', '📔 <b>O seu álbum foi criado!</b>\n\nEnvie /card para abrir o primeiro pacotinho.', {}, true),
+    nativeResponse('changed', 'Capa trocada', '✅ A capa do seu álbum foi trocada.', {}, true),
+    nativeResponse('empty', 'Sem capas', '🖼 Ainda não há capas para escolher. Volte mais tarde!', {}, art('criaralbum')),
   ],
   tarefas: [
     nativeResponse('main', 'Lista', '📋 <b>Missões</b> ({{done}}/{{total}})\n\n{{quests}}', {
       done: ['Missões cumpridas', '1'], total: ['Missões do momento', '2'],
       quests: ['Lista de missões', '✅ <b>Primeiro pacotinho</b> · 💰 100 V-Bucks\n\n🔄 <b>Entre no grupo</b> · 💰 200 V-Bucks\n<i>Participe da comunidade.</i>'],
-    }),
-    nativeResponse('empty', 'Sem missões', '📋 Não há missões no momento. Volte mais tarde!'),
+    }, art('tarefas')),
+    nativeResponse('empty', 'Sem missões', '📋 Não há missões no momento. Volte mais tarde!', {}, art('tarefas')),
     nativeResponse('done', 'Missão concluída', '🎯 <b>Missão concluída:</b> {{quest}}\n\nVocê ganhou {{reward}}.',
-      { quest: ['Nome da missão', 'Primeiro pacotinho'], reward: ['Recompensa', '💰 100 V-Bucks'] }),
+      { quest: ['Nome da missão', 'Primeiro pacotinho'], reward: ['Recompensa', '💰 100 V-Bucks'] }, art('tarefas')),
   ],
   saldo: [nativeResponse('main', 'Resposta', '{{user}}, seu saldo em {{date}}:\n\n{{balance}}', {
     date: ['Dia de hoje', '26/12/2026'], balance: ['Todas as moedas', '🎟 Cupom de skin: <b>2</b>\n⭐️ Estrela de batalha: <b>1</b>\n💰 V-Bucks: <b>300</b>'],
     coupons: ['Cupons', '2'], stars: ['Estrelas', '1'], vbucks: ['V-Bucks', '300'],
-  })],
+  }, art('saldo'))],
   album: [
     nativeResponse('main', 'Lista', '📔 <b>Álbum de {{user}}</b>\n{{different}} cards diferentes · {{total}} no total\n\n{{cards}}', {
       different: ['Cards diferentes', '2'], total: ['Cards no total', '3'], cards: ['Cards da página', '🟣 <code>12</code> | <b>Ninja</b> (x2)\n🔵 <code>34</code> | <b>Penny</b>'],
       page: ['Página', '1'], pages: ['Total de páginas', '1'],
     }, true),
     nativeResponse('card', 'Um card do álbum', `📔 Do álbum de {{user}}:\n\n${SHEET}`, CARD, true),
-    nativeResponse('empty', 'Álbum vazio', '📔 {{user}}, o seu álbum está vazio. Envie /card no privado para abrir o primeiro pacotinho!'),
+    nativeResponse('empty', 'Álbum vazio', '📔 {{user}}, o seu álbum está vazio. Envie /card no privado para abrir o primeiro pacotinho!', {}, art('criaralbum')),
   ],
   evoluir: [
     nativeResponse('main', 'Card evoluído',
@@ -110,25 +117,25 @@ export const FORTCARDS_RESPONSES: Responses = {
       }, true),
     nativeResponse('list', 'Cards prontos', '🧬 <b>Cards prontos para evoluir</b> ({{total}})\n\n{{cards}}\n\nEnvie <code>/evoluir número</code>. Cada evolução gasta {{copies}} cópias.', {
       total: ['Quantos estão prontos', '1'], cards: ['Lista de cards', '🟣 <code>12</code> | <b>Ninja</b>'], copies: ['Cópias por evolução', '4'],
-    }),
-    nativeResponse('empty', 'Nenhum pronto', '🧬 {{user}}, você ainda não tem um card pronto para evoluir. Junte {{copies}} cópias de uma skin que tenha estilos.', { copies: ['Cópias por evolução', '4'] }),
+    }, art('evoluir')),
+    nativeResponse('empty', 'Nenhum pronto', '🧬 {{user}}, você ainda não tem um card pronto para evoluir. Junte {{copies}} cópias de uma skin que tenha estilos.', { copies: ['Cópias por evolução', '4'] }, art('evoluir')),
     nativeResponse('ready', 'Aviso: pode evoluir', '🧬 <b>{{card_name}} pode evoluir!</b>\n\nVocê já tem {{total}} cópias. Envie <code>/evoluir {{card_id}}</code> para liberar o estilo <b>{{style}}</b>. Isso gasta {{copies}} cópias.', {
       card_id: CARD.card_id, card_name: CARD.card_name, total: ['Cópias que a pessoa tem', '4'], copies: ['Cópias por evolução', '4'], style: ['Estilo que será liberado', 'Dourado'],
-    }),
+    }, art('evoluir')),
   ],
   trocar: [
     nativeResponse('main', 'Proposta no grupo',
       '🔁 <b>Proposta de troca</b>\n\n{{owner}} oferece:\n{{give}}\n\n{{partner}} entrega:\n{{take}}\n\n{{partner}}, você aceita? <i>A proposta vale por {{minutes}} minutos.</i>',
-      { ...PARTNER, minutes: ['Validade, em minutos', '30'] }),
+      { ...PARTNER, minutes: ['Validade, em minutos', '30'] }, art('trocas')),
     nativeResponse('done', 'Troca feita',
-      '🏆 <b>Troca Royale!!!</b>\n\nA troca entre {{owner}} e {{partner}} foi realizada com sucesso.\n\n{{owner}} recebeu:\n{{take}}\n\n{{partner}} recebeu:\n{{give}}', PARTNER),
-    nativeResponse('refused', 'Recusada', '❌ {{user}} recusou a troca.'),
-    nativeResponse('cancelled', 'Cancelada', '❌ {{user}} cancelou a troca.'),
+      '🏆 <b>Troca Royale!!!</b>\n\nA troca entre {{owner}} e {{partner}} foi realizada com sucesso.\n\n{{owner}} recebeu:\n{{take}}\n\n{{partner}} recebeu:\n{{give}}', PARTNER, art('trocas')),
+    nativeResponse('refused', 'Recusada', '❌ {{user}} recusou a troca.', {}, art('trocas')),
+    nativeResponse('cancelled', 'Cancelada', '❌ {{user}} cancelou a troca.', {}, art('trocas')),
     nativeResponse('offer', 'Prévia da oferta', `${OFFER}\n\n<i>Confira e publique a oferta na vitrine.</i>`, TRADE, true),
     nativeResponse('showcase', 'Oferta na vitrine', OFFER, TRADE, true),
     nativeResponse('published', 'Oferta publicada', `${OFFER}\n\n📣 <b>Oferta publicada na vitrine!</b>`, TRADE, true),
-    nativeResponse('usage', 'Como usar no grupo', '🔁 Responda à mensagem da pessoa com os seus cards, o sinal <b>&gt;</b> e os dela:\n<code>/trocar 123,321 &gt; 32,15</code>'),
-    nativeResponse('usage_private', 'Como usar no privado', '🔁 Para publicar uma oferta, envie o número do seu card, o sinal <b>&gt;</b> e o que você quer:\n<code>/trocar 12 &gt; 34</code>'),
+    nativeResponse('usage', 'Como usar no grupo', '🔁 Responda à mensagem da pessoa com os seus cards, o sinal <b>&gt;</b> e os dela:\n<code>/trocar 123,321 &gt; 32,15</code>', {}, art('trocas')),
+    nativeResponse('usage_private', 'Como usar no privado', '🔁 Para publicar uma oferta, envie o número do seu card, o sinal <b>&gt;</b> e o que você quer:\n<code>/trocar 12 &gt; 34</code>', {}, art('trocas')),
   ],
 };
 

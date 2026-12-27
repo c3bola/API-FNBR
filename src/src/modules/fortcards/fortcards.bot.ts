@@ -6,11 +6,12 @@ import { ElementalImages } from '../fortme/elementals/elemental.images';
 import { FortmeError } from '../fortme/fortme.errors';
 import { FortmeJobs } from '../fortme/fortme.jobs';
 import { button, close, html, Keyboard, markup, mediaSource, mention, Notice, Reply, Session, text, withAnswer } from '../fortme/fortme.session';
+import { MAX_CAPTION, visibleLength } from '../resources/command-response';
 import { supportersService } from '../supporters/supporters.service';
 import {
   Card, CARD_COLUMNS, CARD_FROM, CARD_TEMPLATE, cardLine, cardPayload, cardValues, TRADE_TEMPLATE, tradePayload,
 } from './fortcards.cards';
-import { art, note, say, FORTCARDS_RESPONSES, TUTORIAL } from './fortcards.responses';
+import { art, note, say, Art, FORTCARDS_RESPONSES, TUTORIAL } from './fortcards.responses';
 import { brasiliaDay, COINS, readSettings, TRADE_CHANNEL } from './fortcards.config';
 import { evolutionOf, evolutions, evolve } from './fortcards.evolution';
 import { acceptTrade, cancelTrade, openTrade, parseTrade, publishOffer, Trade, tradeChannel, Trader } from './fortcards.trades';
@@ -37,7 +38,7 @@ class FortcardsBot {
       start: (session) => this.start(session),
       ajuda: (session) => this.tutorial(session, 0),
       apoie: (session) => this.support(session),
-      sobre: (session) => tutorialPhoto('sobre', say(session, 'sobre')),
+      sobre: (session) => picture(art('sobre'), say(session, 'sobre')),
       card: privateOnly((session) => this.pack(session, 'coupon')),
       estrela: privateOnly((session) => this.pack(session, 'star')),
       clube: privateOnly((session) => this.crew(session)),
@@ -78,7 +79,7 @@ class FortcardsBot {
   private async start(session: Session): Promise<Reply> {
     const { isNew, player, quests } = await openAccount(session.userId);
     const welcome = isNew ? say(session, 'start', { coupons: player.coupons }) : say(session, 'start/returning');
-    return text(welcome, [[button('🤖 Como jogar', `fc_tut_0_${owner(session)}`)]], { directMessages: this.announce(session, quests) });
+    return picture(art('sobre'), welcome, [[button('🤖 Como jogar', `fc_tut_0_${owner(session)}`)]], { directMessages: this.announce(session, quests) });
   }
 
   private async tutorial(session: Session, step: number): Promise<Reply> {
@@ -88,16 +89,16 @@ class FortcardsBot {
     const content = say(session, `ajuda/${code}`, {
       coupons: settings.freeCouponTimes.length
         ? `Você ganha um cupom grátis em cada horário: ${settings.freeCouponTimes.join(', ')} (Brasília), até juntar ${settings.couponLimit}.` : '',
-      per_star: settings.couponsPerStar,
+      per_star: settings.couponsPerStar, copies: settings.evolutionCopies,
     });
     const move = (label: string, to: number) => button(label, `fc_tut_${to}_${owner(session)}`);
-    return tutorialPhoto(image, content, [[...(index ? [move('⬅️', index - 1)] : []), index < TUTORIAL.length - 1 ? move('➡️', index + 1) : button('✅ Entendi', `fc_x_${owner(session)}`)]]);
+    return picture(art(image), content, [[...(index ? [move('⬅️', index - 1)] : []), index < TUTORIAL.length - 1 ? move('➡️', index + 1) : button('✅ Entendi', `fc_x_${owner(session)}`)]]);
   }
 
   private async support(session: Session): Promise<Reply> {
     const codes = await supportersService.cardCodes(session.communityId, { mode: 'all' });
-    if (!codes.length) return text(say(session, 'apoie/empty'));
-    return text(say(session, 'apoie', { codes: codes.map((code) => `• <code>${html(code)}</code>`).join('\n') }));
+    if (!codes.length) return picture(art('apoie'), say(session, 'apoie/empty'));
+    return picture(art('apoie'), say(session, 'apoie', { codes: codes.map((code) => `• <code>${html(code)}</code>`).join('\n') }));
   }
 
   // Pacotinhos --------------------------------------------------------------------------------------------------
@@ -107,7 +108,7 @@ class FortcardsBot {
     const command = coin === 'star' ? 'estrela' : 'card';
     const caption = say(session, command, { ...cardValues(card, amount), coin: icon, remaining: player[column] });
     const messages = [
-      ...(gainedStar ? [this.message(session, note(session, 'card/star'))] : []),
+      ...(gainedStar ? [this.message(session, 'estrela', note(session, 'card/star'))] : []),
       ...await this.readyNotice(session, card, amount), ...this.announce(session, quests),
     ];
     return this.withMessages(await this.showCard(session, card, command, caption), messages);
@@ -128,7 +129,7 @@ class FortcardsBot {
     const wanted = session.argument.replace(/^#/, '');
     if (!/^\d{1,9}$/.test(wanted)) {
       const [{ evolutionCopies }, { items, total }] = await Promise.all([readSettings(), evolutions(session.userId, { ready: true, page: 1, pageSize: 20 })]);
-      return text(total ? say(session, 'evoluir/list', { total, copies: evolutionCopies, cards: items.map(({ card }) => cardLine(card)).join('\n') })
+      return picture(art('evoluir'), total ? say(session, 'evoluir/list', { total, copies: evolutionCopies, cards: items.map(({ card }) => cardLine(card)).join('\n') })
         : say(session, 'evoluir/empty', { copies: evolutionCopies }));
     }
     const { card, stage, evolution } = await evolve(session.userId, Number(wanted));
@@ -138,15 +139,14 @@ class FortcardsBot {
       card: cardLine(card), card_id: card.id, card_name: html(card.name), style: html(stage.name), stage: stage.stage, spent: evolution.copies,
       next: isLast ? '🏁 Este é o último estilo desta skin!' : missing > 0 ? `Falta${missing > 1 ? 'm' : ''} ${missing} ${missing > 1 ? 'cópias' : 'cópia'} deste estilo para o próximo.` : '✨ Ele já pode evoluir de novo!',
     });
-    const media = mediaSource(null, stage.imageUrl);
-    return media ? { status: 'ok', response: { type: 'photo', ...media, caption, parseMode: 'HTML' } } : text(caption);
+    return picture(stage.imageUrl ?? card.imageUrl, caption);
   }
 
   /** Avisa quando o card recebido chega às cópias que faltavam, e de novo a cada lote completo. */
   private async readyNotice(session: Session, card: Card, amount: number): Promise<FortmeDirectMessage[]> {
     const evolution = await evolutionOf(session.userId, card.id);
     if (!evolution || amount % evolution.copies) return [];
-    return [this.message(session, note(session, 'evoluir/ready', { card_id: card.id, card_name: html(card.name), total: amount, copies: evolution.copies, style: html(evolution.stages[1].name) }))];
+    return [this.message(session, 'evoluir', note(session, 'evoluir/ready', { card_id: card.id, card_name: html(card.name), total: amount, copies: evolution.copies, style: html(evolution.stages[1].name) }))];
   }
 
   private async showCard(session: Session, card: Card, command: string, caption: string): Promise<Reply> {
@@ -154,8 +154,7 @@ class FortcardsBot {
     const image = await this.images.renderPublishedTemplate(session, CARD_TEMPLATE, command, cardPayload(card, signature), { caption, ownTemplateCode: card.templateCode });
     if (image) return image;
     // Sem modelo publicado, a arte da skin ainda vale.
-    const media = mediaSource(null, card.imageUrl);
-    return media ? { status: 'ok', response: { type: 'photo', ...media, caption, parseMode: 'HTML' } } : text(caption);
+    return picture(card.imageUrl, caption);
   }
 
   // Álbum e saldo -----------------------------------------------------------------------------------------------
@@ -164,7 +163,7 @@ class FortcardsBot {
     const [year, month, day] = brasiliaDay(new Date()).split('-');
     const lines = Object.values(COINS).map(({ icon, label, column }) => `${icon} ${label}: <b>${player[column].toLocaleString('pt-BR')}</b>`);
     const amount = (coin: keyof typeof COINS) => player[COINS[coin].column].toLocaleString('pt-BR');
-    return text(say(session, 'saldo', {
+    return picture(art('saldo'), say(session, 'saldo', {
       date: `${day}/${month}/${year}`, balance: lines.join('\n'), coupons: amount('coupon'), stars: amount('star'), vbucks: amount('vbuck'),
     }), undefined, { directMessages: this.announce(session, quests) });
   }
@@ -176,7 +175,7 @@ class FortcardsBot {
       pool.query('SELECT image_url AS url FROM gamification.tb_fortcards_cover WHERE id_cover = $1', [player.coverId]),
     ]);
     const { cards, total } = totals.rows[0];
-    if (!cards) return text(say(session, 'album/empty'));
+    if (!cards) return picture(art('criaralbum'), say(session, 'album/empty'));
     const pages = Math.ceil(cards / ALBUM_PAGE);
     const current = Math.min(page, pages - 1);
     const rows = (await pool.query<Card & { amount: number }>(
@@ -187,8 +186,7 @@ class FortcardsBot {
     });
     const move = (label: string, to: number) => button(label, `fc_alb_${to}_${owner(session)}`);
     const keyboard: Keyboard = pages > 1 ? [[move('⬅️', (current + pages - 1) % pages), button(`${current + 1}/${pages}`, 'noop'), move('➡️', (current + 1) % pages)]] : [];
-    const media = mediaSource(null, cover.rows[0]?.url);
-    return media ? { status: 'ok', response: { type: 'photo', ...media, caption: content, parseMode: 'HTML', replyMarkup: markup(keyboard) } } : text(content, keyboard);
+    return picture(cover.rows[0]?.url ?? art('criaralbum'), content, keyboard);
   }
 
   private async ownCard(session: Session, cardId: number): Promise<Reply> {
@@ -211,7 +209,7 @@ class FortcardsBot {
       'SELECT id_cover AS id, name, image_url AS url FROM gamification.tb_fortcards_cover WHERE is_active ORDER BY display_order, id_cover')).rows as { id: number; name: string; url: string }[];
     if (!covers.length) {
       const { isNewAlbum, quests } = await chooseCover(session.userId, null);
-      return text(say(session, isNewAlbum ? 'capa/created' : 'capa/empty'), undefined,
+      return picture(art('criaralbum'), say(session, isNewAlbum ? 'capa/created' : 'capa/empty'), undefined,
         { directMessages: this.announce(session, quests) });
     }
     const current = index % covers.length;
@@ -219,28 +217,24 @@ class FortcardsBot {
     const move = (label: string, to: number) => button(label, `fc_cov_${to}_${owner(session)}`);
     const choose = button('🆗 Usar esta', `fc_set_${cover.id}_${owner(session)}`);
     const keyboard: Keyboard = [covers.length > 1 ? [move('⬅️', (current + covers.length - 1) % covers.length), choose, move('➡️', (current + 1) % covers.length)] : [choose]];
-    return {
-      status: 'ok', response: {
-        type: 'photo', ...mediaSource(null, cover.url)!, parseMode: 'HTML', replyMarkup: markup(keyboard),
-        caption: say(session, 'capa', { cover: html(cover.name), page: current + 1, pages: covers.length }),
-      },
-    };
+    return picture(cover.url, say(session, 'capa', { cover: html(cover.name), page: current + 1, pages: covers.length }), keyboard);
   }
 
   private async setCover(session: Session, coverId: number): Promise<Reply> {
     const { isNewAlbum, quests } = await chooseCover(session.userId, coverId);
-    return text(say(session, isNewAlbum ? 'capa/created' : 'capa/changed'), [],
+    const chosen = await pool.query('SELECT image_url AS url FROM gamification.tb_fortcards_cover WHERE id_cover = $1', [coverId]);
+    return picture(chosen.rows[0]?.url ?? art('criaralbum'), say(session, isNewAlbum ? 'capa/created' : 'capa/changed'), [],
       { action: 'replace', directMessages: this.announce(session, quests) });
   }
 
   // Missões -----------------------------------------------------------------------------------------------------
   private async quests(session: Session): Promise<Reply> {
     const { quests, completed } = await reviewQuests(session.context.botId, owner(session), session.userId);
-    if (!quests.length) return text(say(session, 'tarefas/empty'));
+    if (!quests.length) return picture(art('tarefas'), say(session, 'tarefas/empty'));
     const lines = quests.map((quest) => `${quest.isDone ? '✅' : '🔄'} <b>${html(quest.title)}</b> · ${reward(quest)}${quest.isDone || !quest.description ? '' : `\n<i>${html(quest.description)}</i>`}${
       quest.isDone || !quest.chatUrl ? '' : `\n👉 <a href="${html(quest.chatUrl)}">${html(quest.chatName!)}</a>`}`);
     const done = quests.filter((quest) => quest.isDone).length;
-    return text(say(session, 'tarefas', { done, total: quests.length, quests: lines.join('\n\n') }),
+    return picture(art('tarefas'), say(session, 'tarefas', { done, total: quests.length, quests: lines.join('\n\n') }),
       done < quests.length ? [[button('🔄 Conferir de novo', `fc_quest_${owner(session)}`)]] : [], { directMessages: this.announce(session, completed) });
   }
 
@@ -248,15 +242,13 @@ class FortcardsBot {
   private async trade(session: Session): Promise<Reply> {
     const { tradeCards, tradeMinutes } = await readSettings();
     const wanted = parseTrade(session.argument, isPrivate(session) ? 1 : tradeCards);
-    if (!wanted) {
-      return text(say(session, isPrivate(session) ? 'trocar/usage_private' : 'trocar/usage'));
-    }
+    if (!wanted) return picture(art('trocas'), say(session, isPrivate(session) ? 'trocar/usage_private' : 'trocar/usage'));
     if (isPrivate(session)) return this.offer(session, wanted);
     const partner = await repliedUser(session);
     if (!partner) throw new Notice('🔁 Responda à mensagem de quem você quer trocar.');
     if (partner.userId === session.userId) throw new Notice('🔁 Você não pode trocar consigo mesmo.');
     const trade = await openTrade({ userId: session.userId, partner, communityId: session.communityId, ...wanted });
-    return text(say(session, 'trocar', { ...tradeValues(trade), minutes: tradeMinutes }), [[button('✅ Aceitar', `fc_ok_${trade.id}`), button('❌ Recusar', `fc_no_${trade.id}`)]]);
+    return picture(art('trocas'), say(session, 'trocar', { ...tradeValues(trade), minutes: tradeMinutes }), [[button('✅ Aceitar', `fc_ok_${trade.id}`), button('❌ Recusar', `fc_no_${trade.id}`)]]);
   }
 
   /** A imagem sai primeiro no privado, como prévia. Publicar reaproveita o arquivo que já está no Telegram. */
@@ -265,7 +257,7 @@ class FortcardsBot {
     const trade = await openTrade({ userId: session.userId, partner: null, communityId: null, ...wanted });
     const caption = say(session, 'trocar/offer', tradeValues(trade));
     const keyboard: Keyboard = [[button('📣 Publicar', `fc_pub_${trade.id}`), button('❌ Cancelar', `fc_no_${trade.id}`)]];
-    return await this.images.renderPublishedTemplate(session, TRADE_TEMPLATE, 'trocar', tradePayload(trade.give[0], trade.take[0]), { caption, keyboard }) ?? text(caption, keyboard);
+    return await this.images.renderPublishedTemplate(session, TRADE_TEMPLATE, 'trocar', tradePayload(trade.give[0], trade.take[0]), { caption, keyboard }) ?? picture(art('oferecer'), caption, keyboard);
   }
 
   private async publish(session: Session, id: string): Promise<Reply> {
@@ -275,10 +267,10 @@ class FortcardsBot {
     const trade = await publishOffer(id, session.userId);
     const fileId = await this.images.sentTemplate(botId, await tradeTemplate(botId), tradePayload(trade.give[0], trade.take[0]));
     const message: FortmeDirectMessage = {
-      chatId: channel.chatId, ...(channel.threadId ? { threadId: channel.threadId } : {}), type: fileId ? 'photo' : 'text', ...(fileId ? { fileId } : {}), text: note(session, 'trocar/showcase', tradeValues(trade)),
-      parseMode: 'HTML', replyMarkup: markup([[button('🔁 Trocar', `fc_ok_${trade.id}`), button('❌ Cancelar', `fc_no_${trade.id}`)]]),
+      chatId: channel.chatId, ...(channel.threadId ? { threadId: channel.threadId } : {}), ...pictured(fileId, art('oferecer'), note(session, 'trocar/showcase', tradeValues(trade))),
+      replyMarkup: markup([[button('🔁 Trocar', `fc_ok_${trade.id}`), button('❌ Cancelar', `fc_no_${trade.id}`)]]),
     };
-    return text(say(session, 'trocar/published', tradeValues(trade)), [[button('❌ Cancelar oferta', `fc_no_${trade.id}`)]], { directMessages: [message] });
+    return picture(art('oferecer'), say(session, 'trocar/published', tradeValues(trade)), [[button('❌ Cancelar oferta', `fc_no_${trade.id}`)]], { directMessages: [message] }, fileId);
   }
 
   private async accept(session: Session, id: string): Promise<Reply> {
@@ -286,23 +278,23 @@ class FortcardsBot {
     const { owner: first } = trade;
     const content = say(session, 'trocar/done', tradeValues(trade));
     // Quem ofereceu na vitrine pode não estar olhando o grupo.
-    const notice: FortmeDirectMessage[] = trade.kind === 'offer' && first.telegramId ? [{ chatId: first.telegramId, type: 'text', parseMode: 'HTML', text: content }] : [];
-    return text(content, [], { directMessages: notice });
+    const notice: FortmeDirectMessage[] = trade.kind === 'offer' && first.telegramId ? [{ chatId: first.telegramId, ...pictured(null, art('trocas'), content) }] : [];
+    return picture(art('trocas'), content, [], { directMessages: notice });
   }
 
   private async cancel(session: Session, id: string): Promise<Reply> {
     const trade = await cancelTrade(id, session.userId);
     const isRefusal = trade.kind === 'direct' && trade.partner?.userId === session.userId;
-    return text(say(session, isRefusal ? 'trocar/refused' : 'trocar/cancelled'), []);
+    return picture(art('trocas'), say(session, isRefusal ? 'trocar/refused' : 'trocar/cancelled'), []);
   }
 
   // Avisos ------------------------------------------------------------------------------------------------------
-  private message(session: Session, content: string): FortmeDirectMessage {
-    return { chatId: session.context.telegramUserId, type: 'text', text: content, parseMode: 'HTML' };
+  private message(session: Session, image: Art, content: string): FortmeDirectMessage {
+    return { chatId: session.context.telegramUserId, ...pictured(null, art(image), content) };
   }
 
   private announce(session: Session, quests: Quest[]): FortmeDirectMessage[] {
-    return quests.map((quest) => this.message(session, note(session, 'tarefas/done', { quest: html(quest.title), reward: reward(quest) })));
+    return quests.map((quest) => this.message(session, 'tarefas', note(session, 'tarefas/done', { quest: html(quest.title), reward: reward(quest) })));
   }
 
   private withMessages(reply: Reply, directMessages: FortmeDirectMessage[]): Reply {
@@ -313,9 +305,18 @@ class FortcardsBot {
 const tradeValues = ({ owner: first, partner, give, take }: Trade) =>
   ({ owner: person(first), partner: partner ? person(partner) : '', give: give.map(cardLine).join('\n'), take: take.map(cardLine).join('\n') });
 
-const tutorialPhoto = (name: string, caption: string, keyboard?: Keyboard): Reply => ({
-  status: 'ok', response: { type: 'photo', fileUrl: art(name), caption, parseMode: 'HTML', ...(keyboard ? { replyMarkup: markup(keyboard) } : {}) },
-});
+/** Imagem com o texto na legenda. Um texto que não cabe nela sai como mensagem comum, inteiro, em vez de cortado. */
+function picture(url: string | null | undefined, caption: string, keyboard?: Keyboard, fields: Partial<NonNullable<Reply['response']>> = {}, fileId?: string | null): Reply {
+  const media = mediaSource(fileId, url);
+  if (!media || visibleLength(caption) > MAX_CAPTION) return text(caption, keyboard, fields);
+  return { status: 'ok', response: { type: 'photo', ...media, caption, parseMode: 'HTML', ...(keyboard ? { replyMarkup: markup(keyboard) } : {}), ...fields } };
+}
+
+/** O mesmo, para uma mensagem que sai à parte. */
+function pictured(fileId: string | null, url: string, content: string): Pick<FortmeDirectMessage, 'type' | 'text' | 'parseMode'> {
+  const media = visibleLength(content) > MAX_CAPTION ? null : mediaSource(fileId, url);
+  return { type: media ? 'photo' : 'text', ...media, text: content, parseMode: 'HTML' };
+}
 
 /** O modelo escolhido no painel para o /trocar, ou o padrão. */
 async function tradeTemplate(botId: string): Promise<string> {

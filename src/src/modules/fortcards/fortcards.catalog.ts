@@ -7,6 +7,9 @@ import { syncStyles } from './fortcards.styles';
 /** Quantas skins num mesmo dia marcam a abertura de uma temporada, quando o jogo entrega também as do Passe. */
 const OPENING_SIZE = 5;
 
+/** Condição SQL: a skin `c` já saiu no jogo. Personagens do mapa e modelos provisórios não têm temporada ou têm nomes como "TBD". */
+export const IS_RELEASED = `c.intro_chapter IS NOT NULL AND c.name !~* '^(tbd|null|pnj)' AND c.game_id !~* '_npc(_|$)|placeholder'`;
+
 /**
  * O que o catálogo diz de cada skin: a origem conhecida, se já foi lançada (personagens do mapa e modelos provisórios não têm temporada
  * ou têm nomes como "TBD") e se a origem precisa ser conferida.
@@ -22,7 +25,7 @@ const FACTS = `
   ), fact AS (
     SELECT c.id_cosmetic, c.added_at, COALESCE(c.featured_url, c.icon_url) IS NOT NULL AS has_art,
            CASE WHEN c.is_crew THEN '${CREW}' ELSE COALESCE(known.source, 'itemshop') END AS source, known.price,
-           c.intro_chapter IS NOT NULL AND c.name !~* '^(tbd|null|pnj)' AND c.game_id !~* '_npc(_|$)|placeholder' AS is_released,
+           ${IS_RELEASED} AS is_released,
            NOT c.is_crew AND known.source IS NULL AND COALESCE(c.added_at::date = opening.day, FALSE) AS needs_review
     FROM outfit c LEFT JOIN UNNEST($1::text[], $2::text[], $3::int[]) AS known(game_id, source, price) ON known.game_id = LOWER(c.game_id)
     LEFT JOIN opening ON opening.intro_chapter = c.intro_chapter AND opening.intro_season = c.intro_season

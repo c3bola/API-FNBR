@@ -3,7 +3,9 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { once } = require('node:events');
+const fs = require('node:fs');
 const http = require('node:http');
+const path = require('node:path');
 const jwt = require('jsonwebtoken');
 const { after, before, test } = require('node:test');
 
@@ -26,8 +28,10 @@ async function call(status, method, url, body, token = admin) {
 const person = (displayName) => { const id = unique(); return { telegramUserId: id, displayName, username: `u${id}` }; };
 const raw = (path, user, extra) => call(200, 'POST', `/fortcards-bot${path}`, {
   botId: 'fortcards', correlationId: crypto.randomUUID(), telegramMessageId: ++messageId, telegramChatId: user.telegramUserId, chatType: 'private', ...user, ...extra }, 'service-test');
-const send = async (command, user, extra) => (await raw(`/commands/${command}`, user, extra)).response;
-const press = async (callbackData, user, extra) => (await raw('/callbacks', user, { callbackData, ...extra })).response;
+/** `text` é o que a pessoa lê, seja mensagem ou legenda de uma foto. */
+const read = ({ response }) => response && { ...response, text: response.text ?? response.caption };
+const send = async (command, user, extra) => read(await raw(`/commands/${command}`, user, extra));
+const press = async (callbackData, user, extra) => read(await raw('/callbacks', user, { callbackData, ...extra }));
 const button = (reply, prefix) => reply.replyMarkup.inline_keyboard.flat().map((item) => item.callback_data).find((data) => data.startsWith(prefix));
 const signSession = (userId) => jwt.sign({ sub: userId, role: 'Membro' }, 'fortcards-test');
 const subscribe = async (user) => vips.registerPayment({ ...plan, userId: await idOf(user) });
@@ -115,7 +119,7 @@ test('a cover is chosen by its owner and creates the album', options, async () =
   const album = await send('album', bia);
   assert.deepEqual([album.type, album.fileUrl], ['photo', 'https://example.com/capa.png']);
   await call(204, 'DELETE', `/fortcards/covers/${cover.id}`);
-  assert.equal((await send('album', bia)).type, 'text');
+  assert.equal((await send('album', bia)).type, 'photo');
 });
 
 test('packs spend coupons even when pressed at the same time, and the fourth of the day gives one star', options, async () => {
@@ -620,7 +624,7 @@ test('the panel text reaches the command and the screens opened by its buttons',
   const { rows } = await pool.query(`SELECT c.id_command AS id, c.command_trigger AS trigger FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module WHERE m.fk_id_bot = 'fortcards'`);
   const id = (trigger) => rows.find((row) => row.trigger === trigger).id;
   const { variants } = await call(200, 'GET', `/commands/${id('/ajuda')}/capabilities`);
-  assert.equal(variants.length, 8);
+  assert.equal(variants.length, 10);
   assert.match(variants[1].defaultText, /O álbum/);
   const preview = await call(200, 'POST', `/commands/${id('/card')}/preview`, { responseConfig: {} });
   assert.match(preview.text, /rasgou um pacotinho[\s\S]*Bola Amarela/);
@@ -630,6 +634,78 @@ test('the panel text reaches the command and the screens opened by its buttons',
   assert.deepEqual([first.type, first.fileUrl], ['photo', '/uploads/fortcards/tutorial/sobre.webp']);
   assert.equal((await press(button(first, 'fc_tut_1'), nina)).caption, 'Passo dois de Nina');
   await call(200, 'PUT', `/commands/${id('/ajuda')}`, { responseConfig: {} });
+
+  // Cada passo mostra a arte do comando de que fala.
+  const steps = Object.fromEntries(require('../dist/modules/fortcards/fortcards.responses.js').FORTCARDS_RESPONSES.ajuda.map((variant) => [variant.code, variant]));
+  for (const [code, command, image] of [['stars', '/estrela', 'estrela'], ['crew', '/clube', 'clube'], ['evolution', '/evoluir', 'evoluir'], ['support', '/apoie', 'apoie']]) {
+    assert.ok(steps[code].defaultText.includes(command), code);
+    assert.equal(steps[code].imageUrl, `/uploads/fortcards/tutorial/${image}.webp`);
+    assert.ok(fs.existsSync(path.join(__dirname, '../public/fortcards/tutorial', `${image}.webp`)), image);
+  }
+});
+
+test('the bot answers with the image and the text in its caption', options, async () => {
+  const [ana, leo] = [await collector('Foto', [cards[0]]), await collector('Léo', [cards[1]])];
+  const isPhoto = (reply, image) => assert.deepEqual([reply.type, reply.fileUrl, Boolean(reply.caption)], ['photo', `/uploads/fortcards/tutorial/${image}.webp`, true]);
+  for (const [command, image] of [['start', 'sobre'], ['sobre', 'sobre'], ['apoie', 'apoie'], ['saldo', 'saldo'], ['tarefas', 'tarefas'], ['album', 'criaralbum'], ['evoluir', 'evoluir'], ['trocar', 'trocas']]) {
+    isPhoto(await send(command, ana), image);
+  }
+  const place = inGroup(-5000000 - unique(), leo);
+  const offer = await send('trocar', ana, { ...place, arguments: `${cards[0]} > ${cards[1]}` });
+  isPhoto(offer, 'trocas');
+  isPhoto(await press(button(offer, 'fc_no_'), leo, place), 'trocas');
+  // Um texto que não cabe na legenda sai inteiro, como mensagem comum.
+  const { rows } = await pool.query(`INSERT INTO gamification.tb_fortcards_quest (kind, title, description, target, reward_coin, reward_amount)
+    SELECT 'cards', 'Longa ' || n, REPEAT('palavra ', 22), 9999, 'coupon', 1 FROM GENERATE_SERIES(1, 7) n RETURNING id_quest AS id`);
+  try {
+    const long = await send('tarefas', ana);
+    assert.deepEqual([long.type, long.text.length > 1024], ['text', true]);
+  } finally {
+    await pool.query('DELETE FROM gamification.tb_fortcards_quest WHERE id_quest = ANY($1::int[])', [rows.map((row) => row.id)]);
+  }
+});
+
+test('each plan of the Clubinho gives its own amount and its own crew outfits', options, async () => {
+  const plans = Object.fromEntries((await call(200, 'GET', '/club-plans')).map((item) => [item.code, item]));
+  const change = ({ name, monthlyPrice, groupQuota, channelQuota, cycleDays, benefits, isActive, cardQuota }, input) => call(200, 'PUT', `/club-plans/${plans[input.code].id}`, {
+    name, monthlyPrice, groupQuota, channelQuota, cycleDays, isActive, cardQuota, applyToCurrent: true, benefits: { ...benefits, ...input.benefits }, ...(input.cardQuota === undefined ? {} : { cardQuota: input.cardQuota }) });
+  const crew = await crewCards(3);
+  const others = (await pool.query(`UPDATE gamification.tb_fortcards_card SET status = 'hidden' WHERE status = 'available' AND source = 'crew' AND id_card <> ALL($1::int[]) RETURNING id_card AS id`, [crew.map((card) => card.id)])).rows;
+  try {
+    await change(plans.simples, { code: 'simples', benefits: { receberCards: false } });
+    await change(plans.surreal, { code: 'surreal', cardQuota: 2 });
+    const [basic, middle, top] = [await collector('Básica'), await collector('Meio'), await collector('Topo')];
+    for (const [user, code] of [[basic, 'simples'], [middle, 'elite'], [top, 'surreal']]) await vips.registerPayment({ ...plan, planId: plans[code].id, userId: await idOf(user) });
+    const audiences = await call(200, 'GET', '/fortcards/audiences');
+    const audience = (code) => audiences.find((item) => item.code === 'plan' && item.name.endsWith(plans[code].name)).id;
+    // A primeira é do Elite, a segunda do Surreal e a terceira, de qualquer assinante.
+    await call(200, 'POST', '/fortcards/cards/audience', { cardIds: [crew[0].id], audienceIds: [audience('elite')] });
+    await call(200, 'POST', '/fortcards/cards/audience', { cardIds: [crew[1].id], audienceIds: [audience('surreal')] });
+
+    assert.match((await send('clube', basic)).text, /plano do Clubinho não inclui/);
+    const site = async (user) => { const me = await call(200, 'GET', '/fortcards-site/me', undefined, signSession(await idOf(user))); return [me.crewQuota, me.crewAvailable]; };
+    assert.deepEqual([await site(basic), await site(middle), await site(top)], [[0, 0], [1, 1], [2, 2]]);
+    for (const user of [middle, top, top]) await call(201, 'POST', '/fortcards-site/me/crew-card', undefined, signSession(await idOf(user)));
+    await call(409, 'POST', '/fortcards-site/me/crew-card', undefined, signSession(await idOf(middle)));
+    await call(409, 'POST', '/fortcards-site/me/crew-card', undefined, signSession(await idOf(top)));
+    assert.deepEqual(Object.keys(await albumOf(top)).map(Number).sort((a, b) => a - b), [crew[1].id, crew[2].id].sort((a, b) => a - b), 'só as do plano dela');
+    assert.ok(!(await albumOf(middle))[crew[1].id]);
+    // Trocar também exige o plano.
+    await own(middle, [cards[0]]);
+    assert.match((await send('trocar', top, { ...inGroup(-6000000 - unique(), middle), arguments: `${crew[1].id} > ${cards[0]}` })).text, /no plano Surreal/);
+    assert.equal((await call(200, 'GET', '/fortcards-site/settings')).crewPerMonth, 2);
+  } finally {
+    await change(plans.simples, { code: 'simples' });
+    await change(plans.surreal, { code: 'surreal' });
+    await pool.query(`UPDATE gamification.tb_fortcards_card SET status = 'available' WHERE id_card = ANY($1::int[])`, [others.map((row) => row.id)]);
+  }
+});
+
+test('the card guide shows one card per rarity', options, async () => {
+  const guide = await call(200, 'GET', '/fortcards-site/card-guide');
+  assert.ok(guide.sample.name);
+  assert.equal(new Set(guide.rarities.map((item) => item.rarity)).size, guide.rarities.length);
+  for (const { rarity, card, total } of guide.rarities) assert.ok(card.rarity === rarity && total > 0 && !card.isCrew);
 });
 
 test('only a super admin changes the logos, and null goes back to the community one', options, async () => {

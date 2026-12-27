@@ -12,6 +12,8 @@ export interface ClubRights {
   planId: number; planName: string; planVersionId: number;
   /** O saldo não acumula: volta ao limite em `renewsAt`. */
   cycleStart: string; renewsAt: string; benefits: Benefits; group: QuotaBalance; channel: QuotaBalance;
+  /** Skins do Clube por mês no FortCards. Zero sem o benefício. */
+  cardQuota: number;
   /** Punição em vigor: a assinatura continua, mas nenhum benefício vale. */
   isSuspended: boolean;
 }
@@ -59,6 +61,14 @@ class ClubRightsService {
     return (await db.query(`SELECT ${inClub('$1::uuid')} AS ok`, [userId])).rows[0].ok;
   }
 
+  /** Planos que contam para a pessoa agora: o contratado ou, para o Super Admin, todos. Vazio para quem não assina ou está suspenso. */
+  async plansOf(userId: string, db: Queryable = pool): Promise<number[]> {
+    return (await db.query(
+      `SELECT CASE WHEN ${ownerInForce('$1::uuid')} THEN ARRAY(SELECT id_plan FROM economy.tb_club_plan)
+         ELSE ARRAY(SELECT pv.fk_id_plan FROM economy.tb_subscription s ${VERSION}
+           WHERE s.fk_id_user = $1::uuid AND s.status = 'active' AND s.end_date >= ${TODAY} AND NOT ${clubSuspended('s.fk_id_user')}) END AS plans`, [userId])).rows[0].plans;
+  }
+
   /** O que a pessoa pode fazer agora. Nulo para quem não assina nem é Super Admin. */
   async of(userId: string, db: Queryable = pool): Promise<ClubRights | null> {
     const [paid, isOwner] = [await this.paid(userId, db), await db.query(`SELECT ${ownerInForce('$1::uuid')} AS ok`, [userId])];
@@ -69,14 +79,14 @@ class ClubRightsService {
   private async ownerRights(userId: string, paid: ClubRights | null, db: Queryable): Promise<ClubRights> {
     const row = (await db.query(
       `WITH plans AS (
-         SELECT DISTINCT ON (p.id_plan) p.id_plan, v.id_plan_version, v.group_quota, v.channel_quota
+         SELECT DISTINCT ON (p.id_plan) p.id_plan, v.id_plan_version, v.group_quota, v.channel_quota, v.card_quota
          FROM economy.tb_club_plan p JOIN economy.tb_club_plan_version v ON v.fk_id_plan = p.id_plan WHERE p.is_active ORDER BY p.id_plan, v.version DESC
        ), used AS (
          SELECT kind, COUNT(*) FILTER (WHERE status = 'consumed')::int AS used, COUNT(*) FILTER (WHERE status IN ${HELD})::int AS held
          FROM economy.tb_promotion WHERE fk_id_user = $1 AND (created_at AT TIME ZONE 'America/Sao_Paulo')::date >= DATE_TRUNC('month', ${TODAY}::timestamp)::date GROUP BY kind
        )
        SELECT best.id_plan AS "planId", best.id_plan_version AS "planVersionId", (SELECT MAX(group_quota) FROM plans)::int AS "groupLimit",
-              (SELECT MAX(channel_quota) FROM plans)::int AS "channelLimit", DATE_TRUNC('month', ${TODAY}::timestamp)::date::text AS starts,
+              (SELECT MAX(channel_quota) FROM plans)::int AS "channelLimit", (SELECT MAX(card_quota) FROM plans)::int AS "cardLimit", DATE_TRUNC('month', ${TODAY}::timestamp)::date::text AS starts,
               (DATE_TRUNC('month', ${TODAY}::timestamp) + INTERVAL '1 month')::date::text AS renews,
               (SELECT COALESCE(JSON_OBJECT_AGG(kind, JSON_BUILD_OBJECT('used', used, 'held', held)), '{}'::json) FROM used) AS usage
        FROM (SELECT * FROM plans ORDER BY group_quota + channel_quota DESC, id_plan LIMIT 1) best`, [userId])).rows[0];
@@ -86,7 +96,7 @@ class ClubRightsService {
       subscriptionId: paid?.subscriptionId ?? null, expiresAt: paid?.expiresAt ?? null, isSuspended: false,
       planId: row.planId, planName: 'Super Admin (todos os planos)', planVersionId: row.planVersionId, cycleStart: row.starts, renewsAt: row.renews,
       benefits: { ...Object.fromEntries(BENEFIT_KEYS.map((key) => [key, true])), [GIVEAWAYS]: paid?.benefits[GIVEAWAYS] ?? false } as Benefits,
-      group: quota('group', row.groupLimit), channel: quota('channel', row.channelLimit),
+      group: quota('group', row.groupLimit), channel: quota('channel', row.channelLimit), cardQuota: Math.max(row.cardLimit, paid?.cardQuota ?? 0),
     };
   }
 
@@ -107,7 +117,7 @@ class ClubRightsService {
               COUNT(*) FILTER (WHERE p.kind = 'channel' AND p.status IN ${HELD})::int AS channel_held
        FROM current c LEFT JOIN economy.tb_promotion p ON p.fk_id_subscription = c.id_subscription
          AND (p.created_at AT TIME ZONE 'America/Sao_Paulo')::date >= c.cycle_start
-       GROUP BY c.id_subscription, c.end_date, c.id_plan_version, c.fk_id_plan, c.version, c.monthly_price, c.group_quota, c.channel_quota, c.cycle_days,
+       GROUP BY c.id_subscription, c.end_date, c.id_plan_version, c.fk_id_plan, c.version, c.monthly_price, c.group_quota, c.channel_quota, c.card_quota, c.cycle_days,
                 c.benefits, c.fk_id_created_by, c.created_at, c.plan_name, c.effective, c.cycle_start`, [userId]);
     const row = result.rows[0];
     if (!row) return null;
@@ -119,6 +129,7 @@ class ClubRightsService {
       cycleStart: row.starts, renewsAt: row.renews,
       benefits: suspended ? Object.fromEntries(Object.keys(row.effective).map((key) => [key, false])) as unknown as Benefits : row.effective,
       group: quota(row.group_quota, row.group_used, row.group_held), channel: quota(row.channel_quota, row.channel_used, row.channel_held),
+      cardQuota: suspended || !row.effective.receberCards ? 0 : row.card_quota,
     };
   }
 

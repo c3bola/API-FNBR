@@ -13,6 +13,7 @@ import { Card, CARD_COLUMNS, CARD_FROM } from './fortcards.cards';
 import { CHAPTER_ONE } from './fortcards.story-chapter1';
 import { CHAPTER_TWO } from './fortcards.story-chapter2';
 import { CHAPTER_THREE } from './fortcards.story-chapter3';
+import { CHAPTER_SEVEN } from './fortcards.story-chapter7';
 import { THE_LOOP } from './fortcards.story-loop';
 import { blankCanvas, Layout, PAGE, PageContent, pageFields, seedCanvas, Slot, slotsOf, StoryPageSeed, StorySeed } from './fortcards.story-pages';
 
@@ -28,7 +29,7 @@ interface PageRow {
   renderError: string | null; latestVersion: number; content: PageContent; slots: { cardCode: string }[]; key: string | null; order: number | null;
 }
 
-const SEEDS: StorySeed[] = [CHAPTER_ONE, CHAPTER_TWO, CHAPTER_THREE, THE_LOOP];
+const SEEDS: StorySeed[] = [CHAPTER_ONE, CHAPTER_TWO, CHAPTER_THREE, CHAPTER_SEVEN, THE_LOOP];
 const ART_DIRECTORY = path.join(__dirname, '..', '..', '..', 'public', 'fortcards', 'album');
 const MAX_SLOTS = 40;
 /** Mudar quando o desenho das páginas mudar no image-worker: todas são refeitas. */

@@ -20,6 +20,7 @@ fortcardsSiteRoutes.get(`${base}/settings`, route(() => site.settings()));
 fortcardsSiteRoutes.get(`${base}/overview`, route(() => site.overview()));
 fortcardsSiteRoutes.get(`${base}/cards`, route((request) => site.cards(filter(request))));
 fortcardsSiteRoutes.get(`${base}/cards/:cardId`, route((request) => site.card(Number(request.params.cardId))));
+fortcardsSiteRoutes.get(`${base}/card-guide`, route(() => site.guide()));
 fortcardsSiteRoutes.get(`${base}/events`, route(() => fortcardsGroups.publicEvents()));
 fortcardsSiteRoutes.get(`${base}/shop`, route(() => site.shop()));
 fortcardsSiteRoutes.get(`${base}/covers`, route(() => site.covers()));

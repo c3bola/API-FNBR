@@ -42,6 +42,7 @@ const makePlan = (overrides) => ({
   monthlyPrice: 3,
   groupQuota: 0,
   channelQuota: 0,
+  cardQuota: 0,
   cycleDays: 30,
   benefits: ALL_BENEFITS,
   subscribers: 0,

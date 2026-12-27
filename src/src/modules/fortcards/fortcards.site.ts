@@ -5,12 +5,14 @@ import { HttpError } from '../../shared/http';
 import { elementarioMembers, MemberUpdate } from '../elementario/elementario.members';
 import { loginSettings } from '../elementario/member-identity';
 import { html, Notice } from '../fortme/fortme.session';
+import { clubPlansService } from '../vips/club-plans.service';
 import { clubRightsService } from '../vips/club-rights.service';
 import { Card, CARD_COLUMNS, CARD_FROM, cardFilter, CardFilter, cardRarity, cardSeal } from './fortcards.cards';
 import { Coin, COINS, CREW, FORTCARDS_BOT, readSettings, SOURCES } from './fortcards.config';
 import { evolveMoments, fortcardsEffects, receiveMoments } from './fortcards.effects';
 import { evolutionOf, evolutions, evolve } from './fortcards.evolution';
 import { Filter, Page } from './fortcards.filter';
+import { cardGuide } from './fortcards.site-guide';
 import { fortcardsShop } from './fortcards.shop';
 import { acceptTrade, cancelTrade, openTrade, publishOffer, Trade } from './fortcards.trades';
 import { chooseCover, claimCrewCard, credit, crewClaims, findPlayer, lockPlayer, openAccount, openPack, Quest, reviewQuests } from './fortcards.wallet';
@@ -52,7 +54,8 @@ class FortcardsSite {
   // Leitura pública ---------------------------------------------------------------------------------------------
   async settings() {
     const bot = await pool.query('SELECT LTRIM(username, \'@\') AS username FROM bot_engine.tb_bot WHERE id_bot = $1', [FORTCARDS_BOT]);
-    const { freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, crewPerMonth, evolutionEnabled, evolutionCopies } = await readSettings();
+    const crewPerMonth = Math.max(0, ...(await clubPlansService.list(true)).filter((plan) => plan.benefits.receberCards).map((plan) => plan.cardQuota));
+    const { freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, evolutionEnabled, evolutionCopies } = await readSettings();
     return { ...loginSettings(), botUsername: bot.rows[0]?.username ?? null, freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, crewPerMonth, evolutionEnabled, evolutionCopies };
   }
 
@@ -68,6 +71,12 @@ class FortcardsSite {
   async cards(filter: CardQuery) {
     const { items, total } = await cardFilter(filter).add('available', (value) => `k.status = ${value}`).page(CARD_COLUMNS, CARD_FROM, orderOf(filter.order), filter);
     return { items: (items as Card[]).map(siteCard), total };
+  }
+
+  /** O que a página dos cards explica, sempre com o desenho que está no ar. */
+  async guide() {
+    const { sample, parts, rarities } = await cardGuide();
+    return { sample: sample && siteCard(sample), parts, rarities: rarities.map((item) => ({ ...item, card: siteCard(item.card) })) };
   }
 
   /** Um card que saiu dos pacotinhos continua com página enquanto estiver no álbum de alguém. */
@@ -134,12 +143,14 @@ class FortcardsSite {
     const { unreadNotifications: _unread, canPublishCombos: _combos, defaultSeasonId: _season, helpEnabled: _help, ...profile } =
       await elementarioMembers.profile(userId);
     const { player } = await openAccount(userId);
-    const [totals, claimed, isClubMember, cover, settings] = await Promise.all([
-      this.totals(userId), crewClaims(userId), clubRightsService.isActive(userId),
-      pool.query('SELECT image_url AS url FROM gamification.tb_fortcards_cover WHERE id_cover = $1', [player.coverId]), readSettings()]);
+    const [totals, claimed, rights, cover] = await Promise.all([
+      this.totals(userId), crewClaims(userId), clubRightsService.of(userId),
+      pool.query('SELECT image_url AS url FROM gamification.tb_fortcards_cover WHERE id_cover = $1', [player.coverId])]);
+    const isClubMember = Boolean(rights && !rights.isSuspended);
+    const crewQuota = isClubMember ? rights!.cardQuota : 0;
     return {
       ...profile, ...totals, isClubMember, wallet: { coupons: player.coupons, stars: player.stars, vbucks: player.vbucks }, coverId: player.coverId,
-      coverUrl: cover.rows[0]?.url ?? null, hasAlbum: player.hasAlbum, crewAvailable: isClubMember ? Math.max(0, settings.crewPerMonth - claimed) : 0,
+      coverUrl: cover.rows[0]?.url ?? null, hasAlbum: player.hasAlbum, crewQuota, crewAvailable: Math.max(0, crewQuota - claimed),
     };
   }
 

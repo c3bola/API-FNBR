@@ -8,10 +8,11 @@ import { Card, cardScope, CardScope } from './fortcards.cards';
 import { CREW } from './fortcards.config';
 
 /** Quem pede um card. A assinatura é conferida antes, uma vez só, para não repetir a conta em cada card. */
-export interface Receiver { userId: string; isClub: boolean }
+export interface Receiver { userId: string; isClub: boolean; /** Planos do Clubinho que valem para ela agora. */ plans: number[] }
 
 export async function receiverOf(userId: string, db: Queryable = pool): Promise<Receiver> {
-  return { userId, isClub: await clubRightsService.isActive(userId, db) };
+  const isClub = await clubRightsService.isActive(userId, db);
+  return { userId, isClub, plans: isClub ? await clubRightsService.plansOf(userId, db) : [] };
 }
 
 const ROWS = 'gamification.tb_fortcards_card_audience x JOIN gamification.tb_fortcards_audience g ON g.id_audience = x.fk_id_audience WHERE x.fk_id_card = k.id_card';
@@ -19,10 +20,10 @@ const isMember = (user: string) => `EXISTS (SELECT 1 FROM gamification.tb_fortca
 
 /**
  * Condição SQL: a pessoa pode receber o card `k`. Sem nenhum público escolhido vale a regra automática, em que as skins do Clube são só do
- * Clubinho e as outras são de todos. `user` e `club` são parâmetros da consulta.
+ * Clubinho e as outras são de todos. `user`, `club` e `plans` são parâmetros da consulta.
  */
-export const canReceive = (user: string, club: string) => `CASE WHEN EXISTS (SELECT 1 FROM ${ROWS})
-  THEN EXISTS (SELECT 1 FROM ${ROWS} AND (g.code = 'all' OR (g.code = 'club' AND ${club}) OR ${isMember(user)}))
+export const canReceive = (user: string, club: string, plans: string) => `CASE WHEN EXISTS (SELECT 1 FROM ${ROWS})
+  THEN EXISTS (SELECT 1 FROM ${ROWS} AND (g.code = 'all' OR (g.code = 'club' AND ${club}) OR g.fk_id_plan = ANY(${plans}) OR ${isMember(user)}))
   ELSE k.source <> '${CREW}' OR ${club} END`;
 
 /** Condição SQL: alguém liberou o card `k` para todos ou para um grupo da pessoa. Só assim uma skin do Clube sai fora do /clube. */
@@ -35,27 +36,40 @@ export async function requireTradable(client: Queryable, cards: Card[], people: 
   const exclusive = cards.filter((card) => card.exclusiveTo);
   if (!exclusive.length) return;
   for (const { userId, name } of people) {
-    const { isClub } = await receiverOf(userId, client);
+    const { isClub, plans } = await receiverOf(userId, client);
     const allowed = new Set((await client.query(
-      `SELECT k.id_card AS id FROM gamification.tb_fortcards_card k WHERE k.id_card = ANY($1::int[]) AND ${canReceive('$2::uuid', '$3::boolean')}`,
-      [exclusive.map((card) => card.id), userId, isClub])).rows.map((row) => row.id));
+      `SELECT k.id_card AS id FROM gamification.tb_fortcards_card k WHERE k.id_card = ANY($1::int[]) AND ${canReceive('$2::uuid', '$3::boolean', '$4::int[]')}`,
+      [exclusive.map((card) => card.id), userId, isClub, plans])).rows.map((row) => row.id));
     const refused = exclusive.find((card) => !allowed.has(card.id));
     if (!refused) continue;
     const isActor = userId === actorId;
     if (refused.exclusiveTo === 'group') {
       throw new Notice(`🔒 ${refused.name} é exclusiva de um grupo de jogadores definido pela equipe, e ${isActor ? 'você não faz' : `${name} não faz`} parte dele.`);
     }
+    const only = await plansOfCard(refused.id, client);
+    if (only) throw new Notice(`💎 ${refused.name} só pode ser trocada entre assinantes do Clubinho ${only}, e ${isActor ? 'você não é um' : `${name} não é um`}.`);
     throw new Notice(`💎 ${refused.name} é uma skin ${refused.source === CREW ? 'do Clube do Fortnite' : 'exclusiva'}: só pode ser trocada entre assinantes ativos do Clubinho, e ${isActor ? 'você não é um' : `${name} não é um`}.`);
   }
+}
+
+/** `no plano Elite` ou `nos planos Elite e Lendas`, quando o card é só de alguns planos. Nulo se vale para o Clubinho inteiro ou para outro grupo. */
+async function plansOfCard(cardId: number, client: Queryable): Promise<string | null> {
+  const { rows } = await client.query(
+    `SELECT p.name FROM gamification.tb_fortcards_card_audience x JOIN gamification.tb_fortcards_audience g ON g.id_audience = x.fk_id_audience
+     LEFT JOIN economy.tb_club_plan p ON p.id_plan = g.fk_id_plan WHERE x.fk_id_card = $1 ORDER BY p.sort_order, p.id_plan`, [cardId]);
+  if (!rows.length || rows.some((row) => row.name === null)) return null;
+  return `${rows.length === 1 ? 'no plano' : 'nos planos'} ${new Intl.ListFormat('pt-BR').format(rows.map((row) => row.name))}`;
 }
 
 /** Compra na loja da coleção. */
 export async function requireReceiver(client: Queryable, card: Card, userId: string): Promise<void> {
   if (!card.exclusiveTo) return;
-  const { isClub } = await receiverOf(userId, client);
+  const { isClub, plans } = await receiverOf(userId, client);
   const allowed = await client.query(
-    `SELECT 1 FROM gamification.tb_fortcards_card k WHERE k.id_card = $1 AND ${canReceive('$2::uuid', '$3::boolean')}`, [card.id, userId, isClub]);
+    `SELECT 1 FROM gamification.tb_fortcards_card k WHERE k.id_card = $1 AND ${canReceive('$2::uuid', '$3::boolean', '$4::int[]')}`, [card.id, userId, isClub, plans]);
   if (allowed.rowCount) return;
+  const only = await plansOfCard(card.id, client);
+  if (only) throw new Notice(`💎 ${card.name} é exclusiva para assinantes do Clubinho ${only}.`);
   throw new Notice(card.exclusiveTo === 'group'
     ? `🔒 ${card.name} é exclusiva de um grupo de jogadores definido pela equipe.` : `💎 ${card.name} é exclusiva para quem tem assinatura ativa do Clubinho.`);
 }
@@ -67,16 +81,19 @@ const EFFECTIVE = (audience: string) => `EXISTS (SELECT 1 FROM gamification.tb_f
 /** Filtro da lista de cards: os que este público recebe. */
 export const inAudience = (id: string) => `EXISTS (SELECT 1 FROM gamification.tb_fortcards_audience aud WHERE aud.id_audience = ${id} AND (${EFFECTIVE('aud')}))`;
 
-const AUDIENCES = `SELECT g.id_audience AS id, g.code, g.name,
+const AUDIENCES = `SELECT g.id_audience AS id, CASE WHEN g.fk_id_plan IS NULL THEN g.code ELSE 'plan' END AS code, COALESCE('Clubinho: plano ' || p.name, g.name) AS name,
   CASE WHEN g.code IS NULL THEN (SELECT COUNT(*)::int FROM gamification.tb_fortcards_audience_member m WHERE m.fk_id_audience = g.id_audience) END AS members,
   (SELECT COUNT(*)::int FROM gamification.tb_fortcards_card k WHERE ${EFFECTIVE('g')}) AS cards
-  FROM gamification.tb_fortcards_audience g`;
-const ORDER = `ORDER BY CASE g.code WHEN 'all' THEN 0 WHEN 'club' THEN 1 ELSE 2 END, LOWER(g.name)`;
+  FROM gamification.tb_fortcards_audience g LEFT JOIN economy.tb_club_plan p ON p.id_plan = g.fk_id_plan`;
+const ORDER = `ORDER BY CASE g.code WHEN 'all' THEN 0 WHEN 'club' THEN 1 ELSE CASE WHEN g.fk_id_plan IS NULL THEN 3 ELSE 2 END END, p.sort_order, LOWER(g.name)`;
 const isDuplicate = (error: unknown) => typeof error === 'object' && error !== null && Reflect.get(error, 'code') === '23505';
 
 /** Os grupos de pessoas do painel e os cards de cada um. */
 class FortcardsAudiences {
   async list() {
+    // Um plano criado depois da migração ganha o público dele aqui.
+    await pool.query(`INSERT INTO gamification.tb_fortcards_audience (code, name, fk_id_plan) SELECT 'plan:' || id_plan, 'plan:' || id_plan, id_plan FROM economy.tb_club_plan
+      WHERE id_plan NOT IN (SELECT fk_id_plan FROM gamification.tb_fortcards_audience WHERE fk_id_plan IS NOT NULL) ON CONFLICT DO NOTHING`);
     return (await pool.query(`${AUDIENCES} ${ORDER}`)).rows;
   }
 

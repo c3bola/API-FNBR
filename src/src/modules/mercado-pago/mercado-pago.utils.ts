@@ -113,6 +113,7 @@ const BENEFIT_DESCRIPTIONS: Record<BenefitKey, string> = {
   divulgacao: 'Divulgações',
   votarBan: 'Votar em banimentos',
   publicarCombos: 'Publicar combos no Elementário',
+  receberCards: 'Skins do Clube no FortCards',
 };
 
 /** Normaliza texto para comparação: remove acentos, pontuações extras e colapsa espaços. */
@@ -437,7 +438,9 @@ export function describePlan(plan: ClubPlan): string {
   if (plan.channelQuota > 0) perks.push(`${plan.channelQuota} divulgação(ões) no canal de notícias por ciclo`);
   for (const [key, label] of Object.entries(BENEFIT_DESCRIPTIONS) as [BenefitKey, string][]) {
     if (key === 'divulgacao') continue;
-    if (plan.benefits?.[key]) perks.push(label);
+    if (key === 'receberCards') {
+      if (plan.benefits?.[key] && plan.cardQuota > 0) perks.push(`${plan.cardQuota} ${plan.cardQuota === 1 ? 'skin' : 'skins'} do Clube por mês no FortCards`);
+    } else if (plan.benefits?.[key]) perks.push(label);
   }
   const priceText = plan.monthlyPrice !== null ? `R$ ${plan.monthlyPrice.toFixed(2).replace('.', ',')}/mês` : 'valor a definir';
   return `O plano ${plan.name} (${priceText}) oferece: ${perks.length ? perks.join(', ') : 'acesso aos benefícios do Clubinho'}.`;

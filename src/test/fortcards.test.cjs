@@ -9,12 +9,25 @@ const { nextStage } = require('../dist/modules/fortcards/fortcards.evolution');
 const { evolutionStyles } = require('../dist/modules/fortcards/fortcards.styles');
 const { eventsOf } = require('../dist/modules/fortcards/fortcards.events');
 const { isShopDue, shopSkins } = require('../dist/modules/fortcards/fortcards.shop');
+const { templateParts } = require('../dist/modules/fortcards/fortcards.site-guide');
 const { parseTrade } = require('../dist/modules/fortcards/fortcards.trades');
 const { defaultTemplateByCode, DEFAULT_TEMPLATES } = require('../dist/modules/render/default-templates');
 const { movePath } = require('../dist/modules/render/template-parts');
 
 const card = { id: 12, name: 'A <b> & C', description: 'Traje', rarity: 'epic', series: null, chapter: 1, season: '6', source: 'itemshop', status: 'available', price: 1500, imageUrl: 'https://x/y.png' };
 const at = (value) => new Date(`${value}-03:00`);
+
+test('the guide finds each part in the design, and skips what is not drawn', () => {
+  const template = (code) => { const { canvas, width, height } = defaultTemplateByCode(code); return { canvas, width, height }; };
+  for (const code of ['fortcards_card', 'fortcards_card_medalha', 'fortcards_card_orbita', 'fortcards_card_poster']) {
+    const parts = templateParts(template(code), cardPayload(card, 'fortcards.me'));
+    const names = parts.map((item) => item.part);
+    assert.ok(names.includes('name') && names.includes('number') && names.includes('season'), code);
+    assert.equal(new Set(names).size, names.length);
+    assert.ok(parts.every(({ x, y }) => x >= 1 && x <= 99 && y >= 4 && y <= 96), code);
+  }
+  assert.ok(!templateParts(template('fortcards_card'), cardPayload({ ...card, description: null }, 'x')).some((item) => item.part === 'description'));
+});
 
 test('free coupons count the Brasília times since the last visit, up to two days back', () => {
   const { freeCouponTimes: times } = DEFAULT_SETTINGS;
