@@ -220,8 +220,10 @@ botRuntimeRoutes.patch(`${base}/cash/config`, bot((_botId, { body }) => vipsServ
 // Integração Mercado Pago (cadastro prévio e escolha de plano/atendimento via SorteioFnbrBot)
 botRuntimeRoutes.get(`${base}/mercado-pago/profile/:telegramUserId`, bot(async (_botId, { params }) => {
   const userId = await runtime.userId(Number(params.telegramUserId));
-  return { profile: await mercadoPagoService.getProfile(userId) };
+  const [profile, remindersEnabled] = await Promise.all([mercadoPagoService.getProfile(userId), mercadoPagoService.remindersEnabled(userId)]);
+  return { profile, remindersEnabled };
 }));
+botRuntimeRoutes.put(`${base}/mercado-pago/reminders`, bot(async (_botId, { body }) => mercadoPagoService.setReminders(await telegramUser(body.user), body.isEnabled)));
 botRuntimeRoutes.put(`${base}/mercado-pago/profile`, bot(async (_botId, { body }) => {
   const userId = await telegramUser(body.user);
   return mercadoPagoService.upsertProfile(userId, { fullName: body.fullName, cpf: body.cpf, email: body.email ?? null });

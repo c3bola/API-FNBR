@@ -51,6 +51,26 @@ function tiltedCard(side: 'give' | 'take', label: string, sample: string, center
   return { card: cardLayers, name: textbox(`Nome da skin (${label})`, `trade.${side}.name`, sample, ...at(0, 400), 760 * scale, 27, '#ffffff', { strokeWidth: 0, angle, shadow }) };
 }
 
+/** Os outros cards da mesma pessoa, atrás do principal. Só a faixa de fora aparece: é nela que a skin fica, e o nome não cabe. */
+function cardBehind(side: 'give' | 'take', label: string, position: 2 | 3, centerX: number, centerY: number, height: number, angle: number) {
+  const scale = height / HEIGHT;
+  const radians = (angle * Math.PI) / 180;
+  const outside = side === 'give' ? -185 : 185;
+  const layer = (name: string, field: string, width: number, layerHeight: number, x: number, y: number, fit: 'livre' | 'stretch') => ({
+    ...boundImage(`${name} (${label}, card ${position})`, `trade.${side}.${position}.${field}`,
+      centerX + (Math.cos(radians) * x - Math.sin(radians) * y) * scale, centerY + (Math.sin(radians) * x + Math.cos(radians) * y) * scale, width * scale, layerHeight * scale, 'dynamic_image', fit), angle });
+  return [
+    layer('Fundo', 'background', WIDTH, HEIGHT, 0, 0, 'stretch'), layer('Arte da skin', 'image', 440, 900, outside, 50, 'livre'),
+    layer('Degradê', 'gradient', WIDTH, HEIGHT, 0, 0, 'stretch'), layer('Moldura', 'frame', WIDTH, HEIGHT, 0, 0, 'stretch'),
+  ];
+}
+
+/** O "?" do card que ainda vai ser escolhido e quantos cards ficaram de fora do leque. */
+const extras = (side: 'give' | 'take', label: string, x: number, y: number, angle: number, moreX: number) => [
+  textbox(`Card à escolha (${label})`, `trade.${side}.unknown`, '?', x, y - 10, 200, 190, '#ffffff', { strokeWidth: 0, angle, opacity: 0.92 }),
+  textbox(`Mais cards (${label})`, `trade.${side}.more`, '+2', moreX, 580, 110, 44, '#ffffff', { strokeWidth: 6, paintFirst: 'stroke' }),
+];
+
 /** Lugar de cada card na arte original da oferta (`troca-padrao.psd`). */
 const GIVE = tiltedCard('give', 'oferece', 'Ninja', 299, 391, 320, -10);
 const TAKE = tiltedCard('take', 'quer', 'Cavaleiro Negro', 723, 398, 320, 10);
@@ -58,17 +78,20 @@ const TAKE = tiltedCard('take', 'quer', 'Cavaleiro Negro', 723, 398, 320, 10);
 const TRADE: DefaultRenderTemplate = {
   code: 'fortcards_trade',
   name: 'Oferta de troca (/trocar)',
-  revision: 2,
+  // A revisão 3 trouxe os outros cards de cada lado e o card à escolha.
+  revision: 3,
   width: 1016,
   height: 644,
   canvas: {
     version: FABRIC_VERSION,
     objects: [
       boundImage('Fundo', 'trade.background', 508, 322, 1016, 644, 'background_layer', 'cover'),
-      ...GIVE.card, ...TAKE.card,
+      ...cardBehind('give', 'oferece', 3, 136, 432, 272, -28), ...cardBehind('give', 'oferece', 2, 212, 404, 298, -19), ...GIVE.card,
+      ...cardBehind('take', 'quer', 3, 886, 438, 272, 28), ...cardBehind('take', 'quer', 2, 810, 410, 298, 19), ...TAKE.card,
       boundImage('Jonesy', 'trade.jonesy', 505, 390, 708, 508, 'dynamic_image', 'contain'),
       boundImage('Faixa do título', 'trade.title', 508, 94, 588, 90, 'dynamic_image', 'contain'),
       GIVE.name, TAKE.name,
+      ...extras('give', 'oferece', 299, 391, -10, 80), ...extras('take', 'quer', 723, 398, 10, 936),
     ],
   },
 };

@@ -31,8 +31,15 @@ const raw = (path, user, extra) => call(200, 'POST', `/fortcards-bot${path}`, {
 /** `text` é o que a pessoa lê, seja mensagem ou legenda de uma foto. */
 const read = ({ response }) => response && { ...response, text: response.text ?? response.caption };
 const send = async (command, user, extra) => read(await raw(`/commands/${command}`, user, extra));
+/** Com o modelo da troca publicado, a proposta sai na fila do image-worker: o texto e os botões vão com a imagem. */
+const propose = async (user, extra) => {
+  const reply = await raw('/commands/trocar', user, extra);
+  if (reply.status !== 'processing') return read(reply);
+  const { rows: [job] } = await pool.query('SELECT caption, buttons, payload, cache_key AS "cacheKey" FROM gamification.tb_fortme_async_job WHERE id_job = $1', [reply.jobId]);
+  return { text: job.caption, replyMarkup: { inline_keyboard: job.buttons }, payload: job.payload, cacheKey: job.cacheKey };
+};
 const press = async (callbackData, user, extra) => read(await raw('/callbacks', user, { callbackData, ...extra }));
-const button = (reply, prefix) => reply.replyMarkup.inline_keyboard.flat().map((item) => item.callback_data).find((data) => data.startsWith(prefix));
+const button = (reply, prefix) => reply.replyMarkup.inline_keyboard.flat().map((item) => item.callback_data).find((data) => data?.startsWith(prefix));
 const signSession = (userId) => jwt.sign({ sub: userId, role: 'Membro' }, 'fortcards-test');
 const subscribe = async (user) => vips.registerPayment({ ...plan, userId: await idOf(user) });
 const idOf = async (user) => (await pool.query(`SELECT fk_id_user AS id FROM iam.tb_user_identity WHERE provider = 'telegram' AND provider_user_id = $1`, [String(user.telegramUserId)])).rows[0].id;
@@ -166,8 +173,11 @@ test('a direct trade moves both sides at once and only the other person accepts'
   const place = { ...group, ...inGroup(group.telegramChatId, fabio) };
   assert.match((await send('trocar', eva, { ...group, arguments: '1 > 2' })).text, /Responda à mensagem/);
   assert.match((await send('trocar', eva, { ...place, arguments: `${cards[3]} > ${cards[2]}` })).text, /Você não tem/);
-  const offer = await send('trocar', eva, { ...place, arguments: `${cards[0]},${cards[1]} > ${cards[2]}` });
+  const offer = await propose(eva, { ...place, arguments: `${cards[0]},${cards[1]} > ${cards[2]}` });
   const accept = button(offer, 'fc_ok_');
+  // As skins dos dois lados vão para a arte, sem nada das pessoas.
+  assert.deepEqual(['trade.give.image', 'trade.give.2.image', 'trade.take.image'].map((field) => /^https/.test(offer.payload.images[field])), [true, true, true]);
+  assert.doesNotMatch(JSON.stringify(offer.payload), /Eva|Fábio/);
   assert.match((await press(accept, gil, group)).callbackAnswer.text, /Só Fábio/);
   // Dois toques: só um faz a troca.
   const results = await Promise.all([press(accept, fabio, group), press(accept, fabio, group)]);
@@ -175,7 +185,7 @@ test('a direct trade moves both sides at once and only the other person accepts'
   assert.deepEqual(await albumOf(eva), { [cards[2]]: 1 });
   assert.deepEqual(await albumOf(fabio), { [cards[0]]: 1, [cards[1]]: 1 });
 
-  const second = await send('trocar', eva, { ...place, arguments: `${cards[2]} > ${cards[0]}` });
+  const second = await propose(eva, { ...place, arguments: `${cards[2]} > ${cards[0]}` });
   await pool.query('DELETE FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND fk_id_card = $2', [await idOf(eva), cards[2]]);
   assert.match((await press(button(second, 'fc_ok_'), fabio, group)).callbackAnswer.text, /não tem mais/);
   assert.deepEqual(await albumOf(fabio), { [cards[0]]: 1, [cards[1]]: 1 }, 'nada muda quando a troca falha');
@@ -205,6 +215,96 @@ test('an offer needs the showcase, is previewed in private and accepted by anyon
   assert.deepEqual([await albumOf(hugo), await albumOf(iris)], [{ [cards[1]]: 1 }, { [cards[0]]: 1 }]);
   const listed = await call(200, 'GET', '/fortcards/trades?status=done');
   assert.ok(listed.items.some((trade) => trade.owner.name === 'Hugo' && trade.partner.name === 'Íris'));
+});
+
+test('an open request: the person says what they want and who accepts picks among the marked cards', options, async () => {
+  const site = (status, method, path, user, body) => idOf(user).then((id) => call(status, method, `/fortcards-site/me${path}`, body, signSession(id)));
+  const [nina, otto, zeca] = [await collector('Nina', [cards[0], cards[1]]), await collector('Otto', [cards[2]]), await collector('Zeca', [cards[2]])];
+  const place = inGroup(-7000000 - unique(), otto);
+  const ask = { ...place, arguments: `> ${cards[2]}` };
+  assert.match((await send('trocar', nina, ask)).text, /paratroca/, 'sem card marcado não há o que escolher');
+  assert.match((await send('paratroca', nina)).text, /ainda não marcou/);
+  assert.match((await send('paratroca', nina, { arguments: `${cards[0]} ${cards[3]}` })).text, /Você não tem/);
+  assert.match((await send('paratroca', nina, { arguments: `${cards[0]},${cards[1]}` })).text, /\(2\)/);
+  assert.match((await send('paratroca', nina, { arguments: String(cards[1]) })).text, /\(1\)/, 'marcado de novo, sai da lista');
+
+  const request = await propose(nina, ask);
+  assert.match(request.text, /Pedido de troca/);
+  const link = request.replyMarkup.inline_keyboard[0][0].url;
+  assert.match(link, /^https:\/\/t\.me\/\w+\?start=t_[0-9a-f-]{36}$/);
+  const payload = link.split('start=')[1];
+  const id = payload.slice(2);
+  assert.match((await send('start', zeca, { arguments: payload })).text, /Só Otto/);
+  assert.match((await press(`fc_ok_${id}`, otto)).callbackAnswer.text, /Escolha primeiro/);
+  const picker = await send('start', otto, { arguments: payload });
+  assert.match(picker.text, /marcou 1 card/);
+  assert.equal(button(picker, `fc_pc_${id}_${cards[1]}`), undefined, 'o que não está marcado não aparece');
+  const confirm = await press(button(picker, `fc_pc_${id}_${cards[0]}`), otto);
+  assert.match(confirm.text, /Confirme a troca/);
+  assert.match((await press(`fc_py_${id}_${cards[1]}`, otto)).callbackAnswer.text, /marcado para troca/);
+  assert.match((await press(`fc_py_${id}_${cards[0]}`, zeca)).callbackAnswer.text, /Só Otto/);
+  const results = await Promise.all([1, 2].map(() => press(button(confirm, 'fc_py_'), otto)));
+  assert.equal(results.filter((reply) => /Troca Royale/.test(reply.text ?? '')).length, 1);
+  assert.deepEqual([await albumOf(nina), await albumOf(otto)], [{ [cards[1]]: 1, [cards[2]]: 1 }, { [cards[0]]: 1 }]);
+  const { rows: [notice] } = await pool.query(`SELECT body FROM gamification.tb_fortcards_notice WHERE fk_id_user = $1 AND kind = 'trade'`, [await idOf(nina)]);
+  assert.match(notice.body, /atendeu o seu pedido/);
+
+  // No site: marcar, pedir e escolher.
+  await site(409, 'PUT', `/cards/${cards[3]}/trade`, nina, { isForTrade: true });
+  assert.equal((await site(200, 'PUT', `/cards/${cards[1]}/trade`, nina, { isForTrade: true })).isForTrade, true);
+  assert.deepEqual((await site(200, 'GET', '/album', nina)).items.map((item) => [item.id, item.isForTrade]), [[cards[1], true], [cards[2], false]]);
+  await site(400, 'POST', '/offers', nina, { give: [], take: [cards[0], cards[3]] });
+  const offer = await site(201, 'POST', '/offers', nina, { give: [], take: [cards[0]] });
+  const listed = (await call(200, 'GET', '/fortcards-site/offers')).items.find((trade) => trade.id === offer.id);
+  assert.deepEqual([listed.isWanted, listed.give, listed.take[0].id], [true, [], cards[0]]);
+  assert.ok((await call(200, 'GET', '/fortcards/trades?status=open')).items.some((trade) => trade.id === offer.id && !trade.give.length));
+  await site(409, 'GET', `/trades/${offer.id}/choices`, nina);
+  assert.deepEqual((await site(200, 'GET', `/trades/${offer.id}/choices`, otto)).items.map((card) => card.id), [cards[1]]);
+  await site(409, 'POST', `/trades/${offer.id}/accept`, otto);
+  await site(204, 'POST', `/trades/${offer.id}/accept`, otto, { cardId: cards[1] });
+  assert.deepEqual(await albumOf(otto), { [cards[1]]: 1 });
+  const { rows: [kept] } = await pool.query('SELECT BOOL_OR(is_for_trade) AS marked FROM gamification.tb_fortcards_album WHERE fk_id_user = $1', [await idOf(otto)]);
+  assert.equal(kept.marked, false, 'a marca é de quem tinha o card');
+});
+
+test('trade limits count what the person opens, by kind of trade and by plan', options, async () => {
+  const [rosa, leandro] = [await collector('Rosa', [cards[0], cards[1]]), await collector('Leandro', [cards[2], cards[3]])];
+  const place = inGroup(-8000000 - unique(), leandro);
+  const exact = (give, take) => propose(rosa, { ...place, arguments: `${give} > ${take}` });
+  const quota = async (user) => call(200, 'GET', '/fortcards-site/me/trade-quota', undefined, signSession(await idOf(user)));
+  const free = await call(200, 'GET', '/fortcards/trade-limits');
+  assert.deepEqual([free.period, free.groups[0].planId, free.groups.every(({ exact, wanted }) => exact === null && wanted === null)], ['month', null, true]);
+  assert.doesNotMatch((await send('trocar', rosa)).text, /📊/);
+  const groups = free.groups.map(({ planId }) => ({ planId, exact: planId === null ? 1 : 2, wanted: planId === null ? 0 : null }));
+  await call(400, 'PUT', '/fortcards/trade-limits', { period: 'month', groups: groups.slice(1) });
+  try {
+    await call(200, 'PUT', '/fortcards/trade-limits', { period: 'month', groups });
+    await send('paratroca', rosa, { arguments: String(cards[1]) });
+    assert.match((await propose(rosa, { ...place, arguments: `> ${cards[2]}` })).text, /não está liberado/);
+    // Dois pedidos ao mesmo tempo ocupam uma vez só.
+    const both = await Promise.all([exact(cards[0], cards[2]), exact(cards[1], cards[3])]);
+    const opened = both.filter((reply) => reply.replyMarkup);
+    assert.deepEqual([opened.length, both.filter((reply) => /única vez/.test(reply.text)).length], [1, 1]);
+    assert.deepEqual((await quota(rosa)).exact, { limit: 1, used: 1 });
+    assert.match((await send('trocar', rosa)).text, /1 de 1/);
+    // A recusada devolve a vez.
+    await press(button(opened[0], 'fc_no_'), leandro, place);
+    assert.equal((await quota(rosa)).exact.used, 0);
+    const accepted = await exact(cards[0], cards[2]);
+    assert.match((await press(button(accepted, 'fc_ok_'), leandro, place)).text, /Troca Royale/);
+    assert.deepEqual([(await quota(rosa)).exact.used, (await quota(leandro)).exact.used], [1, 0], 'aceitar não conta');
+    await call(409, 'POST', '/fortcards-site/me/offers', { give: [cards[2]], take: [cards[0]] }, signSession(await idOf(rosa)));
+    // Com o Clubinho valem os números do plano.
+    await subscribe(rosa);
+    const club = await quota(rosa);
+    assert.deepEqual([club.exact, club.wanted], [{ limit: 2, used: 1 }, { limit: null, used: 0 }]);
+    assert.ok((await exact(cards[2], cards[0])).replyMarkup);
+    // O mês passado não conta.
+    await pool.query(`UPDATE gamification.tb_fortcards_trade SET created_at = created_at - INTERVAL '32 days' WHERE fk_id_user = $1`, [await idOf(rosa)]);
+    assert.equal((await quota(rosa)).exact.used, 0);
+  } finally {
+    await call(200, 'PUT', '/fortcards/trade-limits', { period: 'month', groups: free.groups.map(({ planId }) => ({ planId, exact: null, wanted: null })) });
+  }
 });
 
 test('join quests are checked on Telegram and pay once', options, async () => {
@@ -415,7 +515,7 @@ test('crew outfits are only traded between active subscribers, also when the sub
   const input = { ...place, arguments: `${crew.id} > ${cards[0]}` };
   assert.match((await send('trocar', paula, input)).text, /Rui não é um/);
   await subscribe(rui);
-  const accept = button(await send('trocar', paula, input), 'fc_ok_');
+  const accept = button(await propose(paula, input), 'fc_ok_');
   await pool.query('UPDATE economy.tb_subscription SET start_date = start_date - 60, end_date = end_date - 60 WHERE fk_id_user = $1', [await idOf(rui)]);
   assert.match((await press(accept, rui, inGroup(chat))).callbackAnswer.text, /Clubinho/);
   assert.deepEqual(await albumOf(paula), { [crew.id]: 1 }, 'nada muda');
@@ -770,9 +870,15 @@ test('the bot answers with the image and the text in its caption', options, asyn
     isPhoto(await send(command, ana), image);
   }
   const place = inGroup(-5000000 - unique(), leo);
-  const offer = await send('trocar', ana, { ...place, arguments: `${cards[0]} > ${cards[1]}` });
-  isPhoto(offer, 'trocas');
+  // Outro teste pode já ter desenhado a mesma dupla de skins.
+  await pool.query(`DELETE FROM gamification.tb_render_cache WHERE bot_id = 'fortcards'`);
+  const offer = await propose(ana, { ...place, arguments: `${cards[0]} > ${cards[1]}` });
   isPhoto(await press(button(offer, 'fc_no_'), leo, place), 'trocas');
+  // Depois de a arte sair uma vez, as outras telas da mesma troca a repetem.
+  await pool.query(`INSERT INTO gamification.tb_render_cache (bot_id, cache_key, telegram_file_id) VALUES ('fortcards', $1, 'arte-da-troca') ON CONFLICT DO NOTHING`, [offer.cacheKey]);
+  const again = await send('trocar', ana, { ...place, arguments: `${cards[0]} > ${cards[1]}` });
+  assert.deepEqual([again.type, again.fileId], ['photo', 'arte-da-troca']);
+  assert.equal((await press(button(again, 'fc_ok_'), leo, place)).fileId, 'arte-da-troca');
   // Um texto que não cabe na legenda sai inteiro, como mensagem comum.
   const { rows } = await pool.query(`INSERT INTO gamification.tb_fortcards_quest (kind, title, description, target, reward_coin, reward_amount)
     SELECT 'cards', 'Longa ' || n, REPEAT('palavra ', 22), 9999, 'coupon', 1 FROM GENERATE_SERIES(1, 7) n RETURNING id_quest AS id`);
@@ -1327,7 +1433,7 @@ test('the album shows the unlocked styles and what can evolve, and the card page
   assert.deepEqual((await site(200, 'GET', `/cards/${plain}`)).styles, []);
   const mine = await site(200, 'GET', `/me/cards/${cardId}`);
   assert.deepEqual([mine.amount, mine.evolution.nextStage], [4, 2]);
-  assert.deepEqual(await site(200, 'GET', `/me/cards/${cards[3]}`), { amount: null });
+  assert.deepEqual(await site(200, 'GET', `/me/cards/${cards[3]}`), { amount: null, isForTrade: false });
 
   const { handle } = await site(200, 'PATCH', '/me', { isPublic: true });
   const [seen] = (await call(200, 'GET', `/fortcards-site/collectors/${handle}?search=%23${cardId}`)).album.items;

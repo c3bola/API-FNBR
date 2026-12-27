@@ -59,8 +59,9 @@ class RenderPreviewService {
       return fortcardsPayload({ ...card, rarity, series: null }, (await readSettings()).signature);
     }
     if (baseCode === 'fortcards_trade') {
-      const [give, take] = await this.fortcards();
-      return tradePayload(give, take ?? give);
+      const [give, ...others] = await this.fortcards(4);
+      const last = others.pop() ?? give;
+      return tradePayload([give, ...others], [last]);
     }
     if (baseCode === 'awards_skin') {
       const skin = await pool.query(
@@ -90,8 +91,8 @@ class RenderPreviewService {
       { single: Boolean(scenario.isSingle), isMissing: false, collector: COLLECTOR });
   }
 
-  private async fortcards(): Promise<Card[]> {
-    const ids = await pool.query(`SELECT id_card AS id FROM gamification.tb_fortcards_card WHERE status = 'available' ORDER BY id_card LIMIT 2`);
+  private async fortcards(limit = 1): Promise<Card[]> {
+    const ids = await pool.query(`SELECT id_card AS id FROM gamification.tb_fortcards_card WHERE status = 'available' ORDER BY id_card LIMIT $1`, [limit]);
     const cards = [...(await findCards(ids.rows.map((row) => row.id))).values()];
     if (!cards.length) throw new HttpError(409, 'Libere ao menos um card do FortCards para ver a prévia deste modelo.');
     return cards;

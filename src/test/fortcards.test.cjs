@@ -12,6 +12,7 @@ const { eventsOf } = require('../dist/modules/fortcards/fortcards.events');
 const { isShopDue, shopSkins } = require('../dist/modules/fortcards/fortcards.shop');
 const { templateParts } = require('../dist/modules/fortcards/fortcards.site-guide');
 const { parseTrade } = require('../dist/modules/fortcards/fortcards.trades');
+const { limitFor, normalizeRules } = require('../dist/modules/fortcards/fortcards.quota');
 const { defaultTemplateByCode, DEFAULT_TEMPLATES } = require('../dist/modules/render/default-templates');
 const { movePath } = require('../dist/modules/render/template-parts');
 
@@ -48,13 +49,16 @@ test('settings out of range fall back to the default', () => {
 
 test('the trade command reads both sides and refuses repeated or excessive cards', () => {
   assert.deepEqual(parseTrade('123,321 > 32, 15', 3), { give: [123, 321], take: [32, 15] });
-  for (const input of ['', '1', '1 >', '> 2', 'a > 2', '1 > 2 > 3', '-1 > 2']) assert.equal(parseTrade(input, 3), null, input);
+  for (const input of ['', '1', '1 >', '>', 'a > 2', '? 1 > 2', '1 > 2 > 3', '-1 > 2']) assert.equal(parseTrade(input, 3), null, input);
+  // Só o que a pessoa quer: quem aceita escolhe o resto.
+  for (const input of ['> 2', '? > 2']) assert.deepEqual(parseTrade(input, 3), { give: [], take: [2] }, input);
+  assert.throws(() => parseTrade('> 1,2', 3), /um card só/);
   assert.throws(() => parseTrade('1 > 1', 3), /duas vezes/);
   assert.throws(() => parseTrade('1,2 > 3', 1), /até 1 card\./);
 });
 
 test('images carry no personal data and every field of the default templates exists in the payload', () => {
-  const payloads = { fortcards_card: cardPayload(card, 'Assinatura'), fortcards_trade: tradePayload(card, { ...card, id: 13, rarity: 'legendary' }) };
+  const payloads = { fortcards_card: cardPayload(card, 'Assinatura'), fortcards_trade: tradePayload([card], [{ ...card, id: 13, rarity: 'legendary' }]) };
   for (const [code, payload] of Object.entries(payloads)) {
     const known = new Set([...Object.keys(payload.fields), ...Object.keys(payload.images)]);
     const fields = defaultTemplateByCode(code).canvas.objects.map((node) => node.bindField).filter(Boolean);
@@ -64,6 +68,25 @@ test('images carry no personal data and every field of the default templates exi
   assert.equal(payloads.fortcards_card.fields['card.signature'], 'Assinatura');
   const values = cardValues(card, 2);
   assert.deepEqual([values.card, values.origin, values.total], ['🟣 <code>12</code> | <b>A &lt;b&gt; &amp; C</b>', '💰 Custo: 1.500 V-Bucks no jogo', 2]);
+});
+
+test('the trade art shows up to three cards of each side, and a question mark for the card still to be picked', () => {
+  const other = (id) => ({ ...card, id, name: `Skin ${id}`, imageUrl: `https://exemplo/${id}.png` });
+  const { fields, images } = tradePayload([1, 2, 3, 4, 5].map(other), [other(9)]);
+  assert.deepEqual([images['trade.give.image'], images['trade.give.2.image'], images['trade.give.3.image'], fields['trade.give.more']], ['https://exemplo/1.png', 'https://exemplo/2.png', 'https://exemplo/3.png', '+2']);
+  assert.deepEqual([fields['trade.take.name'], images['trade.take.2.image'], fields['trade.take.more'], fields['trade.take.unknown']], ['Skin 9', null, '', '']);
+  const open = tradePayload([], [other(9)]);
+  assert.deepEqual([open.fields['trade.give.unknown'], open.fields['trade.give.name'], open.images['trade.give.image'], Boolean(open.images['trade.give.frame'])], ['?', 'À escolha', null, true]);
+});
+
+test('trade limits: nothing saved is no limit, and the best plan of the person counts', () => {
+  assert.deepEqual(normalizeRules(undefined), { period: 'month', members: { exact: null, wanted: null }, plans: {} });
+  const rules = normalizeRules({ period: 'week', members: { exact: 2, wanted: -1 }, plans: { 1: { exact: 5, wanted: 0 }, 2: { exact: 3, wanted: 4 }, 3: { exact: null, wanted: 1 } } });
+  assert.deepEqual([rules.period, rules.members], ['week', { exact: 2, wanted: null }]);
+  assert.deepEqual(limitFor(rules, []), { exact: 2, wanted: null });
+  assert.deepEqual(limitFor(rules, [1, 2]), { exact: 5, wanted: 4 });
+  assert.deepEqual(limitFor(rules, [1, 3]), { exact: null, wanted: 1 });
+  assert.deepEqual(limitFor(rules, [99]), { exact: 2, wanted: null }, 'um plano novo segue o de quem não assina');
 });
 
 test('the seal names the rarity, crew outfits have their own and only the item shop shows a price', () => {

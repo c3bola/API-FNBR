@@ -15,6 +15,7 @@ import { cardGuide } from './fortcards.site-guide';
 import { lockedCards, reviewQuests } from './fortcards.membership';
 import { fortcardsShop } from './fortcards.shop';
 import { acceptTrade, cancelTrade, openTrade, publishOffer } from './fortcards.trades';
+import { markForTrade, tradeChoices } from './fortcards.wanted';
 import { chooseCover, claimCrewCard, credit, crewClaims, findPlayer, lockPlayer, openAccount, openPack, Quest, todayOf } from './fortcards.wallet';
 
 export interface CardQuery extends Page, CardFilter { order?: string; repeated?: boolean }
@@ -87,8 +88,13 @@ class FortcardsSite {
   /** O que a pessoa tem de um card: as cópias e o caminho da evolução. */
   async myCard(userId: string, cardId: number) {
     const [album, evolution] = await Promise.all([
-      pool.query('SELECT amount FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND fk_id_card = $2', [userId, cardId]), evolutionOf(userId, cardId)]);
-    return { amount: (album.rows[0]?.amount ?? null) as number | null, evolution };
+      pool.query('SELECT amount, is_for_trade FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND fk_id_card = $2', [userId, cardId]), evolutionOf(userId, cardId)]);
+    return { amount: (album.rows[0]?.amount ?? null) as number | null, isForTrade: Boolean(album.rows[0]?.is_for_trade), evolution };
+  }
+
+  async markForTrade(userId: string, cardId: number, isForTrade: boolean) {
+    await told(() => markForTrade(userId, [cardId], isForTrade));
+    return this.myCard(userId, cardId);
   }
 
   async covers() {
@@ -127,8 +133,8 @@ class FortcardsSite {
   async collector(handle: string, filter: CardQuery) {
     const { userId, ...profile } = await this.publicPlayer(handle);
     const [totals, album] = await Promise.all([this.totals(userId), this.album(userId, filter)]);
-    // O que falta para evoluir é assunto de quem tem o álbum.
-    const items = album.items.map(({ canEvolve: _canEvolve, ...card }) => card);
+    // O que falta para evoluir e o que está marcado para troca são assunto de quem tem o álbum.
+    const items = album.items.map(({ canEvolve: _canEvolve, isForTrade: _isForTrade, ...card }) => card);
     return { ...profile, ...totals, album: { ...album, items } };
   }
 
@@ -192,14 +198,14 @@ class FortcardsSite {
   async album(userId: string, filter: CardQuery) {
     const owned = `${CARD_FROM} JOIN gamification.tb_fortcards_album a ON a.fk_id_card = k.id_card`;
     const { items, total } = await cardFilter(filter).add(userId, (value) => `a.fk_id_user = ${value}`).add(filter.repeated ? 1 : null, (value) => `a.amount > ${value}`)
-      .page(`${CARD_COLUMNS}, a.amount, ${STAGES('a.fk_id_user')} AS stages`, owned, orderOf(filter.order), filter);
+      .page(`${CARD_COLUMNS}, a.amount, a.is_for_trade AS "isForTrade", ${STAGES('a.fk_id_user')} AS stages`, owned, orderOf(filter.order), filter);
     const { evolutionEnabled, evolutionCopies } = await readSettings();
     return {
-      items: (items as (Card & { amount: number; stages: Stage[] | null })[]).map(({ stages: all, ...card }) => {
+      items: (items as (Card & { amount: number; isForTrade: boolean; stages: Stage[] | null })[]).map(({ stages: all, ...card }) => {
         const unlocked = (all ?? []).filter((item) => item.isUnlocked).map(({ stage, name, imageUrl }) => ({ stage, name, imageUrl }));
         // O estilo mais avançado representa o card; o primeiro estágio é ele mesmo.
         const evolved = unlocked.length > 1 ? { style: unlocked.at(-1), stages: unlocked } : {};
-        return { ...siteCard(card), amount: card.amount, ...evolved, canEvolve: Boolean(all && evolutionEnabled && evolutionView(all, evolutionCopies).nextStage) };
+        return { ...siteCard(card), amount: card.amount, isForTrade: card.isForTrade, ...evolved, canEvolve: Boolean(all && evolutionEnabled && evolutionView(all, evolutionCopies).nextStage) };
       }),
       total,
     };
@@ -260,6 +266,7 @@ class FortcardsSite {
     await this.ensureAlbum(userId);
     const { tradeCards } = await readSettings();
     if (Math.max(give.length, take.length) > tradeCards) throw new HttpError(400, `Cada lado da troca pode ter até ${tradeCards} cards.`);
+    if (!give.length && take.length > 1) throw new HttpError(400, 'Para deixar em aberto o que você entrega, peça um card só.');
     if (new Set([...give, ...take]).size !== give.length + take.length) throw new HttpError(400, 'O mesmo card não pode aparecer duas vezes na troca.');
     return told(async () => {
       const { id } = await openTrade({ userId, partner: null, communityId: null, give, take });
@@ -274,10 +281,16 @@ class FortcardsSite {
     });
   }
 
-  async accept(userId: string, tradeId: string): Promise<void> {
+  /** O que a pessoa pode escolher ao atender um pedido em aberto. */
+  async choices(userId: string, tradeId: string, page: Page) {
+    const { items, total } = await told(() => tradeChoices(tradeId, userId, page));
+    return { items: items.map(siteCard), total };
+  }
+
+  async accept(userId: string, tradeId: string, cardId?: number): Promise<void> {
     await this.requireTelegram(userId);
     await this.ensureAlbum(userId);
-    await told(() => acceptTrade(tradeId, userId));
+    await told(() => acceptTrade(tradeId, userId, cardId));
   }
 
   async cancel(userId: string, tradeId: string): Promise<void> {
@@ -289,7 +302,7 @@ class FortcardsSite {
     const status = `CASE WHEN t.status IN ('open', 'draft') AND t.expires_at < NOW() THEN 'expired' ELSE t.status END`;
     const viewer = viewerId ? 't.fk_id_user = $1' : 'FALSE';
     const { items, total } = await filter.page(
-      `t.id_trade AS id, t.kind, ${status} AS status, t.created_at AS "createdAt", t.expires_at AS "expiresAt", t.finished_at AS "finishedAt", ${viewer} AS "isMine",
+      `t.id_trade AS id, t.kind, t.is_wanted AS "isWanted", ${status} AS status, t.created_at AS "createdAt", t.expires_at AS "expiresAt", t.finished_at AS "finishedAt", ${viewer} AS "isMine",
        ${person('o', 'oc')} AS owner, CASE WHEN p.id_user IS NULL THEN NULL ELSE ${person('p', 'pc')} END AS partner,
        ARRAY(SELECT fk_id_card FROM gamification.tb_fortcards_trade_item WHERE fk_id_trade = t.id_trade AND side = 'give' ORDER BY fk_id_card) AS give,
        ARRAY(SELECT fk_id_card FROM gamification.tb_fortcards_trade_item WHERE fk_id_trade = t.id_trade AND side = 'take' ORDER BY fk_id_card) AS take`,

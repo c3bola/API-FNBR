@@ -25,6 +25,8 @@ const TRADE: Record<string, [string, string]> = {
 const PARTNER: Record<string, [string, string]> = { ...TRADE, partner: ['A outra pessoa', LEO] };
 const OFFER = '🔁 <b>Oferta de troca</b>\n\n{{owner}} oferece:\n{{give}}\n\nE quer receber:\n{{take}}';
 
+const QUOTA = '📊 <b>Você abriu neste mês:</b>\nTrocas com os cards definidos: 2 de 10\nPedidos em aberto: 1 de 5';
+
 export type Art = 'sobre' | 'criaralbum' | 'card' | 'estrela' | 'clube' | 'evoluir' | 'trocas' | 'oferecer' | 'saldo' | 'tarefas' | 'apoie';
 export const art = (name: Art) => `/uploads/fortcards/tutorial/${name}.webp`;
 
@@ -59,7 +61,7 @@ export const FORTCARDS_RESPONSES: Responses = {
       '🧬 <b>Evolução</b>\n\nJunte {{copies}} cópias da mesma skin e envie /evoluir para liberar o próximo estilo dela. Com {{copies}} cópias desse estilo, vem o seguinte.\n\nO card original continua no seu álbum.',
       { copies: ['Cópias por evolução', '4'] }, art('evoluir')),
     nativeResponse('trades', '7. Trocas',
-      '🔁 <b>Trocas</b>\n\nNum grupo, responda à mensagem da pessoa com os seus cards, o sinal <b>&gt;</b> e os dela:\n<code>/trocar 123,321 &gt; 32,15</code>\n\nAqui no privado, <code>/trocar 12 &gt; 34</code> publica uma oferta na vitrine.', {}, art('trocas')),
+      '🔁 <b>Trocas</b>\n\nNum grupo, responda à mensagem da pessoa com os seus cards, o sinal <b>&gt;</b> e os dela:\n<code>/trocar 123,321 &gt; 32,15</code>\n\nAqui no privado, <code>/trocar 12 &gt; 34</code> publica uma oferta na vitrine.\n\n🙋 <b>Só sabe o que quer?</b> Marque com /paratroca os cards que aceita entregar e peça só o que falta: <code>/trocar &gt; 34</code>. Quem aceitar escolhe um dos seus marcados.', {}, art('trocas')),
     nativeResponse('balance', '8. Saldo',
       '💰 <b>Saldo</b>\n\n/saldo mostra os seus cupons, estrelas e V-Bucks.\n\nCom os V-Bucks da coleção você compra cards das skins que estão na Loja de hoje em https://fortcards.me/loja', {}, art('saldo')),
     nativeResponse('quests', '9. Missões', '📋 <b>Missões</b>\n\n/tarefas lista as missões que dão V-Bucks.', {}, art('tarefas')),
@@ -129,16 +131,29 @@ export const FORTCARDS_RESPONSES: Responses = {
   trocar: [
     nativeResponse('main', 'Proposta no grupo',
       '🔁 <b>Proposta de troca</b>\n\n{{owner}} oferece:\n{{give}}\n\n{{partner}} entrega:\n{{take}}\n\n{{partner}}, você aceita? <i>A proposta vale por {{minutes}} minutos.</i>',
-      { ...PARTNER, minutes: ['Validade, em minutos', '30'] }, art('trocas')),
+      { ...PARTNER, minutes: ['Validade, em minutos', '30'] }, true),
+    nativeResponse('wanted', 'Pedido em aberto no grupo',
+      '🙋 <b>Pedido de troca</b>\n\n{{owner}} quer receber de {{partner}}:\n{{take}}\n\n{{partner}}, veja os cards que {{owner}} marcou para troca e escolha o que você quer. <i>O pedido vale por {{minutes}} minutos.</i>',
+      { ...PARTNER, give: ['O que ela entrega', '❓ <b>Um card à escolha de quem aceitar</b>'], minutes: ['Validade, em minutos', '30'] }, true),
+    nativeResponse('choose', 'Pedido: escolher o card', '🔎 <b>Escolha o que você quer receber</b>\n\n{{owner}} quer:\n{{take}}\n\nE marcou {{total}} card(s) para troca. Toque em um para ver.',
+      { ...TRADE, total: ['Quantos cards há para escolher', '4'] }, art('trocas')),
+    nativeResponse('choose_empty', 'Pedido: nada para escolher', '😕 {{owner}} não tem agora nenhum card marcado para troca que você possa receber.', TRADE, art('trocas')),
+    nativeResponse('confirm', 'Pedido: confirmar a escolha', '🔁 <b>Confirme a troca</b>\n\nVocê recebe de {{owner}}:\n{{give}}\n\nVocê entrega:\n{{take}}', TRADE, true),
     nativeResponse('done', 'Troca feita',
-      '🏆 <b>Troca Royale!!!</b>\n\nA troca entre {{owner}} e {{partner}} foi realizada com sucesso.\n\n{{owner}} recebeu:\n{{take}}\n\n{{partner}} recebeu:\n{{give}}', PARTNER, art('trocas')),
+      '🏆 <b>Troca Royale!!!</b>\n\nA troca entre {{owner}} e {{partner}} foi realizada com sucesso.\n\n{{owner}} recebeu:\n{{take}}\n\n{{partner}} recebeu:\n{{give}}', PARTNER, true),
     nativeResponse('refused', 'Recusada', '❌ {{user}} recusou a troca.', {}, art('trocas')),
     nativeResponse('cancelled', 'Cancelada', '❌ {{user}} cancelou a troca.', {}, art('trocas')),
     nativeResponse('offer', 'Prévia da oferta', `${OFFER}\n\n<i>Confira e publique a oferta na vitrine.</i>`, TRADE, true),
     nativeResponse('showcase', 'Oferta na vitrine', OFFER, TRADE, true),
     nativeResponse('published', 'Oferta publicada', `${OFFER}\n\n📣 <b>Oferta publicada na vitrine!</b>`, TRADE, true),
-    nativeResponse('usage', 'Como usar no grupo', '🔁 Responda à mensagem da pessoa com os seus cards, o sinal <b>&gt;</b> e os dela:\n<code>/trocar 123,321 &gt; 32,15</code>', {}, art('trocas')),
-    nativeResponse('usage_private', 'Como usar no privado', '🔁 Para publicar uma oferta, envie o número do seu card, o sinal <b>&gt;</b> e o que você quer:\n<code>/trocar 12 &gt; 34</code>', {}, art('trocas')),
+    nativeResponse('usage', 'Como usar no grupo', '🔁 Responda à mensagem da pessoa com os seus cards, o sinal <b>&gt;</b> e os dela:\n<code>/trocar 123,321 &gt; 32,15</code>\n\n🙋 Para dizer só o que você quer e deixar a pessoa escolher entre os seus cards marcados em /paratroca:\n<code>/trocar &gt; 32</code>\n\n{{quota}}', { quota: ['Contador de trocas da pessoa (vazio sem limite)', QUOTA] }, art('trocas')),
+    nativeResponse('usage_private', 'Como usar no privado', '🔁 Para publicar uma oferta, envie o número do seu card, o sinal <b>&gt;</b> e o que você quer:\n<code>/trocar 12 &gt; 34</code>\n\n🙋 Para dizer só o que você quer e deixar quem aceitar escolher entre os seus cards marcados em /paratroca:\n<code>/trocar &gt; 34</code>\n\n{{quota}}', { quota: ['Contador de trocas da pessoa (vazio sem limite)', QUOTA] }, art('trocas')),
+  ],
+  paratroca: [
+    nativeResponse('main', 'Cards marcados', '📌 <b>Seus cards para troca</b> ({{total}})\n\n{{cards}}\n\nQuem atender um pedido seu escolhe um destes. Envie <code>/paratroca 12,34</code> para marcar ou desmarcar e <code>/paratroca limpar</code> para tirar todos.\n\n🙋 Para pedir um card: <code>/trocar &gt; 34</code>', {
+      total: ['Quantos estão marcados', '1'], cards: ['Lista de cards', '🟣 <code>12</code> | <b>Ninja</b>'],
+    }, art('trocas')),
+    nativeResponse('empty', 'Nenhum marcado', '📌 {{user}}, você ainda não marcou cards para troca.\n\nMarque os que aceita entregar: <code>/paratroca 12,34</code>\nOu todas as repetidas: <code>/paratroca repetidas</code>\n\nDepois, peça só o que você quer com <code>/trocar &gt; 34</code>, e quem aceitar escolhe um dos seus marcados.', {}, art('trocas')),
   ],
 };
 

@@ -99,6 +99,16 @@ class MercadoPagoService {
     return result.rows[0] ?? null;
   }
 
+  /** A dica do cadastro automático, que o bot manda no privado de quem ainda não o fez. */
+  async remindersEnabled(userId: string): Promise<boolean> {
+    return !(await pool.query(`SELECT 1 FROM bot_engine.tb_muted_reminder WHERE fk_id_user = $1 AND reminder = 'mp_register'`, [userId])).rowCount;
+  }
+
+  async setReminders(userId: string, isEnabled: boolean): Promise<void> {
+    await pool.query(isEnabled ? `DELETE FROM bot_engine.tb_muted_reminder WHERE fk_id_user = $1 AND reminder = 'mp_register'`
+      : `INSERT INTO bot_engine.tb_muted_reminder (fk_id_user, reminder) VALUES ($1, 'mp_register') ON CONFLICT DO NOTHING`, [userId]);
+  }
+
   async upsertProfile(userId: string, input: PayerProfileInput): Promise<PayerProfileView> {
     const fullName = input.fullName.trim().replace(/\s+/g, ' ');
     const normalizedName = normalizeText(fullName);

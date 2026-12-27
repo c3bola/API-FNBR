@@ -142,7 +142,7 @@ export class CommandDispatcher {
 }
 
 /** Textos personalizados do bot: um botão pode abrir a tela de outro comando. */
-async function panelTexts(botId: string): Promise<Record<string, ResponseConfig>> {
+export async function panelTexts(botId: string): Promise<Record<string, ResponseConfig>> {
   const { rows } = await pool.query<{ command: string; text: string | null; variants: Record<string, string> | null }>(
     `SELECT SUBSTRING(c.command_trigger FROM 2) AS command, c.response_config->>'text' AS text, c.response_config->'variants' AS variants
      FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module

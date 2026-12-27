@@ -1,27 +1,35 @@
 import { FortmeApiResponse, FortmeDirectMessage, FortmeTelegramContext } from '../../generated/fortme/models';
 import { pool } from '../../infra/database/postgres.config';
 import { HttpError } from '../../shared/http';
-import { callbackRoute, CommandDispatcher, ID, OWNER, repliedUser, UUID } from '../fortme/command-dispatcher';
+import { callbackRoute, CommandDispatcher, ID, OWNER, panelTexts, repliedUser, UUID } from '../fortme/command-dispatcher';
 import { ElementalImages } from '../fortme/elementals/elemental.images';
 import { FortmeError } from '../fortme/fortme.errors';
 import { FortmeJobs } from '../fortme/fortme.jobs';
-import { button, close, html, Keyboard, markup, mediaSource, mention, Notice, Reply, Session, text, withAnswer } from '../fortme/fortme.session';
+import { button, close, columns, html, Keyboard, markup, mediaSource, mention, Notice, Reply, Session, text, withAnswer } from '../fortme/fortme.session';
 import { MAX_CAPTION, visibleLength } from '../resources/command-response';
 import { supportersService } from '../supporters/supporters.service';
 import {
-  Card, CARD_COLUMNS, CARD_FROM, CARD_TEMPLATE, cardLine, cardPayload, cardValues, TRADE_TEMPLATE, tradePayload,
+  Card, CARD_COLUMNS, CARD_FROM, CARD_TEMPLATE, cardIcon, cardLine, cardPayload, cardValues, findCards, TRADE_TEMPLATE, tradePayload,
 } from './fortcards.cards';
 import { art, note, say, Art, FORTCARDS_RESPONSES, TUTORIAL } from './fortcards.responses';
 import { brasiliaDay, COINS, readSettings, TRADE_CHANNEL } from './fortcards.config';
 import { evolutionOf, evolutions, evolve } from './fortcards.evolution';
 import { LockedCard, lockedCards, QuestStatus, reviewQuests } from './fortcards.membership';
+import { quotaText, tradeQuota } from './fortcards.quota';
 import { acceptTrade, cancelTrade, openTrade, parseTrade, publishOffer, Trade, tradeChannel, Trader } from './fortcards.trades';
+import { cardsForTrade, clearForTrade, markRepeated, toggleForTrade, tradeChoices } from './fortcards.wanted';
 import { chooseCover, claimCrewCard, findPlayer, openAccount, openPack, Quest } from './fortcards.wallet';
 
 /** Com a capa do álbum, a lista é a legenda de uma foto, que tem limite de 1024 caracteres. */
 const ALBUM_PAGE = 12;
 /** Quantos cards bloqueados o /album cita pelo nome. */
 const LOCKED_SHOWN = 5;
+/** Quantos cards marcados o /paratroca lista, e quantos cabem em cada página da escolha. */
+const MARKED_SHOWN = 25;
+const CHOICES_PAGE = 10;
+const MAX_MARKS = 50;
+/** Início do /start que abre a escolha de um pedido em aberto. */
+const CHOOSE_LINK = 't_';
 const SILENT: Reply = { status: 'ok', response: { type: 'none' } };
 
 const isPrivate = (session: Session) => session.context.chatType === 'private';
@@ -51,6 +59,7 @@ class FortcardsBot {
       album: (session) => /^\d{1,9}$/.test(session.argument) ? this.ownCard(session, Number(session.argument)) : this.album(session, 0),
       evoluir: privateOnly((session) => this.evolve(session)),
       trocar: (session) => this.trade(session),
+      paratroca: (session) => this.forTrade(session),
     },
     callbacks: [
       callbackRoute('noop', () => SILENT),
@@ -63,8 +72,11 @@ class FortcardsBot {
       callbackRoute(`fc_pub_${UUID}`, (session, [id]) => this.publish(session, id)),
       callbackRoute(`fc_ok_${UUID}`, (session, [id]) => this.accept(session, id)),
       callbackRoute(`fc_no_${UUID}`, (session, [id]) => this.cancel(session, id)),
+      callbackRoute(`fc_pk_${UUID}_${ID}`, (session, [id, page]) => this.choices(session, id, Number(page))),
+      callbackRoute(`fc_pc_${UUID}_${ID}`, (session, [id, card]) => this.confirmChoice(session, id, Number(card))),
+      callbackRoute(`fc_py_${UUID}_${ID}`, (session, [id, card]) => this.accept(session, id, Number(card))),
     ],
-    commandsOf: (data) => /^fc_(pub|ok|no)_/.test(data) ? ['trocar'] : data.startsWith('fc_alb_') ? ['album'] : /^fc_(cov|set)_/.test(data) ? ['capa']
+    commandsOf: (data) => /^fc_(pub|ok|no|pk|pc|py)_/.test(data) ? ['trocar'] : data.startsWith('fc_alb_') ? ['album'] : /^fc_(cov|set)_/.test(data) ? ['capa']
       : data.startsWith('fc_quest_') ? ['tarefas'] : data.startsWith('fc_tut_') ? ['ajuda', 'start'] : [],
     publicCommands: ['trocar'],
     responses: FORTCARDS_RESPONSES,
@@ -80,6 +92,14 @@ class FortcardsBot {
 
   // Início ------------------------------------------------------------------------------------------------------
   private async start(session: Session): Promise<Reply> {
+    const request = new RegExp(`^${CHOOSE_LINK}${UUID}$`).exec(session.argument)?.[1];
+    if (request) {
+      // A tela é do /trocar: a imagem e os botões do /start não entram nela.
+      session.responseConfig = {};
+      session.texts = await panelTexts(session.context.botId);
+      await openAccount(session.userId);
+      return this.choices(session, request, 0);
+    }
     const { isNew, player, quests } = await openAccount(session.userId);
     const welcome = isNew ? say(session, 'start', { coupons: player.coupons }) : say(session, 'start/returning');
     return picture(art('sobre'), welcome, [[button('🤖 Como jogar', `fc_tut_0_${owner(session)}`)]], { directMessages: this.announce(session, quests) });
@@ -259,14 +279,17 @@ class FortcardsBot {
   // Trocas ------------------------------------------------------------------------------------------------------
   private async trade(session: Session): Promise<Reply> {
     const { tradeCards, tradeMinutes } = await readSettings();
+    const { botId } = session.context;
     const wanted = parseTrade(session.argument, isPrivate(session) ? 1 : tradeCards);
-    if (!wanted) return picture(art('trocas'), say(session, isPrivate(session) ? 'trocar/usage_private' : 'trocar/usage'));
+    if (!wanted) return picture(art('trocas'), say(session, isPrivate(session) ? 'trocar/usage_private' : 'trocar/usage', { quota: quotaText(await tradeQuota(session.userId)) }));
     if (isPrivate(session)) return this.offer(session, wanted);
     const partner = await repliedUser(session);
     if (!partner) throw new Notice('🔁 Responda à mensagem de quem você quer trocar.');
     if (partner.userId === session.userId) throw new Notice('🔁 Você não pode trocar consigo mesmo.');
     const trade = await openTrade({ userId: session.userId, partner, communityId: session.communityId, ...wanted });
-    return picture(art('trocas'), say(session, 'trocar', { ...tradeValues(trade), minutes: tradeMinutes }), [[button('✅ Aceitar', `fc_ok_${trade.id}`), button('❌ Recusar', `fc_no_${trade.id}`)]]);
+    const caption = say(session, trade.isWanted ? 'trocar/wanted' : 'trocar', { ...tradeValues(trade), minutes: tradeMinutes });
+    const keyboard: Keyboard = [[await acceptButton(botId, trade, '✅ Aceitar'), button('❌ Recusar', `fc_no_${trade.id}`)]];
+    return await this.images.renderPublishedTemplate(session, TRADE_TEMPLATE, 'trocar', tradePayload(trade.give, trade.take), { caption, keyboard }) ?? picture(art('trocas'), caption, keyboard);
   }
 
   /** A imagem sai primeiro no privado, como prévia. Publicar reaproveita o arquivo que já está no Telegram. */
@@ -275,7 +298,7 @@ class FortcardsBot {
     const trade = await openTrade({ userId: session.userId, partner: null, communityId: null, ...wanted });
     const caption = say(session, 'trocar/offer', tradeValues(trade));
     const keyboard: Keyboard = [[button('📣 Publicar', `fc_pub_${trade.id}`), button('❌ Cancelar', `fc_no_${trade.id}`)]];
-    return await this.images.renderPublishedTemplate(session, TRADE_TEMPLATE, 'trocar', tradePayload(trade.give[0], trade.take[0]), { caption, keyboard }) ?? picture(art('oferecer'), caption, keyboard);
+    return await this.images.renderPublishedTemplate(session, TRADE_TEMPLATE, 'trocar', tradePayload(trade.give, trade.take), { caption, keyboard }) ?? picture(art('oferecer'), caption, keyboard);
   }
 
   private async publish(session: Session, id: string): Promise<Reply> {
@@ -283,24 +306,70 @@ class FortcardsBot {
     const channel = await tradeChannel(botId, TRADE_CHANNEL);
     if (!channel) throw new Notice('📣 A vitrine de trocas ainda não foi aberta.');
     const trade = await publishOffer(id, session.userId);
-    const fileId = await this.images.sentTemplate(botId, await tradeTemplate(botId), tradePayload(trade.give[0], trade.take[0]));
+    const fileId = await this.sentArt(session, trade);
     const message: FortmeDirectMessage = {
       chatId: channel.chatId, ...(channel.threadId ? { threadId: channel.threadId } : {}), ...pictured(fileId, art('oferecer'), note(session, 'trocar/showcase', tradeValues(trade))),
-      replyMarkup: markup([[button('🔁 Trocar', `fc_ok_${trade.id}`), button('❌ Cancelar', `fc_no_${trade.id}`)]]),
+      replyMarkup: markup([[await acceptButton(botId, trade, '🔁 Trocar'), button('❌ Cancelar', `fc_no_${trade.id}`)]]),
     };
     return picture(art('oferecer'), say(session, 'trocar/published', tradeValues(trade)), [[button('❌ Cancelar oferta', `fc_no_${trade.id}`)]], { directMessages: [message] }, fileId);
   }
 
-  private async accept(session: Session, id: string): Promise<Reply> {
-    const trade = await acceptTrade(id, session.userId);
+  private async accept(session: Session, id: string, cardId?: number): Promise<Reply> {
+    const trade = await acceptTrade(id, session.userId, cardId);
     // Quem ofereceu na vitrine é avisado por `acceptTrade`, também quando a troca é aceita no site.
-    return picture(art('trocas'), say(session, 'trocar/done', tradeValues(trade)), []);
+    const [received] = trade.give;
+    return picture(received.siteImageUrl ?? received.imageUrl ?? art('trocas'), say(session, 'trocar/done', tradeValues(trade)), [], {}, await this.sentArt(session, trade));
+  }
+
+  /** A arte com os cards desta troca, se ela já saiu em alguma mensagem do bot. */
+  private async sentArt({ context: { botId } }: Session, trade: Trade): Promise<string | null> {
+    return this.images.sentTemplate(botId, await tradeTemplate(botId), tradePayload(trade.give, trade.take));
+  }
+
+  /** Os cards que quem fez o pedido marcou para troca. Abre no privado, para não encher o grupo. */
+  private async choices(session: Session, id: string, page: number): Promise<Reply> {
+    const { trade, items, total } = await tradeChoices(id, session.userId, { page: page + 1, pageSize: CHOICES_PAGE });
+    if (!total) return picture(art('trocas'), say(session, 'trocar/choose_empty', tradeValues(trade)), []);
+    if (!items.length) return this.choices(session, id, 0);
+    const pages = Math.ceil(total / CHOICES_PAGE);
+    const move = (label: string, to: number) => button(label, `fc_pk_${id}_${to}`);
+    const keyboard: Keyboard = [
+      ...columns(items.map((card) => button(`${cardIcon(card)} ${card.id} · ${card.name}`, `fc_pc_${id}_${card.id}`))),
+      ...(pages > 1 ? [[move('⬅️', (page + pages - 1) % pages), button(`${page + 1}/${pages}`, 'noop'), move('➡️', (page + 1) % pages)]] : []),
+    ];
+    return picture(art('trocas'), say(session, 'trocar/choose', { ...tradeValues(trade), total }), keyboard);
+  }
+
+  private async confirmChoice(session: Session, id: string, cardId: number): Promise<Reply> {
+    const [{ trade }, cards] = await Promise.all([tradeChoices(id, session.userId, { page: 1, pageSize: 1 }), findCards([cardId])]);
+    const card = cards.get(cardId);
+    if (!card) throw new Notice('🔎 Este card não existe mais.');
+    return picture(card.siteImageUrl ?? card.imageUrl, say(session, 'trocar/confirm', { ...tradeValues(trade), give: cardLine(card) }),
+      [[button('✅ Trocar', `fc_py_${id}_${cardId}`), button('⬅️ Voltar', `fc_pk_${id}_0`)]]);
+  }
+
+  /** Os cards que a pessoa aceita entregar a quem atender um pedido dela. */
+  private async forTrade(session: Session): Promise<Reply> {
+    await this.withAlbum(session);
+    const wanted = session.argument.toLowerCase();
+    if (wanted === 'repetidas') await markRepeated(session.userId);
+    else if (wanted === 'limpar') await clearForTrade(session.userId);
+    else if (wanted) {
+      const ids = [...new Set(wanted.split(/[\s,;#]+/).filter(Boolean))];
+      if (!ids.length || !ids.every((id) => /^\d{1,9}$/.test(id))) throw new Notice('📌 Envie os números dos cards. Exemplo: /paratroca 12,34');
+      if (ids.length > MAX_MARKS) throw new Notice(`📌 Marque até ${MAX_MARKS} cards de cada vez.`);
+      await toggleForTrade(session.userId, ids.map(Number));
+    }
+    const { items, total } = await cardsForTrade(session.userId, { page: 1, pageSize: MARKED_SHOWN });
+    if (!total) return picture(art('trocas'), say(session, 'paratroca/empty'));
+    const more = total > items.length ? [`e mais ${total - items.length}`] : [];
+    return picture(art('trocas'), say(session, 'paratroca', { total, cards: [...items.map(cardLine), ...more].join('\n') }));
   }
 
   private async cancel(session: Session, id: string): Promise<Reply> {
     const trade = await cancelTrade(id, session.userId);
     const isRefusal = trade.kind === 'direct' && trade.partner?.userId === session.userId;
-    return picture(art('trocas'), say(session, isRefusal ? 'trocar/refused' : 'trocar/cancelled'), []);
+    return picture(art('trocas'), say(session, isRefusal ? 'trocar/refused' : 'trocar/cancelled'), [], {}, await this.sentArt(session, trade));
   }
 
   // Avisos ------------------------------------------------------------------------------------------------------
@@ -321,7 +390,14 @@ class FortcardsBot {
 const chatLinks = (locked: LockedCard[]) => [...new Set(locked.flatMap((card) => card.chats).map(({ chatName, chatUrl }) => chatUrl ? `<a href="${html(chatUrl)}">${html(chatName)}</a>` : html(chatName)))].join(', ');
 
 const tradeValues = ({ owner: first, partner, give, take }: Trade) =>
-  ({ owner: person(first), partner: partner ? person(partner) : '', give: give.map(cardLine).join('\n'), take: take.map(cardLine).join('\n') });
+  ({ owner: person(first), partner: partner ? person(partner) : '', give: give.map(cardLine).join('\n') || '❓ <b>Um card à escolha de quem aceitar</b>', take: take.map(cardLine).join('\n') });
+
+/** Num pedido em aberto, o botão leva ao privado, onde a pessoa vê os cards marcados e escolhe um. */
+async function acceptButton(botId: string, trade: Trade, label: string): Promise<Keyboard[number][number]> {
+  if (!trade.isWanted) return button(label, `fc_ok_${trade.id}`);
+  const username = (await pool.query(`SELECT LTRIM(username, '@') AS username FROM bot_engine.tb_bot WHERE id_bot = $1`, [botId])).rows[0]?.username as string | undefined;
+  return { text: '🔎 Ver os cards e escolher', url: username ? `https://t.me/${username}?start=${CHOOSE_LINK}${trade.id}` : 'https://fortcards.me/trocas' };
+}
 
 /** Imagem com o texto na legenda. Um texto que não cabe nela sai como mensagem comum, inteiro, em vez de cortado. */
 function picture(url: string | null | undefined, caption: string, keyboard?: Keyboard, fields: Partial<NonNullable<Reply['response']>> = {}, fileId?: string | null): Reply {

@@ -41,6 +41,7 @@ const MAX_SLOTS = 40;
 /** Mudar quando o desenho das páginas mudar no image-worker: todas são refeitas. */
 const RENDER_REVISION = 1;
 const POLL_MS = 60_000;
+const DRAW_BATCH = 10;
 /** A versão borrada tem tão poucos pixels que nada da página original dá para recuperar dela. O site a estica e desfoca. */
 const VEIL = { width: 48, height: 32 };
 
@@ -311,7 +312,12 @@ class FortcardsStory {
       `SELECT id_page AS id, live->>'imageUrl' AS "imageUrl" FROM gamification.tb_fortcards_story_page WHERE live IS NOT NULL AND live->>'veilUrl' IS NULL ORDER BY id_page`);
     for (const { id, imageUrl } of pages.rows) {
       const canvas = JSON.stringify({ objects: [{ type: 'Image', src: imageUrl, originX: 'left', originY: 'top', left: 0, top: 0, ...PAGE, scaleX: VEIL.width / PAGE.width, scaleY: VEIL.height / PAGE.height }] });
-      const { image } = await drawImage({ kind: 'card', ...VEIL, canvas, payload: { fields: {}, images: {} }, output: 'jpeg' });
+      let image: Buffer;
+      try { ({ image } = await drawImage({ kind: 'card', ...VEIL, canvas, payload: { fields: {}, images: {} }, output: 'jpeg' })); } catch (error) {
+        if (!(error instanceof HttpError) || error.statusCode !== 409) throw error;
+        console.warn(`[FortCards] Página ${id} sem a versão borrada:`, error.message);
+        continue;
+      }
       // A página pode ter sido redesenhada enquanto isso.
       await pool.query(`UPDATE gamification.tb_fortcards_story_page SET live = live || JSONB_BUILD_OBJECT('veilUrl', $3::text) WHERE id_page = $1 AND live->>'imageUrl' = $2`, [id, imageUrl, await storeFile('album', 'jpg', image)]);
     }
@@ -452,9 +458,13 @@ async function tick(): Promise<void> {
   try {
     do {
       again = false;
-      const drawn = await fortcardsStory.drawPending();
-      if (drawn) console.log(`[FortCards] ${drawn} página(s) de álbum desenhada(s).`);
-      await fortcardsStory.drawVeils();
+      // Em lotes, para o borrão de uma página não esperar o desenho de todos os álbuns.
+      let drawn: number;
+      do {
+        drawn = await fortcardsStory.drawPending(DRAW_BATCH);
+        if (drawn) console.log(`[FortCards] ${drawn} página(s) de álbum desenhada(s).`);
+        await fortcardsStory.drawVeils();
+      } while (drawn);
     } while (again);
   } catch (error) {
     console.warn('[FortCards] Páginas de álbum esperando o desenho:', error instanceof Error ? error.message : error);

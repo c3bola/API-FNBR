@@ -114,14 +114,22 @@ export function cardPayload(card: Card, signature: string) {
   };
 }
 
-/** Os dois cards da oferta, lado a lado. */
-export function tradePayload(give: Card, take: Card) {
-  const side = (name: 'give' | 'take', card: Card) => {
-    const { backgroundUrl: background, frameUrl: frame, gradientUrl: gradient } = rarityStyle(cardRarity(card));
+/** Os cards da troca, lado a lado. Cada lado mostra até três, em leque, e o número dos que sobram. Vazio, `give` é o card que ainda vai ser escolhido. */
+export function tradePayload(give: Card[], take: Card[]) {
+  const side = (name: 'give' | 'take', [card, ...others]: (Card | undefined)[]) => {
+    const art = (prefix: string, item?: Card, key = item && cardRarity(item)) => {
+      const style = key && rarityStyle(key);
+      return { [`${prefix}.image`]: item?.imageUrl ?? null, [`${prefix}.background`]: style?.backgroundUrl ?? null, [`${prefix}.frame`]: style?.frameUrl ?? null, [`${prefix}.gradient`]: style?.gradientUrl ?? null };
+    };
     return {
-      fields: { [`trade.${name}.name`]: card.name, [`trade.${name}.season`]: seasonText(card) },
-      images: { [`trade.${name}.image`]: card.imageUrl, [`trade.${name}.background`]: background, [`trade.${name}.frame`]: frame, [`trade.${name}.gradient`]: gradient,
-        [`trade.${name}.type`]: sourceIcon(card.source) },
+      fields: {
+        [`trade.${name}.name`]: card?.name ?? 'À escolha', [`trade.${name}.season`]: card ? seasonText(card) : '', [`trade.${name}.unknown`]: card ? '' : '?',
+        [`trade.${name}.more`]: others.length > 2 ? `+${others.length - 2}` : '',
+      },
+      images: {
+        ...art(`trade.${name}`, card, card ? cardRarity(card) : 'Common'), ...art(`trade.${name}.2`, others[0]), ...art(`trade.${name}.3`, others[1]),
+        [`trade.${name}.type`]: card ? sourceIcon(card.source) : null,
+      },
     };
   };
   const [left, right] = [side('give', give), side('take', take)];
