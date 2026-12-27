@@ -771,3 +771,126 @@ test('the site shows the Fabric template chosen in the panel, and goes back to i
     await pool.query(`UPDATE gamification.tb_fortcards_card SET status = 'available' WHERE id_card = ANY($1::int[])`, [hidden.rows.map((row) => row.id)]);
   }
 });
+
+/** Dá três estilos à skin de um card: o próprio e mais dois. */
+async function withStyles(cardId) {
+  const option = (n) => ({ tag: `Mat${n}`, name: `Estilo ${n}`, image: `https://fortnite-api.com/mat${n}.png` });
+  await pool.query(`UPDATE cosmetics.tb_cosmetic SET attributes = COALESCE(attributes, '{}') || $2::jsonb WHERE id_cosmetic = (SELECT fk_id_cosmetic FROM gamification.tb_fortcards_card WHERE id_card = $1)`,
+    [cardId, JSON.stringify({ variants: [{ channel: 'Material', type: 'ESTILO', options: [option(1), option(2), option(3)] }] })]);
+  await require('../dist/modules/fortcards/fortcards.catalog.js').fortcardsCatalog.sync();
+}
+const copies = async (user, cardId, amount) => pool.query('UPDATE gamification.tb_fortcards_album SET amount = $3 WHERE fk_id_user = $1 AND fk_id_card = $2', [await idOf(user), cardId, amount]);
+
+test('four copies of a card unlock the next style, and four of it the one after', options, async () => {
+  const [cardId, plain] = cards;
+  await withStyles(cardId);
+  const noa = await collector('Noa', [cardId, plain]);
+  const token = signSession(await idOf(noa));
+  const site = (status, method, path, body) => call(status, method, `/fortcards-site${path}`, body, token);
+  const evolve = (status, id = cardId, body = {}) => site(status, 'POST', `/me/evolutions/${id}`, body);
+  const list = (query = '') => site(200, 'GET', `/me/evolutions${query}`);
+
+  await copies(noa, cardId, 3);
+  assert.match((await evolve(409)).message, /Falta 1 cópia/);
+  assert.match((await evolve(409, plain)).message, /não tem evolução/);
+  await evolve(409, cardId, { stage: 4 });
+  const waiting = await list();
+  assert.deepEqual([waiting.total, waiting.items[0].evolution.nextStage, waiting.items[0].evolution.stages.map((item) => [item.amount, item.isUnlocked])],
+    [1, null, [[3, true], [0, false], [0, false]]]);
+  assert.equal((await list('?ready=true')).total, 0);
+
+  await copies(noa, cardId, 5);
+  assert.equal((await list('?ready=true')).items[0].evolution.nextStage, 2);
+  // Dois pedidos ao mesmo tempo gastam as cópias uma vez só.
+  const both = await Promise.all([1, 2].map(() => fetch(`${base}/fortcards-site/me/evolutions/${cardId}`, {
+    method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: '{}' })));
+  assert.deepEqual(both.map((response) => response.status).sort(), [201, 409]);
+  const first = await both.find((response) => response.status === 201).json();
+  assert.deepEqual([first.style.stage, first.style.name, first.effect.name, first.readyEffect], [2, 'Estilo 2', 'Ascensão', undefined]);
+  assert.equal((await albumOf(noa))[cardId], 1);
+
+  // Gastar todas as cópias não tira o card do álbum, mas ele não pode mais ser trocado.
+  await copies(noa, cardId, 4);
+  await evolve(201);
+  assert.equal((await albumOf(noa))[cardId], 0);
+  const album = await site(200, 'GET', `/me/album?search=${tag}1`);
+  assert.deepEqual([album.items[0].amount, album.items[0].style.stage], [0, 2]);
+  const leo = await collector('Léo', [cards[2]]);
+  assert.match((await send('trocar', noa, { arguments: `${cardId} > ${cards[2]}`, ...inGroup(-100555, leo) })).text, /não tem/);
+
+  await pool.query('UPDATE gamification.tb_fortcards_evolved SET amount = 4 WHERE fk_id_user = $1', [await idOf(noa)]);
+  const second = await evolve(201);
+  assert.deepEqual([second.style.stage, second.effect.name, second.evolution.stages.map((item) => [item.amount, item.isUnlocked])],
+    [3, 'Tempestade', [[0, true], [0, true], [1, true]]]);
+  await evolve(409, cardId, { stage: 4 });
+  assert.equal((await pool.query('SELECT SUM(spent)::int AS total FROM gamification.tb_fortcards_evolution WHERE fk_id_user = $1', [await idOf(noa)])).rows[0].total, 12);
+
+  // Desligada no painel, ela some do site e nada se perde.
+  const settings = await call(200, 'GET', '/fortcards/settings');
+  await call(200, 'PUT', '/fortcards/settings', { ...settings, evolutionEnabled: false });
+  assert.equal((await list()).total, 0);
+  await evolve(409);
+  await call(200, 'PUT', '/fortcards/settings', { ...settings, evolutionEnabled: true });
+  assert.equal((await list()).total, 1);
+
+  await site(204, 'DELETE', '/me/collection');
+  assert.equal((await list()).total, 0);
+});
+
+test('the bot evolves a card and tells when one is ready', options, async () => {
+  const cardId = cards[0];
+  await withStyles(cardId);
+  const rui = await collector('Rui', [cardId]);
+  assert.match((await send('evoluir', rui)).text, /ainda não tem/);
+  await copies(rui, cardId, 3);
+  // Só este card nos pacotinhos.
+  const hidden = await pool.query(`UPDATE gamification.tb_fortcards_card SET status = 'hidden' WHERE status = 'available' AND id_card <> $1 RETURNING id_card AS id`, [cardId]);
+  try {
+    const pack = await send('card', rui);
+    assert.ok(pack.directMessages.some((message) => /pode evoluir/.test(message.text)), JSON.stringify(pack.directMessages));
+  } finally {
+    await pool.query(`UPDATE gamification.tb_fortcards_card SET status = 'available' WHERE id_card = ANY($1::int[])`, [hidden.rows.map((row) => row.id)]);
+  }
+  assert.match((await send('evoluir', rui)).text, new RegExp(`<code>${cardId}</code>`));
+  const reply = await send('evoluir', rui, { arguments: String(cardId) });
+  assert.equal(reply.type, 'photo');
+  assert.match(reply.caption, /Estilo 2.*estágio 2[\s\S]*Faltam 3 cópias/);
+});
+
+test('linking two accounts adds up the evolved copies', options, async () => {
+  const { transaction } = require('../dist/infra/database/transaction.js');
+  const { mergeFortcards } = require('../dist/modules/fortcards/fortcards.merge.js');
+  const cardId = cards[0];
+  await withStyles(cardId);
+  const [from, into] = [await collector('De', [cardId]), await collector('Para', [cardId])];
+  const [fromId, intoId] = [await idOf(from), await idOf(into)];
+  for (const id of [fromId, intoId]) await pool.query('INSERT INTO gamification.tb_fortcards_evolved VALUES ($1, $2, 2, 2)', [id, cardId]);
+  await transaction((client) => mergeFortcards(client, fromId, intoId));
+  assert.equal((await pool.query('SELECT amount FROM gamification.tb_fortcards_evolved WHERE fk_id_user = $1', [intoId])).rows[0].amount, 4);
+});
+
+test('the panel manages the effects, and the site gets the one of the moment', options, async () => {
+  const { fortcardsEffects } = require('../dist/modules/fortcards/fortcards.effects.js');
+  const before = await call(200, 'GET', '/fortcards/effects');
+  assert.ok(before.effects.filter((effect) => effect.isBuiltin).length >= 10);
+  const input = { name: `Meu efeito ${tag}`, description: '', designs: ['rays'], colors: ['#00E1E6'], intensity: 50, durationMs: 2000, entrance: 'zoom', hasShake: false, hasFlash: false, isActive: true };
+  await call(400, 'POST', '/fortcards/effects', { ...input, designs: ['outro'] });
+  await call(400, 'POST', '/fortcards/effects', { ...input, name: '   ' });
+  const effect = await call(201, 'POST', '/fortcards/effects', input);
+  assert.deepEqual([effect.isBuiltin, effect.colors], [false, ['#00e1e6']]);
+  const rule = (moment, effectId, status = 200) => call(status, 'PUT', '/fortcards/effect-rules', { rules: [{ moment, effectId }] });
+  const picked = async () => (await fortcardsEffects.pick(['rarity:SlurpSeries', 'new'])).name;
+  const usual = await picked();
+  await rule('outro', effect.id, 400);
+  await rule('new', 2147483647, 404);
+  const { moments } = await rule('rarity:SlurpSeries', effect.id);
+  assert.equal(moments.find((moment) => moment.code === 'rarity:SlurpSeries').effectId, effect.id);
+  assert.equal(await picked(), input.name);
+  await call(409, 'DELETE', `/fortcards/effects/${effect.id}`);
+  await call(200, 'PUT', `/fortcards/effects/${effect.id}`, { ...input, isActive: false });
+  assert.equal(await picked(), usual, 'desligado, vale a regra geral');
+  await rule('rarity:SlurpSeries', null);
+  await call(204, 'DELETE', `/fortcards/effects/${effect.id}`);
+  await call(404, 'PUT', `/fortcards/effects/${effect.id}`, input);
+  await call(409, 'DELETE', `/fortcards/effects/${before.effects[0].id}`);
+});

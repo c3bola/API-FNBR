@@ -11,6 +11,9 @@ import { checkCanvas } from '../render/render.service';
 import { FABRIC_VERSION } from '../render/template-parts';
 import { Card, CARD_COLUMNS, CARD_FROM } from './fortcards.cards';
 import { CHAPTER_ONE } from './fortcards.story-chapter1';
+import { CHAPTER_TWO } from './fortcards.story-chapter2';
+import { CHAPTER_THREE } from './fortcards.story-chapter3';
+import { THE_LOOP } from './fortcards.story-loop';
 import { blankCanvas, Layout, PAGE, PageContent, pageFields, seedCanvas, Slot, slotsOf, StoryPageSeed, StorySeed } from './fortcards.story-pages';
 
 export interface StoryInput {
@@ -25,7 +28,7 @@ interface PageRow {
   renderError: string | null; latestVersion: number; content: PageContent; slots: { cardCode: string }[]; key: string | null; order: number | null;
 }
 
-const SEEDS: StorySeed[] = [CHAPTER_ONE];
+const SEEDS: StorySeed[] = [CHAPTER_ONE, CHAPTER_TWO, CHAPTER_THREE, THE_LOOP];
 const ART_DIRECTORY = path.join(__dirname, '..', '..', '..', 'public', 'fortcards', 'album');
 const MAX_SLOTS = 40;
 /** Mudar quando o desenho das páginas mudar no image-worker: todas são refeitas. */
@@ -283,8 +286,8 @@ class FortcardsStory {
       for (const page of seed.pages) if (!arts.has(page.art)) arts.set(page.art, await seedArt(seed, page.art));
       await transaction(async (client) => {
         const created = await client.query(
-          `INSERT INTO gamification.tb_fortcards_story (code, title, description, chapter, chapter_label, is_published) VALUES ($1, $2, $3, $4, $5, TRUE) ON CONFLICT (code) DO NOTHING RETURNING id_story`,
-          [seed.code, seed.title, seed.description, seed.chapter, seed.chapterLabel]);
+          `INSERT INTO gamification.tb_fortcards_story (code, title, description, chapter, chapter_label, is_published) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (code) DO NOTHING RETURNING id_story`,
+          [seed.code, seed.title, seed.description, seed.chapter, seed.chapterLabel, seed.isPublished]);
         if (!created.rows[0]) return;
         for (const [position, page] of seed.pages.entries()) {
           await insertPage(client, created.rows[0].id_story, { content: seedContent(page), canvas: seedCanvas(seed, page, arts.get(page.art)!) },

@@ -2,6 +2,7 @@ import { transaction } from '../../infra/database/transaction';
 import { CREW, CREW_SERIES, readSettings } from './fortcards.config';
 import { fortcardsGroups } from './fortcards.groups';
 import { ORIGINS } from './fortcards.origins';
+import { syncStyles } from './fortcards.styles';
 
 /** Quantas skins num mesmo dia marcam a abertura de uma temporada, quando o jogo entrega também as do Passe. */
 const OPENING_SIZE = 5;
@@ -49,6 +50,7 @@ class FortcardsCatalog {
         `${FACTS} UPDATE gamification.tb_fortcards_card k SET source = fact.source, price = COALESCE(k.price, fact.price), needs_review = fact.needs_review AND fact.is_released,
            status = CASE WHEN (fact.is_released AND $4 = 'all') OR (fact.source = '${CREW}' AND $4 <> 'none') THEN 'available' ELSE k.status END
          FROM fact WHERE k.fk_id_cosmetic = fact.id_cosmetic AND k.is_auto`, [...KNOWN, autoRelease]);
+      await syncStyles(client);
       return { created: created.rowCount ?? 0, released: (await client.query(waiting)).rows[0].total - before };
     });
     await fortcardsGroups.classify();

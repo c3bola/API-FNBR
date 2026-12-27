@@ -40,6 +40,8 @@ fortcardsSiteRoutes.put(`${base}/me/cover`, me((userId, { body }) => site.choose
 fortcardsSiteRoutes.post(`${base}/me/packs`, me((userId, { body }) => site.openPack(userId, body.coin), 201));
 fortcardsSiteRoutes.post(`${base}/me/shop/:cardId`, me((userId, { params }) => site.buy(userId, Number(params.cardId)), 201));
 fortcardsSiteRoutes.post(`${base}/me/crew-card`, me((userId) => site.claimCrew(userId), 201));
+fortcardsSiteRoutes.get(`${base}/me/evolutions`, me((userId, request) => site.evolutions(userId, { ...filter(request), ready: String(request.query.ready) === 'true' })));
+fortcardsSiteRoutes.post(`${base}/me/evolutions/:cardId`, me((userId, { params, body }) => site.evolve(userId, Number(params.cardId), body.stage), 201));
 fortcardsSiteRoutes.post(`${base}/me/quests/review`, me((userId) => site.quests(userId)));
 fortcardsSiteRoutes.get(`${base}/me/trades`, me((userId, request) => site.myTrades(userId, page(request))));
 fortcardsSiteRoutes.post(`${base}/me/offers`, me((userId, { body }) => site.createOffer(userId, body), 201));

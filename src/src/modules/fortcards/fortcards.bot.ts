@@ -12,6 +12,7 @@ import {
 } from './fortcards.cards';
 import { art, note, say, FORTCARDS_RESPONSES, TUTORIAL } from './fortcards.responses';
 import { brasiliaDay, COINS, readSettings, TRADE_CHANNEL } from './fortcards.config';
+import { evolutionOf, evolutions, evolve } from './fortcards.evolution';
 import { acceptTrade, cancelTrade, openTrade, parseTrade, publishOffer, Trade, tradeChannel, Trader } from './fortcards.trades';
 import { chooseCover, claimCrewCard, findPlayer, openAccount, openPack, Quest, reviewQuests } from './fortcards.wallet';
 
@@ -44,6 +45,7 @@ class FortcardsBot {
       tarefas: privateOnly((session) => this.quests(session)),
       saldo: (session) => this.balance(session),
       album: (session) => /^\d{1,9}$/.test(session.argument) ? this.ownCard(session, Number(session.argument)) : this.album(session, 0),
+      evoluir: privateOnly((session) => this.evolve(session)),
       trocar: (session) => this.trade(session),
     },
     callbacks: [
@@ -106,7 +108,7 @@ class FortcardsBot {
     const caption = say(session, command, { ...cardValues(card, amount), coin: icon, remaining: player[column] });
     const messages = [
       ...(gainedStar ? [this.message(session, note(session, 'card/star'))] : []),
-      ...this.announce(session, quests),
+      ...await this.readyNotice(session, card, amount), ...this.announce(session, quests),
     ];
     return this.withMessages(await this.showCard(session, card, command, caption), messages);
   }
@@ -116,7 +118,35 @@ class FortcardsBot {
     const { card, amount, remaining, quests } = await claimCrewCard(session.userId);
     const next = remaining ? `Você ainda pode receber ${remaining} neste mês.` : 'A próxima chega no dia 1º.';
     const caption = say(session, 'clube', { ...cardValues(card, amount), next });
-    return this.withMessages(await this.showCard(session, card, 'clube', caption), this.announce(session, quests));
+    return this.withMessages(await this.showCard(session, card, 'clube', caption), [...await this.readyNotice(session, card, amount), ...this.announce(session, quests)]);
+  }
+
+  // Evolução ----------------------------------------------------------------------------------------------------
+  /** Com o número, evolui; sem ele, mostra os cards que já podem. */
+  private async evolve(session: Session): Promise<Reply> {
+    await this.withAlbum(session);
+    const wanted = session.argument.replace(/^#/, '');
+    if (!/^\d{1,9}$/.test(wanted)) {
+      const [{ evolutionCopies }, { items, total }] = await Promise.all([readSettings(), evolutions(session.userId, { ready: true, page: 1, pageSize: 20 })]);
+      return text(total ? say(session, 'evoluir/list', { total, copies: evolutionCopies, cards: items.map(({ card }) => cardLine(card)).join('\n') })
+        : say(session, 'evoluir/empty', { copies: evolutionCopies }));
+    }
+    const { card, stage, evolution } = await evolve(session.userId, Number(wanted));
+    const missing = evolution.copies - stage.amount;
+    const isLast = stage.stage === evolution.stages.length;
+    const caption = say(session, 'evoluir', {
+      card: cardLine(card), card_id: card.id, card_name: html(card.name), style: html(stage.name), stage: stage.stage, spent: evolution.copies,
+      next: isLast ? '🏁 Este é o último estilo desta skin!' : missing > 0 ? `Falta${missing > 1 ? 'm' : ''} ${missing} ${missing > 1 ? 'cópias' : 'cópia'} deste estilo para o próximo.` : '✨ Ele já pode evoluir de novo!',
+    });
+    const media = mediaSource(null, stage.imageUrl);
+    return media ? { status: 'ok', response: { type: 'photo', ...media, caption, parseMode: 'HTML' } } : text(caption);
+  }
+
+  /** Avisa quando o card recebido chega às cópias que faltavam, e de novo a cada lote completo. */
+  private async readyNotice(session: Session, card: Card, amount: number): Promise<FortmeDirectMessage[]> {
+    const evolution = await evolutionOf(session.userId, card.id);
+    if (!evolution || amount % evolution.copies) return [];
+    return [this.message(session, note(session, 'evoluir/ready', { card_id: card.id, card_name: html(card.name), total: amount, copies: evolution.copies, style: html(evolution.stages[1].name) }))];
   }
 
   private async showCard(session: Session, card: Card, command: string, caption: string): Promise<Reply> {

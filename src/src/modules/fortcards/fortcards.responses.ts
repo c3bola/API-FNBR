@@ -102,6 +102,20 @@ export const FORTCARDS_RESPONSES: Responses = {
     nativeResponse('card', 'Um card do álbum', `📔 Do álbum de {{user}}:\n\n${SHEET}`, CARD, true),
     nativeResponse('empty', 'Álbum vazio', '📔 {{user}}, o seu álbum está vazio. Envie /card no privado para abrir o primeiro pacotinho!'),
   ],
+  evoluir: [
+    nativeResponse('main', 'Card evoluído',
+      '🧬 {{user}}, o seu card evoluiu!\n\n{{card}}\n<b>Novo estilo:</b> {{style}} (estágio {{stage}})\n\n{{next}}\n🌐 Veja a evolução em https://fortcards.me/conta/evolucoes', {
+        card: CARD.card, card_id: CARD.card_id, card_name: CARD.card_name, style: ['Estilo liberado', 'Dourado'], stage: ['Número do estágio', '2'], spent: ['Cópias gastas', '4'],
+        next: ['O que falta para o próximo estilo (vazio no último)', 'Faltam 3 cópias deste estilo para o próximo.'],
+      }, true),
+    nativeResponse('list', 'Cards prontos', '🧬 <b>Cards prontos para evoluir</b> ({{total}})\n\n{{cards}}\n\nEnvie <code>/evoluir número</code>. Cada evolução gasta {{copies}} cópias.', {
+      total: ['Quantos estão prontos', '1'], cards: ['Lista de cards', '🟣 <code>12</code> | <b>Ninja</b>'], copies: ['Cópias por evolução', '4'],
+    }),
+    nativeResponse('empty', 'Nenhum pronto', '🧬 {{user}}, você ainda não tem um card pronto para evoluir. Junte {{copies}} cópias de uma skin que tenha estilos.', { copies: ['Cópias por evolução', '4'] }),
+    nativeResponse('ready', 'Aviso: pode evoluir', '🧬 <b>{{card_name}} pode evoluir!</b>\n\nVocê já tem {{total}} cópias. Envie <code>/evoluir {{card_id}}</code> para liberar o estilo <b>{{style}}</b>. Isso gasta {{copies}} cópias.', {
+      card_id: CARD.card_id, card_name: CARD.card_name, total: ['Cópias que a pessoa tem', '4'], copies: ['Cópias por evolução', '4'], style: ['Estilo que será liberado', 'Dourado'],
+    }),
+  ],
   trocar: [
     nativeResponse('main', 'Proposta no grupo',
       '🔁 <b>Proposta de troca</b>\n\n{{owner}} oferece:\n{{give}}\n\n{{partner}} entrega:\n{{take}}\n\n{{partner}}, você aceita? <i>A proposta vale por {{minutes}} minutos.</i>',

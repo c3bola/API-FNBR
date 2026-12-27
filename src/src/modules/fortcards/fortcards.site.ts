@@ -8,6 +8,8 @@ import { html, Notice } from '../fortme/fortme.session';
 import { clubRightsService } from '../vips/club-rights.service';
 import { Card, CARD_COLUMNS, CARD_FROM, cardFilter, CardFilter, cardRarity, cardSeal } from './fortcards.cards';
 import { Coin, COINS, CREW, FORTCARDS_BOT, readSettings, SOURCES } from './fortcards.config';
+import { evolveMoments, fortcardsEffects, receiveMoments } from './fortcards.effects';
+import { evolutionOf, evolutions, evolve } from './fortcards.evolution';
 import { Filter, Page } from './fortcards.filter';
 import { fortcardsShop } from './fortcards.shop';
 import { acceptTrade, cancelTrade, openTrade, publishOffer, Trade } from './fortcards.trades';
@@ -23,6 +25,11 @@ const orderOf = (order?: string) => ORDERS[order ?? ''] ?? ORDERS.number;
 const person = (user: string, config: string) => `json_build_object('name', COALESCE(${config}.display_name, ${user}.name),
   'avatarUrl', COALESCE(${config}.avatar_url, ${user}.avatar_url), 'handle', CASE WHEN ${config}.is_public THEN ${config}.handle END)`;
 const CONFIG = 'gamification.tb_elemental_user_config';
+
+/** O estilo mais avançado que a dona do álbum `a` já liberou. */
+const STYLE = `(SELECT JSON_BUILD_OBJECT('stage', s.stage, 'name', s.name, 'imageUrl', s.image_url) FROM gamification.tb_fortcards_evolved e
+  JOIN gamification.tb_fortcards_style s ON s.fk_id_card = e.fk_id_card AND s.stage = e.stage
+  WHERE e.fk_id_user = a.fk_id_user AND e.fk_id_card = a.fk_id_card ORDER BY s.stage DESC LIMIT 1)`;
 
 /** O card como o site desenha: a mesma raridade, selo e origem da imagem do bot. */
 export const siteCard = <T extends Card>({ id, name, description, chapter, season, price, imageUrl, templateCode, siteImageUrl, exclusiveTo, ...card }: T) => ({
@@ -45,8 +52,8 @@ class FortcardsSite {
   // Leitura pública ---------------------------------------------------------------------------------------------
   async settings() {
     const bot = await pool.query('SELECT LTRIM(username, \'@\') AS username FROM bot_engine.tb_bot WHERE id_bot = $1', [FORTCARDS_BOT]);
-    const { freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, crewPerMonth } = await readSettings();
-    return { ...loginSettings(), botUsername: bot.rows[0]?.username ?? null, freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, crewPerMonth };
+    const { freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, crewPerMonth, evolutionEnabled, evolutionCopies } = await readSettings();
+    return { ...loginSettings(), botUsername: bot.rows[0]?.username ?? null, freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, crewPerMonth, evolutionEnabled, evolutionCopies };
   }
 
   async overview() {
@@ -151,6 +158,7 @@ class FortcardsSite {
       const player = await lockPlayer(client, userId);
       await client.query(
         `UPDATE gamification.tb_fortcards_trade SET status = 'cancelled', finished_at = NOW() WHERE status IN ('draft', 'open') AND (fk_id_user = $1 OR fk_id_partner = $1)`, [userId]);
+      await client.query('DELETE FROM gamification.tb_fortcards_evolved WHERE fk_id_user = $1', [userId]);
       await client.query('DELETE FROM gamification.tb_fortcards_album WHERE fk_id_user = $1', [userId]);
       for (const [coin, { column }] of Object.entries(COINS) as [Coin, typeof COINS[Coin]][]) if (player[column]) await credit(client, userId, coin, -player[column], 'reset');
       await client.query('UPDATE gamification.tb_fortcards_player SET album_at = NULL, fk_id_cover = NULL, free_until = NOW() WHERE fk_id_user = $1', [userId]);
@@ -160,8 +168,19 @@ class FortcardsSite {
   async album(userId: string, filter: CardQuery) {
     const owned = `${CARD_FROM} JOIN gamification.tb_fortcards_album a ON a.fk_id_card = k.id_card`;
     const { items, total } = await cardFilter(filter).add(userId, (value) => `a.fk_id_user = ${value}`).add(filter.repeated ? 1 : null, (value) => `a.amount > ${value}`)
-      .page(`${CARD_COLUMNS}, a.amount`, owned, orderOf(filter.order), filter);
-    return { items: (items as (Card & { amount: number })[]).map((card) => ({ ...siteCard(card), amount: card.amount })), total };
+      .page(`${CARD_COLUMNS}, a.amount, ${STYLE} AS style`, owned, orderOf(filter.order), filter);
+    return { items: (items as (Card & { amount: number; style: unknown })[]).map((card) => ({ ...siteCard(card), amount: card.amount, style: card.style ?? undefined })), total };
+  }
+
+  async evolutions(userId: string, filter: CardQuery & { ready?: boolean }) {
+    const { items, total } = await evolutions(userId, filter);
+    return { items: items.map(({ card, evolution }) => ({ card: siteCard(card), evolution })), total };
+  }
+
+  async evolve(userId: string, cardId: number, stage?: number) {
+    const { card, stage: gained, evolution } = await told(() => evolve(userId, cardId, stage));
+    const [effect, readyEffect] = await Promise.all([fortcardsEffects.pick(evolveMoments(gained.stage)), evolution.nextStage ? fortcardsEffects.pick(['ready']) : undefined]);
+    return { card: siteCard(card), style: { stage: gained.stage, name: gained.name, imageUrl: gained.imageUrl }, evolution, effect, readyEffect };
   }
 
   async chooseCover(userId: string, coverId: number | null) {
@@ -172,19 +191,19 @@ class FortcardsSite {
   async openPack(userId: string, coin: 'coupon' | 'star') {
     await this.ensureAlbum(userId);
     const { card, amount, gainedStar, quests } = await told(() => openPack(userId, coin));
-    return this.received(card, amount, quests, gainedStar);
+    return this.received(userId, card, amount, quests, gainedStar);
   }
 
   async buy(userId: string, cardId: number) {
     await this.ensureAlbum(userId);
     const { card, amount, quests } = await told(() => fortcardsShop.buy(userId, cardId));
-    return this.received(card, amount, quests, false);
+    return this.received(userId, card, amount, quests, false);
   }
 
   async claimCrew(userId: string) {
     await this.ensureAlbum(userId);
     const { card, amount, quests } = await told(() => claimCrewCard(userId));
-    return this.received(card, amount, quests, false);
+    return this.received(userId, card, amount, quests, false);
   }
 
   /** As missões de canal só são conferidas para quem ligou o Telegram. */
@@ -249,8 +268,11 @@ class FortcardsSite {
       `SELECT COUNT(*)::int AS cards, COALESCE(SUM(amount), 0)::int AS "totalCards" FROM gamification.tb_fortcards_album WHERE fk_id_user = $1`, [userId])).rows[0];
   }
 
-  private received(card: Card, amount: number, quests: Quest[], gainedStar: boolean) {
-    return { card: siteCard(card), amount, gainedStar, quests: quests.map(questView) };
+  private async received(userId: string, card: Card, amount: number, quests: Quest[], gainedStar: boolean) {
+    const evolution = await evolutionOf(userId, card.id);
+    const isReady = evolution !== undefined && amount >= evolution.copies;
+    const [effect, readyEffect] = await Promise.all([fortcardsEffects.pick(receiveMoments(card, amount)), isReady ? fortcardsEffects.pick(['ready']) : undefined]);
+    return { card: siteCard(card), amount, gainedStar, quests: quests.map(questView), evolution, effect, readyEffect };
   }
 
   /** No site ninguém precisa enviar /capa antes: o álbum nasce na primeira ação. */

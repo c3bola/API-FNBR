@@ -6,27 +6,37 @@ const { test } = require('node:test');
 
 const { audioExtension } = require('../dist/modules/fortcards/fortcards.story');
 const { CHAPTER_ONE } = require('../dist/modules/fortcards/fortcards.story-chapter1');
+const { CHAPTER_TWO } = require('../dist/modules/fortcards/fortcards.story-chapter2');
+const { CHAPTER_THREE } = require('../dist/modules/fortcards/fortcards.story-chapter3');
+const { THE_LOOP } = require('../dist/modules/fortcards/fortcards.story-loop');
 const { blankCanvas, LAYOUTS, PAGE, pageFields, seedCanvas, slotNode, slotsOf } = require('../dist/modules/fortcards/fortcards.story-pages');
 
 const art = { reference: 'asset://00000000-0000-4000-8000-000000000001', width: 1200, height: 800 };
 const content = { season: 'X', section: 'A Ilha', title: 'Título à parte', scene: 'Cratera', story: ' Texto ', effect: 'none' };
 
-test('the album of chapter 1 has every outfit once, in the order of the seasons, and each slot inside its page', () => {
-  const [cover, ...pages] = CHAPTER_ONE.pages;
-  assert.equal(cover.layout, 'capa');
-  assert.equal(new Set(CHAPTER_ONE.pages.map((page) => page.code)).size, CHAPTER_ONE.pages.length);
-  const cards = pages.flatMap((page) => page.cards?.split(' ') ?? []);
-  assert.deepEqual([cards.length, new Set(cards).size], [533, 533]);
-  const seasons = pages.map((page) => page.season === 'X' ? 10 : Number(page.season));
-  assert.deepEqual(seasons, [...seasons].sort((a, b) => a - b));
-  for (const page of CHAPTER_ONE.pages) {
-    assert.ok(fs.existsSync(path.join(__dirname, `../public/fortcards/album/${CHAPTER_ONE.artFolder}/cena-${String(page.art).padStart(2, '0')}.webp`)), page.code);
-    for (const { x, y, w, h } of slotsOf(seedCanvas(CHAPTER_ONE, page, art))) {
-      assert.ok(x >= 0 && y >= 0 && x + w <= PAGE.width && y + h <= PAGE.height, `${page.code}: ${x},${y}`);
-      assert.ok(x + w <= PAGE.width / 2 || x >= PAGE.width / 2, `${page.code}: card na dobra`);
+const ORDER = { X: 10, Remix: 9 };
+for (const [album, total, isPublished] of [[CHAPTER_ONE, 533, true], [CHAPTER_TWO, 719, false], [CHAPTER_THREE, 257, false], [THE_LOOP, 32, false]]) {
+  test(`the album ${album.code} has every outfit once, in the order of the seasons, and each slot inside its page`, () => {
+    const [cover, ...pages] = album.pages;
+    assert.equal(cover.layout, 'capa');
+    assert.ok(cover.story.includes(`${total} cards`));
+    assert.equal(album.isPublished, isPublished);
+    assert.equal(new Set(album.pages.map((page) => page.code)).size, album.pages.length);
+    const cards = pages.flatMap((page) => page.cards?.split(' ') ?? []);
+    assert.deepEqual([cards.length, new Set(cards).size], [total, total]);
+    const seasons = pages.map((page) => ORDER[page.season] ?? Number(page.season));
+    assert.deepEqual(seasons, [...seasons].sort((a, b) => a - b));
+    for (const page of album.pages) {
+      assert.ok(fs.existsSync(path.join(__dirname, `../public/fortcards/album/${album.artFolder}/cena-${String(page.art).padStart(2, '0')}.webp`)), page.code);
+      const slots = slotsOf(seedCanvas(album, page, art));
+      for (const [index, { x, y, w, h }] of slots.entries()) {
+        assert.ok(x >= 0 && y >= 0 && x + w <= PAGE.width && y + h <= PAGE.height, `${page.code}: ${x},${y}`);
+        assert.ok(x + w <= PAGE.width / 2 || x >= PAGE.width / 2, `${page.code}: card na dobra`);
+        assert.ok(slots.slice(index + 1).every((other) => x + w <= other.x || other.x + other.w <= x || y + h <= other.y || other.y + other.h <= y), `${page.code}: cards sobrepostos`);
+      }
     }
-  }
-});
+  });
+}
 
 test('slots come from the drawing, whatever the origin, the scale and the rotation', () => {
   const node = slotNode('CID_1', 500, 400, 200, 300);

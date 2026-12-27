@@ -41,7 +41,7 @@ async function load(id: string, client: PoolClient): Promise<Trade> {
 
 /** Quais destes cards a pessoa não tem. */
 async function missing(client: PoolClient, userId: string, ids: number[]): Promise<number[]> {
-  const owned = await client.query('SELECT fk_id_card AS id FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND fk_id_card = ANY($2::int[])', [userId, ids]);
+  const owned = await client.query('SELECT fk_id_card AS id FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND amount > 0 AND fk_id_card = ANY($2::int[])', [userId, ids]);
   const found = new Set(owned.rows.map((row) => row.id));
   return ids.filter((id) => !found.has(id));
 }

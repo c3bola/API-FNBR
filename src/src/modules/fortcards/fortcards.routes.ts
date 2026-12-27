@@ -6,6 +6,7 @@ import { fortcardsBot } from './fortcards.bot';
 import { readSettings, saveSettings } from './fortcards.config';
 import { CardFilter } from './fortcards.cards';
 import { fortcardsCatalog } from './fortcards.catalog';
+import { fortcardsEffects } from './fortcards.effects';
 import { fortcardsGroups } from './fortcards.groups';
 import { fortcardsPanel } from './fortcards.panel';
 import { audioUpload } from '../../shared/middlewares/image-upload.middleware';
@@ -75,6 +76,13 @@ fortcardsRoutes.post('/fortcards/deliveries', route((request) => fortcardsPanel.
 
 fortcardsRoutes.get('/fortcards/trades', route((request) => fortcardsPanel.trades({ status: text(request, 'status'), ...page(request) })));
 fortcardsRoutes.post('/fortcards/trades/:tradeId/cancel', route((request) => fortcardsPanel.cancelTrade(request.params.tradeId)));
+
+// Efeitos do site
+fortcardsRoutes.get('/fortcards/effects', route(() => fortcardsEffects.list()));
+fortcardsRoutes.post('/fortcards/effects', route((request) => fortcardsEffects.save(null, request.body), 201));
+fortcardsRoutes.put('/fortcards/effects/:effectId', route((request) => fortcardsEffects.save(Number(request.params.effectId), request.body)));
+fortcardsRoutes.delete('/fortcards/effects/:effectId', route((request) => fortcardsEffects.remove(Number(request.params.effectId))));
+fortcardsRoutes.put('/fortcards/effect-rules', route((request) => fortcardsEffects.setRules(request.body.rules)));
 
 // Álbuns ilustrados
 const story = (request: ApiRequest) => Number(request.params.storyId);

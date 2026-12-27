@@ -4,6 +4,9 @@ const { test } = require('node:test');
 
 const { brasiliaDay, DEFAULT_SETTINGS, freeCouponSlots, normalizeSettings } = require('../dist/modules/fortcards/fortcards.config');
 const { cardPayload, cardValues, tradePayload } = require('../dist/modules/fortcards/fortcards.cards');
+const { DESIGNS, evolveMoments, MOMENTS, receiveMoments } = require('../dist/modules/fortcards/fortcards.effects');
+const { nextStage } = require('../dist/modules/fortcards/fortcards.evolution');
+const { evolutionStyles } = require('../dist/modules/fortcards/fortcards.styles');
 const { eventsOf } = require('../dist/modules/fortcards/fortcards.events');
 const { isShopDue, shopSkins } = require('../dist/modules/fortcards/fortcards.shop');
 const { parseTrade } = require('../dist/modules/fortcards/fortcards.trades');
@@ -100,4 +103,35 @@ test('the shop is asked again on a new shop day or after an hour', () => {
   assert.equal(isShopDue(now, last('2026-12-25T00:00:00Z', '2026-12-25T23:59:00Z')), true);
   assert.equal(isShopDue(now, last('2026-12-26T00:00:00Z', '2026-12-26T00:00:30Z')), false);
   assert.equal(isShopDue(new Date('2026-12-26T01:01:00Z'), last('2026-12-26T00:00:00Z', '2026-12-26T00:00:30Z')), true);
+});
+
+test('the evolution follows one group of styles, never the switches of a part', () => {
+  const option = (tag, name = tag, image = `https://x/${tag}.png`) => ({ tag, name, image });
+  const styles = (variants) => evolutionStyles(variants).map(({ stage, code }) => `${stage} ${code}`);
+  assert.deepEqual(styles(null), []);
+  assert.deepEqual(styles([{ channel: 'Parts', type: 'capacete', options: [option('a', 'COM'), option('b', 'SEM')] }]), []);
+  assert.deepEqual(styles([{ channel: 'Progressive', type: 'capacete', options: [option('a', 'Ligado'), option('b', 'Desligado')] }]), []);
+  assert.deepEqual(styles([{ channel: 'Parts', type: 'óculos', options: [option('a'), option('b')] }]), []);
+  assert.deepEqual(styles([
+    { channel: 'Parts', type: 'Estilo', options: [option('p1'), option('p2')] },
+    { channel: 'Material', type: 'ESTILO', options: [option('m1'), option('m2'), option('m3', null), option('m4', 'Sem arte', null)] }]), ['2 Material:m2', '3 Material:m3']);
+  assert.equal(evolutionStyles([{ channel: 'Material', type: 'cor', options: Array.from({ length: 30 }, (_, index) => option(`m${index}`)) }]).at(-1).stage, 10);
+});
+
+test('the highest stage with enough copies evolves first, and the last one never does', () => {
+  const stages = (...amounts) => amounts.map((amount, index) => ({ stage: index + 1, name: '', imageUrl: null, amount, isUnlocked: amount > 0 }));
+  assert.equal(nextStage(stages(3, 0, 0), 4), null);
+  assert.equal(nextStage(stages(4, 0, 0), 4), 2);
+  assert.equal(nextStage(stages(9, 4, 0), 4), 3);
+  assert.equal(nextStage(stages(0, 0, 8), 4), null);
+});
+
+test('an effect is looked for from the most specific moment to the most general', () => {
+  const codes = MOMENTS.map((moment) => moment.code);
+  assert.deepEqual(receiveMoments(card, 1), ['rarity:Epic', 'new']);
+  assert.deepEqual(receiveMoments({ ...card, templateCode: 'x', series: 'MarvelSeries' }, 2), ['repeated', 'special', 'rarity:MarvelSeries', 'new']);
+  assert.deepEqual([evolveMoments(2), evolveMoments(3), evolveMoments(9)], [['evolve:2'], ['evolve:3', 'evolve:2'], ['evolve:4', 'evolve:3', 'evolve:2']]);
+  for (const code of [...receiveMoments({ ...card, templateCode: 'x' }, 2), ...evolveMoments(4), 'ready']) assert.ok(codes.includes(code), code);
+  const contract = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../../openapi-fnbr/dist/openapi.yaml'), 'utf8');
+  for (const design of DESIGNS) assert.match(contract, new RegExp(`- ${design}\\b`), design);
 });

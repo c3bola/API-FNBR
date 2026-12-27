@@ -24,7 +24,9 @@ export interface StoryPageSeed {
   titleSize: number; storySize: number; slots?: string; cards?: string;
 }
 export interface StorySeed {
-  code: string; title: string; chapter: number; chapterLabel: string; description: string; artFolder: string;
+  code: string; title: string; chapter: number | null; chapterLabel: string; description: string; artFolder: string;
+  /** `false`: nasce fora do ar, à espera de alguém ligar no painel. */
+  isPublished: boolean;
   slots: Record<string, [x: number, y: number, width: number, height: number][]>; pages: StoryPageSeed[];
 }
 

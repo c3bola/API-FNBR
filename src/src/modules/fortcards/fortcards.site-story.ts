@@ -46,7 +46,7 @@ class FortcardsSiteStory {
   /** Só os cards deste álbum que a pessoa tem. */
   async owned(code: string, userId: string) {
     const { cards } = await this.get(code);
-    return { cards: (await pool.query('SELECT fk_id_card AS id, amount FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND fk_id_card = ANY($2::int[])', [userId, cards.map((card: { id: number }) => card.id)])).rows };
+    return { cards: (await pool.query('SELECT fk_id_card AS id, GREATEST(amount, 1) AS amount FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND fk_id_card = ANY($2::int[])', [userId, cards.map((card: { id: number }) => card.id)])).rows };
   }
 
   /** O álbum de outra pessoa, se o perfil dela for público. */

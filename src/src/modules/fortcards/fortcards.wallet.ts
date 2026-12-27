@@ -175,12 +175,13 @@ export async function addCard(client: PoolClient, userId: string, cardId: number
   return result.rows[0].amount;
 }
 
-/** `false` se a pessoa não tem mais o card. */
+/** `false` se a pessoa não tem mais o card. Quem já o evoluiu fica com zero cópias, e o card continua no álbum. */
 export async function removeCard(client: PoolClient, userId: string, cardId: number): Promise<boolean> {
   const values = [userId, cardId];
-  const reduced = await client.query('UPDATE gamification.tb_fortcards_album SET amount = amount - 1 WHERE fk_id_user = $1 AND fk_id_card = $2 AND amount > 1', values);
+  const reduced = await client.query(`UPDATE gamification.tb_fortcards_album SET amount = amount - 1 WHERE fk_id_user = $1 AND fk_id_card = $2
+    AND (amount > 1 OR (amount = 1 AND EXISTS (SELECT 1 FROM gamification.tb_fortcards_evolved WHERE fk_id_user = $1 AND fk_id_card = $2)))`, values);
   if (reduced.rowCount) return true;
-  return Boolean((await client.query('DELETE FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND fk_id_card = $2', values)).rowCount);
+  return Boolean((await client.query('DELETE FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND fk_id_card = $2 AND amount = 1', values)).rowCount);
 }
 
 /** Escolher a primeira capa cria o álbum. Sem nenhuma capa cadastrada, ele nasce sem capa. */
