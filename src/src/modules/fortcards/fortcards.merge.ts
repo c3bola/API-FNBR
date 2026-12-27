@@ -45,5 +45,9 @@ export async function mergeFortcards(client: PoolClient, from: string, into: str
   await client.query('UPDATE gamification.tb_fortcards_delivery SET fk_id_user = $2 WHERE fk_id_user = $1', values);
   await client.query('UPDATE gamification.tb_fortcards_trade SET fk_id_user = $2 WHERE fk_id_user = $1', values);
   await client.query('UPDATE gamification.tb_fortcards_trade SET fk_id_partner = $2 WHERE fk_id_partner = $1', values);
+  await client.query('UPDATE gamification.tb_fortcards_notice SET fk_id_user = $2 WHERE fk_id_user = $1', values);
+  await client.query(
+    `INSERT INTO gamification.tb_fortcards_notice_target (fk_id_notice, fk_id_user, read_at, bot_status, attempts, next_at, error_message)
+     SELECT fk_id_notice, $2, read_at, bot_status, attempts, next_at, error_message FROM gamification.tb_fortcards_notice_target WHERE fk_id_user = $1 ON CONFLICT DO NOTHING`, values);
   await client.query('DELETE FROM gamification.tb_fortcards_player WHERE fk_id_user = $1', [from]);
 }

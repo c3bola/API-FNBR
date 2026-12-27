@@ -8,6 +8,7 @@ import { CardFilter } from './fortcards.cards';
 import { fortcardsCatalog } from './fortcards.catalog';
 import { fortcardsEffects } from './fortcards.effects';
 import { fortcardsGroups } from './fortcards.groups';
+import { fortcardsNotices } from './fortcards.notices';
 import { fortcardsPanel } from './fortcards.panel';
 import { fortcardsRarities } from './fortcards.rarities-panel';
 import { audioUpload } from '../../shared/middlewares/image-upload.middleware';
@@ -90,6 +91,13 @@ fortcardsRoutes.put('/fortcards/effect-rules', route((request) => fortcardsEffec
 fortcardsRoutes.get('/fortcards/rarities', route(() => fortcardsRarities.list()));
 fortcardsRoutes.put('/fortcards/rarities/:rarity', route((request) => fortcardsRarities.save(request.params.rarity, request.body, currentUserId(request))));
 fortcardsRoutes.delete('/fortcards/rarities/:rarity', route((request) => fortcardsRarities.reset(request.params.rarity)));
+
+// Notificações
+fortcardsRoutes.get('/fortcards/notices', route((request) => fortcardsNotices.list({ kind: text(request, 'kind'), page: Number(request.query.page ?? 1), pageSize: Number(request.query.pageSize ?? 20) })));
+fortcardsRoutes.post('/fortcards/notices', route((request) => fortcardsNotices.create(request.body, currentUserId(request)), 201));
+fortcardsRoutes.delete('/fortcards/notices/:noticeId', route((request) => fortcardsNotices.remove(Number(request.params.noticeId))));
+fortcardsRoutes.get('/fortcards/notice-settings', route(() => fortcardsNotices.settings()));
+fortcardsRoutes.put('/fortcards/notice-settings', route((request) => fortcardsNotices.saveRules(request.body.rules)));
 
 // Álbuns ilustrados
 const story = (request: ApiRequest) => Number(request.params.storyId);

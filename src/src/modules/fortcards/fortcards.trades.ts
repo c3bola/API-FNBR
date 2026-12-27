@@ -5,6 +5,7 @@ import { Notice } from '../fortme/fortme.session';
 import { requireTradable } from './fortcards.audiences';
 import { Card, findCards } from './fortcards.cards';
 import { readSettings } from './fortcards.config';
+import { notify } from './fortcards.notices';
 import { addCard, completeQuests, removeCard } from './fortcards.wallet';
 
 const MAX_OPEN_OFFERS = 5;
@@ -131,7 +132,15 @@ export async function acceptTrade(id: string, userId: string): Promise<Trade> {
     }
     await client.query(`UPDATE gamification.tb_fortcards_trade SET status = 'done', fk_id_partner = $2, finished_at = NOW() WHERE id_trade = $1`, [id, userId]);
     for (const person of [owner.userId, userId]) await completeQuests(client, person);
-    return load(id, client);
+    const done = await load(id, client);
+    // Quem ofereceu na vitrine pode não estar no site nem no canal.
+    if (done.kind === 'offer') {
+      const names = (cards: Card[]) => cards.map((card) => `#${card.id} ${card.name}`).join(', ');
+      await notify(client, 'trade', {
+        title: 'Sua troca foi aceita!', body: `${done.partner?.name ?? 'Alguém'} aceitou a sua oferta na vitrine.\nVocê recebeu: ${names(done.take)}\nVocê entregou: ${names(done.give)}`, link: '/conta/trocas',
+      }, { userId: owner.userId });
+    }
+    return done;
   });
 }
 

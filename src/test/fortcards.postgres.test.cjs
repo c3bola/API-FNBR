@@ -15,7 +15,7 @@ const options = { skip: !enabled && 'CORE_TEST_DATABASE não configurado' };
 
 const unique = () => 800000000 + crypto.randomInt(90_000_000);
 const tag = `fc${unique()}`;
-let pool; let server; let gateway; let base; let admin; let messageId = 1000; let joined = [];
+let pool; let server; let gateway; let base; let admin; let messageId = 1000; let joined = []; let told = []; let delivery = { sent: true };
 let cards; let vips;
 const plan = { months: 1, paymentMethod: 'pix', amount: 3, registeredBy: null };
 
@@ -52,9 +52,14 @@ const inGroup = (chat, partner) => ({ telegramChatId: chat, chatType: 'supergrou
 
 before(async () => {
   if (!enabled) return;
-  gateway = http.createServer((request, response) => {
+  gateway = http.createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    const isMessage = request.url.endsWith('/message');
+    if (isMessage) told.push(JSON.parse(body));
     response.setHeader('content-type', 'application/json');
-    response.end(JSON.stringify(request.url.endsWith('/memberships') ? { joined } : { ok: true }));
+    if (isMessage && !delivery) response.statusCode = 503;
+    response.end(JSON.stringify(request.url.endsWith('/memberships') ? { joined } : isMessage ? delivery ?? { message: 'O bot não está ativo.' } : { ok: true }));
   }).listen(0, '127.0.0.1');
   await once(gateway, 'listening');
   Object.assign(process.env, {
@@ -196,7 +201,7 @@ test('an offer needs the showcase, is previewed in private and accepted by anyon
   assert.deepEqual([message.chatId, message.threadId, message.type, message.fileId], [-1009876, 7, 'photo', 'arquivo-pronto']);
   assert.match((await press(accept, hugo)).callbackAnswer.text, /própria oferta/);
   const done = await press(accept, iris, inGroup(-1009876));
-  assert.equal(done.directMessages[0].chatId, hugo.telegramUserId);
+  assert.match(done.text, /Troca Royale/);
   assert.deepEqual([await albumOf(hugo), await albumOf(iris)], [{ [cards[1]]: 1 }, { [cards[0]]: 1 }]);
   const listed = await call(200, 'GET', '/fortcards/trades?status=done');
   assert.ok(listed.items.some((trade) => trade.owner.name === 'Hugo' && trade.partner.name === 'Íris'));
@@ -1032,4 +1037,189 @@ test('the panel manages the effects, and the site gets the one of the moment', o
   await call(204, 'DELETE', `/fortcards/effects/${effect.id}`);
   await call(404, 'PUT', `/fortcards/effects/${effect.id}`, input);
   await call(409, 'DELETE', `/fortcards/effects/${before.effects[0].id}`);
+});
+
+/** Uma volta do envio, só para as pessoas do teste: o resto do banco não conta. */
+async function deliverNotices() {
+  const sender = require('../dist/modules/fortcards/fortcards.notice-sender.js');
+  await sender.announceNews();
+  while (await sender.startDue());
+  while (await sender.sendNext());
+}
+const inbox = async (user) => call(200, 'GET', '/fortcards-site/me/notices?pageSize=60', undefined, signSession(await idOf(user)));
+const toldTo = (user) => told.filter((item) => item.userId === user.telegramUserId);
+
+test('accepted offers and bonuses reach the person on the site and in the bot, once', options, async () => {
+  await deliverNotices();
+  told = [];
+  const [ana, beto] = [await collector('Ana <Avisos>', [cards[0]]), await collector('Beto', [cards[1]])];
+  const [anaToken, betoToken] = [signSession(await idOf(ana)), signSession(await idOf(beto))];
+  const { id } = await call(201, 'POST', '/fortcards-site/me/offers', { give: [cards[0]], take: [cards[1]] }, anaToken);
+  await call(204, 'POST', `/fortcards-site/me/trades/${id}/accept`, undefined, betoToken);
+  await deliverNotices();
+  let mine = await inbox(ana);
+  assert.deepEqual([mine.unread, mine.items[0].kind, mine.items[0].link, mine.items[0].isUnread], [1, 'trade', '/conta/trocas', true]);
+  assert.match(mine.items[0].body, /Beto aceitou/);
+  assert.equal((await inbox(beto)).total, 0, 'quem aceitou já viu');
+  assert.deepEqual(toldTo(ana).map((item) => item.link), [{ text: 'Abrir', url: 'https://fortcards.me/conta/trocas' }]);
+
+  const anaId = await idOf(ana);
+  const bonus = (body) => call(200, 'POST', `/fortcards/players/${anaId}/bonus`, body);
+  await bonus({ coin: 'coupon', amount: 2, note: 'Evento <1>' });
+  await bonus({ coin: 'coupon', amount: -1 });
+  await call(400, 'POST', `/fortcards/players/${anaId}/bonus`, { coin: 'coupon', amount: 0 });
+  await call(201, 'POST', '/fortcards/deliveries', { userId: anaId, cardId: cards[2] });
+  await deliverNotices();
+  mine = await inbox(ana);
+  assert.deepEqual(mine.items.map((item) => item.title), ['Você recebeu um card!', 'Você recebeu um bônus!', 'Sua troca foi aceita!']);
+  assert.match(mine.items[1].body, /\+2 Cupom de skin\nEvento <1>/);
+  assert.equal(toldTo(ana).length, 3, 'a entrega já manda a mensagem na hora');
+  assert.match(toldTo(ana).at(-1).text, /Evento &lt;1&gt;/);
+
+  await call(204, 'POST', '/fortcards-site/me/notices/read', { ids: [mine.items[0].id] }, anaToken);
+  assert.equal((await inbox(ana)).unread, 2);
+  await call(204, 'POST', '/fortcards-site/me/notices/read', { ids: [mine.items[1].id] }, betoToken);
+  assert.equal((await inbox(ana)).unread, 2, 'ninguém lê pelos outros');
+  await call(204, 'POST', '/fortcards-site/me/notices/read', {}, anaToken);
+  assert.equal((await inbox(ana)).unread, 0);
+  await deliverNotices();
+  assert.equal(toldTo(ana).length, 3);
+});
+
+test('new quests are grouped in one notice, a new album has its own, and the panel chooses where they go', options, async () => {
+  const eva = await collector('Eva');
+  const quest = (title, isActive = true) => call(201, 'POST', '/fortcards/quests', { kind: 'cards', title, target: 9999, rewardCoin: 'vbuck', rewardAmount: 500, isActive });
+  const created = [await quest(`Um ${tag}`), await quest(`Dois ${tag}`), await quest(`Escondida ${tag}`, false)];
+  const about = async () => (await inbox(eva)).items.filter((item) => item.kind === 'quest');
+  await deliverNotices();
+  assert.equal((await about()).length, 0, 'espera quem ainda está cadastrando');
+  await pool.query(`UPDATE gamification.tb_fortcards_quest SET created_at = NOW() - INTERVAL '10 minutes' WHERE id_quest = ANY($1::int[])`, [created.map((item) => item.id)]);
+  await deliverNotices();
+  await deliverNotices();
+  const [notice, ...others] = await about();
+  assert.equal(others.length, 0);
+  assert.equal(notice.title, '2 novas missões disponíveis');
+  assert.match(notice.body, new RegExp(`Um ${tag}: \\+500 V-Bucks\\n.*Dois ${tag}`));
+
+  const settings = await call(200, 'GET', '/fortcards/notice-settings');
+  assert.deepEqual(settings.rules.map((rule) => rule.kind).sort(), ['bonus', 'quest', 'story', 'trade']);
+  assert.ok(settings.all.people >= settings.all.bot && settings.all.bot > 0 && settings.club.people <= settings.all.people);
+  await call(200, 'PUT', '/fortcards/notice-settings', { rules: [{ kind: 'quest', toSite: false, toBot: false }] });
+  await call(200, 'PUT', `/fortcards/quests/${created[2].id}`, { kind: 'cards', title: `Escondida ${tag}`, target: 9999, rewardCoin: 'vbuck', rewardAmount: 500, isActive: true });
+  await deliverNotices();
+  const after = await call(200, 'PUT', '/fortcards/notice-settings', { rules: [{ kind: 'quest', toSite: true, toBot: true }] });
+  assert.equal(after.rules.find((rule) => rule.kind === 'quest').toBot, true);
+  await deliverNotices();
+  assert.equal((await about()).length, 1, 'o que saiu com o aviso desligado não volta depois');
+  for (const { id } of created) await call(204, 'DELETE', `/fortcards/quests/${id}`);
+
+  const { rows: [story] } = await pool.query(`INSERT INTO gamification.tb_fortcards_story (code, title, description, chapter_label, is_published) VALUES ($1, 'Teste', 'Uma história', 'Teste', FALSE) RETURNING id_story AS id`, [tag]);
+  try {
+    await pool.query(`INSERT INTO gamification.tb_fortcards_story_page (fk_id_story, is_cover, position, published_version) VALUES ($1, TRUE, 0, 1)`, [story.id]);
+    const albums = async () => (await inbox(eva)).items.filter((item) => item.link === `/album/${tag}`);
+    await pool.query('UPDATE gamification.tb_fortcards_story SET is_published = TRUE WHERE id_story = $1', [story.id]);
+    await deliverNotices();
+    assert.equal((await albums()).length, 0, 'sem a capa desenhada o álbum ainda não abre');
+    await pool.query(`UPDATE gamification.tb_fortcards_story_page SET live = '{"imageUrl":"/x.webp","slots":[],"content":{}}' WHERE fk_id_story = $1`, [story.id]);
+    await deliverNotices();
+    await deliverNotices();
+    assert.deepEqual((await albums()).map((item) => item.title), ['Novo álbum: Teste']);
+  } finally {
+    await pool.query('DELETE FROM gamification.tb_fortcards_story WHERE id_story = $1', [story.id]);
+  }
+});
+
+test('the panel writes, schedules and removes notices, and the bot respects refusals and pauses', options, async () => {
+  await deliverNotices();
+  const { sendNext, startDue } = require('../dist/modules/fortcards/fortcards.notice-sender.js');
+  const [fia, gui] = [await collector('Fia'), await collector('Gui')];
+  const [fiaId, guiId] = [await idOf(fia), await idOf(gui)];
+  const input = { title: 'Aviso', body: 'Linha 1\nLinha 2', audience: 'user', userId: fiaId, toSite: true, toBot: true };
+  const create = (status, changes = {}) => call(status, 'POST', '/fortcards/notices', { ...input, ...changes });
+  const find = async (id) => (await call(200, 'GET', '/fortcards/notices?kind=manual&pageSize=60')).items.find((item) => item.id === id);
+
+  for (const link of ['javascript:alert(1)', '//mal.com', '/\\mal.com', 'http://x.com', 'loja']) await create(400, { link });
+  await create(400, { toSite: false, toBot: false });
+  await create(400, { title: '   ' });
+  await create(400, { userId: null });
+  await create(400, { sendAt: new Date(Date.now() - 60_000).toISOString() });
+  await create(404, { userId: crypto.randomUUID() });
+  await call(403, 'POST', '/fortcards/notices', input, signSession(fiaId));
+
+  // Pausa pedida pelo Telegram: volta depois, sem gastar tentativa. Gateway fora do ar: gasta.
+  told = [];
+  const { id } = await create(201, { link: 'https://example.com/a' });
+  await startDue();
+  const row = async () => (await pool.query('SELECT bot_status, attempts, next_at > NOW() AS waiting FROM gamification.tb_fortcards_notice_target WHERE fk_id_notice = $1', [id])).rows[0];
+  const retry = () => pool.query('UPDATE gamification.tb_fortcards_notice_target SET next_at = NOW() WHERE fk_id_notice = $1', [id]);
+  delivery = { sent: false, retryAfter: 9, error: 'Too Many Requests' };
+  assert.equal(await sendNext(), false);
+  assert.deepEqual(await row(), { bot_status: 'pending', attempts: 0, waiting: true });
+  delivery = null;
+  await retry();
+  assert.equal(await sendNext(), false);
+  assert.deepEqual(await row(), { bot_status: 'pending', attempts: 1, waiting: true });
+  delivery = { sent: true };
+  await retry();
+  assert.equal(await sendNext(), true);
+  const done = await find(id);
+  assert.deepEqual([done.status, done.people, done.botSent, done.read, done.personName], ['sent', 1, 1, 0, 'Fia']);
+  delivery = { sent: false, permanent: true, error: 'Forbidden: bot was blocked by the user' };
+  const blocked = await create(201);
+  await deliverNotices();
+  assert.deepEqual([(await find(blocked.id)).botFailed, (await find(blocked.id)).botPending], [1, 0]);
+  delivery = { sent: true };
+
+  // Quem desliga os avisos do bot continua recebendo no site.
+  const guiToken = signSession(guiId);
+  assert.equal((await call(200, 'GET', '/fortcards-site/me', undefined, guiToken)).botNotices, true);
+  assert.equal((await call(200, 'PATCH', '/fortcards-site/me', { botNotices: false }, guiToken)).botNotices, false);
+  await create(409, { userId: guiId, toSite: false });
+  told = [];
+  const everyone = await create(201, { audience: 'all', userId: null, title: `Todos ${tag}` });
+  await deliverNotices();
+  assert.deepEqual([toldTo(gui).length, toldTo(fia).length], [0, 1]);
+  assert.equal((await inbox(gui)).items[0].title, `Todos ${tag}`);
+  const club = await create(201, { audience: 'club', userId: null, title: `Clube ${tag}` });
+  await deliverNotices();
+  assert.ok(!(await inbox(gui)).items.some((item) => item.title === `Clube ${tag}`));
+  await call(204, 'DELETE', `/fortcards/notices/${club.id}`);
+
+  const later = await create(201, { audience: 'all', userId: null, title: `Depois ${tag}`, sendAt: new Date(Date.now() + 3_600_000).toISOString() });
+  assert.equal(later.status, 'scheduled');
+  await deliverNotices();
+  assert.ok(!(await inbox(gui)).items.some((item) => item.title === `Depois ${tag}`));
+  await call(204, 'DELETE', `/fortcards/notices/${later.id}`);
+  await call(204, 'DELETE', `/fortcards/notices/${everyone.id}`);
+  assert.equal((await inbox(gui)).total, 0, 'excluir tira do site');
+  await call(404, 'DELETE', `/fortcards/notices/${everyone.id}`);
+});
+
+test('the album shows the unlocked styles and what can evolve, and the card page shows the way', options, async () => {
+  const [cardId, plain] = [cards[0], cards[1]];
+  await withStyles(cardId);
+  const lia = await collector('Lia', [cardId, plain]);
+  const token = signSession(await idOf(lia));
+  const site = (status, method, path, body) => call(status, method, `/fortcards-site${path}`, body, token);
+  const item = async (id) => (await site(200, 'GET', `/me/album?search=%23${id}`)).items[0];
+  assert.deepEqual([(await item(plain)).canEvolve, (await item(cardId)).canEvolve, (await item(cardId)).stages], [false, false, undefined]);
+  await copies(lia, cardId, 8);
+  assert.equal((await item(cardId)).canEvolve, true);
+  await site(201, 'POST', `/me/evolutions/${cardId}`, {});
+  assert.deepEqual((await item(cardId)).stages.map((stage) => stage.stage), [1, 2]);
+  assert.equal((await item(cardId)).style.stage, 2);
+
+  assert.deepEqual((await site(200, 'GET', `/cards/${cardId}`)).styles.map((style) => style.name), ['Original', 'Estilo 2', 'Estilo 3']);
+  assert.deepEqual((await site(200, 'GET', `/cards/${plain}`)).styles, []);
+  const mine = await site(200, 'GET', `/me/cards/${cardId}`);
+  assert.deepEqual([mine.amount, mine.evolution.nextStage], [4, 2]);
+  assert.deepEqual(await site(200, 'GET', `/me/cards/${cards[3]}`), { amount: null });
+
+  const { handle } = await site(200, 'PATCH', '/me', { isPublic: true });
+  const [seen] = (await call(200, 'GET', `/fortcards-site/collectors/${handle}?search=%23${cardId}`)).album.items;
+  assert.deepEqual([seen.stages.length, 'canEvolve' in seen], [2, false]);
+
+  await pool.query(`INSERT INTO gamification.tb_fortcards_shop (fk_id_cosmetic, price, section, position, in_at) SELECT fk_id_cosmetic, 800, 'Teste', 0, NOW() - INTERVAL '1 hour'
+    FROM gamification.tb_fortcards_card WHERE id_card = ANY($1::int[]) ON CONFLICT DO NOTHING`, [[cardId, cards[3]]]);
+  assert.deepEqual((await site(200, 'GET', '/me/shop')).filter((owned) => cards.includes(owned.id)), [{ id: cardId, amount: 4 }]);
 });

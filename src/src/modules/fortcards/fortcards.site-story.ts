@@ -8,7 +8,7 @@ import { PageContent, Slot } from './fortcards.story-pages';
  * Um álbum só aparece quando está no ar e a capa e todas as páginas publicadas já têm imagem, para ninguém abrir um pela metade.
  * As que falharam ficam de fora e não seguram as outras.
  */
-const READY = `s.is_published AND NOT EXISTS (
+export const STORY_READY = `s.is_published AND NOT EXISTS (
   SELECT 1 FROM gamification.tb_fortcards_story_page p WHERE p.fk_id_story = s.id_story AND NOT p.is_hidden AND p.published_version IS NOT NULL AND p.live IS NULL AND p.render_error IS NULL)
   AND EXISTS (SELECT 1 FROM gamification.tb_fortcards_story_page p WHERE p.fk_id_story = s.id_story AND p.is_cover AND p.live IS NOT NULL)`;
 const SHOWN = 'NOT p.is_hidden AND p.published_version IS NOT NULL AND p.live IS NOT NULL';
@@ -23,14 +23,14 @@ class FortcardsSiteStory {
        FROM gamification.tb_fortcards_story s JOIN gamification.tb_fortcards_story_page cover ON cover.fk_id_story = s.id_story AND cover.is_cover
        CROSS JOIN LATERAL (SELECT (COUNT(DISTINCT p.id_page) FILTER (WHERE NOT p.is_cover))::int AS pages, COUNT(DISTINCT LOWER(slot->>'code'))::int AS cards
          FROM gamification.tb_fortcards_story_page p LEFT JOIN LATERAL JSONB_ARRAY_ELEMENTS(p.live->'slots') slot ON TRUE WHERE p.fk_id_story = s.id_story AND ${SHOWN}) totals
-       WHERE ${READY} ORDER BY s.display_order, s.id_story`)).rows;
+       WHERE ${STORY_READY} ORDER BY s.display_order, s.id_story`)).rows;
   }
 
   async get(code: string) {
     const story = (await pool.query(
       `SELECT s.id_story AS id, s.code, s.title, s.description, s.chapter_label AS "chapterLabel", s.effects_enabled AS "effectsEnabled", s.sound_enabled AS "soundEnabled",
               CASE WHEN s.sound_enabled THEN s.music_url END AS "musicUrl", CASE WHEN s.sound_enabled THEN s.turn_sound_url END AS "turnSoundUrl"
-       FROM gamification.tb_fortcards_story s WHERE s.code = $1 AND ${READY}`, [code])).rows[0];
+       FROM gamification.tb_fortcards_story s WHERE s.code = $1 AND ${STORY_READY}`, [code])).rows[0];
     if (!story) throw new HttpError(404, 'Este álbum não existe ou ainda não está no ar.');
     const { id, ...view } = story;
     const pages = (await pool.query<{ id: number; isCover: boolean; live: Live }>(

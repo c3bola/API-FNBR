@@ -98,6 +98,13 @@ class FortcardsShop {
     return { items: cards.rows, last };
   }
 
+  /** Quantas cópias a pessoa tem de cada card que está na loja. Zero: evoluiu todas, mas o card continua no álbum. */
+  async owned(userId: string): Promise<{ id: number; amount: number }[]> {
+    return (await pool.query(
+      `SELECT k.id_card AS id, a.amount FROM gamification.tb_fortcards_album a JOIN gamification.tb_fortcards_card k ON k.id_card = a.fk_id_card
+       WHERE a.fk_id_user = $1 AND EXISTS (SELECT 1 FROM gamification.tb_fortcards_shop shop WHERE shop.fk_id_cosmetic = k.fk_id_cosmetic AND ${ON_SALE})`, [userId])).rows;
+  }
+
   /** Mesma ordem de travas das outras compras: a pessoa primeiro. */
   async buy(userId: string, cardId: number): Promise<OpenedPack> {
     const entry = await openAccount(userId);

@@ -18,7 +18,7 @@ export interface Evolution {
 interface Row { cardId: number; stages: Stage[] }
 
 /** Os estágios de um card `k` para a pessoa `user`, do primeiro (o próprio card) ao último. */
-const STAGES = (user: string) => `(SELECT JSON_BUILD_ARRAY(JSON_BUILD_OBJECT('stage', 1, 'name', 'Original', 'imageUrl', COALESCE(k.image_url, c.featured_url, c.icon_url),
+export const STAGES = (user: string) => `(SELECT JSON_BUILD_ARRAY(JSON_BUILD_OBJECT('stage', 1, 'name', 'Original', 'imageUrl', COALESCE(k.image_url, c.featured_url, c.icon_url),
     'amount', COALESCE((SELECT own.amount FROM gamification.tb_fortcards_album own WHERE own.fk_id_card = k.id_card AND own.fk_id_user = ${user}), 0),
     'isUnlocked', EXISTS (SELECT 1 FROM gamification.tb_fortcards_album own WHERE own.fk_id_card = k.id_card AND own.fk_id_user = ${user})))::jsonb
   || JSONB_AGG(JSONB_BUILD_OBJECT('stage', s.stage, 'name', s.name, 'imageUrl', s.image_url, 'amount', COALESCE(e.amount, 0), 'isUnlocked', e.stage IS NOT NULL) ORDER BY s.stage)
@@ -31,14 +31,21 @@ export function nextStage(stages: Stage[], copies: number): number | null {
   return ready.length ? Math.max(...ready.map(({ stage }) => stage)) + 1 : null;
 }
 
-const view = (stages: Stage[], copies: number): Evolution => ({ stages, copies, nextStage: nextStage(stages, copies) });
+export const evolutionView = (stages: Stage[], copies: number): Evolution => ({ stages, copies, nextStage: nextStage(stages, copies) });
 
 /** A evolução de um card para a pessoa. Nada quando a skin não tem estilos ou a evolução está desligada. */
 export async function evolutionOf(userId: string, cardId: number, db: Queryable = pool): Promise<Evolution | undefined> {
   const { evolutionEnabled, evolutionCopies } = await readSettings(db);
   if (!evolutionEnabled) return undefined;
   const row = (await db.query<Row>(`SELECT ${STAGES('$1::uuid')} AS stages ${CARD_FROM} WHERE k.id_card = $2`, [userId, cardId])).rows[0];
-  return row?.stages ? view(row.stages, evolutionCopies) : undefined;
+  return row?.stages ? evolutionView(row.stages, evolutionCopies) : undefined;
+}
+
+/** Os estágios de um card, para qualquer visitante: o próprio e os estilos, em ordem. Vazio quando ele não evolui. */
+export async function cardStyles(cardId: number): Promise<Pick<Stage, 'stage' | 'name' | 'imageUrl'>[]> {
+  if (!(await readSettings()).evolutionEnabled) return [];
+  const row = (await pool.query<Row>(`SELECT ${STAGES('NULL::uuid')} AS stages ${CARD_FROM} WHERE k.id_card = $1`, [cardId])).rows[0];
+  return (row?.stages ?? []).map(({ stage, name, imageUrl }) => ({ stage, name, imageUrl }));
 }
 
 /** Junta as cópias de um estágio e entrega uma do seguinte. Sem `stage`, o mais alto que já dá. */
@@ -80,5 +87,5 @@ export async function evolutions(userId: string, { ready, page, pageSize, ...fil
     .add(true, (value) => `EXISTS (SELECT 1 FROM gamification.tb_fortcards_style s WHERE s.fk_id_card = k.id_card) = ${value}`)
     .add(ready ? evolutionCopies : null, (value) => `progress.best >= ${value}`)
     .page(`${CARD_COLUMNS}, ${STAGES('a.fk_id_user')} AS stages`, from, `LEAST(progress.best, ${Number(evolutionCopies)}) DESC, k.id_card`, { page, pageSize });
-  return { items: (items as (Card & { stages: Stage[] })[]).map(({ stages, ...card }) => ({ card, evolution: view(stages, evolutionCopies) })), total };
+  return { items: (items as (Card & { stages: Stage[] })[]).map(({ stages, ...card }) => ({ card, evolution: evolutionView(stages, evolutionCopies) })), total };
 }

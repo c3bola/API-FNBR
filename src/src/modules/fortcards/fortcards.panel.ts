@@ -1,6 +1,5 @@
 import { pool } from '../../infra/database/postgres.config';
 import { Queryable, transaction } from '../../infra/database/transaction';
-import { callGateway } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { personJson } from '../../shared/person';
 import { resolveImageField } from '../../shared/storage/image-store';
@@ -8,6 +7,7 @@ import { html, Notice } from '../fortme/fortme.session';
 import { Card, CARD_COLUMNS, CARD_FROM, CARD_TEMPLATE, cardFilter, CardFilter, cardLine, cardRarity, cardScope, CardScope, findCards } from './fortcards.cards';
 import { Coin, COINS, CREW, CREW_SERIES, FORTCARDS_BOT, saveSettings, Source } from './fortcards.config';
 import { Filter, Page } from './fortcards.filter';
+import { messagePlayer, notify } from './fortcards.notices';
 import { checkRarity } from './fortcards.rarities';
 import { fortcardsSiteImages } from './fortcards.site-images';
 import { cancelTrade } from './fortcards.trades';
@@ -257,6 +257,12 @@ class FortcardsPanel {
       const { column, label } = COINS[coin];
       if (player[column] + amount < 0) throw new HttpError(409, `O saldo de ${label} é ${player[column]}: não dá para retirar ${-amount}.`);
       await credit(client, userId, coin, amount, 'bonus', { note: note?.trim() || null, authorId });
+      // Uma retirada é correção da equipe, não bônus.
+      if (amount > 0) {
+        await notify(client, 'bonus', {
+          title: 'Você recebeu um bônus!', body: `${COINS[coin].icon} +${amount.toLocaleString('pt-BR')} ${label}${note?.trim() ? `\n${note.trim()}` : ''}`, link: coin === 'vbuck' ? '/loja' : '/conta/pacotinhos',
+        }, { userId });
+      }
     });
     return this.player(userId);
   }
@@ -265,7 +271,7 @@ class FortcardsPanel {
    * Entrega um card a qualquer pessoa cadastrada, mesmo que ela ainda não jogue: a conta e o álbum nascem aqui. É uma decisão da equipe,
    * por isso não depende da situação do card nem de quem pode recebê-lo.
    */
-  async deliver({ userId, cardId, amount = 1, note, notify = true }: DeliveryInput, authorId: string | null) {
+  async deliver({ userId, cardId, amount = 1, note, notify: notifyPerson = true }: DeliveryInput, authorId: string | null) {
     const person = (await pool.query(`SELECT telegram_id::float8 AS "telegramId", name FROM iam.vw_user_profile WHERE id_user = $1 AND status = 'active'`, [userId])).rows[0];
     if (!person) throw new HttpError(404, 'Pessoa não encontrada ou com a conta inativa.');
     const card = (await findCards([cardId])).get(cardId);
@@ -278,12 +284,16 @@ class FortcardsPanel {
       await client.query('INSERT INTO gamification.tb_fortcards_delivery (fk_id_user, fk_id_card, amount, note, fk_id_author) VALUES ($1, $2, $3, $4, $5)', [userId, cardId, amount, reason, authorId]);
       const owned = await addCard(client, userId, cardId, amount);
       await completeQuests(client, userId);
+      // O aviso do bot sai abaixo, na hora, para o painel saber se chegou.
+      if (notifyPerson) {
+        await notify(client, 'bonus', { title: 'Você recebeu um card!', body: `#${card.id} ${card.name}${amount > 1 ? ` (x${amount})` : ''}${reason ? `\n${reason}` : ''}`, link: `/cards/${card.id}` }, { userId, skipBot: true });
+      }
       return owned;
     });
     const text = `🎁 <b>Você recebeu um card!</b>\n\n${cardLine(card)}${amount > 1 ? ` (x${amount})` : ''}${reason ? `\n\n💬 ${html(reason)}` : ''}\n\nVeja no seu /album.`;
     // O aviso é um extra: quem nunca abriu o bot não recebe mensagem, mas o card já está no álbum.
-    const notified = Boolean(notify && person.telegramId)
-      && await callGateway(`/internal/bots/${FORTCARDS_BOT}/message`, { userId: person.telegramId, text }).then(() => true, () => false);
+    const notified = Boolean(notifyPerson && person.telegramId)
+      && await messagePlayer(person.telegramId, text).then(({ sent }) => sent, () => false);
     return { total, notified };
   }
 

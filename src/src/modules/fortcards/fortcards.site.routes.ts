@@ -3,7 +3,9 @@ import { ApiRequest, route } from '../../shared/http';
 import { currentUserId } from '../../shared/middlewares/admin.middleware';
 import { linkGoogle, linkTelegram } from '../elementario/member-identity';
 import { fortcardsGroups } from './fortcards.groups';
+import { fortcardsNotices } from './fortcards.notices';
 import { fortcardsRarities } from './fortcards.rarities-panel';
+import { fortcardsShop } from './fortcards.shop';
 import { CardQuery, fortcardsSite as site } from './fortcards.site';
 import { fortcardsSiteStory as stories } from './fortcards.site-story';
 
@@ -41,6 +43,10 @@ fortcardsSiteRoutes.get(`${base}/me/album`, me((userId, request) => site.album(u
 fortcardsSiteRoutes.get(`${base}/me/stories/:code`, me((userId, { params }) => stories.owned(params.code, userId)));
 fortcardsSiteRoutes.put(`${base}/me/cover`, me((userId, { body }) => site.chooseCover(userId, body.coverId)));
 fortcardsSiteRoutes.post(`${base}/me/packs`, me((userId, { body }) => site.openPack(userId, body.coin), 201));
+fortcardsSiteRoutes.get(`${base}/me/cards/:cardId`, me((userId, { params }) => site.myCard(userId, Number(params.cardId))));
+fortcardsSiteRoutes.get(`${base}/me/shop`, me((userId) => fortcardsShop.owned(userId)));
+fortcardsSiteRoutes.get(`${base}/me/notices`, me((userId, request) => fortcardsNotices.mine(userId, { page: Number(request.query.page ?? 1), pageSize: Number(request.query.pageSize ?? 20) })));
+fortcardsSiteRoutes.post(`${base}/me/notices/read`, me((userId, { body }) => fortcardsNotices.read(userId, body.ids)));
 fortcardsSiteRoutes.post(`${base}/me/shop/:cardId`, me((userId, { params }) => site.buy(userId, Number(params.cardId)), 201));
 fortcardsSiteRoutes.post(`${base}/me/crew-card`, me((userId) => site.claimCrew(userId), 201));
 fortcardsSiteRoutes.get(`${base}/me/evolutions`, me((userId, request) => site.evolutions(userId, { ...filter(request), ready: String(request.query.ready) === 'true' })));

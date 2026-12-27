@@ -275,11 +275,8 @@ class FortcardsBot {
 
   private async accept(session: Session, id: string): Promise<Reply> {
     const trade = await acceptTrade(id, session.userId);
-    const { owner: first } = trade;
-    const content = say(session, 'trocar/done', tradeValues(trade));
-    // Quem ofereceu na vitrine pode não estar olhando o grupo.
-    const notice: FortmeDirectMessage[] = trade.kind === 'offer' && first.telegramId ? [{ chatId: first.telegramId, ...pictured(null, art('trocas'), content) }] : [];
-    return picture(art('trocas'), content, [], { directMessages: notice });
+    // Quem ofereceu na vitrine é avisado por `acceptTrade`, também quando a troca é aceita no site.
+    return picture(art('trocas'), say(session, 'trocar/done', tradeValues(trade)), []);
   }
 
   private async cancel(session: Session, id: string): Promise<Reply> {
