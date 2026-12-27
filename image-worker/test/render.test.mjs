@@ -89,6 +89,14 @@ test('a card keeps the template layout whatever the proportions of the artwork',
   assert.equal(requests.filter((item) => item === url(1)).length, 1, 'a arte é baixada uma vez');
 });
 
+test('the colors chosen in the panel replace the original ones only in the layers of a rarity', async () => {
+  const box = (left, fill, showFor) => ({ type: 'Rect', left, top: 0, originX: 'left', originY: 'top', width: 50, height: 100, fill, strokeWidth: 0, ...(showFor ? { showFor } : {}) });
+  const card = { width: 100, height: 100, canvas: { version: '7.4.0', objects: [box(0, '#FF0000', ['Epic']), box(50, '#ff0000')] } };
+  const drawn = await pixels(await renderCard(card, { fields: {}, images: {}, variant: 'Epic', colors: { '#ff0000': '#00ff00', '#00ff00': '#0000ff' } }));
+  near(drawn.at(20, 50), [0, 255, 0, 255]);
+  near(drawn.at(80, 50), [255, 0, 0, 255]);
+});
+
 test('a layer marked for some rarities is only drawn for them', async () => {
   const box = (fill, showFor) => ({ type: 'Rect', left: 50, top: 50, originX: 'center', originY: 'center', width: 100, height: 100, fill, strokeWidth: 0, ...(showFor ? { showFor } : {}) });
   const card = { width: 100, height: 100, canvas: { version: '7.4.0', objects: [box('#0000ff'), box('#ff0000', ['Epic', 'Rare']), box('#00ff00', ['LavaSeries'])] } };

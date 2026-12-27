@@ -13,6 +13,7 @@ import { startFortcardsSchedules, stopFortcardsSchedules } from './modules/fortc
 import { startFortcardsShop, stopFortcardsShop } from './modules/fortcards/fortcards.shop';
 import { renderService } from './modules/render/render.service';
 import { startFortcardsSiteImages, stopFortcardsSiteImages } from './modules/fortcards/fortcards.site-images';
+import { loadRarities } from './modules/fortcards/fortcards.rarities';
 import { renumberCards } from './modules/fortcards/fortcards.numbering';
 import { fortcardsStory, startFortcardsStories, stopFortcardsStories } from './modules/fortcards/fortcards.story';
 import { registerReplayIngestion, stopReplayIngestion } from './modules/replays/replays.bootstrap';
@@ -23,6 +24,7 @@ async function bootstrap() {
   await renderService.ensureAllDefaults().catch((err) => console.warn('[Render] Não foi possível garantir templates padrão:', err));
   // Origens e eventos do FortCards seguem as regras desta versão; sem a migração `025` aplicada, só ficam para a próxima vez.
   await fortcardsCatalog.sync().catch((err) => console.warn('[FortCards] Não foi possível sincronizar os cards:', err));
+  await loadRarities().catch((err) => console.warn('[FortCards] Não foi possível ler as raridades editadas; valem as originais:', err));
   await renumberCards().catch((err) => console.warn('[FortCards] Não foi possível renumerar os cards:', err));
   await fortcardsStory.ensureDefaults().catch((err) => console.warn('[FortCards] Não foi possível criar os álbuns ilustrados:', err));
   await registerReplayIngestion(app, true);

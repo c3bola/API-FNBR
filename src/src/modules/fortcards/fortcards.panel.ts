@@ -5,13 +5,15 @@ import { HttpError } from '../../shared/http';
 import { personJson } from '../../shared/person';
 import { resolveImageField } from '../../shared/storage/image-store';
 import { html, Notice } from '../fortme/fortme.session';
-import { CARD_COLUMNS, CARD_FROM, CARD_TEMPLATE, cardFilter, CardFilter, cardLine, cardScope, CardScope, findCards } from './fortcards.cards';
+import { Card, CARD_COLUMNS, CARD_FROM, CARD_TEMPLATE, cardFilter, CardFilter, cardLine, cardRarity, cardScope, CardScope, findCards } from './fortcards.cards';
 import { Coin, COINS, CREW, CREW_SERIES, FORTCARDS_BOT, saveSettings, Source } from './fortcards.config';
 import { Filter, Page } from './fortcards.filter';
+import { checkRarity } from './fortcards.rarities';
+import { fortcardsSiteImages } from './fortcards.site-images';
 import { cancelTrade } from './fortcards.trades';
 import { addCard, completeQuests, credit, lockPlayer, openAccount } from './fortcards.wallet';
 
-interface CardInput { source: Source; status: string; price?: number | null; imageUrl?: string | null; templateCode?: string | null }
+interface CardInput { source: Source; status: string; price?: number | null; imageUrl?: string | null; templateCode?: string | null; rarity?: string | null }
 interface DeliveryInput { userId: string; cardId: number; amount?: number; note?: string | null; notify?: boolean }
 interface CoverInput { name: string; imageUrl: string; isActive?: boolean; displayOrder?: number }
 interface QuestInput {
@@ -19,10 +21,14 @@ interface QuestInput {
 }
 
 const PANEL_CARD = `${CARD_COLUMNS}, c.id_cosmetic AS "cosmeticId", c.game_id AS "gameId", k.image_url AS "customImageUrl",
+  k.rarity_key IS NOT NULL AS "hasCustomRarity", r.code AS "catalogCode", s.code AS "catalogSeries",
   (SELECT COALESCE(SUM(a.amount), 0)::int FROM gamification.tb_fortcards_album a WHERE a.fk_id_card = k.id_card) AS "owned",
   k.needs_review AS "needsReview", (SELECT MIN(t.starts_at) FROM gamification.tb_fortcards_schedule t WHERE t.started_at IS NULL AND k.id_card = ANY(t.card_ids)) AS "scheduledFor",
   ARRAY(SELECT m.fk_id_group FROM gamification.tb_fortcards_group_card m WHERE m.fk_id_card = k.id_card AND m.is_member ORDER BY 1) AS "groupIds",
   ARRAY(SELECT x.fk_id_audience FROM gamification.tb_fortcards_card_audience x WHERE x.fk_id_card = k.id_card ORDER BY 1) AS "audienceIds"`;
+type PanelCard = Card & { catalogCode: string | null; catalogSeries: string | null };
+/** A raridade de agora e a do catálogo, para o painel oferecer a volta. */
+const panelCard = ({ catalogCode, catalogSeries, ...card }: PanelCard) => ({ ...card, rarityKey: cardRarity(card), catalogRarity: cardRarity({ rarity: catalogCode, series: catalogSeries }) });
 const COVER = `id_cover AS id, name, image_url AS "imageUrl", is_active AS "isActive", display_order AS "displayOrder",
   (SELECT COUNT(*)::int FROM gamification.tb_fortcards_player p WHERE p.fk_id_cover = id_cover) AS "usedBy"`;
 const QUEST = `id_quest AS id, kind, title, description, target, chat, reward_coin AS "rewardCoin", reward_amount AS "rewardAmount", is_active AS "isActive",
@@ -46,8 +52,9 @@ class FortcardsPanel {
   }
 
   // Cards -------------------------------------------------------------------------------------------------------
-  cards({ page, pageSize, ...filter }: CardFilter & Page) {
-    return cardFilter(filter).page(PANEL_CARD, CARD_FROM, 'k.id_card DESC', { page, pageSize });
+  async cards({ page, pageSize, ...filter }: CardFilter & Page) {
+    const { items, total } = await cardFilter(filter).page<PanelCard>(PANEL_CARD, CARD_FROM, 'k.id_card DESC', { page, pageSize });
+    return { items: items.map(panelCard), total };
   }
 
   /** Temporadas que têm cards, para os filtros. */
@@ -60,9 +67,9 @@ class FortcardsPanel {
   }
 
   async card(cardId: number) {
-    const result = await pool.query(`SELECT ${PANEL_CARD} ${CARD_FROM} WHERE k.id_card = $1`, [cardId]);
+    const result = await pool.query<PanelCard>(`SELECT ${PANEL_CARD} ${CARD_FROM} WHERE k.id_card = $1`, [cardId]);
     if (!result.rows[0]) throw new HttpError(404, 'Card não encontrado.');
-    return result.rows[0];
+    return panelCard(result.rows[0]);
   }
 
   /** O catálogo diz quais são do Clube. Com outra origem, uma delas sairia no pacotinho de quem não assina. */
@@ -85,6 +92,7 @@ class FortcardsPanel {
 
   /** O número novo vem depois do maior: o de um card que já existe nunca muda. */
   async createCard({ cosmeticId, ...input }: CardInput & { cosmeticId: number }, userId: string | null) {
+    const rarity = checkRarity(input.rarity);
     await this.requireTemplate(input.templateCode);
     const image = await resolveImageField(input.imageUrl, userId) ?? null;
     const cardId = await transaction(async (client) => {
@@ -93,9 +101,9 @@ class FortcardsPanel {
       if (!cosmetic.rowCount) throw new HttpError(404, 'Skin não encontrada no catálogo de cosméticos.');
       await this.requireSource(client, 'c.id_cosmetic', cosmeticId, input.source);
       const created = await client.query(
-        `INSERT INTO gamification.tb_fortcards_card (id_card, fk_id_cosmetic, source, status, price, image_url, is_auto, template_code)
-         SELECT COALESCE(MAX(id_card), 0) + 1, $1, $2, $3, $4, $5, FALSE, $6 FROM gamification.tb_fortcards_card
-         ON CONFLICT (fk_id_cosmetic) DO NOTHING RETURNING id_card`, [cosmeticId, input.source, input.status, input.price ?? null, image, input.templateCode ?? null]);
+        `INSERT INTO gamification.tb_fortcards_card (id_card, fk_id_cosmetic, source, status, price, image_url, is_auto, template_code, rarity_key)
+         SELECT COALESCE(MAX(id_card), 0) + 1, $1, $2, $3, $4, $5, FALSE, $6, $7 FROM gamification.tb_fortcards_card
+         ON CONFLICT (fk_id_cosmetic) DO NOTHING RETURNING id_card`, [cosmeticId, input.source, input.status, input.price ?? null, image, input.templateCode ?? null, rarity]);
       if (!created.rows[0]) throw new HttpError(409, 'Esta skin já tem um card.');
       return created.rows[0].id_card as number;
     });
@@ -103,14 +111,16 @@ class FortcardsPanel {
   }
 
   async updateCard(cardId: number, input: CardInput, userId: string | null) {
+    const rarity = checkRarity(input.rarity);
     await this.requireSource(pool, 'k.id_card', cardId, input.source);
     await this.requireTemplate(input.templateCode);
     const image = await resolveImageField(input.imageUrl, userId) ?? null;
     await pool.query(
       `UPDATE gamification.tb_fortcards_card SET source = $2, status = $3, price = $4, image_url = $5, is_auto = FALSE, needs_review = FALSE, updated_at = NOW(),
-         template_code = CASE WHEN $6 THEN $7 ELSE template_code END
+         template_code = CASE WHEN $6 THEN $7 ELSE template_code END, rarity_key = CASE WHEN $8 THEN $9 ELSE rarity_key END
        WHERE id_card = $1`,
-      [cardId, input.source, input.status, input.price ?? null, image, input.templateCode !== undefined, input.templateCode ?? null]);
+      [cardId, input.source, input.status, input.price ?? null, image, input.templateCode !== undefined, input.templateCode ?? null, input.rarity !== undefined, rarity]);
+    fortcardsSiteImages.wake();
     return this.card(cardId);
   }
 

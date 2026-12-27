@@ -2,11 +2,12 @@ import { Values } from '../resources/command-response';
 import { pool } from '../../infra/database/postgres.config';
 import { Queryable } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
-import { KNOWN_RARITY_CODES, rarityArt, rarityCodes, rarityKey, RarityKey } from '../cosmetics/rarity-art';
+import { KNOWN_RARITY_CODES, rarityCodes, rarityKey, RarityKey } from '../cosmetics/rarity-art';
 import { html, Notice } from '../fortme/fortme.session';
 import { canReceive, inAudience, isReleasedTo, Receiver } from './fortcards.audiences';
 import { CREW, Source, sourceIcon, SOURCES } from './fortcards.config';
 import { Filter } from './fortcards.filter';
+import { rarityColors, rarityStyle } from './fortcards.rarities';
 
 export const CARD_TEMPLATE = 'fortcards_card';
 export const TRADE_TEMPLATE = 'fortcards_trade';
@@ -28,8 +29,11 @@ export interface Card {
 export const CARD_FROM = `
   FROM gamification.tb_fortcards_card k JOIN cosmetics.tb_cosmetic c ON c.id_cosmetic = k.fk_id_cosmetic
   LEFT JOIN cosmetics.tb_cosmetic_rarity r ON r.id_rarity = c.fk_id_rarity LEFT JOIN cosmetics.tb_cosmetic_series s ON s.id_series = c.fk_id_series`;
+/** A raridade escolhida no painel vale mais que a do catálogo, e a série dele deixa de contar. */
+export const RARITY_CODE = 'COALESCE(k.rarity_key, r.code)';
+export const SERIES_CODE = 'CASE WHEN k.rarity_key IS NULL THEN s.code END';
 export const CARD_COLUMNS = `
-  k.id_card AS id, c.name, c.description, r.code AS rarity, s.code AS series, c.intro_chapter AS chapter, c.intro_season AS season,
+  k.id_card AS id, c.name, c.description, ${RARITY_CODE} AS rarity, ${SERIES_CODE} AS series, c.intro_chapter AS chapter, c.intro_season AS season,
   k.source, k.status, k.price, COALESCE(k.image_url, c.featured_url, c.icon_url) AS "imageUrl", k.template_code AS "templateCode",
   k.site_image_url AS "siteImageUrl",
   (SELECT CASE WHEN COUNT(*) = 0 THEN CASE WHEN k.source = '${CREW}' THEN 'club' END WHEN BOOL_OR(g.code IS NOT DISTINCT FROM 'all') THEN NULL
@@ -53,8 +57,8 @@ export function cardFilter({ search, rarity, source, status, chapter, season, gr
     .add(groupId, (value) => `EXISTS (SELECT 1 FROM gamification.tb_fortcards_group_card m WHERE m.fk_id_card = k.id_card AND m.fk_id_group = ${value} AND m.is_member)`);
   if (!rarity) return filter;
   // A série vale mais que a raridade, como em `rarityKey`.
-  return filter.add(rarityCodes(rarity), (codes) => `(LOWER(s.code) = ANY(${codes}::text[]) OR (LOWER(r.code) = ANY(${codes}::text[])
-    AND NOT COALESCE(LOWER(s.code) = ANY('{${KNOWN_RARITY_CODES.join(',')}}'::text[]), FALSE)))`);
+  return filter.add(rarityCodes(rarity), (codes) => `(LOWER(${SERIES_CODE}) = ANY(${codes}::text[]) OR (LOWER(${RARITY_CODE}) = ANY(${codes}::text[])
+    AND NOT COALESCE(LOWER(${SERIES_CODE}) = ANY('{${KNOWN_RARITY_CODES.join(',')}}'::text[]), FALSE)))`);
 }
 
 /** Os cards de uma ação em lote: os marcados um a um ou todos os de um filtro. */
@@ -68,15 +72,10 @@ export function cardScope({ cardIds, filter }: CardScope): { ids: string; values
   return { ids: `SELECT k.id_card ${CARD_FROM} ${chosen.where}`, values: chosen.values };
 }
 
-const ICONS: Record<RarityKey, string> = {
-  Common: '⚪️', Uncommon: '🟢', Rare: '🔵', Epic: '🟣', Legendary: '🟠', CreatorCollabSeries: '✨', MarvelSeries: '♦️', DCUSeries: '🔷', PlatformSeries: '👾',
-  ColumbusSeries: '🚀', FrozenSeries: '❄️', LavaSeries: '🔥', ShadowSeries: '⚫️', SlurpSeries: '💧', CUBESeries: '🔮',
-};
-
 export const cardRarity = (card: Pick<Card, 'rarity' | 'series'>): RarityKey => rarityKey(card.series, card.rarity);
-export const cardIcon = (card: Pick<Card, 'rarity' | 'series'>): string => ICONS[cardRarity(card)];
+export const cardIcon = (card: Pick<Card, 'rarity' | 'series'>): string => rarityStyle(cardRarity(card)).icon;
 /** `🟣 123 | Nome`, como nas listas do bot. */
-export const cardLine = (card: Pick<Card, 'id' | 'name' | 'rarity' | 'series'>): string => `${cardIcon(card)} <code>${card.id}</code> | <b>${html(card.name)}</b>`;
+export const cardLine = (card: Pick<Card, 'id' | 'name' | 'rarity' | 'series'>): string => `${html(cardIcon(card))} <code>${card.id}</code> | <b>${html(card.name)}</b>`;
 
 export async function findCards(ids: number[], db: Queryable = pool): Promise<Map<number, Card>> {
   const result = await db.query<Card>(`SELECT ${CARD_COLUMNS} ${CARD_FROM} WHERE k.id_card = ANY($1::int[])`, [ids]);
@@ -102,12 +101,7 @@ export async function drawCrewCard({ userId, plans }: Receiver, db: Queryable): 
   return result.rows[0];
 }
 
-/** Escrito no selo do card, que é pequeno. */
-const SEALS: Record<RarityKey, string> = {
-  Common: 'COMUM', Uncommon: 'INCOMUM', Rare: 'RARO', Epic: 'ÉPICO', Legendary: 'LENDÁRIO', CreatorCollabSeries: 'ÍCONES', MarvelSeries: 'MARVEL', DCUSeries: 'DC',
-  PlatformSeries: 'LENDAS', ColumbusSeries: 'STAR WARS', FrozenSeries: 'GELO', LavaSeries: 'LAVA', ShadowSeries: 'SOMBRA', SlurpSeries: 'GLUP', CUBESeries: 'OBSCURA',
-};
-export const cardSeal = (card: Pick<Card, 'rarity' | 'series' | 'source'>): string => card.source === CREW ? 'CLUBE' : SEALS[cardRarity(card)];
+export const cardSeal = (card: Pick<Card, 'rarity' | 'series' | 'source'>): string => card.source === CREW ? 'CLUBE' : rarityStyle(cardRarity(card)).seal;
 
 /** Temporada com nome (Remix, OG) não leva o "T". */
 const seasonText = ({ chapter, season }: Card): string => chapter && season ? `C${chapter}\n${/^(\d+|X)$/.test(season) ? 'T' : ''}${season}` : '';
@@ -115,7 +109,8 @@ const seasonText = ({ chapter, season }: Card): string => chapter && season ? `C
 /** O desenho não leva nada da pessoa: a mesma imagem serve para todos que ganharem o card. */
 export function cardPayload(card: Card, signature: string) {
   const key = cardRarity(card);
-  const { background, frame, gradient } = rarityArt(key);
+  const { backgroundUrl: background, frameUrl: frame, gradientUrl: gradient } = rarityStyle(key);
+  const colors = rarityColors(key);
   return {
     fields: {
       'card.name': card.name, 'card.description': card.description ?? '', 'card.season': seasonText(card), 'card.number': `#${card.id}`, 'card.source': SOURCES[card.source],
@@ -125,14 +120,14 @@ export function cardPayload(card: Card, signature: string) {
       'card.signature': signature,
     },
     images: { 'card.image': card.imageUrl, 'card.background': background, 'card.frame': frame, 'card.gradient': gradient, 'card.type': sourceIcon(card.source), 'card.logo': FORTCARDS_LOGO },
-    variant: key,
+    variant: key, ...(colors ? { colors } : {}),
   };
 }
 
 /** Os dois cards da oferta, lado a lado. */
 export function tradePayload(give: Card, take: Card) {
   const side = (name: 'give' | 'take', card: Card) => {
-    const { background, frame, gradient } = rarityArt(cardRarity(card));
+    const { backgroundUrl: background, frameUrl: frame, gradientUrl: gradient } = rarityStyle(cardRarity(card));
     return {
       fields: { [`trade.${name}.name`]: card.name, [`trade.${name}.season`]: seasonText(card) },
       images: { [`trade.${name}.image`]: card.imageUrl, [`trade.${name}.background`]: background, [`trade.${name}.frame`]: frame, [`trade.${name}.gradient`]: gradient,

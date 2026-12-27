@@ -945,6 +945,69 @@ test('linking two accounts adds up the evolved copies', options, async () => {
   assert.equal((await pool.query('SELECT amount FROM gamification.tb_fortcards_evolved WHERE fk_id_user = $1', [intoId])).rows[0].amount, 4);
 });
 
+test('the rarity of a card can be changed, survives the catalogue and goes back to it', options, async () => {
+  const [first, second] = cards;
+  const cosmetic = (id) => pool.query('SELECT fk_id_cosmetic AS id FROM gamification.tb_fortcards_card WHERE id_card = $1', [id]).then(({ rows }) => rows[0].id);
+  await pool.query(`INSERT INTO cosmetics.tb_cosmetic_rarity (code, backend_value) VALUES ('epic', 'EFortRarity::Epic') ON CONFLICT DO NOTHING`);
+  await pool.query(`INSERT INTO cosmetics.tb_cosmetic_series (code, name) VALUES ('LavaSeries', 'Lava') ON CONFLICT DO NOTHING`);
+  await pool.query(`UPDATE cosmetics.tb_cosmetic SET fk_id_rarity = (SELECT id_rarity FROM cosmetics.tb_cosmetic_rarity WHERE code = 'epic' LIMIT 1),
+    fk_id_series = (SELECT id_series FROM cosmetics.tb_cosmetic_series WHERE code = 'LavaSeries' LIMIT 1) WHERE id_cosmetic = ANY($1)`, [[await cosmetic(first), await cosmetic(second)]]);
+  await pool.query('UPDATE gamification.tb_fortcards_card SET is_auto = TRUE WHERE id_card = $1', [second]);
+  const listed = async (rarity) => (await call(200, 'GET', `/fortcards/cards?rarity=${rarity}&search=${tag}&pageSize=100`)).items.map((card) => card.id);
+  const input = { source: 'itemshop', status: 'available', price: 800 };
+  const changed = await call(200, 'PUT', `/fortcards/cards/${first}`, { ...input, rarity: 'Legendary' });
+  assert.deepEqual([changed.rarityKey, changed.catalogRarity, changed.hasCustomRarity], ['Legendary', 'LavaSeries', true]);
+  const site = await call(200, 'GET', `/fortcards-site/cards/${first}`);
+  assert.deepEqual([site.rarity, site.seal], ['Legendary', 'LENDÁRIO'], 'a série do catálogo deixa de valer');
+  assert.ok((await listed('Legendary')).includes(first));
+  assert.ok(!(await listed('LavaSeries')).includes(first));
+  assert.equal((await call(200, 'PUT', `/fortcards/cards/${first}`, input)).rarityKey, 'Legendary', 'um painel anterior não apaga a escolha');
+  await call(400, 'PUT', `/fortcards/cards/${first}`, { ...input, rarity: 'Mythic' });
+
+  const batch = (body, status = 200) => call(status, 'POST', '/fortcards/cards/rarity', body);
+  assert.deepEqual(await batch({ cardIds: [first, second], rarity: 'Rare' }), { updated: 2 });
+  assert.deepEqual(await batch({ cardIds: [first, second], rarity: 'Rare' }), { updated: 0 });
+  assert.equal((await pool.query('SELECT is_auto FROM gamification.tb_fortcards_card WHERE id_card = $1', [second])).rows[0].is_auto, true, 'a liberação automática continua');
+  await batch({ cardIds: [first], rarity: 'Outra' }, 400);
+  await batch({ rarity: 'Rare' }, 400);
+  assert.deepEqual(await batch({ filter: { rarity: 'Rare', search: tag }, rarity: null }), { updated: 2 });
+  assert.ok((await listed('LavaSeries')).includes(first));
+  await pool.query('UPDATE cosmetics.tb_cosmetic SET fk_id_rarity = NULL, fk_id_series = NULL WHERE id_cosmetic = ANY($1)', [[await cosmetic(first), await cosmetic(second)]]);
+  await pool.query('UPDATE gamification.tb_fortcards_card SET is_auto = FALSE WHERE id_card = $1', [second]);
+});
+
+test('the panel edits a rarity, and the bot, the site and the images follow', options, async () => {
+  const { cardPayload, cardLine, findCards } = require('../dist/modules/fortcards/fortcards.cards.js');
+  const find = async () => (await call(200, 'GET', '/fortcards/rarities')).find((rarity) => rarity.key === 'SlurpSeries');
+  await call(200, 'POST', '/fortcards/cards/rarity', { cardIds: [cards[2]], rarity: 'SlurpSeries' });
+  const original = await find();
+  assert.ok(!original.isCustomized && original.cards >= 1 && original.customCards >= 1);
+  assert.deepEqual(original.style, original.defaults);
+  const card = (await findCards([cards[2]])).get(cards[2]);
+  assert.ok(!('colors' in cardPayload(card, '')), 'sem mudança, as imagens prontas continuam valendo');
+
+  const style = { ...original.style, name: ' Aquática ', seal: 'ÁGUA', icon: '🌊', glow: '#ABCDEF', frameUrl: '/uploads/rarities/frame/Rare.webp' };
+  const put = (body, status = 200, key = 'SlurpSeries') => call(status, 'PUT', `/fortcards/rarities/${key}`, body);
+  const saved = await put(style);
+  assert.deepEqual([saved.isCustomized, saved.style.name, saved.style.glow, saved.defaults.name], [true, 'Aquática', '#abcdef', original.defaults.name]);
+  const stored = (await pool.query(`SELECT base, frame_url FROM gamification.tb_fortcards_rarity WHERE rarity_key = 'SlurpSeries'`)).rows[0];
+  assert.deepEqual(stored, { base: null, frame_url: style.frameUrl }, 'só guarda o que mudou');
+  const payload = cardPayload(card, '');
+  assert.deepEqual([payload.colors, payload.fields['card.seal'], payload.images['card.frame']], [{ [original.defaults.glow]: '#abcdef' }, 'ÁGUA', style.frameUrl]);
+  assert.match(cardLine(card), /^🌊 /);
+  assert.equal((await call(200, 'GET', `/fortcards-site/cards/${cards[2]}`)).seal, 'ÁGUA');
+  const site = (await call(200, 'GET', '/fortcards-site/rarities')).find((rarity) => rarity.key === 'SlurpSeries');
+  assert.deepEqual([site.name, site.glow], ['Aquática', '#abcdef']);
+  assert.equal((await call(200, 'GET', '/fortcards/effects')).moments.find((moment) => moment.code === 'rarity:SlurpSeries').label, 'Aquática');
+
+  await put({ ...style, name: '   ' }, 400);
+  await put({ ...style, glow: 'azul' }, 400);
+  await put(style, 400, 'Mythic');
+  const back = await call(200, 'DELETE', '/fortcards/rarities/SlurpSeries');
+  assert.ok(!back.isCustomized && back.customCards === original.customCards, 'os cards continuam na raridade');
+  await call(200, 'POST', '/fortcards/cards/rarity', { cardIds: [cards[2]], rarity: null });
+});
+
 test('the panel manages the effects, and the site gets the one of the moment', options, async () => {
   const { fortcardsEffects } = require('../dist/modules/fortcards/fortcards.effects.js');
   const before = await call(200, 'GET', '/fortcards/effects');

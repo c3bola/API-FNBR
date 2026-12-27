@@ -9,6 +9,8 @@ export interface CardPayload {
   fields: Record<string, string>; images: Record<string, string | null>;
   /** Raridade do card. Camadas com `showFor` só entram nas raridades que listam. */
   variant?: string;
+  /** Cores originais da raridade e as escolhidas no painel. Trocadas só nas camadas que são de alguma raridade. */
+  colors?: Record<string, string>;
 }
 
 export type FabricNode = Record<string, unknown> & {
@@ -63,10 +65,15 @@ export async function renderFabricSurface(
   }
 }
 
+const HEX = /#[0-9a-f]{6}(?![0-9a-f])/gi;
+const recolor = (node: Node, colors: Record<string, string>): Node =>
+  JSON.parse(JSON.stringify(node).replace(HEX, (color) => colors[color.toLowerCase()] ?? color)) as Node;
+
 /** Troca referências e campos por conteúdo. Objetos ligados a um campo vazio saem do desenho. */
 async function prepare(nodes: Node[], payload: CardPayload, width: number, height: number): Promise<Node[]> {
-  const prepared = await Promise.all(nodes.map(async (node): Promise<Node | null> => {
-    if (node.showFor?.length && !node.showFor.includes(payload.variant ?? '')) return null;
+  const prepared = await Promise.all(nodes.map(async (source): Promise<Node | null> => {
+    if (source.showFor?.length && !source.showFor.includes(payload.variant ?? '')) return null;
+    const node = source.showFor?.length && payload.colors ? recolor(source, payload.colors) : source;
     if (node.showIf && !payload.fields[node.showIf] && !payload.images[node.showIf]) return null;
     if (node.visible === false) return node;
     const field = node.bindField ? ALIASES[node.bindField] ?? node.bindField : null;

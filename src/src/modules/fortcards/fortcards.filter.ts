@@ -17,10 +17,10 @@ export class Filter {
   }
 
   /** Uma página e o total, com os mesmos filtros. */
-  async page(select: string, from: string, order: string, { page = 1, pageSize = 40 }: Page) {
+  async page<T extends object = any>(select: string, from: string, order: string, { page = 1, pageSize = 40 }: Page) {
     const [total, items] = await Promise.all([
       pool.query(`SELECT COUNT(*)::int AS total ${from} ${this.where}`, this.values),
-      pool.query(`SELECT ${select} ${from} ${this.where} ORDER BY ${order} LIMIT ${Number(pageSize)} OFFSET ${(Number(page) - 1) * Number(pageSize)}`, this.values),
+      pool.query<T>(`SELECT ${select} ${from} ${this.where} ORDER BY ${order} LIMIT ${Number(pageSize)} OFFSET ${(Number(page) - 1) * Number(pageSize)}`, this.values),
     ]);
     return { items: items.rows, total: total.rows[0].total as number };
   }

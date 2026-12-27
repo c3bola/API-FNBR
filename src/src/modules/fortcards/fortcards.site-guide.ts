@@ -1,7 +1,7 @@
 import { pool } from '../../infra/database/postgres.config';
 import { RARITY_KEYS, RarityKey } from '../cosmetics/rarity-art';
 import { PublishedTemplate, siteTemplate } from '../render/site-templates';
-import { Card, CARD_COLUMNS, CARD_FROM, cardPayload, cardRarity, findCards } from './fortcards.cards';
+import { Card, CARD_COLUMNS, CARD_FROM, cardPayload, cardRarity, findCards, RARITY_CODE, SERIES_CODE } from './fortcards.cards';
 import { CREW, readSettings } from './fortcards.config';
 
 type Part = 'seal' | 'number' | 'name' | 'description' | 'source' | 'season' | 'price' | 'signature';
@@ -47,7 +47,7 @@ export async function cardGuide() {
       `SELECT ${CARD_COLUMNS} ${CARD_FROM} WHERE ${LISTED}
        ORDER BY k.site_image_url IS NULL, k.source <> 'itemshop', k.price IS NULL, c.intro_season IS NULL, LENGTH(COALESCE(c.description, '')) NOT BETWEEN 12 AND 60, k.id_card DESC LIMIT 1`),
     pool.query<{ rarity: string | null; series: string | null; total: number; id: number }>(
-      `SELECT r.code AS rarity, s.code AS series, COUNT(*)::int AS total,
+      `SELECT ${RARITY_CODE} AS rarity, ${SERIES_CODE} AS series, COUNT(*)::int AS total,
               (ARRAY_AGG(k.id_card ORDER BY k.site_image_url IS NULL, c.added_at DESC NULLS LAST, k.id_card DESC) FILTER (WHERE ${LISTED}))[1] AS id
        ${CARD_FROM} WHERE k.status = 'available' GROUP BY 1, 2 ORDER BY total DESC`)]);
   const byRarity = new Map<RarityKey, { total: number; id: number | null }>();

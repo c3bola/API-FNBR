@@ -1,8 +1,9 @@
 import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
-import { RARITY_LABELS } from '../cosmetics/rarity-art';
+import { RARITY_KEYS } from '../cosmetics/rarity-art';
 import { Card, cardRarity } from './fortcards.cards';
+import { RARITY_DEFAULTS, rarityStyle } from './fortcards.rarities';
 
 /** Desenhos que o site sabe pintar (`fortcards-site`, `shared/effects`). Um novo precisa existir lá, aqui e no contrato. */
 export const DESIGNS = ['sparks', 'confetti', 'starfall', 'blizzard', 'inferno', 'storm', 'portal', 'shockwave', 'rays', 'hologram', 'cubes', 'fireworks'] as const;
@@ -18,12 +19,14 @@ export const MOMENTS: { code: string; group: 'receive' | 'rarity' | 'evolution';
   { code: 'new', group: 'receive', label: 'Card novo', hint: 'Vale para toda raridade sem efeito próprio' },
   { code: 'repeated', group: 'receive', label: 'Card repetido', hint: 'Sem efeito, usa o da raridade' },
   { code: 'special', group: 'receive', label: 'Card especial', hint: 'Cards com modelo próprio. Sem efeito, usa o da raridade' },
-  ...Object.entries(RARITY_LABELS).map(([key, label]) => ({ code: `rarity:${key}`, group: 'rarity' as const, label, hint: 'Sem efeito, usa o de card novo' })),
+  ...RARITY_KEYS.map((key) => ({ code: `rarity:${key}`, group: 'rarity' as const, label: RARITY_DEFAULTS[key].name, hint: 'Sem efeito, usa o de card novo' })),
   { code: 'ready', group: 'evolution', label: 'Pode evoluir', hint: 'Quando o card chega às cópias que faltavam' },
   { code: 'evolve:2', group: 'evolution', label: 'Primeira evolução', hint: 'Ao liberar o segundo estilo' },
   { code: 'evolve:3', group: 'evolution', label: 'Segunda evolução', hint: 'Sem efeito, usa o da anterior' },
   { code: 'evolve:4', group: 'evolution', label: 'Terceira evolução em diante', hint: 'Sem efeito, usa o da anterior' },
 ];
+/** Com o nome que a raridade tem agora no painel. */
+const RARITY_NAMES = new Map(RARITY_KEYS.map((key) => [`rarity:${key}`, () => rarityStyle(key).name]));
 const MOMENT_CODES = new Set(MOMENTS.map((moment) => moment.code));
 
 const PLAY = `e.name, e.designs, e.colors, e.intensity, e.duration_ms AS "durationMs", e.entrance, e.has_shake AS "hasShake", e.has_flash AS "hasFlash"`;
@@ -47,7 +50,7 @@ class FortcardsEffects {
       pool.query(`SELECT ${COLUMNS} FROM gamification.tb_fortcards_effect e ORDER BY e.id_effect`),
       pool.query<{ moment: string; effectId: number }>('SELECT moment, fk_id_effect AS "effectId" FROM gamification.tb_fortcards_effect_rule')]);
     const chosen = new Map(rules.rows.map((rule) => [rule.moment, rule.effectId]));
-    return { effects: effects.rows, moments: MOMENTS.map((moment) => ({ ...moment, effectId: chosen.get(moment.code) ?? null })) };
+    return { effects: effects.rows, moments: MOMENTS.map((moment) => ({ ...moment, label: RARITY_NAMES.get(moment.code)?.() ?? moment.label, effectId: chosen.get(moment.code) ?? null })) };
   }
 
   async save(effectId: number | null, input: EffectInput) {

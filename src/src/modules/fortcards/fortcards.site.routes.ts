@@ -3,6 +3,7 @@ import { ApiRequest, route } from '../../shared/http';
 import { currentUserId } from '../../shared/middlewares/admin.middleware';
 import { linkGoogle, linkTelegram } from '../elementario/member-identity';
 import { fortcardsGroups } from './fortcards.groups';
+import { fortcardsRarities } from './fortcards.rarities-panel';
 import { CardQuery, fortcardsSite as site } from './fortcards.site';
 import { fortcardsSiteStory as stories } from './fortcards.site-story';
 
@@ -21,6 +22,7 @@ fortcardsSiteRoutes.get(`${base}/overview`, route(() => site.overview()));
 fortcardsSiteRoutes.get(`${base}/cards`, route((request) => site.cards(filter(request))));
 fortcardsSiteRoutes.get(`${base}/cards/:cardId`, route((request) => site.card(Number(request.params.cardId))));
 fortcardsSiteRoutes.get(`${base}/card-guide`, route(() => site.guide()));
+fortcardsSiteRoutes.get(`${base}/rarities`, route(async () => fortcardsRarities.forSite()));
 fortcardsSiteRoutes.get(`${base}/events`, route(() => fortcardsGroups.publicEvents()));
 fortcardsSiteRoutes.get(`${base}/shop`, route(() => site.shop()));
 fortcardsSiteRoutes.get(`${base}/covers`, route(() => site.covers()));

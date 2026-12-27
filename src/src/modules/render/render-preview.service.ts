@@ -56,9 +56,7 @@ class RenderPreviewService {
     }
     if (baseCode === 'fortcards_card') {
       const [card] = await this.fortcards();
-      const { background, frame, gradient } = rarityArt(rarity);
-      const payload = fortcardsPayload(card, (await readSettings()).signature);
-      return { ...payload, variant: rarity, images: { ...payload.images, 'card.background': background, 'card.frame': frame, 'card.gradient': gradient } };
+      return fortcardsPayload({ ...card, rarity, series: null }, (await readSettings()).signature);
     }
     if (baseCode === 'fortcards_trade') {
       const [give, take] = await this.fortcards();
