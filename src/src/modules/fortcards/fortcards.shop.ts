@@ -4,6 +4,7 @@ import { HttpError } from '../../shared/http';
 import { Notice } from '../fortme/fortme.session';
 import { fetchFortniteApi, readEnvelope } from '../knowledge/fortnite-api.client';
 import { schedulerEnabled } from '../knowledge/knowledge.service';
+import { requireReceiver } from './fortcards.audiences';
 import { Card, CARD_COLUMNS, CARD_FROM } from './fortcards.cards';
 import { CREW } from './fortcards.config';
 import { addCard, completeQuests, credit, findPlayer, lockPlayer, OpenedPack, openAccount } from './fortcards.wallet';
@@ -49,7 +50,7 @@ export function isShopDue(now: Date, last: { shopDate: Date; syncedAt: Date } | 
 }
 
 const ON_SALE = 'shop.in_at <= NOW() AND (shop.out_at IS NULL OR shop.out_at > NOW())';
-/** Só cards que existem na coleção e não são exclusivos do Clubinho. */
+/** Só cards que existem na coleção e não são do Clube do Fortnite. Os de público restrito aparecem, mas só quem faz parte dele compra. */
 const FROM = `${CARD_FROM} JOIN gamification.tb_fortcards_shop shop ON shop.fk_id_cosmetic = k.fk_id_cosmetic AND ${ON_SALE}`;
 
 /** A Loja de Itens do jogo, só com as skins. O card custa os mesmos V-Bucks, pagos com o saldo da coleção. */
@@ -106,6 +107,7 @@ class FortcardsShop {
         `SELECT ${CARD_COLUMNS}, COALESCE(shop.price, k.price) AS "shopPrice" ${FROM} WHERE k.id_card = $1 AND k.status = 'available' AND k.source <> '${CREW}'`, [cardId])).rows[0];
       if (!offer) throw new HttpError(404, 'Esta skin não está mais na loja de hoje.');
       const { shopPrice, ...card } = offer;
+      await requireReceiver(client, card, userId);
       if (!shopPrice) throw new HttpError(409, 'No jogo, esta skin só é vendida em pacote, então o card não tem preço.');
       if (player.vbucks < shopPrice) {
         throw new Notice(`💰 Faltam ${(shopPrice - player.vbucks).toLocaleString('pt-BR')} V-Bucks da coleção. Conclua missões para ganhar mais!`);

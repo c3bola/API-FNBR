@@ -12,6 +12,7 @@ import { fortcardsCatalog } from './modules/fortcards/fortcards.catalog';
 import { startFortcardsSchedules, stopFortcardsSchedules } from './modules/fortcards/fortcards.schedules';
 import { startFortcardsShop, stopFortcardsShop } from './modules/fortcards/fortcards.shop';
 import { renderService } from './modules/render/render.service';
+import { startFortcardsSiteImages, stopFortcardsSiteImages } from './modules/fortcards/fortcards.site-images';
 import { fortcardsStory, startFortcardsStories, stopFortcardsStories } from './modules/fortcards/fortcards.story';
 import { registerReplayIngestion, stopReplayIngestion } from './modules/replays/replays.bootstrap';
 const PORT = process.env.PORT || 3000;
@@ -36,6 +37,7 @@ async function bootstrap() {
     console.log(`[Server] Ambiente: ${process.env.NODE_ENV || 'development'}`);
     // O image-worker busca as artes nesta API: só depois de ela atender.
     startFortcardsStories();
+    startFortcardsSiteImages();
   });
 
   const gracefulShutdown = async (signal: string) => {
@@ -49,6 +51,7 @@ async function bootstrap() {
         stopFortcardsSchedules();
         stopFortcardsShop();
         stopFortcardsStories();
+        stopFortcardsSiteImages();
         stopMercadoPagoRetries();
         stopComboImages();
         stopAwardsSkins();

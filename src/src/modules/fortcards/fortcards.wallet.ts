@@ -4,6 +4,7 @@ import { Queryable, transaction } from '../../infra/database/transaction';
 import { callGateway } from '../../shared/gateway-client';
 import { Notice } from '../fortme/fortme.session';
 import { clubRightsService } from '../vips/club-rights.service';
+import { CLUB_ONLY, receiverOf } from './fortcards.audiences';
 import { Card, drawCard, drawCrewCard } from './fortcards.cards';
 import { brasiliaDay, brasiliaMonth, Coin, COINS, FortcardsSettings, freeCouponSlots, readSettings, Source } from './fortcards.config';
 
@@ -125,7 +126,7 @@ export async function openPack(userId: string, coin: 'coupon' | 'star'): Promise
         ? `⭐️ Você não possui Estrela de batalha. Abra ${settings.couponsPerStar} pacotinhos no mesmo dia para ganhar uma.`
         : `🎟 Você não possui Cupom de skin. ${settings.freeCouponTimes.length ? `Novos cupons chegam às ${settings.freeCouponTimes.join(', ')} (horário de Brasília).` : 'Volte mais tarde!'}`);
     }
-    const card = await drawCard(source, client);
+    const card = await drawCard(source, await receiverOf(userId, client), client);
     await credit(client, userId, coin, -1, 'card', { reference: String(card.id) });
     const amount = await addCard(client, userId, card.id);
     let gainedStar = false;
@@ -141,12 +142,6 @@ export async function openPack(userId: string, coin: 'coupon' | 'star'): Promise
   });
 }
 
-export const CLUB_ONLY = '💎 As skins do Clube do Fortnite são exclusivas para quem tem assinatura ativa do Clubinho Fortnite Brasil.';
-
-export async function requireClub(client: Queryable, userId: string, message = CLUB_ONLY): Promise<void> {
-  if (!await clubRightsService.isActive(userId, client)) throw new Notice(message);
-}
-
 /** Quantas skins do Clube a pessoa já recebeu neste mês. */
 export async function crewClaims(userId: string, db: Queryable = pool): Promise<number> {
   return (await db.query('SELECT COUNT(*)::int AS total FROM gamification.tb_fortcards_crew_claim WHERE fk_id_user = $1 AND month = $2', [userId, brasiliaMonth(new Date())])).rows[0].total;
@@ -155,7 +150,7 @@ export async function crewClaims(userId: string, db: Queryable = pool): Promise<
 /** A skin do Clube do mês: não gasta moeda, só a cota de quem assina. Primeiro saem as que a pessoa ainda não tem. */
 export async function claimCrewCard(userId: string): Promise<{ card: Card; amount: number; remaining: number; quests: Quest[] }> {
   const { crewPerMonth } = await readSettings();
-  await requireClub(pool, userId);
+  if (!await clubRightsService.isActive(userId)) throw new Notice(CLUB_ONLY);
   const entry = await openAccount(userId);
   return transaction(async (client) => {
     const player = await lockPlayer(client, userId);
@@ -173,10 +168,10 @@ export async function claimCrewCard(userId: string): Promise<{ card: Card; amoun
 }
 
 /** Devolve quantos a pessoa passa a ter. */
-export async function addCard(client: PoolClient, userId: string, cardId: number): Promise<number> {
+export async function addCard(client: PoolClient, userId: string, cardId: number, copies = 1): Promise<number> {
   const result = await client.query(
-    `INSERT INTO gamification.tb_fortcards_album AS a (fk_id_user, fk_id_card) VALUES ($1, $2)
-     ON CONFLICT (fk_id_user, fk_id_card) DO UPDATE SET amount = a.amount + 1 RETURNING amount`, [userId, cardId]);
+    `INSERT INTO gamification.tb_fortcards_album AS a (fk_id_user, fk_id_card, amount) VALUES ($1, $2, $3)
+     ON CONFLICT (fk_id_user, fk_id_card) DO UPDATE SET amount = a.amount + EXCLUDED.amount RETURNING amount`, [userId, cardId, copies]);
   return result.rows[0].amount;
 }
 

@@ -202,7 +202,7 @@ test('daily skins are limited, voted and ranked per group', options, async () =>
   assert.equal((await press(find(photo, /hat/), bia, chat, { telegramMessageId: 4242 })).replyMarkup.inline_keyboard[0][1].text, '😡 1');
   assert.match((await press(vote, bia, group())).callbackAnswer.text, /não encontrado/);
   const repeated = await command('fortgirl', ana, chat);
-  assert.deepEqual([repeated.replyToMessageId, /😡 1/.test(repeated.text)], [4242, true]);
+  assert.deepEqual([repeated.replyToMessageId, /😡 1/.test(repeated.text)], [messageId, true], 'responde ao comando, não à skin anterior');
   assert.match((await command('ranking', bia, chat, { arguments: 'fortgirl' })).text, /MAIS ODIADA.*Ana_\*/);
   await command('tryhardme', ana, chat);
   assert.match((await command('tryhardme', ana, chat)).text, /já usou o comando hoje/);

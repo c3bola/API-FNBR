@@ -25,9 +25,9 @@ const person = (user: string, config: string) => `json_build_object('name', COAL
 const CONFIG = 'gamification.tb_elemental_user_config';
 
 /** O card como o site desenha: a mesma raridade, selo e origem da imagem do bot. */
-export const siteCard = <T extends Card>({ id, name, description, chapter, season, price, imageUrl, templateCode, ...card }: T) => ({
+export const siteCard = <T extends Card>({ id, name, description, chapter, season, price, imageUrl, templateCode, siteImageUrl, exclusiveTo, ...card }: T) => ({
   id, name, description, rarity: cardRarity(card), seal: cardSeal(card), source: card.source, sourceLabel: SOURCES[card.source], isCrew: card.source === CREW, isSpecial: Boolean(templateCode),
-  chapter, season, price: card.source === 'itemshop' ? price : null, imageUrl,
+  chapter, season, price: card.source === 'itemshop' ? price : null, imageUrl, modelImageUrl: siteImageUrl, exclusiveTo,
 });
 
 /** Recados do domínio foram escritos para o Telegram, mas servem ao site; aqui viram a resposta de erro. */

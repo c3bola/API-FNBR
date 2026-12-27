@@ -9,7 +9,7 @@ import { say } from '../fortme.responses';
 
 export type SkinFeature = 'fortme' | 'fortgirl' | 'jonesyme';
 
-interface Usage { id: string; messageId: number | null; percentage: number | null; hearts: number; hats: number }
+interface Usage { id: string; percentage: number | null; hearts: number; hats: number }
 interface Content { id: string; name: string; text: string; fileId: string | null; url: string | null }
 const COMMAND_LABEL: Record<SkinFeature, string> = { fortme: 'FORTME DO DIA', fortgirl: 'FORTGIRL DO DIA', jonesyme: 'JONESYME DO DIA' };
 
@@ -81,12 +81,11 @@ export class SkinService {
     if (!session.communityId) return respond(value);
     if (await this.record(session, 'tryhardme', null, value)) return respond(value);
     const previous = await this.usage(session, 'tryhardme');
-    return text(say(session, 'tryhardme/repeated', { tryhard: previous?.percentage ?? 0 }),
-      undefined, previous?.messageId ? { replyToMessageId: previous.messageId } : {});
+    return text(say(session, 'tryhardme/repeated', { tryhard: previous?.percentage ?? 0 }));
   }
 
   async vote(session: Session, feature: SkinFeature, vote: 'heart' | 'hat', usageId: string): Promise<Reply> {
-    // A mensagem da skin só é conhecida aqui: guardá-la permite que o comando repetido responda a ela.
+    // A mensagem da skin só é conhecida aqui.
     const usage = await pool.query(
       `UPDATE gamification.tb_fortme_daily_usage u SET telegram_message_id = COALESCE($4, telegram_message_id)
        FROM gamification.tb_fortme_feature f
@@ -123,8 +122,7 @@ export class SkinService {
   }
 
   private repeated(session: Session, feature: SkinFeature, usage: Usage): Reply {
-    return text(say(session, `${feature}/repeated`, { hearts: usage.hearts, hats: usage.hats }),
-      undefined, usage.messageId ? { replyToMessageId: usage.messageId } : {});
+    return text(say(session, `${feature}/repeated`, { hearts: usage.hearts, hats: usage.hats }));
   }
 
   private async randomContent(feature: string): Promise<Content | null> {
@@ -150,7 +148,7 @@ export class SkinService {
   private async usage(session: Session, feature: string): Promise<Usage | null> {
     if (!session.communityId) return null;
     const result = await pool.query(
-      `SELECT u.id_usage AS id, u.telegram_message_id::float8 AS "messageId", u.tryhard_percentage AS percentage, ${VOTES}
+      `SELECT u.id_usage AS id, u.tryhard_percentage AS percentage, ${VOTES}
        FROM gamification.tb_fortme_daily_usage u JOIN gamification.tb_fortme_feature f ON f.id_feature = u.fk_id_feature
        WHERE f.code = $1 AND u.fk_id_user = $2 AND u.fk_id_comunidade = $3 AND u.usage_date = ${TODAY}`, [feature, session.userId, session.communityId]);
     return result.rows[0] ?? null;

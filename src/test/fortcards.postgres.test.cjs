@@ -640,3 +640,134 @@ test('only a super admin changes the logos, and null goes back to the community 
   await call(403, 'PUT', '/app-logos/panel', { imageUrl: null }, signSession(await idOf(await collector('Zeca'))));
   await call(200, 'PUT', '/app-logos/fortcards', { imageUrl: null });
 });
+
+test('the panel chooses who receives each skin: everyone, the Clubinho or a group of people', options, async () => {
+  const audiences = await call(200, 'GET', '/fortcards/audiences');
+  const [all, club] = ['all', 'club'].map((code) => audiences.find((item) => item.code === code));
+  const [crew] = await crewCards(1);
+  const audienceOf = (id) => call(200, 'GET', `/fortcards-site/cards/${id}`).then((card) => card.exclusiveTo);
+  assert.deepEqual([await audienceOf(crew.id), await audienceOf(cards[0])], ['club', null], 'regra automática');
+  // Só o card do teste sai no cupom: assim o sorteio mostra quem pode receber.
+  const available = (await pool.query(`SELECT id_card AS id FROM gamification.tb_fortcards_card WHERE status = 'available' AND id_card <> ALL($1::int[])`, [[cards[0], crew.id]])).rows.map((row) => row.id);
+  const release = (status) => pool.query('UPDATE gamification.tb_fortcards_card SET status = $2 WHERE id_card = ANY($1::int[])', [available, status]);
+  await release('hidden');
+  try {
+    const [member, outsider] = [await collector('Assinante'), await collector('Visitante')];
+    await subscribe(member);
+    const setAudience = (cardIds, audienceIds) => call(200, 'POST', '/fortcards/cards/audience', { cardIds, audienceIds });
+
+    // Skin comum só para o Clubinho.
+    assert.deepEqual(await setAudience([cards[0]], [club.id]), { updated: 1 });
+    assert.match((await send('card', outsider)).text, /não há cards liberados/);
+    assert.equal((await player(outsider)).coupons, 4, 'nada foi gasto');
+    assert.equal((await raw('/commands/card', member)).status, 'processing');
+    assert.deepEqual(await albumOf(member), { [cards[0]]: 1 });
+    await own(outsider, [cards[1]]);
+    const chat = -4000000 - unique();
+    assert.match((await send('trocar', member, { ...inGroup(chat, outsider), arguments: `${cards[0]} > ${cards[1]}` })).text, /Visitante não é um/);
+
+    // Grupo montado no painel: vale para quem está nele, assine ou não.
+    const group = await call(201, 'POST', '/fortcards/audiences', { name: `Campeões ${tag}` });
+    await call(409, 'POST', '/fortcards/audiences', { name: `campeões ${tag}` });
+    const outsiderId = await idOf(outsider);
+    assert.deepEqual((await call(200, 'POST', `/fortcards/audiences/${group.id}/members`, { userId: outsiderId, isMember: true })).map((item) => item.id), [outsiderId]);
+    await call(404, 'POST', `/fortcards/audiences/${group.id}/members`, { userId: crypto.randomUUID(), isMember: true });
+    await call(409, 'POST', `/fortcards/audiences/${club.id}/members`, { userId: outsiderId, isMember: true });
+    await setAudience([cards[0]], [group.id]);
+    assert.equal(await audienceOf(cards[0]), 'group');
+    assert.match((await send('card', member)).text, /não há cards liberados/);
+    assert.equal((await raw('/commands/card', outsider)).status, 'processing');
+    assert.equal((await albumOf(outsider))[cards[0]], 1);
+    assert.deepEqual((await call(200, 'GET', `/fortcards/cards?audienceId=${group.id}`)).items.map((item) => [item.id, item.audienceIds]), [[cards[0], [group.id]]]);
+    assert.ok((await call(200, 'GET', `/fortcards/cards?audienceId=${club.id}&pageSize=100`)).items.some((item) => item.id === crew.id), 'a regra automática conta no filtro');
+    const { fortcardsShop } = require('../dist/modules/fortcards/fortcards.shop.js');
+    await fortcardsShop.replace('2026-12-26T00:00:00Z', [{ finalPrice: 800, inDate: new Date(Date.now() - 3_600_000).toISOString(), layout: { name: 'x', rank: 1 }, brItems: [{ id: `${tag}1`, type: { value: 'outfit' } }] }]);
+    await call(409, 'POST', `/fortcards-site/me/shop/${cards[0]}`, undefined, signSession(await idOf(member)));
+    await call(201, 'POST', `/fortcards-site/me/shop/${cards[0]}`, undefined, signSession(outsiderId));
+
+    // Um grupo em uso não some, senão os cards dele abririam para todos.
+    await call(409, 'DELETE', `/fortcards/audiences/${group.id}`);
+    await call(409, 'DELETE', `/fortcards/audiences/${all.id}`);
+
+    // Skin do Clube liberada para todos: sai no cupom de quem não assina e troca à vontade.
+    await setAudience([crew.id], [all.id, club.id]);
+    assert.equal(await audienceOf(crew.id), null);
+    assert.equal((await raw('/commands/card', member)).status, 'processing');
+    assert.equal((await albumOf(member))[crew.id], 1);
+    await setAudience([cards[0], crew.id], []);
+    assert.deepEqual([await audienceOf(crew.id), await audienceOf(cards[0])], ['club', null]);
+    await call(204, 'DELETE', `/fortcards/audiences/${group.id}`);
+  } finally {
+    await release('available');
+  }
+});
+
+test('the staff delivers a card to anyone, and the person is told', options, async () => {
+  const ivo = person('Ivo');
+  await send('ajuda', ivo);
+  const userId = await idOf(ivo);
+  const [crew] = await crewCards(1);
+  assert.deepEqual(await call(201, 'POST', '/fortcards/deliveries', { userId, cardId: crew.id, amount: 2, note: 'Campeão <da> semana' }), { total: 2, notified: true });
+  assert.deepEqual(await call(201, 'POST', '/fortcards/deliveries', { userId, cardId: crew.id, notify: false }), { total: 3, notified: false });
+  const detail = await player(ivo);
+  assert.ok(detail.albumAt, 'quem nunca jogou ganha o álbum');
+  assert.deepEqual(detail.deliveries.map((item) => [item.cardId, item.amount, item.note]), [[crew.id, 1, null], [crew.id, 2, 'Campeão <da> semana']]);
+  assert.deepEqual(await albumOf(ivo), { [crew.id]: 3 });
+  await call(404, 'POST', '/fortcards/deliveries', { userId, cardId: 2000000000 });
+  await call(404, 'POST', '/fortcards/deliveries', { userId: crypto.randomUUID(), cardId: crew.id });
+  await call(400, 'POST', '/fortcards/deliveries', { userId, cardId: crew.id, amount: 0 });
+  await call(403, 'POST', '/fortcards/deliveries', { userId, cardId: crew.id }, signSession(userId));
+});
+
+test('the site shows the Fabric template chosen in the panel, and goes back to its own drawing', options, async () => {
+  const { fortcardsSiteImages } = require('../dist/modules/fortcards/fortcards.site-images.js');
+  let outcome = 'done'; let drawn = 0;
+  const worker = setInterval(async () => {
+    const { rowCount } = await pool.query(`UPDATE bot_engine.tb_render_preview SET status = $1, image = $2, error_message = 'camada inválida' WHERE status = 'queued'`, [outcome, Buffer.from(tag)]).catch(() => ({ rowCount: 0 }));
+    drawn += rowCount;
+  }, 20);
+  const hidden = await pool.query(`UPDATE gamification.tb_fortcards_card k SET status = 'hidden' WHERE status = 'available' AND id_card <> ALL($1::int[])
+    AND NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_album a WHERE a.fk_id_card = k.id_card) RETURNING id_card AS id`, [cards]);
+  const modelOf = async (id) => (await call(200, 'GET', `/fortcards-site/cards/${id}`)).modelImageUrl;
+  const place = async (code) => (await call(200, 'PUT', '/site-templates/fortcards_card', { templateCode: code })).find((item) => item.place === 'fortcards_card');
+  try {
+    assert.deepEqual((await call(200, 'GET', '/site-templates')).map((item) => [item.place, item.templateCode]), [['fortcards_card', null], ['elementario_combo', null]]);
+    await call(400, 'PUT', '/site-templates/fortcards_card', { templateCode: 'fortcards_trade' });
+    const chosen = await place('fortcards_card_poster');
+    assert.equal(chosen.templateCode, 'fortcards_card_poster');
+    assert.ok(chosen.pending >= cards.length);
+    assert.equal(await modelOf(cards[0]), null, 'até a imagem ficar pronta, o site desenha');
+
+    assert.ok(await fortcardsSiteImages.drawPending() >= cards.length);
+    const first = await modelOf(cards[0]);
+    assert.match(first, new RegExp(`^/uploads/cards/${cards[0]}-[0-9a-f]{12}\\.jpg$`));
+    assert.equal((await fetch(base.replace('/api/v1', first))).status, 200);
+    drawn = 0;
+    assert.equal(await fortcardsSiteImages.drawPending(), 0);
+    assert.equal(drawn, 0, 'nada mudou, nada é refeito');
+
+    // Um desenho recusado mantém a imagem anterior no ar.
+    outcome = 'failed';
+    await call(200, 'PUT', `/fortcards/cards/${cards[0]}`, { source: 'itemshop', status: 'available', price: 900 });
+    assert.equal(await fortcardsSiteImages.drawPending(), 0);
+    assert.equal(await modelOf(cards[0]), first);
+    outcome = 'done';
+
+    // Um modelo em uso no site não pode ser excluído.
+    const poster = (await call(200, 'GET', '/render-templates?botId=fortcards')).find((item) => item.code === 'fortcards_card_poster');
+    const copy = await call(201, 'POST', `/render-templates/${poster.id}/copy`, { name: `Cópia ${tag}`, source: 'latest' });
+    await call(409, 'PUT', '/site-templates/fortcards_card', { templateCode: copy.code });
+    await call(200, 'POST', `/render-templates/${copy.id}/publish`, { version: 1 });
+    await place(copy.code);
+    await call(409, 'DELETE', `/render-templates/${copy.id}`);
+
+    assert.equal((await place(null)).templateCode, null);
+    await fortcardsSiteImages.drawPending();
+    assert.equal(await modelOf(cards[0]), null);
+    assert.equal((await fetch(base.replace('/api/v1', first))).status, 404, 'a imagem antiga sai do disco');
+    await call(204, 'DELETE', `/render-templates/${copy.id}`);
+  } finally {
+    clearInterval(worker);
+    await pool.query(`UPDATE gamification.tb_fortcards_card SET status = 'available' WHERE id_card = ANY($1::int[])`, [hidden.rows.map((row) => row.id)]);
+  }
+});

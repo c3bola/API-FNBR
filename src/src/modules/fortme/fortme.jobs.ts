@@ -79,7 +79,8 @@ export class FortmeJobs {
   async recordTemporaryMessage(input: FortmeTemporaryMessage): Promise<FortmeTemporaryMessageResult> {
     return this.withLockedJob(input.jobId, async (client, job) => {
       if (job.bot_id !== input.botId || job.telegram_chat_id !== String(input.chatId) || job.telegram_user_id !== String(input.userId)
-        || job.telegram_command_message_id !== (input.commandMessageId === undefined ? null : String(input.commandMessageId))) {
+        // Um gateway anterior não informa o comando nos botões.
+        || (input.commandMessageId !== undefined && job.telegram_command_message_id !== String(input.commandMessageId))) {
         throw new FortmeError(400, 'Job correlation does not match.');
       }
       const finished = job.status === 'delivered' || job.status === 'failed';

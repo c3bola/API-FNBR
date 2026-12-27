@@ -1,16 +1,18 @@
 import { pool } from '../../infra/database/postgres.config';
 import { Queryable, transaction } from '../../infra/database/transaction';
+import { callGateway } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { personJson } from '../../shared/person';
 import { resolveImageField } from '../../shared/storage/image-store';
-import { Notice } from '../fortme/fortme.session';
-import { CARD_COLUMNS, CARD_FROM, CARD_TEMPLATE, cardFilter, CardFilter, cardScope, CardScope } from './fortcards.cards';
+import { html, Notice } from '../fortme/fortme.session';
+import { CARD_COLUMNS, CARD_FROM, CARD_TEMPLATE, cardFilter, CardFilter, cardLine, cardScope, CardScope, findCards } from './fortcards.cards';
 import { Coin, COINS, CREW, CREW_SERIES, FORTCARDS_BOT, saveSettings, Source } from './fortcards.config';
 import { Filter, Page } from './fortcards.filter';
 import { cancelTrade } from './fortcards.trades';
-import { credit, lockPlayer } from './fortcards.wallet';
+import { addCard, completeQuests, credit, lockPlayer, openAccount } from './fortcards.wallet';
 
 interface CardInput { source: Source; status: string; price?: number | null; imageUrl?: string | null; templateCode?: string | null }
+interface DeliveryInput { userId: string; cardId: number; amount?: number; note?: string | null; notify?: boolean }
 interface CoverInput { name: string; imageUrl: string; isActive?: boolean; displayOrder?: number }
 interface QuestInput {
   kind: string; title: string; description?: string; target?: number; chat?: string | null; rewardCoin: Coin; rewardAmount: number; isActive?: boolean; displayOrder?: number;
@@ -19,7 +21,8 @@ interface QuestInput {
 const PANEL_CARD = `${CARD_COLUMNS}, c.id_cosmetic AS "cosmeticId", c.game_id AS "gameId", k.image_url AS "customImageUrl",
   (SELECT COALESCE(SUM(a.amount), 0)::int FROM gamification.tb_fortcards_album a WHERE a.fk_id_card = k.id_card) AS "owned",
   k.needs_review AS "needsReview", (SELECT MIN(t.starts_at) FROM gamification.tb_fortcards_schedule t WHERE t.started_at IS NULL AND k.id_card = ANY(t.card_ids)) AS "scheduledFor",
-  ARRAY(SELECT m.fk_id_group FROM gamification.tb_fortcards_group_card m WHERE m.fk_id_card = k.id_card AND m.is_member ORDER BY 1) AS "groupIds"`;
+  ARRAY(SELECT m.fk_id_group FROM gamification.tb_fortcards_group_card m WHERE m.fk_id_card = k.id_card AND m.is_member ORDER BY 1) AS "groupIds",
+  ARRAY(SELECT x.fk_id_audience FROM gamification.tb_fortcards_card_audience x WHERE x.fk_id_card = k.id_card ORDER BY 1) AS "audienceIds"`;
 const COVER = `id_cover AS id, name, image_url AS "imageUrl", is_active AS "isActive", display_order AS "displayOrder",
   (SELECT COUNT(*)::int FROM gamification.tb_fortcards_player p WHERE p.fk_id_cover = id_cover) AS "usedBy"`;
 const QUEST = `id_quest AS id, kind, title, description, target, chat, reward_coin AS "rewardCoin", reward_amount AS "rewardAmount", is_active AS "isActive",
@@ -217,7 +220,7 @@ class FortcardsPanel {
   }
 
   async player(userId: string) {
-    const [player, album, statement] = await Promise.all([
+    const [player, album, statement, deliveries] = await Promise.all([
       pool.query(`SELECT ${PLAYER} ${PLAYER_FROM} WHERE p.fk_id_user = $1`, [userId]),
       pool.query(
         `SELECT ${CARD_COLUMNS}, a.amount ${CARD_FROM} JOIN gamification.tb_fortcards_album a ON a.fk_id_card = k.id_card WHERE a.fk_id_user = $1 ORDER BY k.id_card`, [userId]),
@@ -225,9 +228,13 @@ class FortcardsPanel {
         `SELECT s.id_statement::float8 AS id, s.coin, s.amount, s.origin, s.note, s.created_at AS "createdAt", author.name AS author
          FROM gamification.tb_fortcards_statement s LEFT JOIN iam.vw_user_profile author ON author.id_user = s.fk_id_author
          WHERE s.fk_id_user = $1 ORDER BY s.id_statement DESC LIMIT 50`, [userId]),
+      pool.query(
+        `SELECT d.id_delivery::float8 AS id, d.fk_id_card AS "cardId", c.name AS "cardName", d.amount, d.note, d.created_at AS "createdAt", author.name AS author
+         FROM gamification.tb_fortcards_delivery d JOIN gamification.tb_fortcards_card k ON k.id_card = d.fk_id_card JOIN cosmetics.tb_cosmetic c ON c.id_cosmetic = k.fk_id_cosmetic
+         LEFT JOIN iam.vw_user_profile author ON author.id_user = d.fk_id_author WHERE d.fk_id_user = $1 ORDER BY d.id_delivery DESC LIMIT 50`, [userId]),
     ]);
     if (!player.rows[0]) throw new HttpError(404, 'Esta pessoa ainda não joga o FortCards.');
-    return { ...player.rows[0], album: album.rows, statement: statement.rows };
+    return { ...player.rows[0], album: album.rows, statement: statement.rows, deliveries: deliveries.rows };
   }
 
   /** Quantidade negativa retira do saldo, que nunca fica abaixo de zero. */
@@ -242,6 +249,32 @@ class FortcardsPanel {
       await credit(client, userId, coin, amount, 'bonus', { note: note?.trim() || null, authorId });
     });
     return this.player(userId);
+  }
+
+  /**
+   * Entrega um card a qualquer pessoa cadastrada, mesmo que ela ainda não jogue: a conta e o álbum nascem aqui. É uma decisão da equipe,
+   * por isso não depende da situação do card nem de quem pode recebê-lo.
+   */
+  async deliver({ userId, cardId, amount = 1, note, notify = true }: DeliveryInput, authorId: string | null) {
+    const person = (await pool.query(`SELECT telegram_id::float8 AS "telegramId", name FROM iam.vw_user_profile WHERE id_user = $1 AND status = 'active'`, [userId])).rows[0];
+    if (!person) throw new HttpError(404, 'Pessoa não encontrada ou com a conta inativa.');
+    const card = (await findCards([cardId])).get(cardId);
+    if (!card) throw new HttpError(404, 'Card não encontrado.');
+    const reason = note?.trim() || null;
+    await openAccount(userId);
+    const total = await transaction(async (client) => {
+      await lockPlayer(client, userId);
+      await client.query('UPDATE gamification.tb_fortcards_player SET album_at = COALESCE(album_at, NOW()) WHERE fk_id_user = $1', [userId]);
+      await client.query('INSERT INTO gamification.tb_fortcards_delivery (fk_id_user, fk_id_card, amount, note, fk_id_author) VALUES ($1, $2, $3, $4, $5)', [userId, cardId, amount, reason, authorId]);
+      const owned = await addCard(client, userId, cardId, amount);
+      await completeQuests(client, userId);
+      return owned;
+    });
+    const text = `🎁 <b>Você recebeu um card!</b>\n\n${cardLine(card)}${amount > 1 ? ` (x${amount})` : ''}${reason ? `\n\n💬 ${html(reason)}` : ''}\n\nVeja no seu /album.`;
+    // O aviso é um extra: quem nunca abriu o bot não recebe mensagem, mas o card já está no álbum.
+    const notified = Boolean(notify && person.telegramId)
+      && await callGateway(`/internal/bots/${FORTCARDS_BOT}/message`, { userId: person.telegramId, text }).then(() => true, () => false);
+    return { total, notified };
   }
 
   // Trocas ------------------------------------------------------------------------------------------------------

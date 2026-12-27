@@ -14,6 +14,7 @@ import { fortcardsSiteRoutes } from './modules/fortcards/fortcards.site.routes';
 import { giveawaysRoutes } from './modules/giveaways/giveaways.routes';
 import { membersRoutes } from './modules/members/members.routes';
 import { renderRoutes } from './modules/render/render.routes';
+import { siteTemplatesRoutes } from './modules/render/site-templates.routes';
 import { supportRoutes } from './modules/support/support.routes';
 import { vipsRoutes } from './modules/vips/vips.routes';
 import { mercadoPagoWebhookRoutes } from './modules/mercado-pago/mercado-pago.routes';
@@ -42,7 +43,7 @@ app.set('query parser', 'extended');
 export const PANEL_PREFIXES = [
   '/dashboard', '/bots', '/modules', '/commands', '/dynamic-variables', '/groups', '/members', '/vips', '/club-plans', '/announcements', '/giveaways',
   '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/extras', '/cosmetics', '/awards', '/knowledge',
-  '/fortcards', '/app-logos',
+  '/fortcards', '/app-logos', '/site-templates',
 ];
 /** Operações do bot_gateway, com o token de serviço. */
 export const SERVICE_PREFIXES = ['/bot-runtime', '/bot-deliveries', '/fortcards-bot'];
@@ -99,7 +100,7 @@ app.use('/uploads/awards', express.static(path.join(__dirname, '..', 'public', '
 // Ícones de origem e arte das trocas do FortCards.
 app.use('/uploads/fortcards', express.static(path.join(__dirname, '..', 'public', 'fortcards'), { maxAge: '7d' }));
 // Páginas prontas e sons dos álbuns: o nome é o hash do conteúdo, que por isso nunca muda.
-for (const folder of ['album', 'audio']) app.use(`/uploads/${folder}`, express.static(path.join(uploadsDirectory(), folder), { maxAge: '365d', immutable: true }));
+for (const folder of ['album', 'audio', 'cards']) app.use(`/uploads/${folder}`, express.static(path.join(uploadsDirectory(), folder), { maxAge: '365d', immutable: true }));
 app.use('/uploads', express.static(uploadsDirectory()));
 
 app.get('/health', async (_req: Request, res: Response) => {
@@ -122,7 +123,7 @@ app.use('/api/v1/matches', replayContainerRoutes);
 app.use(panelAccess(PANEL_PREFIXES));
 app.use(contractValidation([...PANEL_PREFIXES, ...SERVICE_PREFIXES, SITE_PREFIX, AWARDS_SITE_PREFIX, FORTCARDS_SITE_PREFIX]));
 app.use('/api/v1', botsRoutes, resourcesRoutes, cosmeticsRoutes, groupsRoutes, membersRoutes, vipsRoutes, announcementsRoutes, giveawaysRoutes,
-  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes, knowledgeRoutes, fortcardsRoutes, fortcardsSiteRoutes, brandRoutes);
+  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes, knowledgeRoutes, fortcardsRoutes, fortcardsSiteRoutes, brandRoutes, siteTemplatesRoutes);
 
 app.use(contractErrors);
 app.use(async (err: Error, req: Request, res: Response, _next: NextFunction) => {

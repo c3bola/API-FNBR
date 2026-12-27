@@ -49,6 +49,7 @@ const RULES: [methods: string, path: RegExp, allowed: string[]][] = [
   ['GET', /^\/fortcards\/(cards|seasons|groups)$/, ['fortcards.album', 'fortcards.album.fabric', '@Coleção de Cards']],
   ['*', /^\/fortcards(\/|$)/, ['@Coleção de Cards']],
   ['*', /^\/app-logos(\/|$)/, ['@owner']],
+  ['*', /^\/site-templates(\/|$)/, ['tools.sites', 'tools.fabric']],
   ['*', /^\/awards(\/|$)/, ['awards.manage']],
   // Imagens da base de conhecimento: qualquer tela com seletor de mídias, como o catálogo de cosméticos.
   ['GET', /^\/knowledge\/(images|seasons)$/, ['@any']],

@@ -69,8 +69,8 @@ export class CommandDispatcher {
     if (this.routes.responses[name]) session.texts = { [name]: session.responseConfig! };
     const reply = !entry.allowed ? refusal(entry)
       : await this.run(async () => applyCommandResponseConfig(await handler(session), session), (message) => text(html(message)));
-    // Nos grupos, a resposta fica presa ao comando, a não ser que o domínio aponte outra mensagem.
-    const response = reply.response && session.communityId && context.telegramMessageId
+    // A resposta fica sempre presa ao comando, em grupos e no privado.
+    const response = reply.response && context.telegramMessageId
       ? { replyToMessageId: context.telegramMessageId, ...reply.response, ...(isPersonal ? { ephemeral: true } : {}) } : reply.response;
     return { ...reply, response, correlationId: context.correlationId };
   }

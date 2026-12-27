@@ -187,8 +187,8 @@ export class ElementalImages {
     const jobId = await this.jobs.create({
       ...job, command, correlationId: context.correlationId, botId: context.botId, communityId: session.communityId, userId: session.userId,
       chatId: context.telegramChatId, telegramUserId: context.telegramUserId,
-      // Nos botões, a mensagem do contexto é o próprio menu, que pode ser apagado antes da entrega.
-      commandMessageId: context.callbackData ? undefined : context.telegramMessageId,
+      // Nos botões, a mensagem do contexto é o próprio menu, que pode ser apagado antes da entrega: vale o comando que ele respondeu.
+      commandMessageId: context.callbackData ? context.repliedMessageId : context.telegramMessageId,
       caption: options.caption, keyboard: options.keyboard, ephemeral: options.ephemeral || session.isPersonal,
     });
     return {

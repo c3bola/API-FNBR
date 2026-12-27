@@ -5,6 +5,7 @@ import { defaultTemplateByCode, DefaultRenderTemplate, DEFAULT_TEMPLATES } from 
 import { FORTCARDS_BOT } from '../fortcards/fortcards.config';
 import { isRarityKey } from '../cosmetics/rarity-art';
 import { MOSAIC_PROPERTIES } from './mosaic-theme';
+import { siteTemplatesService } from './site-templates';
 
 /** O Fabric escreve cada traçado ponto a ponto: um modelo só de formas passa de 1 MB com facilidade. */
 const MAX_CANVAS_BYTES = 4 * 1024 * 1024;
@@ -160,6 +161,8 @@ class RenderService {
     if (used.rowCount) throw new HttpError(409, `Este modelo é usado por ${used.rows.map((row) => row.trigger).join(', ')}. Troque o modelo do comando antes.`);
     const special = await pool.query('SELECT COUNT(*)::int AS total FROM gamification.tb_fortcards_card WHERE template_code = $1 AND $2 = $3', [template.code, template.botId, FORTCARDS_BOT]);
     if (special.rows[0].total) throw new HttpError(409, `Este modelo é o de ${special.rows[0].total} card(s) especial(is) do FortCards. Troque o modelo deles antes.`);
+    const places = await siteTemplatesService.usedBy(template.botId, template.code);
+    if (places.length) throw new HttpError(409, `Este modelo é mostrado no site: ${places.join(', ')}. Troque-o em Ferramentas > Sites antes.`);
     await transaction(async (client) => {
       // A versão publicada e o modelo apontam um para o outro.
       await client.query('UPDATE bot_engine.tb_render_template SET fk_id_published_version = NULL WHERE id_template = $1', [templateId]);
@@ -194,7 +197,9 @@ class RenderService {
       `UPDATE bot_engine.tb_render_template t SET fk_id_published_version = v.id_version, updated_at = NOW()
        FROM bot_engine.tb_render_template_version v WHERE t.id_template = $1 AND v.fk_id_template = t.id_template AND v.version = $2`, [templateId, version]);
     if (!result.rowCount) throw new HttpError(404, 'Versão não encontrada.');
-    return this.get(templateId);
+    const template = await this.get(templateId);
+    await siteTemplatesService.onPublish(template.botId, template.code);
+    return template;
   }
 }
 

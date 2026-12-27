@@ -5,6 +5,7 @@ import { personJson } from '../../shared/person';
 import { storeImage } from '../../shared/storage/image-store';
 import { isRarityKey, rarityArt, rarityKey, RARITY_LABELS, RarityKey } from '../cosmetics/rarity-art';
 import { drawImage } from '../render/render-queue';
+import { PublishedTemplate, publishedTemplates, siteTemplate } from '../render/site-templates';
 import { SupportChoice, supportersService } from '../supporters/supporters.service';
 import { holdsBenefit } from '../vips/club-rights.service';
 
@@ -41,6 +42,8 @@ export interface Combo {
 interface Origin { userId: string; botId: string | null; communityId: string | null; source?: 'bot' | 'site' }
 
 const MAX_IMAGE_ATTEMPTS = 20;
+/** Imagens por volta, uma volta por minuto. */
+const MAX_DRAWN = 8;
 const IMAGE = 'COALESCE(c.featured_url, c.icon_url, c.small_icon_url)';
 const ITEM = `
   c.id_cosmetic AS id, c.name, t.code AS type, ${IMAGE} AS "imageUrl", c.fk_id_set AS "setId", c.fk_id_series AS "seriesId", c.fk_id_rarity AS "rarityId",
@@ -93,7 +96,7 @@ class CombosService {
 
   /**
    * Montado no site: entram só os itens escolhidos, sem completar os vazios, e a imagem mostra só eles.
-   * Publicar depende do benefício `publicarCombos` do Clubinho; sem publicar, a resposta traz a imagem desenhada com o modelo `skin_combo`.
+   * Publicar depende do benefício `publicarCombos` do Clubinho; sem publicar, a resposta traz a imagem desenhada com o modelo do site.
    */
   async createFromSite(userId: string, itemIds: number[], publish: boolean) {
     if (publish) await this.requirePublisher(userId);
@@ -144,9 +147,10 @@ class CombosService {
   }
 
   /** Imagem do combo com o modelo publicado, como data URL. Não fica gravada. */
-  private async draw(combo: Combo, template?: Template): Promise<string> {
-    const { width, height, canvas } = template ?? await publishedTemplate();
-    const { image } = await drawImage({ kind: 'card', width, height, canvas: JSON.stringify(canvas), payload: await this.payload(combo), output: 'jpeg' });
+  private async draw(combo: Combo, template?: PublishedTemplate): Promise<string> {
+    const chosen = template ?? await publishedTemplate();
+    const { width, height, canvas } = chosen;
+    const { image } = await drawImage({ kind: 'card', width, height, canvas: JSON.stringify(canvas), payload: await this.payload(combo, chosen), output: 'jpeg' });
     return `data:image/jpeg;base64,${image.toString('base64')}`;
   }
 
@@ -242,10 +246,10 @@ class CombosService {
     await pool.query('UPDATE cosmetics.tb_combo SET published_at = NULL, updated_at = NOW() WHERE id_combo = $1', [comboId]);
   }
 
-  /** Dados do modelo `skin_combo`. Sem nada de quem pediu: a mesma imagem serve para todos. */
-  async payload(combo: Combo): Promise<{ fields: Record<string, string>; images: Record<string, string | null>; variant: RarityKey }> {
+  /** Dados dos modelos de combo. Sem nada de quem pediu: a mesma imagem serve para todos. `template` é o do site; o bot não o informa. */
+  async payload(combo: Combo, template?: PublishedTemplate): Promise<{ fields: Record<string, string>; images: Record<string, string | null>; variant: RarityKey }> {
     // A imagem do site é a mesma para todos: só usa códigos liberados para todos os grupos.
-    const codes = await supportersService.cardCodes(combo.publishedAt ? null : combo.communityId ?? null, await supportChoice());
+    const codes = await supportersService.cardCodes(combo.publishedAt ? null : combo.communityId ?? null, await supportChoice(template));
     const fields: Record<string, string> = {
       'combo.name': combo.name, 'combo.title': combo.name.toLocaleUpperCase('pt-BR'), 'combo.rarity': RARITY_LABELS[combo.rarityKey].toUpperCase(),
       'combo.supportLabel': !codes.length ? '' : codes.length === 1 ? 'APOIE UM CRIADOR' : 'APOIE OS CRIADORES',
@@ -276,9 +280,9 @@ class CombosService {
     const pending = await pool.query(
       `UPDATE cosmetics.tb_combo SET image_attempts = image_attempts + 1, updated_at = NOW()
        WHERE id_combo IN (SELECT id_combo FROM cosmetics.tb_combo
-         WHERE published_at IS NOT NULL AND hidden_at IS NULL AND image_url IS NULL AND image_attempts < ${MAX_IMAGE_ATTEMPTS}
+         WHERE published_at IS NOT NULL AND hidden_at IS NULL AND (image_url IS NULL OR needs_redraw) AND image_attempts < ${MAX_IMAGE_ATTEMPTS}
            AND (id_combo = $1::uuid OR ($1::uuid IS NULL AND updated_at < NOW() - INTERVAL '1 minute'))
-         ORDER BY published_at LIMIT 3 FOR UPDATE SKIP LOCKED)
+         ORDER BY image_url IS NOT NULL, published_at LIMIT ${MAX_DRAWN} FOR UPDATE SKIP LOCKED)
        RETURNING id_combo AS id`, [comboId ?? null]);
     if (!pending.rowCount) return 0;
     const template = await publishedTemplate();
@@ -287,9 +291,11 @@ class CombosService {
     for (const { id } of pending.rows) {
       try {
         const combo = (await this.get(id))!;
-        const { image } = await drawImage({ kind: 'card', width: template.width, height: template.height, canvas, payload: await this.payload(combo), output: 'jpeg' });
+        const { image } = await drawImage({ kind: 'card', width: template.width, height: template.height, canvas, payload: await this.payload(combo, template), output: 'jpeg' });
         const stored = await storeImage(image, `combo-${id}.jpg`, null, { origin: 'fabric', templateVersionId: template.id });
-        await pool.query('UPDATE cosmetics.tb_combo SET image_url = $2, updated_at = NOW() WHERE id_combo = $1', [id, stored.url]);
+        // O modelo pode ter sido trocado durante o desenho: nesse caso, a imagem é refeita na próxima volta.
+        const isStale = (await publishedTemplate()).id !== template.id;
+        await pool.query('UPDATE cosmetics.tb_combo SET image_url = $2, needs_redraw = $3, updated_at = NOW() WHERE id_combo = $1', [id, stored.url, isStale]);
         drawn += 1;
       } catch (error) {
         warn(error);
@@ -396,22 +402,16 @@ const describe = ({ items, rarityKey: key, ...row }: Record<string, unknown> & {
   items: (items ?? []).map(({ type, ...item }) => ({ ...item, type: SLOT_LABELS[slotOf(type)] ?? type })),
 });
 
-interface Template { id: string; width: number; height: number; canvas: { objects?: unknown[] } }
-
-/** Versão publicada do modelo `skin_combo` no Fabric: a mesma do /combo do bot e do site. */
-async function publishedTemplate(): Promise<Template> {
-  const template = (await pool.query(
-    `SELECT v.id_version AS id, v.width, v.height, v.canvas_json AS canvas FROM bot_engine.tb_render_template t
-     JOIN bot_engine.tb_render_template_version v ON v.id_version = t.fk_id_published_version WHERE t.fk_id_bot = 'fortme' AND t.code = 'skin_combo'`)).rows[0];
+/** Modelo dos combos do site, escolhido em Ferramentas > Sites. Sem escolha, o mesmo `skin_combo` do bot. */
+async function publishedTemplate(): Promise<PublishedTemplate> {
+  const template = await siteTemplate('elementario_combo');
   if (!template) throw new HttpError(409, 'O modelo dos combos ainda não foi publicado no Fabric.');
   return template;
 }
 
-/** Modo da camada do código no modelo publicado (`supportMode` e `supportCode`, gravados pelo editor do Fabric). */
-async function supportChoice(): Promise<SupportChoice> {
-  const row = (await pool.query(
-    `SELECT v.canvas_json AS canvas FROM bot_engine.tb_render_template t
-     JOIN bot_engine.tb_render_template_version v ON v.id_version = t.fk_id_published_version WHERE t.fk_id_bot = 'fortme' AND t.code = 'skin_combo'`)).rows[0];
+/** Modo da camada do código (`supportMode` e `supportCode`, gravados pelo editor do Fabric): do modelo do site ou, no bot, do `skin_combo`. */
+async function supportChoice(template?: PublishedTemplate): Promise<SupportChoice> {
+  const canvas = (template ?? (await publishedTemplates('fortme', ['skin_combo'])).get('skin_combo'))?.canvas;
   const find = (objects: unknown): Record<string, unknown> | undefined => {
     for (const object of Array.isArray(objects) ? objects as Record<string, unknown>[] : []) {
       if (object.bindField === 'combo.support') return object;
@@ -420,7 +420,7 @@ async function supportChoice(): Promise<SupportChoice> {
     }
     return undefined;
   };
-  const layer = find(row?.canvas?.objects);
+  const layer = find(canvas?.objects);
   return { mode: layer?.supportMode as string | undefined, code: layer?.supportCode as string | undefined };
 }
 

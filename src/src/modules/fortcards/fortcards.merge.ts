@@ -6,6 +6,10 @@ import { COINS } from './fortcards.config';
  * O que se ganha uma vez só (boas-vindas, estrela do dia, missão) e já foi pago à outra conta não conta em dobro.
  */
 export async function mergeFortcards(client: PoolClient, from: string, into: string): Promise<void> {
+  await client.query(
+    `INSERT INTO gamification.tb_fortcards_audience_member (fk_id_audience, fk_id_user, created_at)
+     SELECT fk_id_audience, $2, created_at FROM gamification.tb_fortcards_audience_member WHERE fk_id_user = $1 ON CONFLICT DO NOTHING`, [from, into]);
+  await client.query('DELETE FROM gamification.tb_fortcards_audience_member WHERE fk_id_user = $1', [from]);
   const moved = await client.query(
     `INSERT INTO gamification.tb_fortcards_player AS p (fk_id_user, fk_id_cover, album_at, free_until, created_at)
      SELECT $2, fk_id_cover, album_at, free_until, created_at FROM gamification.tb_fortcards_player WHERE fk_id_user = $1
@@ -33,6 +37,7 @@ export async function mergeFortcards(client: PoolClient, from: string, into: str
     `INSERT INTO gamification.tb_fortcards_quest_done (fk_id_user, fk_id_quest, created_at)
      SELECT $2, fk_id_quest, created_at FROM gamification.tb_fortcards_quest_done WHERE fk_id_user = $1 ON CONFLICT DO NOTHING`, values);
   await client.query('UPDATE gamification.tb_fortcards_crew_claim SET fk_id_user = $2 WHERE fk_id_user = $1', values);
+  await client.query('UPDATE gamification.tb_fortcards_delivery SET fk_id_user = $2 WHERE fk_id_user = $1', values);
   await client.query('UPDATE gamification.tb_fortcards_trade SET fk_id_user = $2 WHERE fk_id_user = $1', values);
   await client.query('UPDATE gamification.tb_fortcards_trade SET fk_id_partner = $2 WHERE fk_id_partner = $1', values);
   await client.query('DELETE FROM gamification.tb_fortcards_player WHERE fk_id_user = $1', [from]);

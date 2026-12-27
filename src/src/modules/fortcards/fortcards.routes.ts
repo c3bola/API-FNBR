@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { ApiRequest, route } from '../../shared/http';
 import { currentUserId } from '../../shared/middlewares/admin.middleware';
+import { fortcardsAudiences } from './fortcards.audiences';
 import { fortcardsBot } from './fortcards.bot';
 import { readSettings, saveSettings } from './fortcards.config';
 import { CardFilter } from './fortcards.cards';
@@ -16,7 +17,7 @@ const text = (request: ApiRequest, name: string) => request.query[name] as strin
 const number = (request: ApiRequest, name: string) => request.query[name] === undefined ? undefined : Number(request.query[name]);
 const filter = (request: ApiRequest): CardFilter => ({
   search: text(request, 'search'), source: text(request, 'source'), status: text(request, 'status'), rarity: text(request, 'rarity'),
-  chapter: number(request, 'chapter'), season: text(request, 'season'), groupId: number(request, 'groupId'),
+  chapter: number(request, 'chapter'), season: text(request, 'season'), groupId: number(request, 'groupId'), audienceId: number(request, 'audienceId'),
   needsReview: request.query.needsReview === undefined ? undefined : String(request.query.needsReview) === 'true' });
 const page = (request: ApiRequest) => ({ page: Number(request.query.page ?? 1), pageSize: Number(request.query.pageSize ?? 40) });
 
@@ -32,6 +33,7 @@ fortcardsRoutes.put('/fortcards/settings', route((request) => saveSettings(reque
 fortcardsRoutes.get('/fortcards/cards', route((request) => fortcardsPanel.cards({ ...filter(request), ...page(request) })));
 fortcardsRoutes.post('/fortcards/cards', route((request) => fortcardsPanel.createCard(request.body, currentUserId(request)), 201));
 fortcardsRoutes.post('/fortcards/cards/status', route((request) => fortcardsPanel.change(request.body)));
+fortcardsRoutes.post('/fortcards/cards/audience', route((request) => fortcardsAudiences.setCards(request.body)));
 fortcardsRoutes.post('/fortcards/cards/only', route((request) => fortcardsPanel.only(request.body)));
 fortcardsRoutes.post('/fortcards/cards/sync', route(() => fortcardsCatalog.sync()));
 fortcardsRoutes.put('/fortcards/cards/:cardId', route((request) => fortcardsPanel.updateCard(Number(request.params.cardId), request.body, currentUserId(request))));
@@ -47,6 +49,13 @@ fortcardsRoutes.put('/fortcards/groups/:groupId', route((request) => fortcardsGr
 fortcardsRoutes.delete('/fortcards/groups/:groupId', route((request) => fortcardsGroups.remove(Number(request.params.groupId))));
 fortcardsRoutes.post('/fortcards/groups/:groupId/cards', route((request) => fortcardsGroups.setCards(Number(request.params.groupId), request.body)));
 
+fortcardsRoutes.get('/fortcards/audiences', route(() => fortcardsAudiences.list()));
+fortcardsRoutes.post('/fortcards/audiences', route((request) => fortcardsAudiences.save(null, request.body), 201));
+fortcardsRoutes.put('/fortcards/audiences/:audienceId', route((request) => fortcardsAudiences.save(Number(request.params.audienceId), request.body)));
+fortcardsRoutes.delete('/fortcards/audiences/:audienceId', route((request) => fortcardsAudiences.remove(Number(request.params.audienceId))));
+fortcardsRoutes.get('/fortcards/audiences/:audienceId/members', route((request) => fortcardsAudiences.members(Number(request.params.audienceId))));
+fortcardsRoutes.post('/fortcards/audiences/:audienceId/members', route((request) => fortcardsAudiences.setMember(Number(request.params.audienceId), request.body)));
+
 fortcardsRoutes.get('/fortcards/covers', route(() => fortcardsPanel.covers()));
 fortcardsRoutes.post('/fortcards/covers', route((request) => fortcardsPanel.saveCover(null, request.body, currentUserId(request)), 201));
 fortcardsRoutes.put('/fortcards/covers/:coverId', route((request) => fortcardsPanel.saveCover(Number(request.params.coverId), request.body, currentUserId(request))));
@@ -61,6 +70,8 @@ fortcardsRoutes.delete('/fortcards/quests/:questId', route((request) => fortcard
 fortcardsRoutes.get('/fortcards/players', route((request) => fortcardsPanel.players({ search: text(request, 'search'), ...page(request) })));
 fortcardsRoutes.get('/fortcards/players/:userId', route((request) => fortcardsPanel.player(request.params.userId)));
 fortcardsRoutes.post('/fortcards/players/:userId/bonus', route((request) => fortcardsPanel.bonus(request.params.userId, request.body, currentUserId(request))));
+
+fortcardsRoutes.post('/fortcards/deliveries', route((request) => fortcardsPanel.deliver(request.body, currentUserId(request)), 201));
 
 fortcardsRoutes.get('/fortcards/trades', route((request) => fortcardsPanel.trades({ status: text(request, 'status'), ...page(request) })));
 fortcardsRoutes.post('/fortcards/trades/:tradeId/cancel', route((request) => fortcardsPanel.cancelTrade(request.params.tradeId)));
