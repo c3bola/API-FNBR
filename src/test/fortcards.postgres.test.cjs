@@ -418,6 +418,51 @@ test('cards are filtered and released in batch by season, rarity, event or own g
   assert.equal((await found('')).length, 3, 'os cards continuam');
 });
 
+test('only one chapter stays available, and new outfits do not bring the others back', options, async () => {
+  const { rows: [family] } = await pool.query(`SELECT f.id_family, t.id_type FROM cosmetics.tb_cosmetic_family f JOIN cosmetics.tb_cosmetic_type t ON t.fk_id_family = f.id_family AND t.code = 'outfit' WHERE f.code = 'br'`);
+  const { rows: [series] } = await pool.query(`INSERT INTO cosmetics.tb_cosmetic_series (code, name) VALUES ('CrewSeries', 'Clube') ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name RETURNING id_series`);
+  const mark = `so${unique()}`;
+  const add = (name, chapter, season, isCrew = false) => pool.query(
+    `INSERT INTO cosmetics.tb_cosmetic (fk_id_family, fk_id_type, game_id, name, featured_url, intro_chapter, intro_season, fk_id_series) VALUES ($1, $2, $3, $4, 'https://fortnite-api.com/a.png', $5, $6, $7)`,
+    [family.id_family, family.id_type, `${mark}_${name}`, `${name} ${mark}`, chapter, season, isCrew ? series.id_series : null]);
+  await add('Alfa', 71, '1'); await add('Beta', 71, '2'); await add('TBD', 71, '2'); await add('Gama', 72, '1'); await add('Clube', 72, '1', true);
+  await call(200, 'POST', '/fortcards/cards/sync');
+  const state = async () => Object.fromEntries((await call(200, 'GET', `/fortcards/cards?search=${mark}`)).items.map((card) => [card.name.split(' ')[0], card.status]));
+  assert.deepEqual(await state(), { Alfa: 'available', Beta: 'available', TBD: 'pending', Gama: 'available', Clube: 'available' });
+  // O resto do banco de teste volta ao que era no fim.
+  const { rows: before } = await pool.query('SELECT id_card AS id, status, is_auto AS auto FROM gamification.tb_fortcards_card');
+  try {
+    await call(400, 'POST', '/fortcards/cards/only', {});
+    await call(409, 'POST', '/fortcards/cards/only', { chapter: 88 });
+    assert.equal((await call(200, 'GET', '/fortcards/settings')).autoRelease, 'all', 'uma recusa não muda nada');
+
+    await call(200, 'POST', '/fortcards/cards/only', { chapter: 71, season: '1', keepCrew: true });
+    assert.deepEqual(await state(), { Alfa: 'available', Beta: 'hidden', TBD: 'pending', Gama: 'hidden', Clube: 'available' });
+    assert.equal((await call(200, 'GET', '/fortcards/settings')).autoRelease, 'crew');
+
+    const { released, hidden } = await call(200, 'POST', '/fortcards/cards/only', { chapter: 71 });
+    assert.ok(released === 1 && hidden >= 1, 'volta a Beta e sai o Clube, com o de outros testes');
+    await add('Nova', 72, '1'); await add('Clube2', 72, '1', true);
+    await call(200, 'POST', '/fortcards/cards/sync');
+    assert.deepEqual(await state(), { Alfa: 'available', Beta: 'available', TBD: 'pending', Gama: 'hidden', Clube: 'hidden', Nova: 'pending', Clube2: 'pending' });
+    assert.equal((await pool.query(`SELECT COUNT(*)::int AS n FROM gamification.tb_fortcards_card k JOIN cosmetics.tb_cosmetic c ON c.id_cosmetic = k.fk_id_cosmetic
+      WHERE k.status = 'available' AND c.intro_chapter IS DISTINCT FROM 71`)).rows[0].n, 0);
+    const season = (await call(200, 'GET', '/fortcards/seasons')).find((item) => item.chapter === 71 && item.season === '2');
+    assert.deepEqual([season.cards, season.availableCards, season.pendingCards], [2, 1, 1]);
+
+    // Um painel anterior não manda o ajuste, e ele fica.
+    const { autoRelease: _release, ...settings } = await call(200, 'GET', '/fortcards/settings');
+    assert.equal((await call(200, 'PUT', '/fortcards/settings', settings)).autoRelease, 'none');
+    await call(200, 'PUT', '/fortcards/settings', { ...settings, autoRelease: 'all' });
+    await call(200, 'POST', '/fortcards/cards/sync');
+    assert.deepEqual([(await state()).Nova, (await state()).Gama], ['available', 'hidden']);
+  } finally {
+    await pool.query(`UPDATE bot_engine.tb_bot SET config_data = config_data #- '{cards,autoRelease}' WHERE id_bot = 'fortcards'`);
+    await pool.query(`UPDATE gamification.tb_fortcards_card k SET status = b.status, is_auto = b.auto FROM UNNEST($1::int[], $2::text[], $3::bool[]) AS b(id, status, auto) WHERE b.id = k.id_card`,
+      [before.map((row) => row.id), before.map((row) => row.status), before.map((row) => row.auto)]);
+  }
+});
+
 test('a join quest can use a chat of the community, by its name', options, async () => {
   const [chat, name] = [`-100${unique()}`, `Canal ${unique()}`];
   await pool.query(`INSERT INTO community.tb_comunidade (platform, platform_id, name, username, type, fk_id_mode) SELECT 'telegram', $1, $2, 'canalteste', 'channel', MIN(id_mode) FROM community.tb_mode`, [chat, name]);

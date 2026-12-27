@@ -1,5 +1,5 @@
 import { transaction } from '../../infra/database/transaction';
-import { CREW, CREW_SERIES } from './fortcards.config';
+import { CREW, CREW_SERIES, readSettings } from './fortcards.config';
 import { fortcardsGroups } from './fortcards.groups';
 import { ORIGINS } from './fortcards.origins';
 
@@ -33,10 +33,12 @@ class FortcardsCatalog {
   /**
    * Cria o card de cada skin que ainda não tem um e libera as que já foram lançadas. Roda ao iniciar a API, depois de cada atualização
    * do catálogo e pelo painel. Um card em que alguém mexeu nunca é alterado.
+   * O ajuste `autoRelease` diz quais são liberadas; as outras ficam pendentes.
    */
   async sync(): Promise<{ created: number; released: number }> {
     const result = await transaction(async (client) => {
       await client.query(`SELECT pg_advisory_xact_lock(hashtext('fortcards_card'))`);
+      const { autoRelease } = await readSettings(client);
       const created = await client.query(
         `${FACTS} INSERT INTO gamification.tb_fortcards_card (id_card, fk_id_cosmetic, source, status)
          SELECT (SELECT COALESCE(MAX(id_card), 0) FROM gamification.tb_fortcards_card) + ROW_NUMBER() OVER (ORDER BY fact.added_at NULLS LAST, fact.id_cosmetic), fact.id_cosmetic, fact.source, 'pending'
@@ -45,8 +47,8 @@ class FortcardsCatalog {
       const before = (await client.query(waiting)).rows[0].total as number;
       await client.query(
         `${FACTS} UPDATE gamification.tb_fortcards_card k SET source = fact.source, price = COALESCE(k.price, fact.price), needs_review = fact.needs_review AND fact.is_released,
-           status = CASE WHEN fact.is_released OR fact.source = '${CREW}' THEN 'available' ELSE k.status END
-         FROM fact WHERE k.fk_id_cosmetic = fact.id_cosmetic AND k.is_auto`, KNOWN);
+           status = CASE WHEN (fact.is_released AND $4 = 'all') OR (fact.source = '${CREW}' AND $4 <> 'none') THEN 'available' ELSE k.status END
+         FROM fact WHERE k.fk_id_cosmetic = fact.id_cosmetic AND k.is_auto`, [...KNOWN, autoRelease]);
       return { created: created.rowCount ?? 0, released: (await client.query(waiting)).rows[0].total - before };
     });
     await fortcardsGroups.classify();

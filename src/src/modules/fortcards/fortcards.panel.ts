@@ -5,7 +5,7 @@ import { personJson } from '../../shared/person';
 import { resolveImageField } from '../../shared/storage/image-store';
 import { Notice } from '../fortme/fortme.session';
 import { CARD_COLUMNS, CARD_FROM, CARD_TEMPLATE, cardFilter, CardFilter, cardScope, CardScope } from './fortcards.cards';
-import { Coin, COINS, CREW, CREW_SERIES, FORTCARDS_BOT, Source } from './fortcards.config';
+import { Coin, COINS, CREW, CREW_SERIES, FORTCARDS_BOT, saveSettings, Source } from './fortcards.config';
 import { Filter, Page } from './fortcards.filter';
 import { cancelTrade } from './fortcards.trades';
 import { credit, lockPlayer } from './fortcards.wallet';
@@ -51,7 +51,7 @@ class FortcardsPanel {
   async seasons() {
     return (await pool.query(
       `SELECT COALESCE(c.intro_chapter, 0) AS chapter, c.intro_season AS season, COUNT(*)::int AS cards,
-              (COUNT(*) FILTER (WHERE k.status = 'available'))::int AS "availableCards"
+              (COUNT(*) FILTER (WHERE k.status = 'available'))::int AS "availableCards", (COUNT(*) FILTER (WHERE k.status = 'pending'))::int AS "pendingCards"
        FROM gamification.tb_fortcards_card k JOIN cosmetics.tb_cosmetic c ON c.id_cosmetic = k.fk_id_cosmetic
        GROUP BY 1, 2 ORDER BY 1 DESC, MIN(c.added_at) DESC NULLS LAST, 2`)).rows;
   }
@@ -123,6 +123,25 @@ class FortcardsPanel {
          AND (${newSource} IS NULL OR ${newSource} = '${CREW}' OR NOT EXISTS (SELECT 1 FROM cosmetics.tb_cosmetic c JOIN cosmetics.tb_cosmetic_series s ON s.id_series = c.fk_id_series
            WHERE c.id_cosmetic = fk_id_cosmetic AND s.code = '${CREW_SERIES}'))`, values);
     return { updated: result.rowCount ?? 0 };
+  }
+
+  /**
+   * Deixa disponíveis só os cards de um capítulo ou temporada. Os pendentes continuam pendentes, porque há personagens sem lançamento e
+   * nomes provisórios entre eles, e a liberação automática é desligada: as skins novas trariam de volta os outros capítulos.
+   */
+  async only({ chapter, season, keepCrew }: { chapter: number; season?: string; keepCrew?: boolean }) {
+    return transaction(async (client) => {
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext('fortcards_card'))`);
+      const { ids, values } = cardScope({ filter: { chapter, season } });
+      const chosen = await client.query(`SELECT 1 FROM gamification.tb_fortcards_card WHERE id_card IN (${ids}) AND status <> 'pending' LIMIT 1`, values);
+      if (!chosen.rowCount) throw new HttpError(409, 'Nenhuma skin lançada neste capítulo ou temporada: todos os cards sairiam dos pacotinhos.');
+      const change = (from: string, to: string, where: string) => client.query(
+        `UPDATE gamification.tb_fortcards_card SET status = '${to}', is_auto = FALSE, updated_at = NOW() WHERE status = '${from}' AND ${where}`, values);
+      const released = await change('hidden', 'available', `id_card IN (${ids})`);
+      const hidden = await change('available', 'hidden', `id_card NOT IN (${ids})${keepCrew ? ` AND source <> '${CREW}'` : ''}`);
+      await saveSettings({ autoRelease: keepCrew ? 'crew' : 'none' }, client);
+      return { released: released.rowCount ?? 0, hidden: hidden.rowCount ?? 0 };
+    });
   }
 
   // Capas -------------------------------------------------------------------------------------------------------

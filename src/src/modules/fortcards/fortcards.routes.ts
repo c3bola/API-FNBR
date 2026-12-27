@@ -32,6 +32,7 @@ fortcardsRoutes.put('/fortcards/settings', route((request) => saveSettings(reque
 fortcardsRoutes.get('/fortcards/cards', route((request) => fortcardsPanel.cards({ ...filter(request), ...page(request) })));
 fortcardsRoutes.post('/fortcards/cards', route((request) => fortcardsPanel.createCard(request.body, currentUserId(request)), 201));
 fortcardsRoutes.post('/fortcards/cards/status', route((request) => fortcardsPanel.change(request.body)));
+fortcardsRoutes.post('/fortcards/cards/only', route((request) => fortcardsPanel.only(request.body)));
 fortcardsRoutes.post('/fortcards/cards/sync', route(() => fortcardsCatalog.sync()));
 fortcardsRoutes.put('/fortcards/cards/:cardId', route((request) => fortcardsPanel.updateCard(Number(request.params.cardId), request.body, currentUserId(request))));
 

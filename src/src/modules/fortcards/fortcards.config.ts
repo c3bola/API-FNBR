@@ -27,6 +27,9 @@ export const CREW: Source = 'crew';
 export const CREW_SERIES = 'CrewSeries';
 export const sourceIcon = (source: Source): string => `/uploads/fortcards/types/${source}.webp`;
 
+const AUTO_RELEASE = ['all', 'crew', 'none'] as const;
+export type AutoRelease = (typeof AUTO_RELEASE)[number];
+
 export interface FortcardsSettings {
   startCoupons: number;
   /** Horários de Brasília em que cada pessoa ganha um cupom. */
@@ -42,15 +45,17 @@ export interface FortcardsSettings {
   offerDays: number;
   /** Skins do Clube do Fortnite que cada assinante do Clubinho recebe por mês. */
   crewPerMonth: number;
+  /** Skins lançadas que a sincronização libera sozinha: todas, só as do Clube do Fortnite ou nenhuma. */
+  autoRelease: AutoRelease;
   /** Texto do rodapé dos cards. Vazio, a camada sai da imagem. */
   signature: string;
 }
 
 export const DEFAULT_SETTINGS: FortcardsSettings = {
-  startCoupons: 4, freeCouponTimes: ['03:15', '09:15', '15:15', '21:15'], couponLimit: 12, couponsPerStar: 4, starLimit: 1, tradeCards: 3, tradeMinutes: 30, offerDays: 7, crewPerMonth: 1,
+  startCoupons: 4, freeCouponTimes: ['03:15', '09:15', '15:15', '21:15'], couponLimit: 12, couponsPerStar: 4, starLimit: 1, tradeCards: 3, tradeMinutes: 30, offerDays: 7, crewPerMonth: 1, autoRelease: 'all',
   signature: '@FortCardsBot & @FortniteBrasil — Telegram',
 };
-const LIMITS: Record<Exclude<keyof FortcardsSettings, 'freeCouponTimes' | 'signature'>, [min: number, max: number, label: string]> = {
+const LIMITS: Record<Exclude<keyof FortcardsSettings, 'freeCouponTimes' | 'autoRelease' | 'signature'>, [min: number, max: number, label: string]> = {
   startCoupons: [0, 100, 'Cupons de boas-vindas'], couponLimit: [1, 1000, 'Limite de cupons'], couponsPerStar: [1, 100, 'Pacotinhos por estrela'],
   starLimit: [1, 100, 'Limite de estrelas'], tradeCards: [1, 5, 'Cards por troca'], tradeMinutes: [1, 1440, 'Prazo da troca'], offerDays: [1, 90, 'Prazo da oferta'],
   crewPerMonth: [1, 31, 'Skins do Clube por mês'],
@@ -67,6 +72,7 @@ export function normalizeSettings(value: unknown): FortcardsSettings {
     if (typeof item === 'number' && Number.isInteger(item) && item >= min && item <= max) settings[key] = item;
   }
   if (Array.isArray(input.freeCouponTimes)) settings.freeCouponTimes = [...new Set(input.freeCouponTimes.filter((time) => typeof time === 'string' && TIME.test(time)))].sort();
+  settings.autoRelease = AUTO_RELEASE.find((option) => option === input.autoRelease) ?? DEFAULT_SETTINGS.autoRelease;
   if (typeof input.signature === 'string' && input.signature.trim().length <= MAX_SIGNATURE) settings.signature = input.signature.trim();
   return settings;
 }
@@ -77,15 +83,15 @@ export async function readSettings(db: Queryable = pool): Promise<FortcardsSetti
 }
 
 /** O que não vier fica como está: um painel anterior não conhece os ajustes novos. */
-export async function saveSettings(changes: Partial<FortcardsSettings>): Promise<FortcardsSettings> {
-  const input = { ...await readSettings(), ...changes };
+export async function saveSettings(changes: Partial<FortcardsSettings>, db: Queryable = pool): Promise<FortcardsSettings> {
+  const input = { ...await readSettings(db), ...changes };
   for (const [key, [min, max, label]] of Object.entries(LIMITS) as [keyof typeof LIMITS, [number, number, string]][]) {
     if (!(input[key] >= min && input[key] <= max)) throw new HttpError(400, `${label}: use de ${min} a ${max}.`);
   }
   if (input.freeCouponTimes.some((time) => !TIME.test(time))) throw new HttpError(400, 'Informe os horários dos cupons no formato 09:15.');
   if (input.signature.trim().length > MAX_SIGNATURE) throw new HttpError(400, `Assinatura dos cards: use até ${MAX_SIGNATURE} caracteres.`);
   const settings = normalizeSettings(input);
-  const saved = await pool.query(
+  const saved = await db.query(
     `UPDATE bot_engine.tb_bot SET config_data = config_data || jsonb_build_object('cards', $2::jsonb), updated_at = NOW() WHERE id_bot = $1`, [FORTCARDS_BOT, JSON.stringify(settings)]);
   if (!saved.rowCount) throw new HttpError(404, 'O FortCards não está cadastrado.');
   return settings;
