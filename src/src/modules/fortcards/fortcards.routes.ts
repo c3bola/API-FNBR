@@ -7,7 +7,9 @@ import { CardFilter } from './fortcards.cards';
 import { fortcardsCatalog } from './fortcards.catalog';
 import { fortcardsGroups } from './fortcards.groups';
 import { fortcardsPanel } from './fortcards.panel';
+import { audioUpload } from '../../shared/middlewares/image-upload.middleware';
 import { fortcardsSchedules } from './fortcards.schedules';
+import { fortcardsStory, storeAudio } from './fortcards.story';
 
 const fortcardsRoutes = Router();
 const text = (request: ApiRequest, name: string) => request.query[name] as string | undefined;
@@ -61,5 +63,25 @@ fortcardsRoutes.post('/fortcards/players/:userId/bonus', route((request) => fort
 
 fortcardsRoutes.get('/fortcards/trades', route((request) => fortcardsPanel.trades({ status: text(request, 'status'), ...page(request) })));
 fortcardsRoutes.post('/fortcards/trades/:tradeId/cancel', route((request) => fortcardsPanel.cancelTrade(request.params.tradeId)));
+
+// Álbuns ilustrados
+const story = (request: ApiRequest) => Number(request.params.storyId);
+const storyPage = (request: ApiRequest) => Number(request.params.pageId);
+fortcardsRoutes.get('/fortcards/stories', route(() => fortcardsStory.list()));
+fortcardsRoutes.post('/fortcards/stories', route((request) => fortcardsStory.create(request.body, currentUserId(request)), 201));
+fortcardsRoutes.get('/fortcards/stories/:storyId', route((request) => fortcardsStory.get(story(request))));
+fortcardsRoutes.put('/fortcards/stories/:storyId', route((request) => fortcardsStory.update(story(request), request.body)));
+fortcardsRoutes.delete('/fortcards/stories/:storyId', route((request) => fortcardsStory.remove(story(request))));
+fortcardsRoutes.put('/fortcards/stories/:storyId/order', route((request) => fortcardsStory.reorder(story(request), request.body.pageIds)));
+fortcardsRoutes.post('/fortcards/stories/:storyId/pages', route((request) => fortcardsStory.addPage(story(request), request.body, currentUserId(request)), 201));
+fortcardsRoutes.get('/fortcards/story-pages/:pageId', route((request) => fortcardsStory.page(storyPage(request))));
+fortcardsRoutes.patch('/fortcards/story-pages/:pageId', route((request) => fortcardsStory.setHidden(storyPage(request), request.body.isHidden)));
+fortcardsRoutes.delete('/fortcards/story-pages/:pageId', route((request) => fortcardsStory.removePage(storyPage(request))));
+fortcardsRoutes.get('/fortcards/story-pages/:pageId/versions/:version', route((request) => fortcardsStory.version(storyPage(request), Number(request.params.version))));
+fortcardsRoutes.post('/fortcards/story-pages/:pageId/versions', route((request) => fortcardsStory.saveVersion(storyPage(request), request.body, currentUserId(request)), 201));
+fortcardsRoutes.post('/fortcards/story-pages/:pageId/publish', route((request) => fortcardsStory.publish(storyPage(request), request.body.version)));
+fortcardsRoutes.post('/fortcards/story-pages/:pageId/restore', route((request) => fortcardsStory.restore(storyPage(request), currentUserId(request)), 201));
+fortcardsRoutes.post('/fortcards/story-pages/:pageId/preview', route((request) => fortcardsStory.preview(storyPage(request), request.body)));
+fortcardsRoutes.post('/fortcards/story-audio', audioUpload, route((request) => storeAudio(request.file!.buffer), 201));
 
 export { fortcardsRoutes };

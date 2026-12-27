@@ -6,6 +6,11 @@ import { env, ROOT } from './env.js';
 
 export const DEFAULT_FONT = 'Lilita One';
 const families = new Set<string>();
+/** Fontes livres (OFL) dos álbuns do FortCards. */
+const ALBUM_FONTS = [
+  { file: 'BarlowCondensed-BoldItalic.ttf', family: 'Barlow Condensed', weight: 'bold', style: 'italic' },
+  { file: 'Lato-Regular.ttf', family: 'Lato' }, { file: 'Lato-Bold.ttf', family: 'Lato', weight: 'bold' },
+];
 
 /** Onde a Burbank pode estar: junto do worker ou instalada no servidor, com o nome que o arquivo tiver. */
 function findBurbank(): string | undefined {
@@ -28,6 +33,10 @@ function findBurbank(): string | undefined {
 export function registerFonts(): void {
   registerFont(path.join(ROOT, 'assets/fonts/LilitaOne-Regular.ttf'), { family: DEFAULT_FONT });
   families.add(DEFAULT_FONT);
+  for (const { file, ...face } of ALBUM_FONTS) {
+    registerFont(path.join(ROOT, 'assets/fonts', file), face);
+    families.add(face.family);
+  }
   const burbank = findBurbank();
   if (burbank) {
     registerFont(burbank, { family: 'Burbank' });

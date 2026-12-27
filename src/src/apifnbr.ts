@@ -98,6 +98,8 @@ app.use('/uploads/rarities', express.static(path.join(__dirname, '..', 'public',
 app.use('/uploads/awards', express.static(path.join(__dirname, '..', 'public', 'awards'), { maxAge: '7d' }));
 // Ícones de origem e arte das trocas do FortCards.
 app.use('/uploads/fortcards', express.static(path.join(__dirname, '..', 'public', 'fortcards'), { maxAge: '7d' }));
+// Páginas prontas e sons dos álbuns: o nome é o hash do conteúdo, que por isso nunca muda.
+for (const folder of ['album', 'audio']) app.use(`/uploads/${folder}`, express.static(path.join(uploadsDirectory(), folder), { maxAge: '365d', immutable: true }));
 app.use('/uploads', express.static(uploadsDirectory()));
 
 app.get('/health', async (_req: Request, res: Response) => {

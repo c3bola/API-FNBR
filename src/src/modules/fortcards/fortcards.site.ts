@@ -96,14 +96,18 @@ class FortcardsSite {
   }
 
   /** Um perfil privado responde o mesmo que um inexistente. */
-  async collector(handle: string, filter: CardQuery) {
+  async publicPlayer(handle: string) {
     const found = (await pool.query(
       `SELECT u.id_user AS "userId", ${person('u', 'config')} AS person, p.created_at AS since, cover.image_url AS "coverUrl"
        FROM ${CONFIG} config JOIN iam.vw_user_profile u ON u.id_user = config.fk_id_user AND u.status = 'active'
        JOIN gamification.tb_fortcards_player p ON p.fk_id_user = u.id_user LEFT JOIN gamification.tb_fortcards_cover cover ON cover.id_cover = p.fk_id_cover
        WHERE config.handle = LOWER($1) AND config.is_public`, [handle])).rows[0];
     if (!found) throw new HttpError(404, 'Este colecionador não existe ou tem o perfil privado.');
-    const { userId, ...profile } = found;
+    return found;
+  }
+
+  async collector(handle: string, filter: CardQuery) {
+    const { userId, ...profile } = await this.publicPlayer(handle);
     const [totals, album] = await Promise.all([this.totals(userId), this.album(userId, filter)]);
     return { ...profile, ...totals, album };
   }

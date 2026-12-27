@@ -116,6 +116,19 @@ test('missing optional data leaves the card standing, and a lost sprite is a per
   await assert.rejects(renderCard(template, { ...payload, images: { 'elemental.sprite': url(99) } }), /não existe mais/);
 });
 
+test('a layer with its own line limit shrinks the text only when it does not fit', async () => {
+  const story = 'A ilha acorda com neve por todos os lados e ninguém sabe de onde ela veio nesta manhã.';
+  const bottom = async (maxLines) => {
+    const card = { width: 400, height: 400, canvas: { version: '7.4.0', background: '#000000', objects: [text({ left: 200, top: 0, originY: 'top', width: 360, fontSize: 40, text: 'Curto', bindField: 'elemental.name', maxLines })] } };
+    const image = await pixels(await renderCard(card, { fields: { 'elemental.name': story }, images: {} }));
+    for (let y = 399; y > 0; y--) for (let x = 0; x < 400; x += 2) if (image.at(x, y)[0] > 128) return y;
+    return 0;
+  };
+  const [one, eight] = [await bottom(1), await bottom(8)];
+  assert.ok(one < 60, `sem espaço, o texto diminui até caber em uma linha (${one})`);
+  assert.ok(eight > one * 2, `com espaço, ele quebra em várias linhas (${eight})`);
+});
+
 test('images are only downloaded from the API or from allowed sites', async () => {
   for (const address of ['http://169.254.169.254/latest', 'https://evil.example/a.png', 'file:///etc/passwd', '/api/v1/members', '/uploads/../api/v1/x', '//evil.example/uploads/a']) {
     await assert.rejects(images.imageData(address), /permitido|IMAGE_ALLOWED_HOSTS/, address);

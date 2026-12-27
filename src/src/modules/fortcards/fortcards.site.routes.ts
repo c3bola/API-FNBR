@@ -4,6 +4,7 @@ import { currentUserId } from '../../shared/middlewares/admin.middleware';
 import { linkGoogle, linkTelegram } from '../elementario/member-identity';
 import { fortcardsGroups } from './fortcards.groups';
 import { CardQuery, fortcardsSite as site } from './fortcards.site';
+import { fortcardsSiteStory as stories } from './fortcards.site-story';
 
 /** Site fortcards.me: a leitura é pública; `/me` age sempre sobre quem está no token. */
 const fortcardsSiteRoutes = Router();
@@ -25,12 +26,16 @@ fortcardsSiteRoutes.get(`${base}/covers`, route(() => site.covers()));
 fortcardsSiteRoutes.get(`${base}/offers`, route((request) => site.offers({ search: text(request, 'search'), ...page(request) })));
 fortcardsSiteRoutes.get(`${base}/ranking`, route((request) => site.ranking(Number(request.query.limit ?? 50))));
 fortcardsSiteRoutes.get(`${base}/collectors/:handle`, route((request) => site.collector(request.params.handle, filter(request))));
+fortcardsSiteRoutes.get(`${base}/collectors/:handle/stories/:code`, route((request) => stories.collector(request.params.handle, request.params.code)));
+fortcardsSiteRoutes.get(`${base}/stories`, route(() => stories.list()));
+fortcardsSiteRoutes.get(`${base}/stories/:code`, route((request) => stories.get(request.params.code)));
 
 const me = (run: (userId: string, request: ApiRequest) => Promise<unknown>, status = 200) => route((request) => run(currentUserId(request), request), status);
 fortcardsSiteRoutes.get(`${base}/me`, me((userId) => site.me(userId)));
 fortcardsSiteRoutes.patch(`${base}/me`, me((userId, { body }) => site.update(userId, body)));
 fortcardsSiteRoutes.delete(`${base}/me/collection`, me((userId) => site.reset(userId)));
 fortcardsSiteRoutes.get(`${base}/me/album`, me((userId, request) => site.album(userId, filter(request))));
+fortcardsSiteRoutes.get(`${base}/me/stories/:code`, me((userId, { params }) => stories.owned(params.code, userId)));
 fortcardsSiteRoutes.put(`${base}/me/cover`, me((userId, { body }) => site.chooseCover(userId, body.coverId)));
 fortcardsSiteRoutes.post(`${base}/me/packs`, me((userId, { body }) => site.openPack(userId, body.coin), 201));
 fortcardsSiteRoutes.post(`${base}/me/shop/:cardId`, me((userId, { params }) => site.buy(userId, Number(params.cardId)), 201));

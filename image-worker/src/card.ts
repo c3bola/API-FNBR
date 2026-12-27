@@ -176,15 +176,15 @@ function showPicture(object: unknown): void {
   if (picture) object.setElement(picture as unknown as HTMLImageElement, { width, height });
 }
 
-/** O texto de exemplo do modelo define quantas linhas cabem. */
+/** Quantas linhas cabem: `maxLines` da camada ou, sem ele, as do texto de exemplo do modelo. */
 function fitText(object: unknown, payload: CardPayload): void {
   const group = object as { getObjects?: () => unknown[] };
   if (group.getObjects) group.getObjects().forEach((child) => fitText(child, payload));
-  const text = object as Textbox & { bindField?: string | null };
+  const text = object as Textbox & { bindField?: string | null; maxLines?: number };
   if (!text.bindField || !isText(text as unknown as Node)) return;
   const value = payload.fields[ALIASES[text.bindField] ?? text.bindField];
   const { width, fontSize } = text;
-  const maxLines = Math.max(1, text.textLines.length);
+  const maxLines = Math.max(1, text.maxLines ?? text.textLines.length);
   text.set({ text: value });
   if (!(text instanceof Textbox)) return;
   // Uma palavra maior que a caixa alarga a Textbox, por isso a largura volta ao original a cada medida.

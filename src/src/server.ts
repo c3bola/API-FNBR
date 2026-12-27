@@ -12,6 +12,7 @@ import { fortcardsCatalog } from './modules/fortcards/fortcards.catalog';
 import { startFortcardsSchedules, stopFortcardsSchedules } from './modules/fortcards/fortcards.schedules';
 import { startFortcardsShop, stopFortcardsShop } from './modules/fortcards/fortcards.shop';
 import { renderService } from './modules/render/render.service';
+import { fortcardsStory, startFortcardsStories, stopFortcardsStories } from './modules/fortcards/fortcards.story';
 import { registerReplayIngestion, stopReplayIngestion } from './modules/replays/replays.bootstrap';
 const PORT = process.env.PORT || 3000;
 
@@ -20,6 +21,7 @@ async function bootstrap() {
   await renderService.ensureAllDefaults().catch((err) => console.warn('[Render] Não foi possível garantir templates padrão:', err));
   // Origens e eventos do FortCards seguem as regras desta versão; sem a migração `025` aplicada, só ficam para a próxima vez.
   await fortcardsCatalog.sync().catch((err) => console.warn('[FortCards] Não foi possível sincronizar os cards:', err));
+  await fortcardsStory.ensureDefaults().catch((err) => console.warn('[FortCards] Não foi possível criar os álbuns ilustrados:', err));
   await registerReplayIngestion(app, true);
   startElementalScheduler();
   startFortcardsSchedules();
@@ -32,6 +34,8 @@ async function bootstrap() {
   const server = app.listen(PORT, () => {
     console.log(`[Server] Aplicação rodando na porta ${PORT}`);
     console.log(`[Server] Ambiente: ${process.env.NODE_ENV || 'development'}`);
+    // O image-worker busca as artes nesta API: só depois de ela atender.
+    startFortcardsStories();
   });
 
   const gracefulShutdown = async (signal: string) => {
@@ -44,6 +48,7 @@ async function bootstrap() {
         stopElementalScheduler();
         stopFortcardsSchedules();
         stopFortcardsShop();
+        stopFortcardsStories();
         stopMercadoPagoRetries();
         stopComboImages();
         stopAwardsSkins();

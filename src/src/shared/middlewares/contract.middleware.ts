@@ -5,8 +5,8 @@ import { HttpError } from '../http';
 
 /** Cópia do contrato montado em /openapi-fnbr, feita por `npm run generate:api`: a API no ar não muda quando o contrato é montado de novo. */
 const CONTRACT = path.resolve(__dirname, '../../../contract/openapi.yaml');
-/** O conteúdo dos uploads é conferido por quem grava a imagem. */
-const UPLOAD = /\/(render-assets|assets)$/;
+/** O conteúdo dos uploads é conferido por quem grava o arquivo. */
+const UPLOAD = /\/(render-assets|assets|story-audio)$/;
 
 /** Valida contra o OpenAPI as requisições dos caminhos informados (relativos a /api/v1). */
 export function contractValidation(prefixes: string[]): RequestHandler[] {
