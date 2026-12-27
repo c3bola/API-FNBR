@@ -79,7 +79,7 @@ after(async () => {
 test('the collection is marked through every menu and reflected in the queries', options, async () => {
   const ana = person('Ana <b>');
   const menu = await command('sprites', ana);
-  assert.ok(menu.ephemeral && menu.text.includes('Ana &lt;b&gt;'));
+  assert.ok(menu.text.includes('Ana &lt;b&gt;'));
   const categoriesMenu = await press(find(menu, /mode_list/), ana);
   const list = await press(find(categoriesMenu, /^el_cat_/), ana);
   const toggle = find(list, /^el_chk_/);
@@ -137,6 +137,31 @@ test('in a group, only what concerns the group is public', options, async () => 
   assert.deepEqual([done.action, Boolean(done.ephemeral)], ['replace', false]);
 });
 
+test('the panel chooses which commands are only seen by who asked', options, async () => {
+  const chat = group();
+  const ana = person('Ana');
+  const choose = (trigger, isEphemeral) => pool.query(`UPDATE bot_engine.tb_command c SET is_ephemeral = $2 FROM bot_engine.tb_module m
+    WHERE m.id_module = c.fk_id_module AND m.fk_id_bot = 'fortme' AND c.command_trigger = $1`, [trigger, isEphemeral]);
+  const send = (name, extra = {}) => command(name, ana, chat, { isAddressed: true, ...extra });
+  try {
+    await choose('/elementais', false);
+    await choose('/sprite', false);
+    await choose('/jardim', true);
+    await choose('/ajuda', false);
+    const menu = await send('elementais');
+    assert.equal(Boolean(menu.ephemeral), false, 'o menu passa a ser do grupo');
+    assert.equal(Boolean((await press(find(menu, /mode_list/), ana, chat)).ephemeral), false);
+    assert.equal((await send('jardim')).ephemeral, true);
+    assert.equal((await send('ajuda')).ephemeral, true, 'o aviso de uso continua pessoal');
+  } finally {
+    await choose('/elementais', true);
+    await choose('/sprite', true);
+    await choose('/jardim', false);
+    await choose('/ajuda', true);
+  }
+  assert.equal((await send('elementais')).ephemeral, true);
+});
+
 test('cards and mosaics are queued once, cached by content and delivered once', options, async () => {
   const { rows: [template] } = await pool.query(`SELECT id_template, fk_id_published_version FROM bot_engine.tb_render_template WHERE fk_id_bot = 'fortme' AND code = 'elemental_card'`);
   const { rows: [version] } = await pool.query(
@@ -170,7 +195,7 @@ test('cards and mosaics are queued once, cached by content and delivered once', 
   const other = await command('sprite', person('Caio'), null, { arguments: `Moita ${season.code}` });
   assert.deepEqual([other.status, other.type, other.fileId], ['ok', 'photo', delivered.telegramFileId]);
 
-  const gallery = await press(`el_gal_${categories[0].id}_0`, ana);
+  const gallery = await press(`el_gal_${categories[0].id}_0`, ana, chat);
   const { rows: [fromButton] } = await pool.query('SELECT telegram_command_message_id, is_ephemeral FROM gamification.tb_fortme_async_job WHERE id_job = $1', [gallery.jobId]);
   if (fromButton) assert.deepEqual([fromButton.telegram_command_message_id, fromButton.is_ephemeral], [null, true]);
 

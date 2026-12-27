@@ -1,12 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { button, close, columns, html, Keyboard, Notice, Reply, Session, text, withAnswer } from '../fortme.session';
+import { button, close, columns, html, Keyboard, Notice, Reply, Session, text, visibility, withAnswer } from '../fortme.session';
 import { categoryEmoji, ElementalCatalog, groupByCategory, UserConfig, Variant } from './elemental.catalog';
 import { closeRow, ElementalImages, elementalValues } from './elemental.images';
 import { say } from '../fortme.responses';
 
 const MOSAIC_BUTTON = button('🖼️ Gerar imagem da coleção', 'el_updatemosaic');
-/** Os menus são pessoais: nos grupos, só quem chamou enxerga. */
-const PERSONAL = { ephemeral: true };
 
 function bar(owned: number, total: number, size = 5): string {
   const filled = total ? Math.round((owned / total) * size) : 0;
@@ -35,7 +33,7 @@ export class ElementalService {
       [button('🖼️ Ver como Galeria (Detalhes e Imagens)', 'el_mode_gal')],
       [button('👾 Ver por Elemental', 'el_mode_spr')],
       closeRow(),
-    ], PERSONAL);
+    ], visibility(session));
   }
 
   async categories(session: Session, gallery: boolean): Promise<Reply> {
@@ -47,7 +45,7 @@ export class ElementalService {
       ...columns(buttons, gallery ? 2 : 1),
       ...(gallery ? [] : [[MOSAIC_BUTTON]]),
       closeRow({ text: '🔙 Voltar aos Modos', data: 'el_mode_select' }),
-    ], PERSONAL);
+    ], visibility(session));
   }
 
   async category(session: Session, categoryId: number): Promise<Reply> {
@@ -64,7 +62,7 @@ export class ElementalService {
         ]),
         [MOSAIC_BUTTON],
         closeRow({ text: '⬅️ Categorias', data: 'el_mode_list' }),
-      ], PERSONAL);
+      ], visibility(session));
   }
 
   async toggleInCategory(session: Session, variantId: number, categoryId: number, domination: boolean): Promise<Reply> {
@@ -81,7 +79,7 @@ export class ElementalService {
     const go = (label: string, target: number) =>
       button(label, target === position || target < 0 || target > last ? 'noop' : `el_gal_${categoryId}_${target}`);
     return this.images.card(session, variant, 'elementais', {
-      ...PERSONAL,
+      ...visibility(session),
       caption: say(session, 'elementais/card', elementalValues(variant)),
       keyboard: [
         [go('⏮️', 0), go('◀️', position - 1), button(`${position + 1}/${variants.length}`, 'noop'), go('▶️', position + 1), go('⏭️', last)],
@@ -102,7 +100,7 @@ export class ElementalService {
   async card(session: Session, variantId: number): Promise<Reply> {
     const variant = await this.catalog.variant(session.userId, variantId);
     return this.images.card(session, variant, 'elementais', {
-      ...PERSONAL,
+      ...visibility(session),
       caption: say(session, 'elementais/card', elementalValues(variant)),
       keyboard: [
         [button(variant.isOwned ? '❌ Remover da coleção' : '✅ Tenho este elemental!', `el_toggle_${variantId}`)],
@@ -123,12 +121,12 @@ export class ElementalService {
     return text(say(session, 'elementais/sprites'), [
       ...columns(sorted.map(([id, name]) => button(`👾 ${name}`, `el_sp_${id}`))),
       closeRow({ text: '🔙 Voltar aos Modos', data: 'el_mode_select' }),
-    ], PERSONAL);
+    ], visibility(session));
   }
 
   async spriteVariants(session: Session, spriteId: number): Promise<Reply> {
     const variants = await this.spriteCollection(session, spriteId);
-    return text(say(session, 'elementais/sprite', spriteValues(variants)), this.spriteKeyboard(variants), PERSONAL);
+    return text(say(session, 'elementais/sprite', spriteValues(variants)), this.spriteKeyboard(variants), visibility(session));
   }
 
   async toggleInSprite(session: Session, variantId: number, spriteId: number, domination: boolean): Promise<Reply> {
@@ -139,7 +137,7 @@ export class ElementalService {
   async spriteMosaic(session: Session, spriteId: number): Promise<Reply> {
     const variants = await this.spriteCollection(session, spriteId);
     return this.images.mosaic(session, variants, 'elementais', {
-      ...PERSONAL, single: true, keyboard: this.spriteKeyboard(variants),
+      ...visibility(session), single: true, keyboard: this.spriteKeyboard(variants),
       caption: say(session, 'elementais/mosaic', spriteValues(variants)),
     });
   }

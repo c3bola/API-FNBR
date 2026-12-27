@@ -15,10 +15,10 @@ import { cardGuide } from './fortcards.site-guide';
 import { lockedCards, reviewQuests } from './fortcards.membership';
 import { fortcardsShop } from './fortcards.shop';
 import { acceptTrade, cancelTrade, openTrade, publishOffer } from './fortcards.trades';
-import { markForTrade, tradeChoices } from './fortcards.wanted';
+import { FOR_TRADE, markFavorite, markForTrade, tradeChoices } from './fortcards.wanted';
 import { chooseCover, claimCrewCard, credit, crewClaims, findPlayer, lockPlayer, openAccount, openPack, Quest, todayOf } from './fortcards.wallet';
 
-export interface CardQuery extends Page, CardFilter { order?: string; repeated?: boolean }
+export interface CardQuery extends Page, CardFilter { order?: string; repeated?: boolean; favorite?: boolean; forTrade?: boolean }
 
 /** Colunas pelas quais o site ordena. O valor recebido só escolhe entre elas, então pode compor o SQL. */
 const ORDERS: Record<string, string> = { newest: 'c.added_at DESC NULLS LAST, k.id_card DESC', number: 'k.id_card', name: 'c.name, k.id_card' };
@@ -88,12 +88,18 @@ class FortcardsSite {
   /** O que a pessoa tem de um card: as cópias e o caminho da evolução. */
   async myCard(userId: string, cardId: number) {
     const [album, evolution] = await Promise.all([
-      pool.query('SELECT amount, is_for_trade FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND fk_id_card = $2', [userId, cardId]), evolutionOf(userId, cardId)]);
-    return { amount: (album.rows[0]?.amount ?? null) as number | null, isForTrade: Boolean(album.rows[0]?.is_for_trade), evolution };
+      pool.query(`SELECT a.amount, a.is_for_trade, a.is_favorite, ${FOR_TRADE} AS for_trade FROM gamification.tb_fortcards_album a WHERE a.fk_id_user = $1 AND a.fk_id_card = $2`, [userId, cardId]), evolutionOf(userId, cardId)]);
+    const own = album.rows[0];
+    return { amount: (own?.amount ?? null) as number | null, isForTrade: Boolean(own?.is_for_trade), forTradeAmount: (own?.for_trade ?? 0) as number, isFavorite: Boolean(own?.is_favorite), evolution };
   }
 
-  async markForTrade(userId: string, cardId: number, isForTrade: boolean) {
-    await told(() => markForTrade(userId, [cardId], isForTrade));
+  async markForTrade(userId: string, cardId: number, isForTrade: boolean, amount?: number) {
+    await told(() => markForTrade(userId, [cardId], isForTrade, amount));
+    return this.myCard(userId, cardId);
+  }
+
+  async markFavorite(userId: string, cardId: number, isFavorite: boolean) {
+    await told(() => markFavorite(userId, cardId, isFavorite));
     return this.myCard(userId, cardId);
   }
 
@@ -132,9 +138,9 @@ class FortcardsSite {
 
   async collector(handle: string, filter: CardQuery) {
     const { userId, ...profile } = await this.publicPlayer(handle);
-    const [totals, album] = await Promise.all([this.totals(userId), this.album(userId, filter)]);
-    // O que falta para evoluir e o que está marcado para troca são assunto de quem tem o álbum.
-    const items = album.items.map(({ canEvolve: _canEvolve, isForTrade: _isForTrade, ...card }) => card);
+    const [totals, album] = await Promise.all([this.totals(userId), this.album(userId, { ...filter, favorite: false, forTrade: false })]);
+    // O que falta para evoluir e as marcas são assunto de quem tem o álbum.
+    const items = album.items.map(({ canEvolve: _canEvolve, isForTrade: _isForTrade, forTradeAmount: _forTrade, isFavorite: _isFavorite, ...card }) => card);
     return { ...profile, ...totals, album: { ...album, items } };
   }
 
@@ -198,14 +204,15 @@ class FortcardsSite {
   async album(userId: string, filter: CardQuery) {
     const owned = `${CARD_FROM} JOIN gamification.tb_fortcards_album a ON a.fk_id_card = k.id_card`;
     const { items, total } = await cardFilter(filter).add(userId, (value) => `a.fk_id_user = ${value}`).add(filter.repeated ? 1 : null, (value) => `a.amount > ${value}`)
-      .page(`${CARD_COLUMNS}, a.amount, a.is_for_trade AS "isForTrade", ${STAGES('a.fk_id_user')} AS stages`, owned, orderOf(filter.order), filter);
+      .add(filter.favorite || null, (value) => `a.is_favorite = ${value}`).add(filter.forTrade ? 0 : null, (value) => `${FOR_TRADE} > ${value}`)
+      .page(`${CARD_COLUMNS}, a.amount, a.is_for_trade AS "isForTrade", ${FOR_TRADE} AS "forTradeAmount", a.is_favorite AS "isFavorite", ${STAGES('a.fk_id_user')} AS stages`, owned, orderOf(filter.order), filter);
     const { evolutionEnabled, evolutionCopies } = await readSettings();
     return {
-      items: (items as (Card & { amount: number; isForTrade: boolean; stages: Stage[] | null })[]).map(({ stages: all, ...card }) => {
+      items: (items as (Card & { amount: number; isForTrade: boolean; forTradeAmount: number; isFavorite: boolean; stages: Stage[] | null })[]).map(({ stages: all, ...card }) => {
         const unlocked = (all ?? []).filter((item) => item.isUnlocked).map(({ stage, name, imageUrl }) => ({ stage, name, imageUrl }));
         // O estilo mais avançado representa o card; o primeiro estágio é ele mesmo.
         const evolved = unlocked.length > 1 ? { style: unlocked.at(-1), stages: unlocked } : {};
-        return { ...siteCard(card), amount: card.amount, isForTrade: card.isForTrade, ...evolved, canEvolve: Boolean(all && evolutionEnabled && evolutionView(all, evolutionCopies).nextStage) };
+        return { ...siteCard(card), amount: card.amount, isForTrade: card.isForTrade, forTradeAmount: card.forTradeAmount, isFavorite: card.isFavorite, ...evolved, canEvolve: Boolean(all && evolutionEnabled && evolutionView(all, evolutionCopies).nextStage) };
       }),
       total,
     };

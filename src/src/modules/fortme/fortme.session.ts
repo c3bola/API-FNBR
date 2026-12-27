@@ -11,7 +11,7 @@ export interface Session {
   isAdmin: boolean;
   /** Assinantes do Clubinho e administradores. */
   isVip: boolean;
-  /** Num grupo, só quem pediu vê a resposta: ela não interessa aos outros. */
+  /** Num grupo, só quem pediu vê a resposta: é a opção "Resposta efêmera" do comando no painel. */
   isPersonal?: boolean;
   /** Nome já escapado para HTML. */
   name: string;
@@ -74,6 +74,9 @@ export function text(content: string, keyboard?: Keyboard, fields: ResponseField
 
 /** Num comando público, a parte que só interessa a quem o enviou. */
 export const personalText = (content: string): Reply => text(content, undefined, { ephemeral: true });
+
+/** Menus e cards seguem a opção do comando no painel. */
+export const visibility = ({ isPersonal }: Session): ResponseFields => isPersonal ? { ephemeral: true } : {};
 
 /** Só responde ao toque no botão, sem mexer na mensagem. */
 export function answer(content: string, showAlert = false, fields: ResponseFields = {}): Reply {

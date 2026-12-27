@@ -18,9 +18,6 @@ import { SkinFeature, SkinService } from './skins/skin.service';
 import { UserConfig } from './elementals/elemental.catalog';
 import { DuelMove, X1Service } from './x1/x1.service';
 
-/** Skins do dia (que os outros votam), duelos, quadros do grupo e o jardim, que existe para ser mostrado. */
-const PUBLIC = ['fortme', 'fortgirl', 'jonesyme', 'tryhardme', 'x1', 'x1stats', 'ranking', 'guardioes', 'diario', 'jardim'];
-
 /** Liga cada comando e botão do FortMe ao seu domínio. A validação e o acesso ficam no CommandDispatcher. */
 @Injectable()
 export class FortmeService {
@@ -121,7 +118,7 @@ export class FortmeService {
       on(`aw_ok${OWNER}`, (session) => awards.submit(session), 'owner'),
       on(`aw_x${OWNER}`, () => awards.close(), 'owner'),
     ];
-    this.dispatcher = new CommandDispatcher({ commands, callbacks: this.callbacks, commandsOf, isMenuOfReply: (data) => data.startsWith('el_'), publicCommands: PUBLIC, responses: FORTME_RESPONSES });
+    this.dispatcher = new CommandDispatcher({ commands, callbacks: this.callbacks, commandsOf, isMenuOfReply: (data) => data.startsWith('el_'), responses: FORTME_RESPONSES });
   }
 
   command(command: string, context: FortmeTelegramContext): Promise<FortmeApiResponse> {

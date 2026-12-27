@@ -9,7 +9,7 @@ import { GROUP_RULE_COLUMNS, groupDecision, groupRuleJoins, strictest } from '..
 interface NewCommand { commandTrigger: string; description?: string; accessLevel?: string }
 interface CommandChanges {
   commandTrigger?: string; aliases?: string[]; description?: string; categoryName?: string | null;
-  icon?: string; isActive?: boolean; responseConfig?: ResponseConfig; customConfig?: object;
+  icon?: string; isActive?: boolean; isEphemeral?: boolean; responseConfig?: ResponseConfig; customConfig?: object;
   /** Versão aberta no editor: se outra pessoa salvou depois, a edição é recusada. */
   expectedUpdatedAt?: string;
 }
@@ -17,7 +17,7 @@ interface CommandChanges {
 const COMMAND_COLUMNS = `
   c.id_command AS id, c.fk_id_module AS "moduleId", c.command_trigger AS "commandTrigger", c.aliases, c.description,
   c.category_name AS "categoryName", c.icon, c.is_active AS "isActive", c.response_config AS "responseConfig", c.custom_config AS "customConfig",
-  c.access_level AS "accessLevel", c.min_access_level AS "minAccessLevel", c.requires_worker AS "requiresWorker", c.is_custom AS "isCustom", c.updated_at AS "updatedAt",
+  c.access_level AS "accessLevel", c.min_access_level AS "minAccessLevel", c.requires_worker AS "requiresWorker", c.is_custom AS "isCustom", c.is_ephemeral AS "isEphemeral", c.updated_at AS "updatedAt",
   ARRAY(SELECT g.fk_id_comunidade::text FROM bot_engine.tb_command_authorized_group g WHERE g.fk_id_command = c.id_command) AS "authorizedGroupIds",
   (SELECT COALESCE(SUM(u.executions), 0)::int FROM bot_engine.tb_command_usage u
    WHERE u.fk_id_command = c.id_command AND u.usage_date > ${TODAY} - 7) AS "metricExecutions"`;
@@ -143,6 +143,7 @@ class ResourcesService {
        SET command_trigger = COALESCE($2, command_trigger), aliases = COALESCE($3, aliases), description = COALESCE($4, description),
            category_name = CASE WHEN $5 THEN $6 ELSE category_name END, icon = COALESCE($7, icon), is_active = COALESCE($8, is_active),
            response_config = COALESCE($9::jsonb, response_config), custom_config = COALESCE($10::jsonb, custom_config),
+           is_ephemeral = COALESCE($13, is_ephemeral),
            updated_at = CURRENT_TIMESTAMP
        WHERE id_command = $1 AND ($11::text IS NULL OR EXISTS (
          SELECT 1 FROM bot_engine.tb_module m WHERE m.id_module = c.fk_id_module AND m.fk_id_bot = $11))
@@ -150,7 +151,7 @@ class ResourcesService {
       [commandId, newTrigger || null, aliases ?? null,
         input.description ?? null, input.categoryName !== undefined, input.categoryName ?? null, input.icon ?? null, input.isActive ?? null,
         input.responseConfig ? JSON.stringify(input.responseConfig) : null, input.customConfig ? JSON.stringify(input.customConfig) : null, botId ?? null,
-        input.expectedUpdatedAt ?? null],
+        input.expectedUpdatedAt ?? null, input.isEphemeral ?? null],
     );
     if (!result.rowCount && input.expectedUpdatedAt) throw new HttpError(409, 'Este comando foi alterado por outra pessoa. Abra-o de novo para ver a versão atual.');
     if (!result.rowCount) throw new HttpError(404, 'Comando não encontrado.');
@@ -213,8 +214,9 @@ class ResourcesService {
     const name = trigger(command.commandTrigger);
     await this.assertFree(db, moduleId, [name]);
     const result = await db.query(
-      `INSERT INTO bot_engine.tb_command (fk_id_module, command_trigger, description, access_level, is_custom)
-       SELECT id_module, $2, $3, $4, TRUE FROM bot_engine.tb_module WHERE id_module = $1
+      // O texto de um comando criado no painel costuma ser um recado ao grupo: nasce visível para todos.
+      `INSERT INTO bot_engine.tb_command (fk_id_module, command_trigger, description, access_level, is_custom, is_ephemeral)
+       SELECT id_module, $2, $3, $4, TRUE, FALSE FROM bot_engine.tb_module WHERE id_module = $1
        RETURNING id_command`,
       [moduleId, name, command.description || 'Novo comando', command.accessLevel ?? 'community'],
     );

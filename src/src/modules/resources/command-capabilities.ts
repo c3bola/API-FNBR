@@ -4,7 +4,7 @@ import { FORTME_RESPONSES } from '../fortme/fortme.responses';
 import { ResponseVariant } from './command-response';
 import { GUARDAOI_RESPONSES, SORTEIO_RESPONSES } from './gateway.responses';
 
-export interface Capabilities { text: boolean; image: boolean; fabric: boolean; buttons: boolean; rows: boolean; defaultTemplate: string | null; variants: ResponseVariant[] }
+export interface Capabilities { text: boolean; image: boolean; fabric: boolean; buttons: boolean; rows: boolean; defaultTemplate: string | null; needsGroup: boolean; variants: ResponseVariant[] }
 
 const WARN: ResponseVariant = {
   code: 'main', name: 'Resposta', defaultText: DEFAULT_MODERATION_CONFIG.messages.warn,
@@ -70,17 +70,21 @@ const FORTCARDS_TEMPLATES: Record<string, string> = {
 const API_BOTS: Record<string, Record<string, string>> = { fortme: TEMPLATES, fortcards: FORTCARDS_TEMPLATES };
 export const isApiBot = (family: string): boolean => family in API_BOTS;
 
+/** Outra pessoa precisa ver a resposta e agir: votar na skin, aceitar o duelo ou a troca, atender o chamado. */
+const NEEDS_GROUP = new Set(['fortme/fortme', 'fortme/fortgirl', 'fortme/jonesyme', 'fortme/x1', 'fortcards/trocar', 'guardaoi/adm']);
+
 const variant = (defaultText: string): ResponseVariant => ({ code: 'main', name: 'Resposta', defaultText, variables: [], scenarios: [{ code: 'sample', name: 'Exemplo', values: {} }] });
 
 /** O que cada comando aceita de fato. O editor só mostra o que o bot vai usar. */
 export function commandCapabilities({ family, commandTrigger, isCustom }: { family: string; commandTrigger: string; isCustom: boolean }): Capabilities {
-  if (isCustom) return { text: true, image: true, fabric: false, buttons: true, rows: false, defaultTemplate: null, variants: [variant('')] };
+  if (isCustom) return { text: true, image: true, fabric: false, buttons: true, rows: false, defaultTemplate: null, needsGroup: false, variants: [variant('')] };
   const variants = NATIVE[`${family}${commandTrigger}`];
+  const needsGroup = NEEDS_GROUP.has(`${family}${commandTrigger}`);
   if (isApiBot(family)) {
     return {
-      text: true, image: true, fabric: true, buttons: true, rows: commandTrigger === '/jardim', defaultTemplate: API_BOTS[family][commandTrigger] ?? null,
+      text: true, image: true, fabric: true, buttons: true, rows: commandTrigger === '/jardim', defaultTemplate: API_BOTS[family][commandTrigger] ?? null, needsGroup,
       variants: variants ?? [variant('<i>Texto automático do bot para este comando.</i>')],
     };
   }
-  return { text: Boolean(variants), image: Boolean(variants), fabric: false, buttons: Boolean(variants), rows: false, defaultTemplate: null, variants: variants ?? [] };
+  return { text: Boolean(variants), image: Boolean(variants), fabric: false, buttons: Boolean(variants), rows: false, defaultTemplate: null, needsGroup, variants: variants ?? [] };
 }

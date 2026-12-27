@@ -1,5 +1,6 @@
 import { PoolClient } from 'pg';
 import { COINS } from './fortcards.config';
+import { FOR_TRADE } from './fortcards.wanted';
 
 /**
  * Leva o FortCards da conta criada só pelo Google para a do Telegram, dentro da transação de quem chama.
@@ -30,9 +31,10 @@ export async function mergeFortcards(client: PoolClient, from: string, into: str
      WHERE p.fk_id_user = $2`, values);
   await client.query('UPDATE gamification.tb_fortcards_statement SET fk_id_user = $2 WHERE fk_id_user = $1', values);
   await client.query(
-    `INSERT INTO gamification.tb_fortcards_album AS a (fk_id_user, fk_id_card, amount, is_for_trade, created_at)
-     SELECT $2, fk_id_card, amount, is_for_trade, created_at FROM gamification.tb_fortcards_album WHERE fk_id_user = $1
-     ON CONFLICT (fk_id_user, fk_id_card) DO UPDATE SET amount = a.amount + EXCLUDED.amount, is_for_trade = a.is_for_trade OR EXCLUDED.is_for_trade`, values);
+    `INSERT INTO gamification.tb_fortcards_album AS a (fk_id_user, fk_id_card, amount, is_for_trade, trade_amount, is_favorite, created_at)
+     SELECT $2, fk_id_card, amount, is_for_trade, trade_amount, is_favorite, created_at FROM gamification.tb_fortcards_album WHERE fk_id_user = $1
+     ON CONFLICT (fk_id_user, fk_id_card) DO UPDATE SET amount = a.amount + EXCLUDED.amount, is_for_trade = a.is_for_trade OR EXCLUDED.is_for_trade,
+       is_favorite = a.is_favorite OR EXCLUDED.is_favorite, trade_amount = NULLIF(${FOR_TRADE} + ${FOR_TRADE.replaceAll('a.', 'EXCLUDED.')}, 0)`, values);
   await client.query(
     `INSERT INTO gamification.tb_fortcards_evolved AS e (fk_id_user, fk_id_card, stage, amount, created_at)
      SELECT $2, fk_id_card, stage, amount, created_at FROM gamification.tb_fortcards_evolved WHERE fk_id_user = $1

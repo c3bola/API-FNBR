@@ -6,12 +6,22 @@ import { Card, CARD_COLUMNS, CARD_FROM } from './fortcards.cards';
 import { Filter, Page } from './fortcards.filter';
 import { loadTrade, requirePartner, Trade } from './fortcards.trades';
 
-/** Marca ou desmarca cards do álbum como disponíveis para quem atender um pedido. */
-export async function markForTrade(userId: string, cardIds: number[], isForTrade: boolean): Promise<void> {
-  const owned = await pool.query('SELECT fk_id_card AS id FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND fk_id_card = ANY($2::int[])', [userId, cardIds]);
+/** Cópias disponíveis para troca de um card do álbum `a`: as que a pessoa escolheu, ou todas, sem passar das que ela tem. */
+export const FOR_TRADE = '(CASE WHEN a.is_for_trade THEN LEAST(COALESCE(a.trade_amount, a.amount), a.amount) ELSE 0 END)';
+
+/** Marca ou desmarca cards do álbum como disponíveis para quem atender um pedido. Sem `amount`, valem todas as cópias. */
+export async function markForTrade(userId: string, cardIds: number[], isForTrade: boolean, amount?: number): Promise<void> {
+  const owned = await pool.query('SELECT fk_id_card AS id, amount FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND fk_id_card = ANY($2::int[])', [userId, cardIds]);
   const missing = cardIds.filter((id) => !owned.rows.some((row) => row.id === id));
   if (missing.length) throw new Notice(`🔎 Você não tem: ${missing.join(', ')}. Use /album para ver os seus números.`);
-  await pool.query('UPDATE gamification.tb_fortcards_album SET is_for_trade = $3 WHERE fk_id_user = $1 AND fk_id_card = ANY($2::int[])', [userId, cardIds, isForTrade]);
+  if (isForTrade && amount && owned.rows.some((row) => row.amount < amount)) throw new Notice('🔎 Você não tem tantas cópias deste card.');
+  await pool.query('UPDATE gamification.tb_fortcards_album SET is_for_trade = $3, trade_amount = $4 WHERE fk_id_user = $1 AND fk_id_card = ANY($2::int[])',
+    [userId, cardIds, isForTrade, isForTrade ? amount ?? null : null]);
+}
+
+export async function markFavorite(userId: string, cardId: number, isFavorite: boolean): Promise<void> {
+  const marked = await pool.query('UPDATE gamification.tb_fortcards_album SET is_favorite = $3 WHERE fk_id_user = $1 AND fk_id_card = $2', [userId, cardId, isFavorite]);
+  if (!marked.rowCount) throw new Notice('🔎 Você não tem este card.');
 }
 
 /** Cada card muda de lado: o marcado sai da lista e o que não estava entra. */
@@ -24,19 +34,19 @@ export async function toggleForTrade(userId: string, cardIds: number[]): Promise
 }
 
 export async function markRepeated(userId: string): Promise<void> {
-  await pool.query('UPDATE gamification.tb_fortcards_album SET is_for_trade = TRUE WHERE fk_id_user = $1 AND amount > 1', [userId]);
+  await pool.query('UPDATE gamification.tb_fortcards_album SET is_for_trade = TRUE, trade_amount = NULL WHERE fk_id_user = $1 AND amount > 1 AND NOT is_for_trade', [userId]);
 }
 
 export async function clearForTrade(userId: string): Promise<void> {
-  await pool.query('UPDATE gamification.tb_fortcards_album SET is_for_trade = FALSE WHERE fk_id_user = $1 AND is_for_trade', [userId]);
+  await pool.query('UPDATE gamification.tb_fortcards_album SET is_for_trade = FALSE, trade_amount = NULL WHERE fk_id_user = $1 AND is_for_trade', [userId]);
 }
 
 const ALBUM = `${CARD_FROM} JOIN gamification.tb_fortcards_album a ON a.fk_id_card = k.id_card`;
 interface CardPage { items: Card[]; total: number }
 
 /** Quem evoluiu a última cópia fica com o card no álbum, mas sem nada para entregar. */
-export function cardsForTrade(userId: string, page: Page): Promise<CardPage> {
-  return new Filter().add(userId, (value) => `a.fk_id_user = ${value} AND a.is_for_trade AND a.amount > 0`).page<Card>(CARD_COLUMNS, ALBUM, 'k.id_card', page);
+export function cardsForTrade(userId: string, page: Page): Promise<{ items: (Card & { forTradeAmount: number })[]; total: number }> {
+  return new Filter().add(userId, (value) => `a.fk_id_user = ${value} AND a.is_for_trade AND a.amount > 0`).page<Card & { forTradeAmount: number }>(`${CARD_COLUMNS}, ${FOR_TRADE} AS "forTradeAmount"`, ALBUM, 'k.id_card', page);
 }
 
 /** O que a pessoa pode escolher ao atender um pedido: os cards marcados por quem pediu, menos os que ela não pode receber. */

@@ -15,10 +15,11 @@ import { fortcardsSiteStory as stories } from './fortcards.site-story';
 const fortcardsSiteRoutes = Router();
 const text = (request: Request, name: string) => request.query[name] as string | undefined;
 const page = (request: Request) => ({ page: Number(request.query.page ?? 1), pageSize: Number(request.query.pageSize ?? 24) });
+const flag = (request: Request, name: string) => String(request.query[name]) === 'true';
 const filter = (request: Request): CardQuery => ({
   search: text(request, 'search'), rarity: text(request, 'rarity'), source: text(request, 'source'),
   groupId: request.query.event === undefined ? undefined : Number(request.query.event), order: text(request, 'order'),
-  repeated: String(request.query.repeated) === 'true', ...page(request) });
+  repeated: flag(request, 'repeated'), favorite: flag(request, 'favorite'), forTrade: flag(request, 'forTrade'), ...page(request) });
 const base = '/fortcards-site';
 
 fortcardsSiteRoutes.get(`${base}/settings`, route(() => site.settings()));
@@ -49,7 +50,8 @@ fortcardsSiteRoutes.get(`${base}/me/locked-cards`, me((userId) => site.lockedCar
 fortcardsSiteRoutes.put(`${base}/me/cover`, me((userId, { body }) => site.chooseCover(userId, body.coverId)));
 fortcardsSiteRoutes.post(`${base}/me/packs`, me((userId, { body }) => site.openPack(userId, body.coin), 201));
 fortcardsSiteRoutes.get(`${base}/me/cards/:cardId`, me((userId, { params }) => site.myCard(userId, Number(params.cardId))));
-fortcardsSiteRoutes.put(`${base}/me/cards/:cardId/trade`, me((userId, { params, body }) => site.markForTrade(userId, Number(params.cardId), body.isForTrade)));
+fortcardsSiteRoutes.put(`${base}/me/cards/:cardId/trade`, me((userId, { params, body }) => site.markForTrade(userId, Number(params.cardId), body.isForTrade, body.amount)));
+fortcardsSiteRoutes.put(`${base}/me/cards/:cardId/favorite`, me((userId, { params, body }) => site.markFavorite(userId, Number(params.cardId), body.isFavorite)));
 fortcardsSiteRoutes.get(`${base}/me/shop`, me((userId) => fortcardsShop.owned(userId)));
 fortcardsSiteRoutes.get(`${base}/me/notices`, me((userId, request) => fortcardsNotices.mine(userId, { page: Number(request.query.page ?? 1), pageSize: Number(request.query.pageSize ?? 20) })));
 fortcardsSiteRoutes.post(`${base}/me/notices/read`, me((userId, { body }) => fortcardsNotices.read(userId, body.ids)));

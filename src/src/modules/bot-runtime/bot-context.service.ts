@@ -18,7 +18,9 @@ export interface CommandAccess {
   /** Aviso escrito no painel para o bloqueio neste grupo. Nulo = o bot não responde. */
   blockMessage: string | null;
   blockSource: GroupDecision['source'] | null;
-  /** Num grupo, outro bot no ar também atende por este nome: só responde a `/comando@Bot`, e a resposta aparece só para quem pediu. */
+  /** Escolha do painel: num grupo, só quem enviou o comando vê a resposta. */
+  isEphemeral: boolean;
+  /** Num grupo, outro bot no ar também atende por este nome: só responde a `/comando@Bot`. */
   isShared: boolean;
 }
 
@@ -124,7 +126,7 @@ class BotContextService {
   ): Promise<CommandAccess> {
     const trigger = `/${command.replace(/^\/+/, '').toLowerCase()}`;
     const result = await pool.query(
-      `SELECT c.id_command, c.access_level, c.min_access_level, c.response_config, c.custom_config, c.is_active, m.status AS module_status, $3::uuid IS NOT NULL AND ${SHARED} AS is_shared, ${GROUP_RULE_COLUMNS}
+      `SELECT c.id_command, c.access_level, c.min_access_level, c.response_config, c.custom_config, c.is_active, c.is_ephemeral, m.status AS module_status, $3::uuid IS NOT NULL AND ${SHARED} AS is_shared, ${GROUP_RULE_COLUMNS}
        FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module ${groupRuleJoins('$3')}
        WHERE m.fk_id_bot = $1 AND (c.command_trigger = $2 OR $2 = ANY(c.aliases)) ORDER BY (c.command_trigger = $2) DESC LIMIT 1`,
       [botId, trigger, context.communityId]);
@@ -132,7 +134,7 @@ class BotContextService {
     if (!row) {
       return {
         trigger, allowed: false, reason: 'unknown', responseText: null, responseMediaUrl: null, responseConfig: {}, customConfig: {}, isCustom: false,
-        blockMessage: null, blockSource: null, isShared: false,
+        blockMessage: null, blockSource: null, isEphemeral: true, isShared: false,
       };
     }
     const isAdmin = context.role !== null;
@@ -155,7 +157,7 @@ class BotContextService {
       responseText: row.response_config?.text || null, responseMediaUrl: row.response_config?.mediaUrl || null,
       responseConfig: (row.response_config && typeof row.response_config === 'object' ? row.response_config : {}) as Record<string, unknown>,
       blockMessage: reason === 'group_not_authorized' ? group!.message : null,
-      blockSource: reason === 'group_not_authorized' ? group!.source : null, isShared: row.is_shared,
+      blockSource: reason === 'group_not_authorized' ? group!.source : null, isEphemeral: row.is_ephemeral, isShared: row.is_shared,
     };
   }
 }

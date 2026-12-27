@@ -25,11 +25,6 @@ export interface BotRoutes {
   commandsOf(data: string): string[];
   /** Botões de um menu que pertence a quem enviou o comando respondido por ele. */
   isMenuOfReply?(data: string): boolean;
-  /**
-   * Comandos cuja resposta é para o grupo: outra pessoa precisa agir, ou o assunto é o grupo. Nos demais só quem pediu vê a resposta.
-   * Recusas, recados e o que sair com `ephemeral` são pessoais também nestes.
-   */
-  publicCommands?: string[];
   /** Textos nativos, que o painel mostra e deixa trocar. */
   responses: Responses;
 }
@@ -68,7 +63,8 @@ export class CommandDispatcher {
     if (entry.reason === 'unknown' || !handler) throw new FortmeError(404, 'Command not found.');
     if (!available(access) || entry.reason === 'not_addressed') return silent(context);
     const isGroup = context.chatType !== 'private';
-    const isPersonal = isGroup && !this.isPublic(name);
+    // Recusas, recados e o que sair com `ephemeral` são pessoais mesmo nos comandos que o painel deixou públicos.
+    const isPersonal = isGroup && entry.isEphemeral;
     const session: Session = { ...await this.session(access, context), isPersonal };
     const personal = (reply: Reply): Reply => isGroup && reply.response ? { ...reply, response: { ...reply.response, ephemeral: true } } : reply;
     if (this.routes.responses[name]) session.texts = { [name]: session.responseConfig! };
@@ -92,7 +88,7 @@ export class CommandDispatcher {
     session.texts = await panelTexts(context.botId);
     // Uma imagem pedida por um botão segue a regra do comando que abriu a tela.
     const commands = this.routes.commandsOf(data);
-    session.isPersonal = context.chatType !== 'private' && commands.length > 0 && !commands.some((name) => this.isPublic(name));
+    session.isPersonal = context.chatType !== 'private' && await areEphemeral(context.botId, commands);
     const values = route.pattern.exec(data)!.slice(1);
     const blocked = await this.blockedButton(context.botId, data, access);
     const reply = await this.run(async () => {
@@ -105,10 +101,6 @@ export class CommandDispatcher {
       return session.said?.buttons.length ? applyCommandResponseConfig(result, session) : result;
     }, (message) => answer(message, true));
     return { ...reply, correlationId: context.correlationId };
-  }
-
-  private isPublic(command: string): boolean {
-    return Boolean(this.routes.publicCommands?.includes(command));
   }
 
   private resolve(context: FortmeTelegramContext, command?: string): Promise<BotContext> {
@@ -160,6 +152,15 @@ export async function panelTexts(botId: string): Promise<Record<string, Response
      FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module
      WHERE m.fk_id_bot = $1 AND (c.response_config->>'text' <> '' OR c.response_config ? 'variants')`, [botId]);
   return Object.fromEntries(rows.map(({ command, text: main, variants }) => [command, { text: main, variants: variants ?? {} }]));
+}
+
+/** Verdadeiro quando o painel deixou todos estes comandos visíveis só para quem pediu. */
+async function areEphemeral(botId: string, commands: string[]): Promise<boolean> {
+  if (!commands.length) return false;
+  const { rows } = await pool.query(
+    `SELECT COALESCE(BOOL_AND(c.is_ephemeral), FALSE) AS personal FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module
+     WHERE m.fk_id_bot = $1 AND c.command_trigger = ANY($2)`, [botId, commands.map((name) => `/${name}`)]);
+  return rows[0].personal;
 }
 
 function available(access: BotContext): boolean {

@@ -1,10 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { button, close, html, medal, mention, Notice, personalText, Reply, Session, text, withAnswer } from '../fortme.session';
+import { button, close, html, medal, mention, Notice, personalText, Reply, Session, text, visibility, withAnswer } from '../fortme.session';
 import { categoryEmoji, ElementalCatalog, groupByCategory, Variant } from './elemental.catalog';
 import { ElementalImages, elementalValues } from './elemental.images';
 import { say } from '../fortme.responses';
-
-const PERSONAL = { ephemeral: true };
 
 /** Pedidos de ajuda, agradecimentos e atividade do grupo. O último número de cada botão é o dono do menu. */
 @Injectable()
@@ -16,7 +14,7 @@ export class ElementalSocial {
   async help(session: Session): Promise<Reply> {
     this.requireGroup(session, '⚠️ O comando /ajuda é exclusivo para grupos!');
     if (!session.argument) {
-      return text(say(session, 'ajuda/usage'), undefined, PERSONAL);
+      return personalText(say(session, 'ajuda/usage'));
     }
     const all = await this.catalog.variants(session.userId);
     const { name, category } = this.splitCategory(session.argument, all);
@@ -25,17 +23,17 @@ export class ElementalSocial {
     const exact = similar.filter((variant) => variant.spriteName.toLowerCase() === needle);
     const matches = exact.length ? exact : similar;
     if (!matches.length) {
-      return text(say(session, 'ajuda/notfound', { search: html(name) }), undefined, PERSONAL);
+      return personalText(say(session, 'ajuda/notfound', { search: html(name) }));
     }
     const sprites = new Map(matches.map((variant) => [variant.spriteId, variant.spriteName]));
     if (sprites.size > 1) {
       const options = [...sprites].slice(0, 25).map(([id, label]) => [button(label, `el_hlpspr_${id}_${session.context.telegramUserId}`)]);
-      return text(say(session, 'ajuda/choose', { search: html(name), total: sprites.size }), options, PERSONAL);
+      return text(say(session, 'ajuda/choose', { search: html(name), total: sprites.size }), options, visibility(session));
     }
     if (!category) return this.confirmHelp(session, matches[0]);
     const match = matches.find((variant) => variant.categoryId === category.categoryId);
     if (match) return this.confirmHelp(session, match);
-    return text(say(session, 'ajuda/no_category', { elemental_name: html(matches[0].spriteName), category: html(category.categoryName) }), undefined, PERSONAL);
+    return personalText(say(session, 'ajuda/no_category', { elemental_name: html(matches[0].spriteName), category: html(category.categoryName) }));
   }
 
   async chooseVariant(session: Session, spriteId: number): Promise<Reply> {
@@ -43,7 +41,7 @@ export class ElementalSocial {
     if (!variants.length) throw new Notice('⚠️ Nenhuma carta ativa encontrada.');
     if (variants.length === 1) return this.confirmHelp(session, variants[0]);
     return text(say(session, 'ajuda/categories', { elemental_name: html(variants[0].spriteName) }), variants.map((variant) => [
-      button(`${categoryEmoji(variant.categoryCode)} ${variant.categoryName}`, `el_hlpvar_${variant.id}_${session.context.telegramUserId}`)]), PERSONAL);
+      button(`${categoryEmoji(variant.categoryCode)} ${variant.categoryName}`, `el_hlpvar_${variant.id}_${session.context.telegramUserId}`)]), visibility(session));
   }
 
   async confirmVariant(session: Session, variantId: number): Promise<Reply> {
@@ -146,7 +144,7 @@ export class ElementalSocial {
   private confirmHelp(session: Session, variant: Variant): Promise<Reply> {
     const owner = session.context.telegramUserId;
     return this.images.card(session, variant, 'ajuda', {
-      ...PERSONAL,
+      ...visibility(session),
       caption: say(session, 'ajuda', elementalValues(variant)),
       keyboard: [[button('👍 É esse!', `el_hlp_yes_${variant.id}_${owner}`), button('❌ Cancelar', `el_hlp_cancel_${owner}`)]],
     });

@@ -267,6 +267,47 @@ test('an open request: the person says what they want and who accepts picks amon
   assert.equal(kept.marked, false, 'a marca é de quem tinha o card');
 });
 
+test('in the collection the member marks favorites and how many copies are for trade', options, async () => {
+  const [ines, raul] = [await collector('Ines', [cards[0], cards[1]]), await collector('Raul', [cards[2]])];
+  const inesId = await idOf(ines);
+  const mine = (status, method, url, body) => call(status, method, `/fortcards-site/me${url}`, body, signSession(inesId));
+  const ids = async (query) => (await mine(200, 'GET', `/album?${query}`)).items.map((card) => card.id);
+  const state = async () => { const { amount, isForTrade, forTradeAmount } = await mine(200, 'GET', `/cards/${cards[0]}`); return [amount, isForTrade, forTradeAmount]; };
+  await pool.query('UPDATE gamification.tb_fortcards_album SET amount = 4 WHERE fk_id_user = $1 AND fk_id_card = $2', [inesId, cards[0]]);
+
+  assert.equal((await mine(200, 'PUT', `/cards/${cards[1]}/favorite`, { isFavorite: true })).isFavorite, true);
+  await mine(409, 'PUT', `/cards/${cards[3]}/favorite`, { isFavorite: true });
+  assert.deepEqual(await ids('favorite=true'), [cards[1]]);
+  assert.deepEqual(await ids('forTrade=true'), []);
+
+  await mine(409, 'PUT', `/cards/${cards[0]}/trade`, { isForTrade: true, amount: 5 });
+  await mine(400, 'PUT', `/cards/${cards[0]}/trade`, { isForTrade: true, amount: 0 });
+  assert.equal((await mine(200, 'PUT', `/cards/${cards[0]}/trade`, { isForTrade: true })).forTradeAmount, 4, 'sem quantidade, valem todas');
+  assert.equal((await mine(200, 'PUT', `/cards/${cards[0]}/trade`, { isForTrade: true, amount: 2 })).forTradeAmount, 2);
+  assert.deepEqual(await ids('forTrade=true'), [cards[0]]);
+  assert.match((await send('paratroca', ines)).text, /×2/);
+
+  // Cada cópia entregue sai das disponíveis; a última desmarca o card, e as guardadas ficam.
+  for (const expected of [[3, true, 1], [2, false, 0]]) {
+    await own(raul, [cards[2]]);
+    const offer = await mine(201, 'POST', '/offers', { give: [], take: [cards[2]] });
+    await call(204, 'POST', `/fortcards-site/me/trades/${offer.id}/accept`, { cardId: cards[0] }, signSession(await idOf(raul)));
+    assert.deepEqual(await state(), expected);
+  }
+
+  // Quem gasta cópias de outro jeito não fica com mais disponíveis do que tem.
+  await mine(200, 'PUT', `/cards/${cards[0]}/trade`, { isForTrade: true, amount: 2 });
+  await pool.query('UPDATE gamification.tb_fortcards_album SET amount = 1 WHERE fk_id_user = $1 AND fk_id_card = $2', [inesId, cards[0]]);
+  assert.deepEqual(await state(), [1, true, 1]);
+
+  await pool.query(`UPDATE gamification.tb_elemental_user_config SET is_public = TRUE WHERE fk_id_user = $1`, [inesId]);
+  const { rows: [config] } = await pool.query('SELECT handle FROM gamification.tb_elemental_user_config WHERE fk_id_user = $1', [inesId]);
+  if (config?.handle) {
+    const { album } = await call(200, 'GET', `/fortcards-site/collectors/${config.handle}`);
+    assert.ok(album.items.length && album.items.every((card) => !('isFavorite' in card) && !('forTradeAmount' in card)), 'as marcas são só de quem tem o álbum');
+  }
+});
+
 test('trade limits count what the person opens, by kind of trade and by plan', options, async () => {
   const [rosa, leandro] = [await collector('Rosa', [cards[0], cards[1]]), await collector('Leandro', [cards[2], cards[3]])];
   const place = inGroup(-8000000 - unique(), leandro);
@@ -1436,7 +1477,7 @@ test('the album shows the unlocked styles and what can evolve, and the card page
   assert.deepEqual((await site(200, 'GET', `/cards/${plain}`)).styles, []);
   const mine = await site(200, 'GET', `/me/cards/${cardId}`);
   assert.deepEqual([mine.amount, mine.evolution.nextStage], [4, 2]);
-  assert.deepEqual(await site(200, 'GET', `/me/cards/${cards[3]}`), { amount: null, isForTrade: false });
+  assert.deepEqual(await site(200, 'GET', `/me/cards/${cards[3]}`), { amount: null, isForTrade: false, forTradeAmount: 0, isFavorite: false });
 
   const { handle } = await site(200, 'PATCH', '/me', { isPublic: true });
   const [seen] = (await call(200, 'GET', `/fortcards-site/collectors/${handle}?search=%23${cardId}`)).album.items;

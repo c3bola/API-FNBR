@@ -95,6 +95,10 @@ test('modules, commands and permissions are managed and enforced by the bot', op
   await panel(400, 'PUT', `/commands/${commandId}`, { invented: true });
   const saved = await panel(200, 'PUT', `/commands/${commandId}`, { aliases: ['Outro'], responseConfig: { text: 'Olá' }, categoryName: null });
   assert.deepEqual([saved.aliases, saved.responseConfig], [['/outro'], { text: 'Olá' }]);
+  // Um comando do painel nasce público; editar outra coisa não a muda.
+  assert.equal((await panel(200, 'GET', `/commands/${commandId}`)).isEphemeral, false);
+  assert.equal((await panel(200, 'PUT', `/commands/${commandId}`, { isEphemeral: true })).isEphemeral, true);
+  assert.equal((await panel(200, 'PUT', `/commands/${commandId}`, { description: 'Outra' })).isEphemeral, true);
 
   const allowed = await group();
   const user = { id: unique(), firstName: 'Ana' };
@@ -102,6 +106,7 @@ test('modules, commands and permissions are managed and enforced by the bot', op
   const here = { id: Number(allowed.platformId), type: 'supergroup', title: 'Grupo' };
   const elsewhere = { id: -Number(`100${unique()}`), type: 'supergroup', title: 'Outro' };
   assert.equal((await context(here)).command.responseText, 'Olá');
+  assert.equal((await context(here)).command.isEphemeral, true);
   await panel(200, 'PUT', `/commands/${commandId}/permissions`, { accessLevel: 'community', authorizedGroupIds: [allowed.id] });
   assert.equal((await context(elsewhere)).command.reason, 'group_not_authorized');
   assert.equal((await context(here, 'outro')).command.allowed, true);
@@ -109,7 +114,7 @@ test('modules, commands and permissions are managed and enforced by the bot', op
   assert.equal((await context(here)).command.reason, 'admin_only');
   await panel(204, 'PATCH', `/modules/${moduleId}/status`, { status: 'inactive' });
   assert.equal((await context(here)).command.reason, 'disabled');
-  assert.equal((await panel(200, 'GET', `/commands/${commandId}`)).metricExecutions, 2);
+  assert.equal((await panel(200, 'GET', `/commands/${commandId}`)).metricExecutions, 3);
   await panel(204, 'DELETE', `/modules/${moduleId}`);
 
   // O código do bot depende do nome dos comandos originais: eles podem ser desligados, não renomeados ou apagados.

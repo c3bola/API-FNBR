@@ -78,7 +78,6 @@ class FortcardsBot {
     ],
     commandsOf: (data) => /^fc_(pub|ok|no|pk|pc|py)_/.test(data) ? ['trocar'] : data.startsWith('fc_alb_') ? ['album'] : /^fc_(cov|set)_/.test(data) ? ['capa']
       : data.startsWith('fc_quest_') ? ['tarefas'] : data.startsWith('fc_tut_') ? ['ajuda', 'start'] : [],
-    publicCommands: ['trocar'],
     responses: FORTCARDS_RESPONSES,
   });
 
@@ -363,7 +362,7 @@ class FortcardsBot {
     const { items, total } = await cardsForTrade(session.userId, { page: 1, pageSize: MARKED_SHOWN });
     if (!total) return picture(art('trocas'), say(session, 'paratroca/empty'));
     const more = total > items.length ? [`e mais ${total - items.length}`] : [];
-    return picture(art('trocas'), say(session, 'paratroca', { total, cards: [...items.map(cardLine), ...more].join('\n') }));
+    return picture(art('trocas'), say(session, 'paratroca', { total, cards: [...items.map((card) => `${cardLine(card)}${card.forTradeAmount > 1 ? ` (×${card.forTradeAmount})` : ''}`), ...more].join('\n') }));
   }
 
   private async cancel(session: Session, id: string): Promise<Reply> {

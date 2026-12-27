@@ -162,6 +162,10 @@ export async function acceptTrade(id: string, userId: string, cardId?: number): 
         if (!await removeCard(client, from, card.id)) {
           throw new Notice(from === userId ? `🔎 Você não tem o card ${card.id} (${card.name}).` : `🔎 ${owner.name} não tem mais o card ${card.id} (${card.name}).`);
         }
+        // Entregue pela troca que for, a cópia sai das que estavam disponíveis; na última, o card deixa de estar marcado.
+        await client.query(
+          `UPDATE gamification.tb_fortcards_album SET is_for_trade = LEAST(trade_amount, amount + 1) > 1, trade_amount = NULLIF(LEAST(trade_amount, amount + 1) - 1, 0)
+           WHERE fk_id_user = $1 AND fk_id_card = $2 AND is_for_trade AND trade_amount IS NOT NULL`, [from, card.id]);
         await addCard(client, to, card.id);
       }
     }
