@@ -10,6 +10,7 @@ import { ElementalSocial } from './elementals/elemental.social';
 import { FortmeAdmin } from './fortme.admin';
 import { FortmeError } from './fortme.errors';
 import { FortmeJobs } from './fortme.jobs';
+import { FORTME_RESPONSES } from './fortme.responses';
 import { FortmeRankings } from './fortme.rankings';
 import { close } from './fortme.session';
 import { ComboService } from './skins/combo.service';
@@ -117,7 +118,7 @@ export class FortmeService {
       on(`aw_ok${OWNER}`, (session) => awards.submit(session), 'owner'),
       on(`aw_x${OWNER}`, () => awards.close(), 'owner'),
     ];
-    this.dispatcher = new CommandDispatcher({ commands, callbacks: this.callbacks, commandsOf, isMenuOfReply: (data) => data.startsWith('el_'), publicCommands: ['x1', 'agradecer'] });
+    this.dispatcher = new CommandDispatcher({ commands, callbacks: this.callbacks, commandsOf, isMenuOfReply: (data) => data.startsWith('el_'), publicCommands: ['x1', 'agradecer'], responses: FORTME_RESPONSES });
   }
 
   command(command: string, context: FortmeTelegramContext): Promise<FortmeApiResponse> {

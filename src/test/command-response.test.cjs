@@ -106,9 +106,16 @@ test('applyCommandResponseConfig handles text, fixed image, disabling image and 
 });
 
 // ---- Variáveis do comando, composição e limites ----
-const { compose, fill, htmlIssues, visibleLength } = require('../dist/modules/resources/command-response.js');
+const { blockingIssues, compose, fill, htmlIssues, unknownVariables, visibleLength } = require('../dist/modules/resources/command-response.js');
 const { GARDEN_TEXT, gardenValues, seasonMedal } = require('../dist/modules/fortme/elementals/garden.response.js');
 
+const { FORTME_RESPONSES } = require('../dist/modules/fortme/fortme.responses.js');
+const { FORTCARDS_RESPONSES, note, say } = require('../dist/modules/fortcards/fortcards.responses.js');
+const { GUARDAOI_RESPONSES, SORTEIO_RESPONSES } = require('../dist/modules/resources/gateway.responses.js');
+const { commandCapabilities } = require('../dist/modules/resources/command-capabilities.js');
+const { phraseHtml } = require('../dist/modules/fortme/skins/skin.service.js');
+
+const cardSample = FORTCARDS_RESPONSES.card[0].scenarios[0];
 const season = (owned, dominated = 0, available = 100) => ({ code: 'C7T1', name: 'Temporada', available, owned, dominated });
 const garden = (seasons, extra = {}, row) => gardenValues({ name: 'Ana', seasons, current: { code: 'C7T1', name: 'Temporada <1>' }, helps: 2, isVip: false, ...extra }, row);
 
@@ -129,12 +136,46 @@ test('garden values escape names, keep owned and dominated apart and hide the in
   assert.equal(garden([season(72)], {}, '{{short_sesson}} {{min_value}}-{{max_value}}').season_rows, 'C7T1 72-100');
 });
 
-test('command variables reach the panel text, and a text Telegram would refuse gives way to the native one', () => {
-  const session = (text) => ({ ...makeSession({ text }), variables: garden([season(72, 20)]) });
-  assert.match(resolveCommandText('padrão', session('{{season_name}}: {{dominated}} de {{owned}}')), /^Temporada &lt;1&gt;: 20 de 72$/);
-  assert.equal(resolveCommandText('padrão', session('<b>aberto {{owned}}')), 'padrão');
-  assert.equal(resolveCommandText('padrão', session('x'.repeat(1100)), true), 'padrão');
-  assert.equal(resolveCommandText('padrão', session('x'.repeat(1100))).length, 1100);
+test('say uses the panel text of each situation, and a text Telegram would refuse gives way to the native one', () => {
+  const session = (config) => ({ ...makeSession(config), texts: { card: config } });
+  const values = { ...cardSample.values };
+  const custom = session({ text: '{{card_name}} de {{username}} {{button:Site|https://x.com}}', variants: { star: 'Estrela para {{name}}' } });
+  assert.equal(say(custom, 'card', values), 'Bola Amarela de @c3bola');
+  // Os botões escritos no texto acompanham a resposta, e o texto não é trocado de novo.
+  assert.deepEqual(resolveCommandKeyboard(undefined, custom), [[{ text: 'Site', url: 'https://x.com' }]]);
+  assert.equal(resolveCommandText('Bola Amarela de @c3bola', custom), 'Bola Amarela de @c3bola');
+  assert.equal(note(custom, 'card/star'), 'Estrela para C3bola');
+  const native = say(session({}), 'card', values);
+  assert.match(native, /rasgou um pacotinho[\s\S]*Restam: 2$/);
+  assert.equal(say(session({ text: '{{default}}!' }), 'card', values), `${native}!`);
+  for (const text of ['<b>aberto', 'x'.repeat(1100)]) assert.equal(say(session({ text }), 'card', values), native);
+  // Sem `say`, a resposta é um recado: o texto do comando não toma o lugar dele.
+  assert.equal(resolveCommandText('Você não tem o card 9.', session({ text: 'Outro' })), 'Você não tem o card 9.');
+});
+
+test('every native response only uses its own variables and is accepted by Telegram', () => {
+  const families = { fortme: FORTME_RESPONSES, fortcards: FORTCARDS_RESPONSES, sorteio: SORTEIO_RESPONSES, guardaoi: GUARDAOI_RESPONSES };
+  for (const [family, commands] of Object.entries(families)) {
+    for (const [command, variants] of Object.entries(commands)) {
+      assert.equal(variants[0].code, 'main', `${family}/${command}`);
+      assert.equal(new Set(variants.map((item) => item.code)).size, variants.length, `${family}/${command}`);
+      for (const variant of variants) {
+        const label = `${family}/${command}/${variant.code}`;
+        const known = [...variant.variables.map((item) => item.tag), 'user', 'username', 'userid', 'group', 'name'];
+        assert.deepEqual(unknownVariables(variant.defaultText, known), [], label);
+        const text = fill(variant.defaultText, { user: 'Ana', name: 'Ana', username: '@ana', userid: 1, group: 'G', ...variant.scenarios[0].values });
+        assert.ok(text, label);
+        assert.deepEqual(blockingIssues(text, Boolean(variant.hasImage)), [], label);
+      }
+      assert.deepEqual(commandCapabilities({ family, commandTrigger: `/${command}`, isCustom: false }).variants, variants, `${family}/${command}`);
+    }
+  }
+});
+
+test('catalogue phrases written in Markdown become HTML without breaking names', () => {
+  const session = makeSession();
+  assert.equal(phraseHtml('*{user}* é _top_ <3', session), '<b><a href="tg://user?id=42">c3bola</a></b> é <i>top</i> &lt;3');
+  assert.equal(phraseHtml('snake_case_name 2*3*4', session), 'snake_case_name 2*3*4');
 });
 
 test('html is checked as Telegram does and the limit counts only visible text', () => {

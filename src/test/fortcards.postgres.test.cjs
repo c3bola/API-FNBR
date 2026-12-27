@@ -238,14 +238,14 @@ test('the bot stays quiet where it should', options, async () => {
   const group = inGroup(-2000000 - unique());
   assert.equal((await send('ajuda', mara, { ...group, isAddressed: false })).type, 'none', 'o FortMe também tem /ajuda: sem o @ ninguém responde');
   const help = await send('ajuda', mara, { ...group, isAddressed: true });
-  assert.deepEqual([help.type, help.ephemeral], ['text', true], 'com o @ a resposta só aparece para quem pediu');
+  assert.deepEqual([help.type, help.ephemeral], ['photo', true], 'com o @ a resposta só aparece para quem pediu');
   assert.notEqual((await send('ajuda', mara, { isAddressed: false })).type, 'none', 'no privado só há este bot');
   assert.notEqual((await send('card', mara, { ...group, isAddressed: false })).type, 'none', '/card é só do FortCards');
   await pool.query(`UPDATE bot_engine.tb_bot SET status = 'offline' WHERE id_bot IN ('fortme', 'sorteio', 'guardaoi')`);
-  assert.equal((await send('ajuda', mara, { ...group, isAddressed: false })).type, 'text', 'sem outro bot no ar, o comando não é disputado');
+  assert.equal((await send('ajuda', mara, { ...group, isAddressed: false })).type, 'photo', 'sem outro bot no ar, o comando não é disputado');
   await pool.query(`UPDATE bot_engine.tb_bot SET status = 'online' WHERE id_bot IN ('fortme', 'sorteio', 'guardaoi')`);
   assert.match((await send('card', mara, group)).text, /privado/);
-  assert.match((await send('tutorial', mara)).text, /Bem-vindo/);
+  assert.match((await send('tutorial', mara)).caption, /Bem-vindo/);
   await call(404, 'POST', '/fortcards-bot/commands/naoexiste', { botId: 'fortcards', correlationId: crypto.randomUUID(), telegramChatId: 1, telegramUserId: 1, chatType: 'private' }, 'service-test');
   await call(400, 'POST', '/fortcards-bot/callbacks', { botId: 'fortcards', correlationId: crypto.randomUUID(), telegramChatId: 1, telegramUserId: 1, chatType: 'private', callbackData: 'fc_nada' }, 'service-test');
 });
@@ -516,4 +516,82 @@ test('a schedule releases and takes back its cards on time, once', options, asyn
   await collector('Sol', [first]);
   await call(200, 'GET', `/fortcards-site/cards/${first}`);
   await call(200, 'POST', '/fortcards/cards/status', { cardIds: [first, second], status: 'available' });
+});
+
+test('the shop of the day sells cards for V-Bucks of the collection', options, async () => {
+  const { fortcardsShop } = require('../dist/modules/fortcards/fortcards.shop.js');
+  const entry = (id, finalPrice, days = 1) => ({ finalPrice, inDate: new Date(Date.now() - 3_600_000).toISOString(), outDate: new Date(Date.now() + days * 86_400_000).toISOString(),
+    layout: { name: 'Destaques', rank: 1 }, brItems: [{ id, type: { value: 'outfit' } }] });
+  assert.equal(await fortcardsShop.replace('2026-12-26T00:00:00Z', [entry(`${tag}1`, 800), entry(`${tag}2`, 1200), entry(`${tag}3`, 500, -1), entry('CID_inexistente', 100)]), 3);
+
+  const lia = await collector('Lia');
+  const token = signSession(await idOf(lia));
+  const shop = await call(200, 'GET', '/fortcards-site/shop');
+  assert.deepEqual(shop.items.map((item) => [item.card.id, item.price]), [[cards[0], 800], [cards[1], 1200]], 'o que já saiu da loja não aparece');
+  const { vbucks } = await player(lia);
+  assert.ok(vbucks >= 800 && vbucks < 2000);
+  await call(201, 'POST', `/fortcards-site/me/shop/${cards[0]}`, undefined, token);
+  assert.equal((await albumOf(lia))[cards[0]], 1);
+  // A compra pode concluir uma missão, que também mexe no saldo: vale o extrato.
+  const paid = await pool.query(`SELECT amount FROM gamification.tb_fortcards_statement WHERE fk_id_user = $1 AND origin = 'shop'`, [await idOf(lia)]);
+  assert.deepEqual(paid.rows.map((row) => Number(row.amount)), [-800]);
+  await pool.query('UPDATE gamification.tb_fortcards_player SET vbucks = 100 WHERE fk_id_user = $1', [await idOf(lia)]);
+  await call(404, 'POST', `/fortcards-site/me/shop/${cards[2]}`, undefined, token);
+  const refused = await fetch(`${base}/fortcards-site/me/shop/${cards[1]}`, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
+  assert.equal(refused.status, 409);
+  assert.match(await refused.text(), /Faltam/);
+  assert.equal((await albumOf(lia))[cards[1]], undefined, 'sem saldo, nada muda');
+});
+
+test('erasing the collection keeps the account and never pays the welcome again', options, async () => {
+  const gil = await collector('Gil', [cards[0], cards[1]]);
+  const token = signSession(await idOf(gil));
+  await call(200, 'PATCH', '/fortcards-site/me', { dmEnabled: false, mentionsEnabled: false }, token);
+  const before = await call(200, 'GET', '/fortcards-site/me', undefined, token);
+  assert.deepEqual([before.dmEnabled, before.mentionsEnabled], [false, false]);
+  await call(204, 'DELETE', '/fortcards-site/me/collection', undefined, token);
+  assert.deepEqual(await albumOf(gil), {});
+  await send('start', gil);
+  const after = await player(gil);
+  assert.deepEqual([after.coupons, after.vbucks, after.cards], [0, 0, 0]);
+});
+
+test('a card can have its own template, which must be a published card template', options, async () => {
+  const templates = await call(200, 'GET', '/render-templates?botId=fortcards');
+  const special = templates.find((item) => item.code === 'fortcards_card_orbita');
+  await call(400, 'PUT', `/fortcards/cards/${cards[0]}`, { source: 'itemshop', status: 'available', price: 800, templateCode: 'fortcards_trade' });
+  await call(200, 'PUT', `/fortcards/cards/${cards[0]}`, { source: 'itemshop', status: 'available', price: 800, templateCode: special.code });
+  assert.equal((await call(200, 'GET', `/fortcards-site/cards/${cards[0]}`)).isSpecial, true);
+  const rui = await collector('Rui', [cards[0], cards[1]]);
+  const versionOf = async (id) => (await pool.query(
+    `SELECT t.code FROM gamification.tb_fortme_async_job j JOIN bot_engine.tb_render_template_version v ON v.id_version = j.fk_id_template_version
+     JOIN bot_engine.tb_render_template t ON t.id_template = v.fk_id_template WHERE j.id_job = $1`, [id])).rows[0].code;
+  assert.equal(await versionOf((await raw('/commands/album', rui, { arguments: String(cards[0]) })).jobId), special.code);
+  assert.equal(await versionOf((await raw('/commands/album', rui, { arguments: String(cards[1]) })).jobId), 'fortcards_card');
+  await call(200, 'PUT', `/fortcards/cards/${cards[0]}`, { source: 'itemshop', status: 'available', price: 800, templateCode: null });
+});
+
+test('the panel text reaches the command and the screens opened by its buttons', options, async () => {
+  const { rows } = await pool.query(`SELECT c.id_command AS id, c.command_trigger AS trigger FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module WHERE m.fk_id_bot = 'fortcards'`);
+  const id = (trigger) => rows.find((row) => row.trigger === trigger).id;
+  const { variants } = await call(200, 'GET', `/commands/${id('/ajuda')}/capabilities`);
+  assert.equal(variants.length, 8);
+  assert.match(variants[1].defaultText, /O álbum/);
+  const preview = await call(200, 'POST', `/commands/${id('/card')}/preview`, { responseConfig: {} });
+  assert.match(preview.text, /rasgou um pacotinho[\s\S]*Bola Amarela/);
+  await call(200, 'PUT', `/commands/${id('/ajuda')}`, { responseConfig: { variants: { album: 'Passo dois de {{name}}' } } });
+  const nina = person('Nina');
+  const first = await send('ajuda', nina);
+  assert.deepEqual([first.type, first.fileUrl], ['photo', '/uploads/fortcards/tutorial/sobre.webp']);
+  assert.equal((await press(button(first, 'fc_tut_1'), nina)).caption, 'Passo dois de Nina');
+  await call(200, 'PUT', `/commands/${id('/ajuda')}`, { responseConfig: {} });
+});
+
+test('only a super admin changes the logos, and null goes back to the community one', options, async () => {
+  assert.deepEqual(await call(200, 'GET', '/elementario/app-logos'), { panel: null, elementario: null, fortcards: null });
+  await call(200, 'PUT', '/app-logos/fortcards', { imageUrl: '/uploads/fortcards/fc-logo.webp' });
+  assert.equal((await call(200, 'GET', '/elementario/app-logos')).fortcards, '/uploads/fortcards/fc-logo.webp');
+  await call(400, 'PUT', '/app-logos/awards', { imageUrl: null });
+  await call(403, 'PUT', '/app-logos/panel', { imageUrl: null }, signSession(await idOf(await collector('Zeca'))));
+  await call(200, 'PUT', '/app-logos/fortcards', { imageUrl: null });
 });

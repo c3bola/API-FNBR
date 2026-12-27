@@ -3,8 +3,9 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 
 const { brasiliaDay, DEFAULT_SETTINGS, freeCouponSlots, normalizeSettings } = require('../dist/modules/fortcards/fortcards.config');
-const { cardCaption, cardPayload, tradePayload } = require('../dist/modules/fortcards/fortcards.cards');
+const { cardPayload, cardValues, tradePayload } = require('../dist/modules/fortcards/fortcards.cards');
 const { eventsOf } = require('../dist/modules/fortcards/fortcards.events');
+const { isShopDue, shopSkins } = require('../dist/modules/fortcards/fortcards.shop');
 const { parseTrade } = require('../dist/modules/fortcards/fortcards.trades');
 const { defaultTemplateByCode, DEFAULT_TEMPLATES } = require('../dist/modules/render/default-templates');
 const { movePath } = require('../dist/modules/render/template-parts');
@@ -36,20 +37,22 @@ test('the trade command reads both sides and refuses repeated or excessive cards
 });
 
 test('images carry no personal data and every field of the default templates exists in the payload', () => {
-  const payloads = { fortcards_card: cardPayload(card), fortcards_trade: tradePayload(card, { ...card, id: 13, rarity: 'legendary' }) };
+  const payloads = { fortcards_card: cardPayload(card, 'Assinatura'), fortcards_trade: tradePayload(card, { ...card, id: 13, rarity: 'legendary' }) };
   for (const [code, payload] of Object.entries(payloads)) {
     const known = new Set([...Object.keys(payload.fields), ...Object.keys(payload.images)]);
     const fields = defaultTemplateByCode(code).canvas.objects.map((node) => node.bindField).filter(Boolean);
     assert.deepEqual(fields.filter((field) => !known.has(field)), [], code);
   }
   assert.equal(payloads.fortcards_card.variant, 'Epic');
-  assert.match(cardCaption(card, 'Título', 2), /🟣 <code>12<\/code> \| <b>A &lt;b&gt; &amp; C<\/b>[\s\S]*1\.500 V-Bucks[\s\S]*<b>Total:<\/b> 2$/);
+  assert.equal(payloads.fortcards_card.fields['card.signature'], 'Assinatura');
+  const values = cardValues(card, 2);
+  assert.deepEqual([values.card, values.origin, values.total], ['🟣 <code>12</code> | <b>A &lt;b&gt; &amp; C</b>', '💰 Custo: 1.500 V-Bucks no jogo', 2]);
 });
 
 test('the seal names the rarity, crew outfits have their own and only the item shop shows a price', () => {
-  const { fields } = cardPayload(card);
+  const { fields } = cardPayload(card, 'Assinatura');
   assert.deepEqual([fields['card.seal'], fields['card.price'], fields['card.release']], ['ÉPICO', '1.500', 'Capítulo 1, Temp. 6']);
-  const crew = cardPayload({ ...card, source: 'crew', season: null }).fields;
+  const crew = cardPayload({ ...card, source: 'crew', season: null }, '').fields;
   assert.deepEqual([crew['card.seal'], crew['card.price'], crew['card.release']], ['CLUBE', '', '']);
 });
 
@@ -74,4 +77,27 @@ test('a path is scaled and moved without touching the flags of the arcs', () => 
   assert.equal(movePath('M 0 0 L 10 20 Z', 0.5, 3, 4).replace(/\s+/g, ' ').trim(), 'M 3 4 L 8 14 Z');
   assert.equal(movePath('m 2 4', 2, 9, 9).replace(/\s+/g, ' ').trim(), 'm 4 8');
   assert.match(movePath('A 10 10 45 1 0 20 20', 2, 1, 1), /20 20 45 1 0 41 41/);
+});
+
+test('the shop keeps one line per outfit, with the lowest price in which it is sold alone', () => {
+  const outfit = (id) => ({ id, type: { value: 'outfit' } });
+  const entry = (finalPrice, brItems, rest = {}) => ({ finalPrice, inDate: '2026-12-25T00:00:00Z', outDate: '2026-12-27T00:00:00Z', layout: { name: 'Destaques', rank: 5 }, brItems, ...rest });
+  const skins = shopSkins([
+    entry(2800, [outfit('CID_A'), outfit('CID_B')], { bundle: { name: 'Pacote' } }),
+    entry(1500, [outfit('cid_a'), { id: 'BID_A', type: { value: 'backpack' } }]),
+    entry(1200, [outfit('CID_A')], { layout: { name: 'Natal', rank: 9 } }),
+    entry(500, [{ id: 'EID_1', type: { value: 'emote' } }]),
+    { finalPrice: 500, inDate: '2026-12-25T00:00:00Z', tracks: [{}] },
+  ]);
+  assert.deepEqual(skins.map(({ gameId, price, bundleName, section }) => [gameId, price, bundleName, section]), [
+    ['cid_a', 1200, null, 'Natal'], ['cid_b', null, 'Pacote', 'Destaques']]);
+});
+
+test('the shop is asked again on a new shop day or after an hour', () => {
+  const now = new Date('2026-12-26T00:01:00Z');
+  const last = (shopDate, syncedAt) => ({ shopDate: new Date(shopDate), syncedAt: new Date(syncedAt) });
+  assert.equal(isShopDue(now, null), true);
+  assert.equal(isShopDue(now, last('2026-12-25T00:00:00Z', '2026-12-25T23:59:00Z')), true);
+  assert.equal(isShopDue(now, last('2026-12-26T00:00:00Z', '2026-12-26T00:00:30Z')), false);
+  assert.equal(isShopDue(new Date('2026-12-26T01:01:00Z'), last('2026-12-26T00:00:00Z', '2026-12-26T00:00:30Z')), true);
 });

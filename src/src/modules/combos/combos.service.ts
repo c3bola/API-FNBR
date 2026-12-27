@@ -247,7 +247,7 @@ class CombosService {
     // A imagem do site é a mesma para todos: só usa códigos liberados para todos os grupos.
     const codes = await supportersService.cardCodes(combo.publishedAt ? null : combo.communityId ?? null, await supportChoice());
     const fields: Record<string, string> = {
-      'combo.name': combo.name, 'combo.rarity': RARITY_LABELS[combo.rarityKey].toUpperCase(),
+      'combo.name': combo.name, 'combo.title': combo.name.toLocaleUpperCase('pt-BR'), 'combo.rarity': RARITY_LABELS[combo.rarityKey].toUpperCase(),
       'combo.supportLabel': !codes.length ? '' : codes.length === 1 ? 'APOIE UM CRIADOR' : 'APOIE OS CRIADORES',
       'combo.support': codes.map((code) => code.toUpperCase()).join(' · '),
     };

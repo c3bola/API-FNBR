@@ -10,6 +10,7 @@ import { startKnowledgeScheduler, stopKnowledgeScheduler } from './modules/knowl
 import { startMercadoPagoRetries, stopMercadoPagoRetries } from './modules/mercado-pago/mercado-pago.scheduler';
 import { fortcardsCatalog } from './modules/fortcards/fortcards.catalog';
 import { startFortcardsSchedules, stopFortcardsSchedules } from './modules/fortcards/fortcards.schedules';
+import { startFortcardsShop, stopFortcardsShop } from './modules/fortcards/fortcards.shop';
 import { renderService } from './modules/render/render.service';
 import { registerReplayIngestion, stopReplayIngestion } from './modules/replays/replays.bootstrap';
 const PORT = process.env.PORT || 3000;
@@ -22,6 +23,7 @@ async function bootstrap() {
   await registerReplayIngestion(app, true);
   startElementalScheduler();
   startFortcardsSchedules();
+  startFortcardsShop();
   startMercadoPagoRetries();
   startComboImages();
   startKnowledgeScheduler();
@@ -41,6 +43,7 @@ async function bootstrap() {
       try {
         stopElementalScheduler();
         stopFortcardsSchedules();
+        stopFortcardsShop();
         stopMercadoPagoRetries();
         stopComboImages();
         stopAwardsSkins();

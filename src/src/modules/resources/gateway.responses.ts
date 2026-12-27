@@ -1,0 +1,85 @@
+import { nativeResponse, ResponseVariant } from './command-response';
+
+/** Textos dos bots de sorteio e de moderação. Quem junta os dados é o gateway, com `respond`. */
+const FIRST_NAME: Record<string, [string, string]> = { first_name: ['Primeiro nome', 'Ana'] };
+const COMMANDS: Record<string, [string, string]> = {
+  commands: ['Comandos que a pessoa pode usar', '📚 <b>Lista de Comandos</b>\n\n👥 <b>COMUNIDADE</b>\n/pix - Dados para pagamento\n/assinatura - Situação da assinatura'],
+};
+const HOW_TO_JOIN = '🎯 <b>Como participar:</b> toque em "Participar do sorteio" na mensagem do grupo e aguarde o resultado.';
+const PROFILE: Record<string, [string, string]> = {
+  full_name: ['Nome cadastrado', 'Ana Souza'], cpf: ['CPF, com os números escondidos', '***.456.789-**'], email: ['E-mail', 'ana@exemplo.com'],
+};
+const QUOTAS: Record<string, [string, string]> = { quotas: ['Divulgações disponíveis (vazio sem o benefício)', '📣 <b>Divulgações nos grupos:</b> 2 de 3'] };
+const TICKET: Record<string, [string, string]> = { type: ['Assunto', '❓ Dúvida'], ticket: ['Número do ticket', '#A1B2C3D4'] };
+const TITLE: Record<string, [string, string]> = { title: ['Título escolhido', 'Pro Player'], result: ['Onde foi aplicado', '✅ Aplicado em 2 grupo(s).'] };
+
+export const SORTEIO_RESPONSES: Record<string, ResponseVariant[]> = {
+  help: [
+    nativeResponse('main', 'Ajuda', `{{commands}}\n\n${HOW_TO_JOIN}`, COMMANDS),
+    nativeResponse('start', 'Início no privado', [
+      '👋 Olá, <b>{{first_name}}</b>!', 'Eu sou o bot de <b>sorteios</b> e do <b>Clubinho</b> da comunidade Fortnite Brasil.',
+      '🎁 <b>Sorteios:</b> quando houver um nos grupos, toque em "Participar do sorteio" e aguarde o resultado.',
+      '⭐ <b>Clubinho:</b> a assinatura que mantém a comunidade e dá benefícios a quem apoia.', '📦 <b>Planos</b>\n{{plans}}',
+      '📅 Dá para pagar <b>3, 6 ou 12 meses</b> de uma vez (trimestral, semestral ou anual): é só enviar o valor total no PIX. Use /pix para ver a chave.',
+      '{{automatic}}', '📝 <b>Prefere não cadastrar?</b> Depois de pagar, envie o comprovante com /comprovante e aguarde um administrador liberar.',
+      'ℹ️ /help mostra todos os comandos.',
+    ].join('\n\n'), {
+      ...FIRST_NAME, plans: ['Planos e preços por período', '• <b>Clubinho</b>\n   mensal: R$ 5,00 · trimestral: R$ 15,00 · semestral: R$ 30,00 · anual: R$ 60,00'],
+      automatic: ['Situação da liberação automática', '🤖 <b>Liberação automática:</b> use /cadastro e informe nome, CPF e e-mail uma única vez. Quando o seu PIX chegar, eu reconheço o pagamento e libero na hora.'],
+    }),
+    nativeResponse('start_group', 'Início no grupo', `👋 Olá, <b>{{first_name}}</b>! Você já está registrado e pode participar dos sorteios.\n\n{{commands}}\n\n${HOW_TO_JOIN}`, { ...FIRST_NAME, ...COMMANDS }),
+  ],
+  pix: [
+    nativeResponse('main', 'Dados para pagamento', '💰 <b>Pagamento via PIX - Clubinho FNBR</b>\n\n💵 <b>Valor mínimo:</b> {{base_value}}/mês\n\n{{plans}}\n\n✨ Valores extras são muito bem-vindos e ajudam a manter o clubinho ativo!\n\n'
+      + '📅 <b>Pagamento antecipado:</b>\nVocê pode pagar quantos meses quiser:\n{{months}}\n\n🔑 <b>Chave PIX:</b>\n<code>{{pix_key}}</code>\n<i>(Toque para copiar)</i>\n{{holder}}\n\n'
+      + '🤖 <b>Ativação automática via Mercado Pago:</b>\nCadastre seus dados em /cadastro antes de pagar para receber as opções de plano automaticamente aqui no privado!\n\n'
+      + '📝 <b>Ou envio manual do comprovante:</b>\n1️⃣ Tire um print do comprovante\n2️⃣ Envie para um administrador\n3️⃣ Aguarde a confirmação da sua assinatura\n\n✅ Use /assinatura para ver a sua situação\n📋 Use /regulamento para ver o regulamento', {
+      base_value: ['Valor base da assinatura', 'R$ 5,00'], plans: ['Planos com preço (vazio com um só)', '📦 <b>Planos</b>\n• Básico: R$ 5,00/mês\n• Elite: R$ 10,00/mês'],
+      months: ['Valor de 3, 6 e 12 meses', '• 3 meses = R$ 15,00\n• 6 meses = R$ 30,00\n• 12 meses = R$ 60,00'], pix_key: ['Chave PIX', 'pix@exemplo.com'],
+      holder: ['Titular da chave (pode ficar vazio)', '👤 <b>Titular:</b> Nome do titular'],
+    }),
+    nativeResponse('group', 'Pedido num grupo', '💰 Use /pix no privado para receber as informações de pagamento!'),
+  ],
+  assinatura: [
+    nativeResponse('main', 'Com assinatura',
+      '📋 <b>Sua Assinatura</b>\n\n{{status}}\n📦 <b>Plano:</b> {{plan}}\n📆 <b>Válida até:</b> {{expires}}\n⏰ <b>Dias restantes:</b> {{days}}\n💰 <b>Valor mensal:</b> {{monthly}}\n{{title}}\n{{quotas}}', {
+        status: ['Situação', '✅ <b>Status:</b> Ativa'], plan: ['Nome do plano', 'Clubinho'], expires: ['Validade', '31/12/2026'], days: ['Dias restantes', '30'], monthly: ['Valor mensal', 'R$ 5,00'],
+        title: ['Título escolhido (pode ficar vazio)', '🏷️ <b>Título:</b> Pro Player'], ...QUOTAS,
+      }),
+    nativeResponse('none', 'Sem assinatura', '❌ <b>Você não possui assinatura ativa.</b>\n\n💡 Use /pix para ver como assinar.\n📱 Depois, envie o comprovante para um administrador.'),
+    nativeResponse('admin', 'Super Admin', '🛡️ <b>Você é Super Admin</b>\n\nTem todos os benefícios do Clubinho sem precisar assinar, menos participar dos sorteios exclusivos.\n\n{{quotas}}', QUOTAS),
+  ],
+  settag: [
+    nativeResponse('main', 'Título definido', '✅ <b>Tag definida!</b>\n\n🏷️ <b>Sua tag:</b> {{title}}\n\n{{result}}', TITLE),
+    nativeResponse('usage', 'Como usar', '🏷️ <b>Escolha o seu título</b>\n\n<code>/settag SuaTag</code>\n\n<b>Exemplo:</b> <code>/settag Pro Player</code>'),
+  ],
+  cadastro: [
+    nativeResponse('main', 'Cadastro ativo', '✅ <b>Seu cadastro PIX automático está ativo</b>\n\n👤 <b>Nome:</b> {{full_name}}\n🪪 <b>CPF:</b> <code>{{cpf}}</code>\n📧 <b>E-mail:</b> {{email}}\n\n'
+      + 'Quando você fizer um PIX para a chave do Clubinho, identificaremos o pagamento automaticamente e enviaremos as opções de plano aqui no privado.', PROFILE),
+  ],
+  comprovante: [
+    nativeResponse('main', 'Pedido do arquivo', '🧾 <b>Envio do comprovante</b>\n\nEnvie agora a <b>foto</b> ou o <b>PDF</b> do comprovante do PIX. Eu passo para um administrador liberar a sua assinatura.'),
+    nativeResponse('sent', 'Comprovante enviado', '✅ <b>Comprovante enviado!</b>\n\nUm administrador vai conferir e liberar a sua assinatura. Você recebe o aviso aqui.\n\n{{tip}}',
+      { tip: ['Dica do cadastro automático (vazia para quem já fez)', '💡 <b>Dica:</b> cadastre seus dados com /cadastro e a sua assinatura passa a ser liberada automaticamente.'] }),
+  ],
+};
+
+export const GUARDAOI_RESPONSES: Record<string, ResponseVariant[]> = {
+  help: [
+    nativeResponse('main', 'Ajuda', '{{commands}}\n\n{{vote}}', { ...COMMANDS, vote: ['Votação do Clubinho (vazio para quem não vota)', '🗳️ <b>VOTAÇÃO DO CLUBINHO</b>\nResponda a uma mensagem com /ban para pedir que o Clubinho vote o banimento da pessoa.'] }),
+    nativeResponse('start', 'Início', 'Bem-vindo ao bot! Use /help para ver os comandos disponíveis.'),
+  ],
+  myid: [nativeResponse('main', 'Resposta', '👤 <b>Suas Informações</b>\n\n<b>Nome:</b> {{full_name}}\n<b>Username:</b> {{handle}}\n<b>ID:</b> <code>{{userid}}</code>',
+    { full_name: ['Nome completo', 'Ana Souza'], handle: ['@usuário, ou aviso de que não possui', '@ana'] })],
+  atendimento: [
+    nativeResponse('main', 'Início', '🎫 <b>Sistema de Atendimento</b>\n\nSelecione uma das opções abaixo para abrir um ticket:'),
+    nativeResponse('open', 'Já tem um ticket', '⚠️ Você já possui um ticket em aberto.\n\n📋 Tipo: {{type}}\n🆔 Ticket: {{ticket}}\n\nAguarde o atendimento dos administradores.', TICKET),
+    nativeResponse('created', 'Ticket criado',
+      '✅ <b>Ticket criado com sucesso!</b>\n\n🆔 Ticket: {{ticket}}\n📋 Tipo: {{type}}\n\n💬 Descreva sua solicitação aqui: suas mensagens serão enviadas à equipe.\n\nℹ️ Você será notificado quando o atendimento começar.', TICKET),
+  ],
+  tag: [
+    nativeResponse('main', 'Título atual', '⭐ <b>Informações do Clubinho</b>\n\n<b>🏷️ Cargo atual:</b> {{title}}\n{{expires}}\n\n<b>💡 Para alterar:</b>\n<code>/tag novo_cargo</code>\n\n<b>⚠️ Limite:</b> {{limit}} caracteres',
+      { title: ['Título atual', 'Pro Player'], expires: ['Validade (pode ficar vazia)', '<b>📅 Válido até:</b> 31/12/2026'], limit: ['Limite de caracteres', '16'] }),
+    nativeResponse('done', 'Título trocado', '✅ <b>Cargo Atualizado!</b>\n\n<b>🏷️ Novo Cargo:</b> {{title}}\n\n{{result}}', TITLE),
+  ],
+};

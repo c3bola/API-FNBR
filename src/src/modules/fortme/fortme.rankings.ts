@@ -3,6 +3,7 @@ import { FortmeDirectMessage } from '../../generated/fortme/models';
 import { pool } from '../../infra/database/postgres.config';
 import { TODAY } from '../bots/bots.service';
 import { html, logMessage, medal, mention, mediaSource, Notice, Reply, Session, text } from './fortme.session';
+import { say } from './fortme.responses';
 
 const SKINS: Record<string, { name: string; loved: string; hated: string }> = {
   fortme: { name: 'FortMe', loved: 'MAIS AMADO', hated: 'MAIS ODIADO' },
@@ -10,9 +11,6 @@ const SKINS: Record<string, { name: string; loved: string; hated: string }> = {
   jonesyme: { name: 'JonesyMe', loved: 'JONESY FAVORITO', hated: 'JONESY MENOS FAVORITO' },
 };
 const ALIASES: Record<string, string> = { tryhardme: 'tryhard', sprites: 'elementais', fortgirls: 'fortgirl', jonesy: 'jonesyme' };
-const LIST = '• /ranking x1 - Top X1\n• /ranking fortme - Mais amado/odiado\n• /ranking fortgirl - Mais amada/odiada\n'
-  + '• /ranking jonesyme - Jonesy favorito/menos favorito\n• /ranking tryhard - Mais tryhard/banana\n• /ranking elementais - Top Colecionadores';
-const RESETS = '\n\n💡 <i>Ranking reseta todo dia!</i>';
 
 /** Grupos em que o bot ($1) está ativo. */
 const GROUPS = `
@@ -26,12 +24,12 @@ const person = (row: { telegramId: number; name: string }) => mention(row.telegr
 export class FortmeRankings {
   async show(session: Session): Promise<Reply> {
     const type = rankingType(session.argument) || 'x1';
-    if (type === 'elementais') return this.collectors();
+    if (type === 'elementais') return this.collectors(session);
     if (!session.communityId) throw new Notice('❌ Este comando só funciona em grupos!');
-    if (type === 'x1') return this.duels(session.communityId);
-    if (type === 'tryhard') return this.tryhard(session.communityId);
-    if (SKINS[type]) return this.skins(session.communityId, type);
-    return text(`❌ <b>Tipo de ranking inválido!</b>\n\n<i>Rankings disponíveis:</i>\n${LIST}`);
+    if (type === 'x1') return this.duels(session, session.communityId);
+    if (type === 'tryhard') return this.tryhard(session, session.communityId);
+    if (SKINS[type]) return this.skins(session, session.communityId, type);
+    return text(say(session, 'ranking/invalid'));
   }
 
   /** Publica o ranking do dia em todos os grupos ativos. Grupos sem movimento ficam de fora. */
@@ -54,19 +52,19 @@ export class FortmeRankings {
 
   // No grupo ---------------------------------------------------------------------------------------------------
 
-  private async duels(communityId: string): Promise<Reply> {
+  private async duels(session: Session, communityId: string): Promise<Reply> {
     const { rows } = await pool.query(
       `SELECT p.telegram_id::float8 AS "telegramId", p.name, COUNT(*) FILTER (WHERE d.winner_id = p.id_user)::int AS wins, COUNT(*)::int AS total
        FROM gamification.tb_duel d JOIN iam.vw_user_profile p ON p.id_user IN (d.challenger_id, d.challenged_id)
        WHERE d.fk_id_comunidade = $1 AND (d.status = 'finished' OR d.winner_id IS NOT NULL)
        GROUP BY p.telegram_id, p.name HAVING COUNT(*) FILTER (WHERE d.winner_id = p.id_user) > 0 ORDER BY wins DESC, total, p.name LIMIT 10`, [communityId]);
-    if (!rows.length) return text('🏆 <b>Ranking de X1s:</b>\n\n🤷‍♂️ Ninguém venceu um duelo ainda!\n💥 Use /x1 em resposta à mensagem de alguém para começar!');
+    if (!rows.length) return text(say(session, 'ranking/duels_empty'));
     const lines = rows.map((row, index) => `${medal(index)} <b>${index + 1}.</b> ${person(row)} – ${row.wins} vitória(s) (${((row.wins / row.total) * 100).toFixed(1)}%)`);
-    const title = rows[0].wins >= 10 ? '\n\n👑 <b>LENDA DO X1!</b> 👑' : rows[0].wins >= 5 ? '\n\n🔥 <b>DOMINANDO OS DUELOS!</b> 🔥' : '';
-    return text(`🏆 <b>Top 10 X1 do Grupo:</b>\n\n${lines.join('\n')}${title}\n\n💡 <i>Use /ranking [tipo] para outros rankings:</i>\n${LIST}`);
+    const title = rows[0].wins >= 10 ? '👑 <b>LENDA DO X1!</b> 👑' : rows[0].wins >= 5 ? '🔥 <b>DOMINANDO OS DUELOS!</b> 🔥' : '';
+    return text(say(session, 'ranking', { ranking: lines.join('\n'), title }));
   }
 
-  private async skins(communityId: string, feature: string): Promise<Reply> {
+  private async skins(session: Session, communityId: string, feature: string): Promise<Reply> {
     const { name, loved, hated } = SKINS[feature];
     const { rows } = await pool.query(
       `SELECT DISTINCT ON (v.vote) v.vote, p.telegram_id::float8 AS "telegramId", p.name, COUNT(*)::int AS total
@@ -74,36 +72,35 @@ export class FortmeRankings {
        JOIN gamification.tb_fortme_vote v ON v.fk_daily_usage = u.id_usage JOIN iam.vw_user_profile p ON p.id_user = u.fk_id_user
        WHERE u.fk_id_comunidade = $1 AND f.code = $2 AND u.usage_date = ${TODAY}
        GROUP BY v.vote, p.telegram_id, p.name ORDER BY v.vote, total DESC, p.name`, [communityId, feature]);
-    if (!rows.length) return text(`💖 <b>Ranking ${name}:</b>\n\n🤷‍♂️ Ninguém votou ainda hoje!\nUse /${feature} para começar!`);
+    if (!rows.length) return text(say(session, 'ranking/skins_empty', { ranking_name: name, command: `/${feature}` }));
     const top = (vote: string) => rows.find((row) => row.vote === vote);
     const [heart, hat] = [top('heart'), top('hat')];
-    return text(`💖 <b>Ranking ${name} do Dia:</b>\n\n${[
+    return text(say(session, 'ranking/skins', { ranking_name: name, ranking: [
       heart ? `💖 <b>${loved}:</b> ${person(heart)}\n   ${heart.total} voto(s) ❤️` : '',
       hat ? `😡 <b>${hated}:</b> ${person(hat)}\n   ${hat.total} voto(s) 😡` : '',
-    ].filter(Boolean).join('\n\n')}${RESETS}`);
+    ].filter(Boolean).join('\n\n') }));
   }
 
-  private async tryhard(communityId: string): Promise<Reply> {
+  private async tryhard(session: Session, communityId: string): Promise<Reply> {
     const { rows } = await pool.query(
       `SELECT p.telegram_id::float8 AS "telegramId", p.name, u.tryhard_percentage AS value
        FROM gamification.tb_fortme_daily_usage u JOIN iam.vw_user_profile p ON p.id_user = u.fk_id_user
        WHERE u.fk_id_comunidade = $1 AND u.usage_date = ${TODAY} AND u.tryhard_percentage IS NOT NULL ORDER BY u.tryhard_percentage DESC, u.created_at`, [communityId]);
-    if (!rows.length) return text('⛏️ <b>Ranking Tryhard:</b>\n\n🤷‍♂️ Ninguém usou /tryhardme hoje!\nUse /tryhardme para começar!');
+    if (!rows.length) return text(say(session, 'ranking/tryhard_empty'));
     const [most, least] = [rows[0], rows[rows.length - 1]];
-    return text(`⛏️ <b>Ranking Tryhard do Dia:</b>\n\n🌟 <b>MAIS TRYHARD:</b> ${person(most)}\n   ${most.value}% tryhard!\n\n`
-      + `🍌 <b>MAIS EMBANANADO:</b> ${person(least)}\n   ${100 - least.value}% banana!${RESETS}`);
+    return text(say(session, 'ranking/tryhard', { most: person(most), most_value: most.value, least: person(least), least_value: 100 - least.value }));
   }
 
-  private async collectors(): Promise<Reply> {
+  private async collectors(session: Session): Promise<Reply> {
     const { rows } = await pool.query(
       `SELECT p.telegram_id::float8 AS "telegramId", p.name, COUNT(*)::int AS total
        FROM gamification.tb_elemental_collection c JOIN gamification.tb_elemental_season s ON s.id_season = c.fk_id_season AND s.is_active
        JOIN iam.vw_user_profile p ON p.id_user = c.fk_id_user AND p.status = 'active'
        WHERE NOT EXISTS (SELECT 1 FROM gamification.tb_elemental_user_config config WHERE config.fk_id_user = p.id_user AND NOT config.ranking_enabled)
        GROUP BY p.telegram_id, p.name ORDER BY total DESC, p.name LIMIT 10`);
-    if (!rows.length) return text('📦 <b>Ranking de Colecionadores:</b>\n\n🤷‍♂️ Ninguém começou uma coleção ainda!\nUse /elementais para começar a coletar!');
+    if (!rows.length) return text(say(session, 'ranking/collectors_empty'));
     const lines = rows.map((row, index) => `${medal(index)} <b>${index + 1}.</b> ${person(row)} – ${row.total} elemental(is)`);
-    return text(`📦 <b>Top 10 Colecionadores (Global):</b>\n\n${lines.join('\n')}\n\n💡 <i>Este ranking soma os colecionadores do bot inteiro na temporada atual.</i>`);
+    return text(say(session, 'ranking/collectors', { ranking: lines.join('\n') }));
   }
 
   // Para todos os grupos ---------------------------------------------------------------------------------------

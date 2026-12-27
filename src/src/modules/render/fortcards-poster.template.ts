@@ -1,7 +1,7 @@
 import { RARITY_KEYS, RARITY_LABELS, RarityKey } from '../cosmetics/rarity-art';
 import type { DefaultRenderTemplate } from './default-templates';
 import { CARD_COLORS } from './fortcards-medal.template';
-import { boundImage, FABRIC_VERSION, path, rect, textbox, vertical } from './template-parts';
+import { boundImage, FABRIC_VERSION, path, rect, SIGNATURE_SAMPLE, textbox, vertical } from './template-parts';
 
 const [WIDTH, HEIGHT] = [822, 1122];
 /** A faixa sobe 96 pixels da esquerda para a direita, e os textos dela acompanham. */
@@ -28,7 +28,6 @@ function rarityLayers(key: RarityKey) {
       rect(name('Fundo'), WIDTH / 2, HEIGHT / 2, WIDTH, HEIGHT, vertical(HEIGHT, [[0, base], [1, deep]]), only),
       path(name('Faixa de luz'), 'M 330 0 L 700 0 L 410 1122 L 40 1122 Z', { ...only, fill: glow, opacity: 0.85 }),
       path(name('Filete de luz'), 'M 738 0 L 774 0 L 484 1122 L 448 1122 Z', { ...only, fill: line, opacity: 0.6 }),
-      path(name('Retícula'), DOTS, { ...only, fill: line, opacity: 0.4 }),
       path(name('Etiqueta da raridade'), 'M 0 44 L 270 44 L 250 118 L 0 118 Z', { ...only, fill: deep }),
       path(name('Filete da etiqueta'), 'M 282 44 L 298 44 L 278 118 L 262 118 Z', { ...only, fill: line }),
     ],
@@ -51,12 +50,15 @@ export const POSTER_CARD: DefaultRenderTemplate = {
   code: 'fortcards_card_poster',
   baseCode: 'fortcards_card',
   name: 'Card · Pôster',
+  revision: 2,
   width: WIDTH,
   height: HEIGHT,
   canvas: {
     version: FABRIC_VERSION,
     objects: [
       ...LAYERS.flatMap((layer) => layer.behind),
+      // Uma só para todas as raridades: o traçado é longo e, repetido em cada uma, deixava o modelo grande demais para salvar.
+      path('Retícula', DOTS, { stroke: null, strokeWidth: 0, fill: '#ffffff', opacity: 0.28 }),
       textbox('Capítulo e temporada', 'card.season', 'C1\nT6', 700, 170, 200, 120, '#ffffff', { ...plain, lineHeight: 0.85, opacity: 0.9 }),
       textbox('Raridade', 'card.seal', 'LENDÁRIO', 132, 82, 214, 40, '#ffffff', plain),
       boundImage('Arte da skin', 'card.image', 411, 500, 800, 880, 'dynamic_image'),
@@ -65,6 +67,7 @@ export const POSTER_CARD: DefaultRenderTemplate = {
       tilted('Origem', 'card.source', 'Loja de Itens', 225, 1034, 350, 46, { textAlign: 'left' }),
       tilted('Preço', 'card.price', '1.500', 520, 1034, 190, 46, { textAlign: 'right' }),
       tilted('V-Bucks', null, 'V-Bucks', 692, 1034, 140, 34, { textAlign: 'left', opacity: 0.8, showIf: 'card.price' }),
+      tilted('Assinatura', 'card.signature', SIGNATURE_SAMPLE, 320, 1092, 540, 21, { textAlign: 'left', opacity: 0.75 }),
       textbox('Número do card', 'card.number', '#123', 700, 1066, 170, 34, '#ffffff', { ...plain, textAlign: 'right', opacity: 0.8 }),
     ],
   },

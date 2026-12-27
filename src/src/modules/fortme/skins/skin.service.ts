@@ -4,7 +4,8 @@ import { pool } from '../../../infra/database/postgres.config';
 import { TODAY } from '../../bots/bots.service';
 import { rarityArt, rarityKey } from '../../cosmetics/rarity-art';
 import { ElementalImages } from '../elementals/elemental.images';
-import { answer, button, html, logMessage, markdownMention, markup, mediaSource, Notice, Reply, self, Session, text } from '../fortme.session';
+import { answer, button, html, logMessage, markup, mediaSource, mention, Notice, Reply, Session, text } from '../fortme.session';
+import { say } from '../fortme.responses';
 
 export type SkinFeature = 'fortme' | 'fortgirl' | 'jonesyme';
 
@@ -28,13 +29,13 @@ export class SkinService {
 
   async skin(session: Session, feature: SkinFeature): Promise<Reply> {
     const previous = await this.usage(session, feature);
-    if (previous) return this.repeated(session, previous);
+    if (previous) return this.repeated(session, feature, previous);
     const content = await this.randomContent(feature);
     const media = content && mediaSource(content.fileId, content.url);
     if (!content || !media) throw new Notice('❌ Nenhuma imagem disponível no momento. Tente novamente mais tarde.');
-    const caption = content.text.replace('{user}', () => markdownMention(session));
+    const caption = say(session, feature, { phrase: phraseHtml(content.text, session), skin: html(content.name) });
     const usageId = session.communityId ? await this.record(session, feature, content.id, null) : null;
-    if (session.communityId && !usageId) return this.repeated(session, (await this.usage(session, feature))!);
+    if (session.communityId && !usageId) return this.repeated(session, feature, (await this.usage(session, feature))!);
     const keyboard = usageId ? [voteRow(feature, usageId)] : undefined;
     if (content.url) {
       const { key, season } = await this.rarity(content.name);
@@ -48,16 +49,16 @@ export class SkinService {
         },
         images: { 'skin.image': content.url, 'skin.background': background, 'skin.frame': frame, 'skin.gradient': gradient },
         variant: key,
-      }, { caption, keyboard, parseMode: 'Markdown' });
+      }, { caption, keyboard });
       if (rendered) return rendered;
     }
-    const photo = { type: 'photo' as const, ...media, parseMode: 'Markdown' as const, caption };
+    const photo = { type: 'photo' as const, ...media, parseMode: 'HTML' as const, caption };
     return { status: 'ok', response: keyboard ? { ...photo, replyMarkup: markup(keyboard) } : photo };
   }
 
   async tryhard(session: Session): Promise<Reply> {
     const respond = async (value: number): Promise<Reply> => {
-      const caption = `⛏️ Hoje o ${self(session)} está ${value}% Try Hard 🌟 e ${100 - value}% Embananado 🍌`;
+      const caption = say(session, 'tryhardme', { tryhard: value, banana: 100 - value });
       const tag = value === 100 ? 'tryhard_100' : value === 0 ? 'banana_100' : value >= 50 ? 'tryhard' : 'banana';
       const art = await pool.query(
         `SELECT c.source_url AS url FROM gamification.tb_fortme_content c
@@ -80,7 +81,7 @@ export class SkinService {
     if (!session.communityId) return respond(value);
     if (await this.record(session, 'tryhardme', null, value)) return respond(value);
     const previous = await this.usage(session, 'tryhardme');
-    return text(`⛏️ ${self(session)}, você já usou o comando hoje! Você está ${previous?.percentage}% Try Hard 🌟\nAmanhã tem mais!`,
+    return text(say(session, 'tryhardme/repeated', { tryhard: previous?.percentage ?? 0 }),
       undefined, previous?.messageId ? { replyToMessageId: previous.messageId } : {});
   }
 
@@ -121,8 +122,8 @@ export class SkinService {
     });
   }
 
-  private repeated(session: Session, usage: Usage): Reply {
-    return text(`🎯 Ei ${self(session)}, sua skin tá aqui! Dá uma olhada e arrasa no lobby! 🕹️\n\nVotos: ❤️ ${usage.hearts} | 😡 ${usage.hats}`,
+  private repeated(session: Session, feature: SkinFeature, usage: Usage): Reply {
+    return text(say(session, `${feature}/repeated`, { hearts: usage.hearts, hats: usage.hats }),
       undefined, usage.messageId ? { replyToMessageId: usage.messageId } : {});
   }
 
@@ -166,6 +167,16 @@ export class SkinService {
       [feature, contentId, session.userId, session.communityId, context.botId, context.telegramChatId, context.telegramMessageId ?? null, percentage]);
     return result.rows[0]?.id_usage ?? null;
   }
+}
+
+/** As frases de Conteúdos são escritas no Markdown simples do Telegram, com `{user}`. O resto da resposta é HTML. */
+export function phraseHtml(value: string, { context }: Session): string {
+  const person = mention(context.telegramUserId, context.username || context.displayName || 'Colecionador');
+  return html(value)
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>')
+    .replace(/(^|[^\w*])\*([^*\n]+)\*(?![\w*])/g, '$1<b>$2</b>')
+    .replace(/(^|[^\w/])_([^_\n]+)_(?!\w)/g, '$1<i>$2</i>')
+    .replaceAll('{user}', () => person);
 }
 
 function voteRow(feature: SkinFeature, usageId: string, counts?: { hearts: number; hats: number }) {

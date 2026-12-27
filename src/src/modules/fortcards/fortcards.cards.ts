@@ -1,3 +1,4 @@
+import { Values } from '../resources/command-response';
 import { pool } from '../../infra/database/postgres.config';
 import { Queryable } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
@@ -8,12 +9,15 @@ import { Filter } from './fortcards.filter';
 
 export const CARD_TEMPLATE = 'fortcards_card';
 export const TRADE_TEMPLATE = 'fortcards_trade';
-export const TRADE_BACKGROUND = '/uploads/fortcards/trade-background.webp';
-export const TRADE_JONESY = '/uploads/fortcards/trade-jonesy.webp';
+/** Artes fixas da oferta e o logo, em `public/fortcards/`. */
+export const TRADE_ART = { background: '/uploads/fortcards/troca-fundo.webp', jonesy: '/uploads/fortcards/troca-jonesy.webp', title: '/uploads/fortcards/troca-titulo.webp' };
+export const FORTCARDS_LOGO = '/uploads/fortcards/fc-logo-branco.webp';
 
 export interface Card {
   id: number; name: string; description: string | null; rarity: string | null; series: string | null; chapter: number | null; season: string | null;
   source: Source; status: string; price: number | null; imageUrl: string | null;
+  /** Modelo do Fabric só deste card, no lugar do escolhido para o comando. */
+  templateCode: string | null;
 }
 
 export const CARD_FROM = `
@@ -21,7 +25,7 @@ export const CARD_FROM = `
   LEFT JOIN cosmetics.tb_cosmetic_rarity r ON r.id_rarity = c.fk_id_rarity LEFT JOIN cosmetics.tb_cosmetic_series s ON s.id_series = c.fk_id_series`;
 export const CARD_COLUMNS = `
   k.id_card AS id, c.name, c.description, r.code AS rarity, s.code AS series, c.intro_chapter AS chapter, c.intro_season AS season,
-  k.source, k.status, k.price, COALESCE(k.image_url, c.featured_url, c.icon_url) AS "imageUrl"`;
+  k.source, k.status, k.price, COALESCE(k.image_url, c.featured_url, c.icon_url) AS "imageUrl", k.template_code AS "templateCode"`;
 
 export interface CardFilter {
   search?: string; rarity?: string; source?: string; status?: string; season?: string; groupId?: number; needsReview?: boolean;
@@ -96,7 +100,7 @@ export const cardSeal = (card: Pick<Card, 'rarity' | 'series' | 'source'>): stri
 const seasonText = ({ chapter, season }: Card): string => chapter && season ? `C${chapter}\n${/^(\d+|X)$/.test(season) ? 'T' : ''}${season}` : '';
 
 /** O desenho não leva nada da pessoa: a mesma imagem serve para todos que ganharem o card. */
-export function cardPayload(card: Card) {
+export function cardPayload(card: Card, signature: string) {
   const key = cardRarity(card);
   const { background, frame, gradient } = rarityArt(key);
   return {
@@ -105,8 +109,9 @@ export function cardPayload(card: Card) {
       'card.seal': cardSeal(card), 'card.release': card.chapter && card.season ? `Capítulo ${card.chapter}, Temp. ${card.season}` : '',
       // Só as skins da loja têm preço no jogo; sem ele, a moeda sai do desenho.
       'card.price': card.source === 'itemshop' && card.price ? card.price.toLocaleString('pt-BR') : '',
+      'card.signature': signature,
     },
-    images: { 'card.image': card.imageUrl, 'card.background': background, 'card.frame': frame, 'card.gradient': gradient, 'card.type': sourceIcon(card.source) },
+    images: { 'card.image': card.imageUrl, 'card.background': background, 'card.frame': frame, 'card.gradient': gradient, 'card.type': sourceIcon(card.source), 'card.logo': FORTCARDS_LOGO },
     variant: key,
   };
 }
@@ -116,23 +121,24 @@ export function tradePayload(give: Card, take: Card) {
   const side = (name: 'give' | 'take', card: Card) => {
     const { background, frame, gradient } = rarityArt(cardRarity(card));
     return {
-      fields: { [`trade.${name}.name`]: card.name },
-      images: { [`trade.${name}.image`]: card.imageUrl, [`trade.${name}.background`]: background, [`trade.${name}.frame`]: frame, [`trade.${name}.gradient`]: gradient },
+      fields: { [`trade.${name}.name`]: card.name, [`trade.${name}.season`]: seasonText(card) },
+      images: { [`trade.${name}.image`]: card.imageUrl, [`trade.${name}.background`]: background, [`trade.${name}.frame`]: frame, [`trade.${name}.gradient`]: gradient,
+        [`trade.${name}.type`]: sourceIcon(card.source) },
     };
   };
   const [left, right] = [side('give', give), side('take', take)];
   return {
     fields: { ...left.fields, ...right.fields },
-    images: { ...left.images, ...right.images, 'trade.background': TRADE_BACKGROUND, 'trade.jonesy': TRADE_JONESY },
+    images: { ...left.images, ...right.images, 'trade.background': TRADE_ART.background, 'trade.jonesy': TRADE_ART.jonesy, 'trade.title': TRADE_ART.title, 'trade.logo': FORTCARDS_LOGO },
   };
 }
 
-/** Ficha do card, no texto que acompanha a imagem. */
-export function cardCaption(card: Card, title: string, amount: number): string {
-  const origin = card.source === 'itemshop' && card.price ? `💰 Custo: ${card.price.toLocaleString('pt-BR')} V-Bucks no jogo`
-    : `${card.source === 'battlepass' ? '⭐️' : '🎁'} ${SOURCES[card.source]}`;
-  return [
-    title, '', cardLine(card), card.description ? `<i>${html(card.description)}</i>` : '', '',
-    card.chapter && card.season ? `🗓 Capítulo ${card.chapter}: Temporada ${html(card.season)}` : '', origin, '', `<b>Total:</b> ${amount}`,
-  ].filter((line, index, lines) => line || lines[index - 1]).join('\n');
+/** Ficha do card para o texto que acompanha a imagem. */
+export function cardValues(card: Card, amount: number): Values {
+  return {
+    card: cardLine(card), card_id: card.id, card_name: html(card.name), description: card.description ? `<i>${html(card.description)}</i>` : '',
+    season: card.chapter && card.season ? `🗓 Capítulo ${card.chapter}: Temporada ${html(card.season)}` : '',
+    origin: card.source === 'itemshop' && card.price ? `💰 Custo: ${card.price.toLocaleString('pt-BR')} V-Bucks no jogo` : `${card.source === 'battlepass' ? '⭐️' : '🎁'} ${SOURCES[card.source]}`,
+    total: amount,
+  };
 }

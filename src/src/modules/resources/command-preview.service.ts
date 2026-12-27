@@ -1,11 +1,11 @@
 import { pool } from '../../infra/database/postgres.config';
 import { HttpError } from '../../shared/http';
 import { gardenScenario } from '../fortme/elementals/garden.response';
-import { applyCommandResponseConfig, Reply, Session } from '../fortme/fortme.session';
+import { applyCommandResponseConfig, compileResponse, Reply, Session } from '../fortme/fortme.session';
 import { DEFAULT_MODERATION_CONFIG, moderationConfig } from '../moderation/moderation-config';
 import { Capabilities, commandCapabilities, isApiBot } from './command-capabilities';
 import {
-  blockingIssues, compose, ComposedResponse, extractButtons, fill, InlineButton, MAX_CAPTION, MAX_TEXT, ResponseConfig, ResponseVariant, unknownVariables, Values, visibleLength,
+  blockingIssues, compose, ComposedResponse, extractButtons, InlineButton, MAX_CAPTION, MAX_TEXT, ResponseConfig, ResponseVariant, unknownVariables, Values, visibleLength,
 } from './command-response';
 
 /** `family` é o bot original quando este é uma cópia: os dois usam o mesmo código. */
@@ -24,7 +24,8 @@ class CommandPreviewService {
     const capabilities = commandCapabilities(command);
     if (!capabilities.variants.length) return capabilities;
     const common = await this.commonVariables(command);
-    return { ...capabilities, variants: capabilities.variants.map((variant) => ({ ...variant, variables: [...variant.variables, ...common] })) };
+    // `hasImage` e `imageUrl` são internos: não fazem parte do contrato.
+    return { ...capabilities, variants: capabilities.variants.map(({ hasImage, imageUrl, ...variant }) => ({ ...variant, variables: [...variant.variables, ...common] })) };
   }
 
   /** Chamado pelo gateway, com os valores já escapados. */
@@ -59,7 +60,7 @@ class CommandPreviewService {
 
     const template = result.origin === 'group' ? groupText! : variant.code === 'main' ? responseConfig.text : responseConfig.variants?.[variant.code];
     const known = [...variant.variables, ...await this.commonVariables(command)].map((item) => item.tag);
-    const unknown = result.origin === 'default' ? [] : unknownVariables(extractButtons(template ?? '').text, [...known, ...Object.keys(values), 'texto']);
+    const unknown = result.origin === 'default' ? [] : unknownVariables(extractButtons(template ?? '').text, [...known, ...Object.keys(values), 'texto', 'name']);
     const limit = result.image ? MAX_CAPTION : MAX_TEXT;
     return {
       text: result.text, image: result.image, buttons: result.buttons, origin: result.origin, originLabel: ORIGINS[result.origin],
@@ -79,23 +80,24 @@ class CommandPreviewService {
 
   /** Passa pela mesma função que o FortMe e o FortCards usam para responder, com uma sessão de amostra. */
   private fortmePreview(config: ResponseConfig, capabilities: Capabilities, variant: ResponseVariant, values: Values, groupName: string) {
-    const standard = fill(variant.defaultText, values);
     const session: Session = {
       context: {
         botId: 'fortme', telegramUserId: 123456789, telegramChatId: -1, chatType: 'supergroup', correlationId: '00000000-0000-4000-8000-000000000000',
         displayName: 'Ana', username: 'ana', chatTitle: groupName,
       } as Session['context'],
-      userId: '', communityId: null, isAdmin: false, isVip: false, name: 'Ana', argument: '', responseConfig: config, variables: values, isPreview: true,
+      userId: '', communityId: null, isAdmin: false, isVip: false, name: 'Ana', argument: '', responseConfig: config, texts: { preview: config }, isPreview: true,
     };
-    const hasImage = capabilities.defaultTemplate !== null || (config.imageEnabled === true && config.imageMode === 'fabric');
-    const native: Reply = { status: 'ok', response: hasImage ? { type: 'photo', fileId: SAMPLE_IMAGE, caption: standard } : { type: 'text', text: standard } };
+    const { text: content, buttons, isCustom } = compileResponse(session, 'preview', variant, values);
+    session.said = { buttons };
+    const hasImage = (variant.hasImage ?? capabilities.defaultTemplate !== null) || (config.imageEnabled === true && config.imageMode === 'fabric');
+    const native: Reply = { status: 'ok', response: hasImage ? { type: 'photo', ...(variant.imageUrl ? { fileUrl: variant.imageUrl } : { fileId: SAMPLE_IMAGE }), caption: content } : { type: 'text', text: content } };
     const response = applyCommandResponseConfig(native, session).response!;
     const image: PreviewImage | null = response.type !== 'photo' ? null
       : response.fileUrl ? { kind: 'fixed', url: response.fileUrl, templateCode: null }
         : { kind: 'template', url: null, templateCode: (config.imageMode === 'fabric' && config.fabricTemplateCode) || capabilities.defaultTemplate };
     return {
       text: (response.caption ?? response.text ?? '').trim(), image, buttons: (response.replyMarkup?.inline_keyboard ?? []) as InlineButton[][],
-      origin: config.textEnabled !== false && config.text?.trim() ? 'command' as const : 'default' as const,
+      origin: config.textEnabled !== false && isCustom ? 'command' as const : 'default' as const,
     };
   }
 

@@ -1,6 +1,8 @@
 import { DEFAULT_MODERATION_CONFIG } from '../moderation/moderation-config';
-import { GARDEN_VARIANT } from '../fortme/elementals/garden.response';
+import { FORTCARDS_RESPONSES } from '../fortcards/fortcards.responses';
+import { FORTME_RESPONSES } from '../fortme/fortme.responses';
 import { ResponseVariant } from './command-response';
+import { GUARDAOI_RESPONSES, SORTEIO_RESPONSES } from './gateway.responses';
 
 export interface Capabilities { text: boolean; image: boolean; fabric: boolean; buttons: boolean; rows: boolean; defaultTemplate: string | null; variants: ResponseVariant[] }
 
@@ -50,7 +52,11 @@ const CASH: ResponseVariant[] = [
   },
 ];
 
-const NATIVE: Record<string, ResponseVariant[]> = { 'fortme/jardim': [GARDEN_VARIANT], 'guardaoi/warn': [WARN], 'sorteio/caixa': CASH };
+const family = (code: string, responses: Record<string, ResponseVariant[]>) => Object.fromEntries(Object.entries(responses).map(([command, variants]) => [`${code}/${command}`, variants]));
+const NATIVE: Record<string, ResponseVariant[]> = {
+  ...family('fortme', FORTME_RESPONSES), ...family('fortcards', FORTCARDS_RESPONSES),
+  ...family('sorteio', SORTEIO_RESPONSES), ...family('guardaoi', GUARDAOI_RESPONSES), 'guardaoi/warn': [WARN], 'sorteio/caixa': CASH,
+};
 
 /** Modelo do Fabric que desenha a imagem nativa do comando. */
 const TEMPLATES: Record<string, string> = {

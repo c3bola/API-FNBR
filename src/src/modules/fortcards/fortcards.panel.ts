@@ -4,13 +4,13 @@ import { HttpError } from '../../shared/http';
 import { personJson } from '../../shared/person';
 import { resolveImageField } from '../../shared/storage/image-store';
 import { Notice } from '../fortme/fortme.session';
-import { CARD_COLUMNS, CARD_FROM, cardFilter, CardFilter, cardScope, CardScope } from './fortcards.cards';
+import { CARD_COLUMNS, CARD_FROM, CARD_TEMPLATE, cardFilter, CardFilter, cardScope, CardScope } from './fortcards.cards';
 import { Coin, COINS, CREW, CREW_SERIES, FORTCARDS_BOT, Source } from './fortcards.config';
 import { Filter, Page } from './fortcards.filter';
 import { cancelTrade } from './fortcards.trades';
 import { credit, lockPlayer } from './fortcards.wallet';
 
-interface CardInput { source: Source; status: string; price?: number | null; imageUrl?: string | null }
+interface CardInput { source: Source; status: string; price?: number | null; imageUrl?: string | null; templateCode?: string | null }
 interface CoverInput { name: string; imageUrl: string; isActive?: boolean; displayOrder?: number }
 interface QuestInput {
   kind: string; title: string; description?: string; target?: number; chat?: string | null; rewardCoin: Coin; rewardAmount: number; isActive?: boolean; displayOrder?: number;
@@ -70,8 +70,19 @@ class FortcardsPanel {
     if (crew.rowCount) throw new HttpError(409, 'Esta skin é da Série do Clube: a origem precisa ser "Clube do Fortnite".');
   }
 
+  /** Só os modelos que recebem os dados de um card. Sem o campo, um painel anterior não apaga o que estava escolhido. */
+  private async requireTemplate(code: string | null | undefined): Promise<void> {
+    if (!code) return;
+    const found = await pool.query(
+      `SELECT fk_id_published_version IS NOT NULL AS "isPublished" FROM bot_engine.tb_render_template WHERE fk_id_bot = $1 AND code = $2 AND COALESCE(base_code, code) = $3`,
+      [FORTCARDS_BOT, code, CARD_TEMPLATE]);
+    if (!found.rowCount) throw new HttpError(400, 'Este modelo não existe ou não é de card.');
+    if (!found.rows[0].isPublished) throw new HttpError(409, 'Publique o modelo no Fabric antes de usá-lo num card.');
+  }
+
   /** O número novo vem depois do maior: o de um card que já existe nunca muda. */
   async createCard({ cosmeticId, ...input }: CardInput & { cosmeticId: number }, userId: string | null) {
+    await this.requireTemplate(input.templateCode);
     const image = await resolveImageField(input.imageUrl, userId) ?? null;
     const cardId = await transaction(async (client) => {
       await client.query(`SELECT pg_advisory_xact_lock(hashtext('fortcards_card'))`);
@@ -79,9 +90,9 @@ class FortcardsPanel {
       if (!cosmetic.rowCount) throw new HttpError(404, 'Skin não encontrada no catálogo de cosméticos.');
       await this.requireSource(client, 'c.id_cosmetic', cosmeticId, input.source);
       const created = await client.query(
-        `INSERT INTO gamification.tb_fortcards_card (id_card, fk_id_cosmetic, source, status, price, image_url, is_auto)
-         SELECT COALESCE(MAX(id_card), 0) + 1, $1, $2, $3, $4, $5, FALSE FROM gamification.tb_fortcards_card
-         ON CONFLICT (fk_id_cosmetic) DO NOTHING RETURNING id_card`, [cosmeticId, input.source, input.status, input.price ?? null, image]);
+        `INSERT INTO gamification.tb_fortcards_card (id_card, fk_id_cosmetic, source, status, price, image_url, is_auto, template_code)
+         SELECT COALESCE(MAX(id_card), 0) + 1, $1, $2, $3, $4, $5, FALSE, $6 FROM gamification.tb_fortcards_card
+         ON CONFLICT (fk_id_cosmetic) DO NOTHING RETURNING id_card`, [cosmeticId, input.source, input.status, input.price ?? null, image, input.templateCode ?? null]);
       if (!created.rows[0]) throw new HttpError(409, 'Esta skin já tem um card.');
       return created.rows[0].id_card as number;
     });
@@ -90,11 +101,13 @@ class FortcardsPanel {
 
   async updateCard(cardId: number, input: CardInput, userId: string | null) {
     await this.requireSource(pool, 'k.id_card', cardId, input.source);
+    await this.requireTemplate(input.templateCode);
     const image = await resolveImageField(input.imageUrl, userId) ?? null;
     await pool.query(
-      `UPDATE gamification.tb_fortcards_card SET source = $2, status = $3, price = $4, image_url = $5, is_auto = FALSE, needs_review = FALSE, updated_at = NOW()
+      `UPDATE gamification.tb_fortcards_card SET source = $2, status = $3, price = $4, image_url = $5, is_auto = FALSE, needs_review = FALSE, updated_at = NOW(),
+         template_code = CASE WHEN $6 THEN $7 ELSE template_code END
        WHERE id_card = $1`,
-      [cardId, input.source, input.status, input.price ?? null, image]);
+      [cardId, input.source, input.status, input.price ?? null, image, input.templateCode !== undefined, input.templateCode ?? null]);
     return this.card(cardId);
   }
 

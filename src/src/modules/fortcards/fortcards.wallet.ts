@@ -30,7 +30,7 @@ export async function findPlayer(userId: string, db: Queryable = pool): Promise<
 }
 
 interface CreditOptions { reference?: string | null; note?: string | null; authorId?: string | null }
-type Origin = 'start' | 'free' | 'card' | 'daily' | 'quest' | 'bonus';
+type Origin = 'start' | 'free' | 'card' | 'daily' | 'quest' | 'bonus' | 'shop' | 'reset';
 
 /** Lançamento e saldo na mesma transação. `false` quando este crédito único já tinha sido dado. */
 export async function credit(client: PoolClient, userId: string, coin: Coin, amount: number, origin: Origin, options: CreditOptions = {}): Promise<boolean> {

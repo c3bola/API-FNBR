@@ -83,6 +83,9 @@ O card tem quatro modelos prontos (Clássico, o padrão, Medalha, Órbita e Pôs
 Eventos (Natal, Páscoa, Verão...) e grupos do painel reúnem cards para filtrar e para liberar ou recolher em lote. O catálogo não diz o evento de uma skin:
 `fortcards.events.ts` classifica pelo conjunto, pelo nome e pelo código interno, e o que alguém corrige no painel nunca é desfeito.
 
+O tutorial do `/ajuda` voltou a ter as artes do bot antigo, a assinatura do rodapé do card é um ajuste do painel e a imagem da troca usa as camadas do PSD original.
+A loja (`/loja` no site) é nova: vende, com os V-Bucks da coleção, os cards das skins que estão na loja do jogo.
+
 A coleção começa do zero: nada do bot antigo é importado. Os cards nascem do catálogo de cosméticos, sozinhos, e o botão **Trazer skins novas** do painel adianta isso.
 
 ### Para colocar no ar

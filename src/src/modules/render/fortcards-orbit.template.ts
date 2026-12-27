@@ -1,7 +1,7 @@
 import { RARITY_LABELS, RarityKey } from '../cosmetics/rarity-art';
 import type { DefaultRenderTemplate } from './default-templates';
 import { RARITY_DETAILS } from './skin-combo.template';
-import { boundImage, FABRIC_VERSION, movePath, path, radial, rect, textbox, vertical } from './template-parts';
+import { boundImage, FABRIC_VERSION, movePath, path, radial, rect, SIGNATURE_SAMPLE, textbox, vertical } from './template-parts';
 
 const [WIDTH, HEIGHT] = [822, 1122];
 const CENTER = WIDTH / 2;
@@ -32,6 +32,7 @@ export const ORBIT_CARD: DefaultRenderTemplate = {
   code: 'fortcards_card_orbita',
   baseCode: 'fortcards_card',
   name: 'Card · Órbita (estilo combo)',
+  revision: 2,
   width: WIDTH,
   height: HEIGHT,
   canvas: {
@@ -52,6 +53,7 @@ export const ORBIT_CARD: DefaultRenderTemplate = {
       ...fact('ORIGEM', 'card.source', 'Loja de Itens', 158, 230),
       ...fact('LANÇAMENTO', 'card.release', 'Capítulo 2, Temp. 3', CENTER, 250),
       ...fact('V-BUCKS', 'card.price', '1.500', 664, 230),
+      textbox('Assinatura', 'card.signature', SIGNATURE_SAMPLE, CENTER, 1092, 720, 18, '#ffffff', { ...plain, opacity: 0.65 }),
     ],
   },
 };

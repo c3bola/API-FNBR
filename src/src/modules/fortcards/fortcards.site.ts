@@ -1,4 +1,5 @@
 import { pool } from '../../infra/database/postgres.config';
+import { transaction } from '../../infra/database/transaction';
 import { callGateway } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { elementarioMembers, MemberUpdate } from '../elementario/elementario.members';
@@ -6,10 +7,11 @@ import { loginSettings } from '../elementario/member-identity';
 import { html, Notice } from '../fortme/fortme.session';
 import { clubRightsService } from '../vips/club-rights.service';
 import { Card, CARD_COLUMNS, CARD_FROM, cardFilter, CardFilter, cardRarity, cardSeal } from './fortcards.cards';
-import { CREW, FORTCARDS_BOT, readSettings, SOURCES } from './fortcards.config';
+import { Coin, COINS, CREW, FORTCARDS_BOT, readSettings, SOURCES } from './fortcards.config';
 import { Filter, Page } from './fortcards.filter';
+import { fortcardsShop } from './fortcards.shop';
 import { acceptTrade, cancelTrade, openTrade, publishOffer, Trade } from './fortcards.trades';
-import { chooseCover, claimCrewCard, crewClaims, findPlayer, openAccount, openPack, Quest, reviewQuests } from './fortcards.wallet';
+import { chooseCover, claimCrewCard, credit, crewClaims, findPlayer, lockPlayer, openAccount, openPack, Quest, reviewQuests } from './fortcards.wallet';
 
 export interface CardQuery extends Page, CardFilter { order?: string; repeated?: boolean }
 
@@ -23,8 +25,8 @@ const person = (user: string, config: string) => `json_build_object('name', COAL
 const CONFIG = 'gamification.tb_elemental_user_config';
 
 /** O card como o site desenha: a mesma raridade, selo e origem da imagem do bot. */
-export const siteCard = <T extends Card>({ id, name, description, chapter, season, price, imageUrl, ...card }: T) => ({
-  id, name, description, rarity: cardRarity(card), seal: cardSeal(card), source: card.source, sourceLabel: SOURCES[card.source], isCrew: card.source === CREW,
+export const siteCard = <T extends Card>({ id, name, description, chapter, season, price, imageUrl, templateCode, ...card }: T) => ({
+  id, name, description, rarity: cardRarity(card), seal: cardSeal(card), source: card.source, sourceLabel: SOURCES[card.source], isCrew: card.source === CREW, isSpecial: Boolean(templateCode),
   chapter, season, price: card.source === 'itemshop' ? price : null, imageUrl,
 });
 
@@ -75,6 +77,15 @@ class FortcardsSite {
     return (await pool.query(`SELECT id_cover AS id, name, image_url AS "imageUrl" FROM gamification.tb_fortcards_cover WHERE is_active ORDER BY display_order, id_cover`)).rows;
   }
 
+  /** A loja do jogo, na ordem das seções dela. Os textos de preço e de prazo ficam com o site. */
+  async shop() {
+    const { items, last } = await fortcardsShop.list();
+    return {
+      date: last?.shopDate ?? null, updatedAt: last?.syncedAt ?? null,
+      items: items.map(({ shopPrice, bundleName, section, outAt, isNew, ...card }) => ({ card: siteCard(card), price: shopPrice, bundleName, section, leavesAt: outAt, isNew })),
+    };
+  }
+
   async ranking(limit = 50) {
     const result = await pool.query(
       `SELECT (ROW_NUMBER() OVER (ORDER BY album.cards DESC, album.total DESC, p.created_at))::int AS position, ${person('u', 'config')} AS person, album.cards, album.total AS "totalCards"
@@ -109,7 +120,7 @@ class FortcardsSite {
   // Quem entrou no site -----------------------------------------------------------------------------------------
   /** A primeira visita abre a conta, com os mesmos cupons de boas-vindas do bot. */
   async me(userId: string) {
-    const { unreadNotifications: _unread, canPublishCombos: _combos, defaultSeasonId: _season, helpEnabled: _help, dmEnabled: _dm, mentionsEnabled: _mentions, ...profile } =
+    const { unreadNotifications: _unread, canPublishCombos: _combos, defaultSeasonId: _season, helpEnabled: _help, ...profile } =
       await elementarioMembers.profile(userId);
     const { player } = await openAccount(userId);
     const [totals, claimed, isClubMember, cover, settings] = await Promise.all([
@@ -124,6 +135,22 @@ class FortcardsSite {
   async update(userId: string, input: MemberUpdate) {
     await elementarioMembers.update(userId, input);
     return this.me(userId);
+  }
+
+  /**
+   * Recomeça do zero: álbum, capa e saldo saem, e as trocas abertas são canceladas. As missões pagas e os cupons de boas-vindas continuam
+   * contados, para ninguém apagar a coleção só para ganhá-los de novo. A conta e o perfil, que também são do Elementário, ficam.
+   */
+  async reset(userId: string): Promise<void> {
+    if (!await findPlayer(userId)) return;
+    await transaction(async (client) => {
+      const player = await lockPlayer(client, userId);
+      await client.query(
+        `UPDATE gamification.tb_fortcards_trade SET status = 'cancelled', finished_at = NOW() WHERE status IN ('draft', 'open') AND (fk_id_user = $1 OR fk_id_partner = $1)`, [userId]);
+      await client.query('DELETE FROM gamification.tb_fortcards_album WHERE fk_id_user = $1', [userId]);
+      for (const [coin, { column }] of Object.entries(COINS) as [Coin, typeof COINS[Coin]][]) if (player[column]) await credit(client, userId, coin, -player[column], 'reset');
+      await client.query('UPDATE gamification.tb_fortcards_player SET album_at = NULL, fk_id_cover = NULL, free_until = NOW() WHERE fk_id_user = $1', [userId]);
+    });
   }
 
   async album(userId: string, filter: CardQuery) {
@@ -142,6 +169,12 @@ class FortcardsSite {
     await this.ensureAlbum(userId);
     const { card, amount, gainedStar, quests } = await told(() => openPack(userId, coin));
     return this.received(card, amount, quests, gainedStar);
+  }
+
+  async buy(userId: string, cardId: number) {
+    await this.ensureAlbum(userId);
+    const { card, amount, quests } = await told(() => fortcardsShop.buy(userId, cardId));
+    return this.received(card, amount, quests, false);
   }
 
   async claimCrew(userId: string) {

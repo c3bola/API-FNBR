@@ -19,6 +19,10 @@ import { mosaicPayload } from './mosaic-payload';
 const CARD_TEMPLATE = 'elemental_card';
 const MOSAIC_TEMPLATE = 'elemental_mosaic';
 
+/** Dados do elemental para os textos dos comandos. */
+export const elementalValues = (variant: Variant) =>
+  ({ elemental_name: html(variant.spriteName), category: html(variant.categoryName), elemental: variantCaption(variant) });
+
 interface ImageOptions { caption: string; keyboard?: Keyboard; ephemeral?: boolean }
 
 /** Ficha do elemental, no texto que acompanha o card. */
@@ -69,7 +73,7 @@ export class ElementalImages {
     templateCode: string,
     command: string,
     payload: { fields: Record<string, string>; images: Record<string, string | null>; variant?: string },
-    options: ImageOptions & { parseMode?: 'HTML' | 'Markdown' },
+    options: ImageOptions & { parseMode?: 'HTML' | 'Markdown'; /** Modelo próprio do item, que vale mais que o do comando enquanto estiver publicado. */ ownTemplateCode?: string | null },
   ): Promise<Reply | null> {
     const { context } = session;
     const cfg = session.responseConfig;
@@ -83,7 +87,7 @@ export class ElementalImages {
     }
 
     const effectiveCode = cfg?.imageMode === 'fabric' && cfg.fabricTemplateCode ? cfg.fabricTemplateCode : templateCode;
-    const version = await this.publishedTemplate(context.botId, effectiveCode);
+    const version = (options.ownTemplateCode && await this.publishedTemplate(context.botId, options.ownTemplateCode)) || await this.publishedTemplate(context.botId, effectiveCode);
     if (!version) return null;
     const cacheKey = cacheKeyOf([version, payload]);
     const cached = (await this.jobs.cachedFileIds(context.botId, [cacheKey])).get(cacheKey);

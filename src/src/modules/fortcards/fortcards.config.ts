@@ -42,16 +42,20 @@ export interface FortcardsSettings {
   offerDays: number;
   /** Skins do Clube do Fortnite que cada assinante do Clubinho recebe por mês. */
   crewPerMonth: number;
+  /** Texto do rodapé dos cards. Vazio, a camada sai da imagem. */
+  signature: string;
 }
 
 export const DEFAULT_SETTINGS: FortcardsSettings = {
   startCoupons: 4, freeCouponTimes: ['03:15', '09:15', '15:15', '21:15'], couponLimit: 12, couponsPerStar: 4, starLimit: 1, tradeCards: 3, tradeMinutes: 30, offerDays: 7, crewPerMonth: 1,
+  signature: '@FortCardsBot & @FortniteBrasil — Telegram',
 };
-const LIMITS: Record<Exclude<keyof FortcardsSettings, 'freeCouponTimes'>, [min: number, max: number, label: string]> = {
+const LIMITS: Record<Exclude<keyof FortcardsSettings, 'freeCouponTimes' | 'signature'>, [min: number, max: number, label: string]> = {
   startCoupons: [0, 100, 'Cupons de boas-vindas'], couponLimit: [1, 1000, 'Limite de cupons'], couponsPerStar: [1, 100, 'Pacotinhos por estrela'],
   starLimit: [1, 100, 'Limite de estrelas'], tradeCards: [1, 5, 'Cards por troca'], tradeMinutes: [1, 1440, 'Prazo da troca'], offerDays: [1, 90, 'Prazo da oferta'],
   crewPerMonth: [1, 31, 'Skins do Clube por mês'],
 };
+export const MAX_SIGNATURE = 80;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** O que falta ou está fora dos limites volta ao padrão: o bot nunca para por um ajuste ruim. */
@@ -63,6 +67,7 @@ export function normalizeSettings(value: unknown): FortcardsSettings {
     if (typeof item === 'number' && Number.isInteger(item) && item >= min && item <= max) settings[key] = item;
   }
   if (Array.isArray(input.freeCouponTimes)) settings.freeCouponTimes = [...new Set(input.freeCouponTimes.filter((time) => typeof time === 'string' && TIME.test(time)))].sort();
+  if (typeof input.signature === 'string' && input.signature.trim().length <= MAX_SIGNATURE) settings.signature = input.signature.trim();
   return settings;
 }
 
@@ -78,6 +83,7 @@ export async function saveSettings(changes: Partial<FortcardsSettings>): Promise
     if (!(input[key] >= min && input[key] <= max)) throw new HttpError(400, `${label}: use de ${min} a ${max}.`);
   }
   if (input.freeCouponTimes.some((time) => !TIME.test(time))) throw new HttpError(400, 'Informe os horários dos cupons no formato 09:15.');
+  if (input.signature.trim().length > MAX_SIGNATURE) throw new HttpError(400, `Assinatura dos cards: use até ${MAX_SIGNATURE} caracteres.`);
   const settings = normalizeSettings(input);
   const saved = await pool.query(
     `UPDATE bot_engine.tb_bot SET config_data = config_data || jsonb_build_object('cards', $2::jsonb), updated_at = NOW() WHERE id_bot = $1`, [FORTCARDS_BOT, JSON.stringify(settings)]);

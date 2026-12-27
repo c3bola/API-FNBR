@@ -6,7 +6,7 @@ import { BotContext, botContextService, CommandAccess } from '../bot-runtime/bot
 import { botsService } from '../bots/bots.service';
 import { ResponseConfig } from '../resources/command-response';
 import { FortmeError } from './fortme.errors';
-import { answer, applyCommandResponseConfig, html, Notice, pick, Reply, Session, text } from './fortme.session';
+import { answer, applyCommandResponseConfig, html, Notice, pick, Reply, Responses, Session, text } from './fortme.session';
 
 export type CommandHandler = (session: Session) => Reply | Promise<Reply>;
 
@@ -27,6 +27,8 @@ export interface BotRoutes {
   isMenuOfReply?(data: string): boolean;
   /** Comandos que outra pessoa precisa ver para responder: ficam públicos mesmo quando o nome é de mais de um bot. */
   publicCommands?: string[];
+  /** Textos nativos, que o painel mostra e deixa trocar. */
+  responses: Responses;
 }
 
 export const UUID = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
@@ -63,7 +65,8 @@ export class CommandDispatcher {
     if (entry.reason === 'unknown' || !handler) throw new FortmeError(404, 'Command not found.');
     if (!available(access) || entry.reason === 'not_addressed') return silent(context);
     const isPersonal = entry.isShared && !this.routes.publicCommands?.includes(name);
-    const session = { ...await this.session(access, context), isPersonal };
+    const session: Session = { ...await this.session(access, context), isPersonal };
+    if (this.routes.responses[name]) session.texts = { [name]: session.responseConfig! };
     const reply = !entry.allowed ? refusal(entry)
       : await this.run(async () => applyCommandResponseConfig(await handler(session), session), (message) => text(html(message)));
     // Nos grupos, a resposta fica presa ao comando, a não ser que o domínio aponte outra mensagem.
@@ -81,14 +84,17 @@ export class CommandDispatcher {
     const access = await this.resolve(context);
     if (!available(access)) return silent(context);
     const session = await this.session(access, context);
+    session.texts = await panelTexts(context.botId);
     const values = route.pattern.exec(data)!.slice(1);
     const blocked = await this.blockedButton(context.botId, data, access);
-    const reply = await this.run(() => {
+    const reply = await this.run(async () => {
       if (blocked) throw new Notice(blocked);
       if (route.guard === 'admin' && !session.isAdmin) throw new Notice('🔒 Apenas administradores do bot podem usar este botão.');
       const owner = route.guard === 'owner' ? Number(values[values.length - 1]) : this.routes.isMenuOfReply?.(data) ? context.repliedUserId : undefined;
       if (owner && owner !== context.telegramUserId) throw new Notice('⚠️ Este menu é de outra pessoa. Envie o comando para abrir o seu!');
-      return route.run(session, values);
+      const result = await route.run(session, values);
+      // Imagem e botões do painel valem para o comando; nas telas dos botões, só o que foi escrito no texto.
+      return session.said?.buttons.length ? applyCommandResponseConfig(result, session) : result;
     }, (message) => answer(message, true));
     return { ...reply, correlationId: context.correlationId };
   }
@@ -133,6 +139,15 @@ export class CommandDispatcher {
       throw error;
     }
   }
+}
+
+/** Textos personalizados do bot: um botão pode abrir a tela de outro comando. */
+async function panelTexts(botId: string): Promise<Record<string, ResponseConfig>> {
+  const { rows } = await pool.query<{ command: string; text: string | null; variants: Record<string, string> | null }>(
+    `SELECT SUBSTRING(c.command_trigger FROM 2) AS command, c.response_config->>'text' AS text, c.response_config->'variants' AS variants
+     FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module
+     WHERE m.fk_id_bot = $1 AND (c.response_config->>'text' <> '' OR c.response_config ? 'variants')`, [botId]);
+  return Object.fromEntries(rows.map(({ command, text: main, variants }) => [command, { text: main, variants: variants ?? {} }]));
 }
 
 function available(access: BotContext): boolean {

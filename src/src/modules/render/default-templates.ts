@@ -1,6 +1,7 @@
 import { AWARDS_SKIN } from './awards-card.template';
 import { FORTCARDS_DEFAULT_TEMPLATES } from './fortcards.templates';
 import { SKIN_COMBO } from './skin-combo.template';
+import { SKIN_COMBO_SET } from './skin-combo-set.template';
 import { boundImage, FABRIC_VERSION, rect, textbox } from './template-parts';
 
 /**
@@ -45,6 +46,7 @@ export const FORTME_DEFAULT_TEMPLATES: DefaultRenderTemplate[] = [
     },
   },
   SKIN_COMBO,
+  SKIN_COMBO_SET,
   { ...AWARDS_SKIN, originalOnly: true },
   {
     // A mesma montagem dos cards antigos: fundo, skin, degradê e moldura da raridade.

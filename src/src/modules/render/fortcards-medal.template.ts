@@ -1,6 +1,6 @@
 import { RARITY_KEYS, RARITY_LABELS, RarityKey } from '../cosmetics/rarity-art';
 import type { DefaultRenderTemplate } from './default-templates';
-import { boundImage, FABRIC_VERSION, path, radial, rect, Stop, textbox, vertical } from './template-parts';
+import { boundImage, FABRIC_VERSION, path, radial, rect, SIGNATURE_SAMPLE, Stop, textbox, vertical } from './template-parts';
 
 const [WIDTH, HEIGHT] = [822, 1122];
 const EDGE = 16;
@@ -82,6 +82,7 @@ export const MEDAL_CARD: DefaultRenderTemplate = {
   code: 'fortcards_card_medalha',
   baseCode: 'fortcards_card',
   name: 'Card · Medalha',
+  revision: 2,
   width: WIDTH,
   height: HEIGHT,
   canvas: {
@@ -97,6 +98,7 @@ export const MEDAL_CARD: DefaultRenderTemplate = {
       rect('Divisória', 316, 924, 488, 3, '#ffffff', { opacity: 0.3 }),
       left('Origem', 'card.source', 'Passe de Batalha', 966, 36, TEXT_WIDTH),
       left('Capítulo e temporada', 'card.release', 'Capítulo 2, Temp. 3', 1018, 36, TEXT_WIDTH, { opacity: 0.85 }),
+      left('Assinatura', 'card.signature', SIGNATURE_SAMPLE, 1056, 20, 560, { opacity: 0.6 }),
       path('Moeda', circle(COIN.x, COIN.y, COIN.radius), { fill: '#7fd4f5', stroke: '#e9fbff', strokeWidth: 6, ...priced }),
       path('Centro da moeda', circle(COIN.x, COIN.y, COIN.radius - 16), { fill: '#2f9ccb', stroke: '#c9f2ff', strokeWidth: 3, ...priced }),
       textbox('V da moeda', null, 'V', COIN.x, COIN.y + 3, 80, 66, '#ffffff', { ...plain, ...priced }),

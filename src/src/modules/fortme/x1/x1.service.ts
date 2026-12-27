@@ -6,6 +6,7 @@ import { FortmeExpiredDuel } from '../../../generated/fortme/models';
 import { ensureTelegramUser } from '../../../shared/telegram/telegram-identity';
 import { TODAY } from '../../bots/bots.service';
 import { answer, button, medal, mention, Notice, pick, Reply, self, Session, text } from '../fortme.session';
+import { say } from '../fortme.responses';
 import { X1_PHRASES } from './x1.phrases';
 
 export type DuelMove = 'attack' | 'defend' | 'flee';
@@ -31,12 +32,10 @@ export class X1Service {
     const { context } = session;
     const communityId = this.requireGroup(session);
     if (!context.repliedUserId && session.argument.startsWith('@')) {
-      return text('⚠️ Para desafiar alguém, você precisa <b>responder à mensagem</b> da pessoa!\n\n'
-        + '💡 Menções com @usuario não funcionam porque não consigo identificar quem você quer desafiar.\n\n'
-        + '✅ <b>Como usar:</b> responda uma mensagem da pessoa e digite /x1');
+      return text(say(session, 'x1/usage'));
     }
-    if (!context.repliedUserId || context.repliedUserId === context.telegramUserId) return text(phrase('solo', { player: self(session) }));
-    if (context.repliedUserIsBot) return text(phrase('bot', { player: self(session) }));
+    if (!context.repliedUserId || context.repliedUserId === context.telegramUserId) return text(say(session, 'x1/solo', { phrase: phrase('solo', { player: self(session) }) }));
+    if (context.repliedUserIsBot) return text(say(session, 'x1/bot', { phrase: phrase('bot', { player: self(session) }) }));
 
     const challenged = await ensureTelegramUser(pool, {
       id: context.repliedUserId, firstName: context.repliedDisplayName, username: context.repliedUsername });
@@ -53,8 +52,8 @@ export class X1Service {
          VALUES ($1, $2, $3, NOW() + INTERVAL '30 minutes') RETURNING id_duel`, [communityId, session.userId, challenged.userId]);
       return created.rows[0].id_duel as string;
     });
-    if (!duelId) return text(`⚡ Já existe um duelo rolando entre ${self(session)} e ${rival}! Aguardem o resultado!`);
-    return text(`🔥 <b>DUELO INICIADO!</b> 🔥\n\n${self(session)} desafiou ${rival} para um X1!\n\n⚡ Escolham suas ações:`,
+    if (!duelId) return text(say(session, 'x1/active', { rival }));
+    return text(say(session, 'x1', { rival }),
       [(Object.keys(MOVES) as DuelMove[]).map((move) => button(MOVES[move], `x1_${move}_${duelId}`))]);
   }
 
@@ -88,11 +87,11 @@ export class X1Service {
       const result = resolve(players[0], players[1]);
       await client.query(`UPDATE gamification.tb_duel SET status = 'finished', winner_id = $2, finished_at = NOW(), updated_at = NOW() WHERE id_duel = $1`,
         [duelId, result.winnerId]);
-      return result;
+      return { ...result, players: players.map(tag) };
     });
     const choice = `Você escolheu: ${MOVES[move]}!`;
     if (!outcome) return answer(choice, true);
-    return text(`🏁 <b>RESULTADO DO DUELO!</b> 🏁\n\n${outcome.message}`, undefined, { action: 'replace', callbackAnswer: { text: choice } });
+    return text(say(session, 'x1/result', { result: outcome.message, player1: outcome.players[0], player2: outcome.players[1] }), undefined, { action: 'replace', callbackAnswer: { text: choice } });
   }
 
   /** Quem jogou e ficou esperando vence por W.O. */
@@ -131,8 +130,7 @@ export class X1Service {
          FROM gamification.tb_duel d JOIN iam.vw_user_profile p ON p.id_user IN (d.challenger_id, d.challenged_id)
          WHERE d.fk_id_comunidade = $1 AND ${ON_TODAY} GROUP BY p.telegram_id, p.name ORDER BY duels DESC, p.name`, [communityId]),
     ]);
-    const title = '📊 <b>Estatísticas de X1 do dia:</b>\n\n';
-    if (!totals.total) return text(`${title}🤷‍♂️ Nenhum duelo foi iniciado hoje ainda!\n💥 Use /x1 em resposta à mensagem de alguém para começar as estatísticas!`);
+    if (!totals.total) return text(say(session, 'x1stats/empty'));
     const rate = (count: number) => ((count / totals.total) * 100).toFixed(1);
     const person = (player: { telegramId: number; name: string }) => mention(player.telegramId, player.name);
     const top = (key: 'wins' | 'fled') => players.reduce((best, player) => player[key] > best[key] ? player : best);
@@ -142,16 +140,13 @@ export class X1Service {
     const tip = completion >= 80 ? `Excelente! ${completion}% dos duelos foram concluídos! 🎉`
       : completion >= 60 ? `Boa participação! ${completion}% dos duelos foram concluídos! 👍`
         : `Muitas fugas hoje! Apenas ${completion}% dos duelos foram concluídos. 😅`;
-    return text([
-      `${title}🎯 <b>Números Gerais:</b>\n• Duelos iniciados: <b>${totals.total}</b>\n• Concluídos: <b>${totals.completed}</b> (${rate(totals.completed)}%)\n`
-        + `• Abandonados: <b>${totals.abandoned}</b> (${rate(totals.abandoned)}%)`,
-      champion.wins ? `🏆 <b>Campeão do dia:</b>\n${person(champion)} – ${champion.wins} vitória(s)` : '',
-      runaway.fled ? `🏃‍♂️ <b>Rei da fuga:</b>\n${person(runaway)} – ${runaway.fled} fuga(s)` : '',
-      `⚡ <b>Mais ativos:</b>\n${players.slice(0, 5).map((player, index) => `${medal(index)} ${person(player)} – ${player.duels} duelo(s)`).join('\n')}`,
-      `👥 <b>Participação:</b>\n• Jogadores únicos: <b>${players.length}</b>\n• Média de duelos por jogador: <b>${((totals.total * 2) / players.length).toFixed(1)}</b>`,
-      totals.completed ? `💡 <b>Dica:</b> ${tip}` : '',
-      '🔄 <i>As estatísticas resetam todo dia à meia-noite!</i>',
-    ].filter(Boolean).join('\n\n'));
+    return text(say(session, 'x1stats', {
+      total: totals.total, completed: totals.completed, completed_percent: rate(totals.completed), abandoned: totals.abandoned, abandoned_percent: rate(totals.abandoned),
+      champion: champion.wins ? `🏆 <b>Campeão do dia:</b>\n${person(champion)} – ${champion.wins} vitória(s)` : '',
+      runaway: runaway.fled ? `🏃‍♂️ <b>Rei da fuga:</b>\n${person(runaway)} – ${runaway.fled} fuga(s)` : '',
+      active: players.slice(0, 5).map((player, index) => `${medal(index)} ${person(player)} – ${player.duels} duelo(s)`).join('\n'),
+      players: players.length, average: ((totals.total * 2) / players.length).toFixed(1), tip: totals.completed ? `💡 <b>Dica:</b> ${tip}` : '',
+    }));
   }
 
   private requireGroup(session: Session): string {

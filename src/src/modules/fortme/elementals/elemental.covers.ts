@@ -3,9 +3,9 @@ import { pool } from '../../../infra/database/postgres.config';
 import { transaction } from '../../../infra/database/transaction';
 import { answer, button, html, markup, mediaSource, Notice, Reply, Session, text } from '../fortme.session';
 import { ElementalCatalog } from './elemental.catalog';
-import { fill } from '../../resources/command-response';
+import { say } from '../fortme.responses';
 import { closeRow, ElementalImages } from './elemental.images';
-import { GARDEN_TEXT, gardenValues } from './garden.response';
+import { gardenValues } from './garden.response';
 
 interface Cover { id: string; name: string | null; telegram_file_id: string | null; source_url: string | null; is_default: boolean }
 
@@ -19,9 +19,9 @@ export class ElementalCovers {
   async garden(session: Session): Promise<Reply> {
     const [season, seasons, cover] = await Promise.all([this.catalog.season(), this.catalog.garden(session.userId), this.cover(session)]);
     const helps = await this.catalog.helpsGiven(session.userId, season.id);
-    session.variables = gardenValues({ name: session.name, seasons, current: season, helps, isVip: session.isVip }, session.responseConfig?.rowText);
-    const { owned, total, dominated } = session.variables;
-    const caption = fill(GARDEN_TEXT, session.variables);
+    const values = gardenValues({ name: session.name, seasons, current: season, helps, isVip: session.isVip }, session.responseConfig?.rowText);
+    const { owned, total, dominated } = values;
+    const caption = say(session, 'jardim', values);
     const media = cover && mediaSource(cover.telegram_file_id, cover.source_url);
     // Uma foto guardada só no Telegram não pode ser desenhada no modelo: a capa escolhida pela pessoa vai como ela é.
     if (media && 'fileId' in media && !cover.source_url) return coverPhoto(media, caption);
@@ -49,7 +49,7 @@ export class ElementalCovers {
         [session.userId, fileId, session.argument.slice(0, 100) || null]);
       await client.query(SET_COVER, [session.userId, created.rows[0].id_cover]);
     });
-    return text('✅ <b>Capa personalizada salva!</b>\n\nUse /jardim para ver como ficou.');
+    return text(say(session, 'addcapa/saved'));
   }
 
   async addGlobal(session: Session): Promise<Reply> {
@@ -68,8 +68,7 @@ export class ElementalCovers {
     const position = Math.min(index, last);
     const cover = covers[position];
     const go = (label: string, target: number) => button(label, target === position || target < 0 || target > last ? 'noop' : `el_cnav_${target}`);
-    const caption = `🖼️ <b>Galeria de Capas</b>\n\n<b>Nome:</b> ${html(cover.name)}\n${cover.is_default ? '<i>(Capa padrão do bot)</i>\n' : ''}`
-      + '\n<blockquote>Para usar uma imagem sua, responda a ela com /addcapa.</blockquote>';
+    const caption = say(session, 'addcapa', { cover: html(cover.name), is_default: cover.is_default ? '<i>(Capa padrão do bot)</i>' : '' });
     return {
       status: 'ok',
       response: {

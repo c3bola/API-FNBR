@@ -6,6 +6,7 @@ import { mosaicPayload } from '../fortme/elementals/mosaic-payload';
 import { isRarityKey, rarityArt, RARITY_LABELS, RarityKey } from '../cosmetics/rarity-art';
 import { combosService } from '../combos/combos.service';
 import { cardPayload as fortcardsPayload, findCards, tradePayload, Card } from '../fortcards/fortcards.cards';
+import { readSettings } from '../fortcards/fortcards.config';
 import { AWARDS_LOGO } from './awards-card.template';
 import { drawImage } from './render-queue';
 import { checkCanvas, renderService } from './render.service';
@@ -56,7 +57,7 @@ class RenderPreviewService {
     if (baseCode === 'fortcards_card') {
       const [card] = await this.fortcards();
       const { background, frame, gradient } = rarityArt(rarity);
-      const payload = fortcardsPayload(card);
+      const payload = fortcardsPayload(card, (await readSettings()).signature);
       return { ...payload, variant: rarity, images: { ...payload.images, 'card.background': background, 'card.frame': frame, 'card.gradient': gradient } };
     }
     if (baseCode === 'fortcards_trade') {

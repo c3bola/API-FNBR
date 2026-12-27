@@ -29,6 +29,20 @@ export interface ResponseVariant {
   defaultText: string;
   variables: ResponseVariable[];
   scenarios: ResponseScenario[];
+  /** Acompanha uma imagem: vale o limite de uma legenda. Sem a marca, decide o modelo do comando. */
+  hasImage?: boolean;
+  /** Arte fixa que o bot envia por conta própria, como a do tutorial. */
+  imageUrl?: string;
+}
+
+/** Monta uma situação a partir de `variável: [o que é, amostra]`. A amostra pode ter formatação, como o valor real. */
+export function nativeResponse(code: string, name: string, defaultText: string, variables: Record<string, [name: string, sample: string]> = {}, image: boolean | string = false): ResponseVariant {
+  const entries = Object.entries(variables);
+  return {
+    code, name, defaultText, hasImage: Boolean(image), ...(typeof image === 'string' ? { imageUrl: image } : {}),
+    variables: entries.map(([tag, [label, sample]]) => ({ tag, name: label, example: sample.replace(/<[^>]*>/g, '').split('\n')[0] })),
+    scenarios: [{ code: 'sample', name: 'Exemplo', values: Object.fromEntries(entries.map(([tag, [, sample]]) => [tag, sample])) }],
+  };
 }
 
 export const MAX_TEXT = 4096;

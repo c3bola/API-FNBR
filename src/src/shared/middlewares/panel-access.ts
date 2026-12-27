@@ -45,6 +45,7 @@ const RULES: [methods: string, path: RegExp, allowed: string[]][] = [
   ['*', /^\/tickets(\/|$)/, ['support.view']],
   ['*', /^\/extras(\/|$)/, ['support.view', '@Moderação']],
   ['*', /^\/fortcards(\/|$)/, ['@Coleção de Cards']],
+  ['*', /^\/app-logos(\/|$)/, ['@owner']],
   ['*', /^\/awards(\/|$)/, ['awards.manage']],
   // Imagens da base de conhecimento: qualquer tela com seletor de mídias, como o catálogo de cosméticos.
   ['GET', /^\/knowledge\/(images|seasons)$/, ['@any']],

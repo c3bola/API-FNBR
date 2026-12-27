@@ -2,10 +2,12 @@ import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { defaultTemplateByCode, DefaultRenderTemplate, DEFAULT_TEMPLATES } from './default-templates';
+import { FORTCARDS_BOT } from '../fortcards/fortcards.config';
 import { isRarityKey } from '../cosmetics/rarity-art';
 import { MOSAIC_PROPERTIES } from './mosaic-theme';
 
-const MAX_CANVAS_BYTES = 1024 * 1024;
+/** O Fabric escreve cada traçado ponto a ponto: um modelo só de formas passa de 1 MB com facilidade. */
+const MAX_CANVAS_BYTES = 4 * 1024 * 1024;
 const ASSET_REFERENCE = /^asset:\/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
 const TEMPLATES = `
@@ -156,6 +158,8 @@ class RenderService {
       `SELECT c.command_trigger AS trigger FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module
        WHERE m.fk_id_bot = $1 AND c.response_config->>'fabricTemplateCode' = $2 ORDER BY c.command_trigger`, [template.botId, template.code]);
     if (used.rowCount) throw new HttpError(409, `Este modelo é usado por ${used.rows.map((row) => row.trigger).join(', ')}. Troque o modelo do comando antes.`);
+    const special = await pool.query('SELECT COUNT(*)::int AS total FROM gamification.tb_fortcards_card WHERE template_code = $1 AND $2 = $3', [template.code, template.botId, FORTCARDS_BOT]);
+    if (special.rows[0].total) throw new HttpError(409, `Este modelo é o de ${special.rows[0].total} card(s) especial(is) do FortCards. Troque o modelo deles antes.`);
     await transaction(async (client) => {
       // A versão publicada e o modelo apontam um para o outro.
       await client.query('UPDATE bot_engine.tb_render_template SET fk_id_published_version = NULL WHERE id_template = $1', [templateId]);
@@ -197,7 +201,7 @@ class RenderService {
 /** Confere um desenho antes de salvar ou de mandar para a prévia e devolve o JSON pronto para o banco. */
 export async function checkCanvas(input: object): Promise<string> {
   const canvas = JSON.stringify(input);
-  if (Buffer.byteLength(canvas) > MAX_CANVAS_BYTES) throw new HttpError(413, 'O modelo é grande demais. Envie as imagens como arquivos.');
+  if (Buffer.byteLength(canvas) > MAX_CANVAS_BYTES) throw new HttpError(413, 'O modelo passou de 4 MB. Envie as imagens como arquivos e apague as camadas que não usa.');
   const { objects } = input as { objects?: unknown };
   if (Array.isArray(objects)) for (const node of objects) {
     checkMosaicTheme(node?.mosaicTheme);

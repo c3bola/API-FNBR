@@ -2,6 +2,8 @@
 export const FABRIC_VERSION = '7.4.0';
 /** Sem a Burbank instalada, o image-worker e o painel usam Lilita One no lugar. */
 export const TEMPLATE_FONT = 'Burbank';
+/** Só aparece no editor: o texto de verdade vem dos ajustes do FortCards. */
+export const SIGNATURE_SAMPLE = '@FortCardsBot & @FortniteBrasil — Telegram';
 
 type Extra = Record<string, unknown>;
 

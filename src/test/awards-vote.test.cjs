@@ -6,7 +6,7 @@ const { test, beforeEach } = require('node:test');
 process.env.JWT_SECRET ??= 'awards-vote-unit-test';
 const { pool } = require('../dist/infra/database/postgres.config.js');
 const { awardsService } = require('../dist/modules/awards/awards.service.js');
-const { AwardsVote, NO_VOTING } = require('../dist/modules/fortme/awards/awards.vote.js');
+const { AwardsVote } = require('../dist/modules/fortme/awards/awards.vote.js');
 
 /** Banco em memória com só o que o /votacao consulta. */
 let db;
@@ -76,8 +76,7 @@ beforeEach(() => reset());
 test('/votacao answers the agreed text when no voting is open', async () => {
   reset({ status: 'closed' });
   const reply = await vote.show(session);
-  assert.equal(reply.response.text, NO_VOTING);
-  assert.equal(NO_VOTING, 'Não há votação aberta ou foi encerrada, até ano que vem.');
+  assert.equal(reply.response.text, 'Não há votação aberta ou foi encerrada, até ano que vem.');
 });
 
 test('/votacao lists one button per category, every button owned by the caller', async () => {

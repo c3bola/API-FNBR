@@ -3,9 +3,8 @@ import { pool } from '../../../infra/database/postgres.config';
 import { transaction } from '../../../infra/database/transaction';
 import { awardsService, computeVotingState } from '../../awards/awards.service';
 import { button, close, html, Keyboard, Notice, Reply, Session, text, withAnswer } from '../fortme.session';
+import { say } from '../fortme.responses';
 
-/** Resposta pedida para quando não há o que votar. */
-export const NO_VOTING = 'Não há votação aberta ou foi encerrada, até ano que vem.';
 const PAGE_SIZE = 20;
 
 interface OpenEvent { id: number; year: number; title: string; subtitle: string | null; endsAt: Date | null }
@@ -69,7 +68,7 @@ export class AwardsVote {
     if (missing.length) throw new Notice(`Falta escolher em: ${missing.map((category) => category.shortTitle).join(', ')}.`);
     const lines = ballot.categories.map((category) => `<b>${html(category.shortTitle)}</b>: ${this.chosenNames(ballot, category).map(html).join(', ')}`);
     return text(
-      `📨 <b>Confira seus votos no ${html(ballot.event.title)}</b>\n\n${lines.join('\n')}\n\n⚠️ Depois de enviar não dá para mudar.`,
+      say(session, 'votacao/review', { event: html(ballot.event.title), choices: lines.join('\n') }),
       [[button('✅ Confirmar e enviar', `aw_ok_${session.context.telegramUserId}`)], [button('↩️ Voltar', `aw_h_${session.context.telegramUserId}`)]],
     );
   }
@@ -84,7 +83,7 @@ export class AwardsVote {
     }
     await awardsService.submitBallot(ballot.event.id, session.userId, { selections }, { once: true });
     await pool.query('DELETE FROM fnbrawards.tb_ballot_draft WHERE fk_id_event = $1 AND fk_id_user = $2', [ballot.event.id, session.userId]);
-    return text(`🗳️ <b>Votos enviados!</b>\n\nObrigado por votar no <b>${html(ballot.event.title)}</b>, ${session.name}. Agora é torcer! 🏆`);
+    return text(say(session, 'votacao/sent', { event: html(ballot.event.title) }));
   }
 
   close(): Reply {
@@ -101,7 +100,7 @@ export class AwardsVote {
       return `${count ? '✅' : '⬜'} ${html(category.shortTitle)}${count > 1 ? ` (${count})` : ''}`;
     });
     const ends = ballot.event.endsAt
-      ? `\n\n⏳ Votação até ${ballot.event.endsAt.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}.`
+      ? `⏳ Votação até ${ballot.event.endsAt.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}.`
       : '';
     const keyboard: Keyboard = ballot.categories.map((category) => {
       const count = ballot.picks.get(category.id)?.length ?? 0;
@@ -111,8 +110,9 @@ export class AwardsVote {
     const site = process.env.AWARDS_SITE_URL?.trim();
     if (site && /^https:\/\//i.test(site)) keyboard.push([{ text: '🖼️ Ver os indicados com imagens', url: site }]);
     return text(
-      `🏆 <b>${html(ballot.event.title)}</b>${ballot.event.subtitle ? `\n<i>${html(ballot.event.subtitle)}</i>` : ''}\n\n`
-      + `Escolha seus favoritos em cada categoria e envie no final. <b>Os votos só podem ser enviados uma vez.</b>\n\n${lines.join('\n')}${ends}`,
+      say(session, 'votacao', {
+        event: html(ballot.event.title), subtitle: ballot.event.subtitle ? `<i>${html(ballot.event.subtitle)}</i>` : '', categories: lines.join('\n'), ends,
+      }),
       keyboard,
     );
   }
@@ -140,14 +140,16 @@ export class AwardsVote {
     }
     keyboard.push([button(category.mode === 'single' ? '↩️ Voltar' : '✔️ Pronto', `aw_h_${owner}`)]);
     return text(
-      `🏆 <b>${html(category.title)}</b>${category.description ? `\n<i>${html(category.description)}</i>` : ''}\n\n${rule}`
-      + `${names.length ? `\n\n<b>Suas escolhas:</b> ${names.map(html).join(', ')}` : ''}`,
+      say(session, 'votacao/category', {
+        category: html(category.title), description: category.description ? `<i>${html(category.description)}</i>` : '', rule,
+        choices: names.length ? `<b>Suas escolhas:</b> ${names.map(html).join(', ')}` : '',
+      }),
       keyboard,
     );
   }
 
-  private alreadyVoted(event: OpenEvent): Reply {
-    return text(`✅ Você já votou no <b>${html(event.title)}</b>. Os votos só podem ser enviados uma vez.`);
+  private alreadyVoted(session: Session, event: OpenEvent): Reply {
+    return text(say(session, 'votacao/already', { event: html(event.title) }));
   }
 
   private chosenNames(ballot: Ballot, category: Category): string[] {
@@ -160,8 +162,8 @@ export class AwardsVote {
   /** A votação aberta e as escolhas da pessoa, ou a resposta a dar quando não há o que votar ou ela já votou. */
   private async ready(session: Session): Promise<Ballot | { reply: Reply }> {
     const ballot = await this.load(session);
-    if (!ballot) return { reply: text(NO_VOTING) };
-    if (await this.voted(ballot.event.id, session.userId)) return { reply: this.alreadyVoted(ballot.event) };
+    if (!ballot) return { reply: text(say(session, 'votacao/closed')) };
+    if (await this.voted(ballot.event.id, session.userId)) return { reply: this.alreadyVoted(session, ballot.event) };
     return ballot;
   }
 

@@ -1,7 +1,7 @@
 import { randomInt } from 'crypto';
 import { FortmeApiResponse, FortmeButton, FortmeDirectMessage, FortmeReplyMarkup, FortmeTelegramContext, FortmeTelegramResponse } from '../../generated/fortme/models';
 import { pool } from '../../infra/database/postgres.config';
-import { blockingIssues, configuredButtons, extractButtons, fill, ResponseButton, ResponseConfig, Values } from '../resources/command-response';
+import { blockingIssues, configuredButtons, extractButtons, fill, InlineButton, ResponseButton, ResponseConfig, ResponseVariant, Values } from '../resources/command-response';
 
 /** Quem está usando o bot, em qual chat e com quais permissões. */
 export interface Session {
@@ -18,8 +18,10 @@ export interface Session {
   argument: string;
   /** Configuração de resposta do comando definida no painel do bot. */
   responseConfig?: ResponseConfig;
-  /** Dados do próprio comando que o texto do painel pode usar, já escapados para HTML. */
-  variables?: Values;
+  /** Textos do painel por comando, nos bots cujas respostas estão registradas. Nos botões entram todos os do bot. */
+  texts?: Record<string, ResponseConfig>;
+  /** O texto desta resposta já é o do painel (`say`); restam os botões escritos dentro dele. */
+  said?: { buttons: InlineButton[][] };
   /** Na prévia o texto com problema é mostrado como ficou, em vez de dar lugar ao nativo. */
   isPreview?: boolean;
 }
@@ -37,12 +39,6 @@ export function html(value: unknown): string {
 
 export function mention(telegramId: number | string | null | undefined, name: string): string {
   return telegramId ? `<a href="tg://user?id=${telegramId}">${html(name)}</a>` : html(name);
-}
-
-/** Para legendas em Markdown, como as cadastradas no painel com `{user}`. */
-export function markdownMention(session: Session): string {
-  const name = (session.context.username || session.context.displayName || 'Colecionador').replace(/[\\_*`[\]]/g, '\\$&');
-  return `[${name}](tg://user?id=${session.context.telegramUserId})`;
 }
 
 export function self(session: Session): string {
@@ -105,22 +101,65 @@ export async function logMessage(botId: string, content: string, fields: Partial
   return [{ chatId: channel.chatId, ...(channel.threadId ? { threadId: channel.threadId } : {}), type: 'text', text: content, parseMode: 'HTML', ...fields }];
 }
 
+/** Variáveis que valem em qualquer comando. */
+const commonValues = (session: Session): Values => ({
+  user: self(session),
+  name: session.name,
+  username: session.context.username ? `@${html(session.context.username)}` : session.name,
+  userid: session.context.telegramUserId,
+  group: html(session.context.chatTitle || 'conversa privada'),
+});
+
+const fixedImage = (cfg?: ResponseConfig) => cfg?.imageEnabled !== false && cfg?.imageMode === 'fixed' && Boolean(cfg.mediaUrl);
+
+export type Responses = Record<string, ResponseVariant[]>;
+
+/** Situação de um comando: `card` é a principal, `card/star` é a de código `star`. */
+export function responseOf(responses: Responses, key: string): { command: string; variant: ResponseVariant } {
+  const [command, code = 'main'] = key.split('/');
+  const variant = responses[command]?.find((item) => item.code === code);
+  if (!variant) throw new Error(`Response ${key} is not registered.`);
+  return { command, variant };
+}
+
+/** O texto do painel para uma situação ou, sem ele, o nativo. Os valores chegam escapados para HTML. */
+export function compileResponse(session: Session, command: string, variant: ResponseVariant, values: Values) {
+  const cfg = session.texts?.[command];
+  const all = { ...commonValues(session), ...values };
+  const standard = fill(variant.defaultText, all);
+  const template = (variant.code === 'main' ? cfg?.text : cfg?.variants?.[variant.code])?.trim();
+  if (!template) return { text: standard, buttons: [], isCustom: false };
+  const { text: content, buttons } = extractButtons(template);
+  const custom = fill(content, { ...all, default: standard, texto: standard });
+  // Um texto que o Telegram recusaria dá lugar ao nativo; na prévia ele aparece como ficou.
+  if (!session.isPreview && blockingIssues(custom, Boolean(variant.hasImage) || fixedImage(cfg)).length) return { text: standard, buttons, isCustom: false };
+  return { text: custom, buttons, isCustom: true };
+}
+
+/** `say` escreve a resposta que será enviada; `note`, uma mensagem que sai à parte. */
+export const responseWriter = (responses: Responses) => ({
+  say(session: Session, key: string, values: Values = {}): string {
+    const { command, variant } = responseOf(responses, key);
+    const { text: content, buttons } = compileResponse(session, command, variant, values);
+    session.said = { buttons };
+    return content;
+  },
+  note(session: Session, key: string, values: Values = {}): string {
+    const { command, variant } = responseOf(responses, key);
+    return compileResponse(session, command, variant, values).text;
+  },
+});
+
 /** Aplica o texto do painel. Se o resultado seria recusado pelo Telegram, vale o texto nativo. */
 export function resolveCommandText(defaultText: string, session: Session, hasMedia = false): string {
   const cfg = session.responseConfig;
   if (!cfg) return defaultText;
   if (cfg.textEnabled === false) return '';
+  // Com as respostas registradas, `say` já usou o texto do painel, e recados e recusas saem como são.
+  if (session.said || session.texts) return defaultText;
   const template = typeof cfg.text === 'string' ? cfg.text.trim() : '';
   if (!template) return defaultText;
-  const resolved = fill(extractButtons(template).text, {
-    ...session.variables,
-    user: self(session),
-    username: session.context.username ? `@${html(session.context.username)}` : session.name,
-    userid: session.context.telegramUserId,
-    group: html(session.context.chatTitle || 'conversa privada'),
-    default: defaultText,
-    texto: defaultText,
-  });
+  const resolved = fill(extractButtons(template).text, { ...commonValues(session), default: defaultText, texto: defaultText });
   return !session.isPreview && blockingIssues(resolved, hasMedia).length ? defaultText : resolved;
 }
 
@@ -136,7 +175,7 @@ export function resolveCommandKeyboard(defaultKeyboard: Keyboard | undefined, se
   if (!cfg) return defaultKeyboard;
   const essential = (defaultKeyboard ?? []).filter((row) => row.some((item) => ESSENTIAL.test(item.callback_data ?? '')));
   if (cfg.buttonsEnabled === false) return essential.length ? essential : undefined;
-  const inline = cfg.textEnabled === false ? [] : extractButtons(cfg.text ?? '').buttons as Keyboard;
+  const inline = (cfg.textEnabled === false ? [] : session.said?.buttons ?? (session.texts ? [] : extractButtons(cfg.text ?? '').buttons)) as Keyboard;
   const extra = [...inline, ...configuredButtonsKeyboard(cfg.buttons)];
   if (!extra.length) return defaultKeyboard;
   return [...(cfg.buttonsMode === 'replace' ? essential : defaultKeyboard ?? []), ...extra];

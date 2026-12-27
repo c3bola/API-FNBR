@@ -4,6 +4,7 @@ import { announcementsService } from '../announcements/announcements.service';
 import { botsService } from '../bots/bots.service';
 import { GROUP_RULE_COLUMNS, groupDecision, groupRuleJoins } from '../bots/group-policy';
 import { answer, button, columns, html, Keyboard, logMessage, markup, Notice, Reply, Session, text } from './fortme.session';
+import { say } from './fortme.responses';
 
 const ROLES: Record<string, string> = { owner: '🔱 Dono', admin: '👑 Administrador', moderator: '🛡️ Moderador' };
 
@@ -26,7 +27,7 @@ export class FortmeAdmin {
       `<b>${html(module)}</b>\n${common.filter((row) => row.module === module).map(line).join('\n')}`);
     const admin = rows.filter((row) => row.access === 'admin');
     if (admin.length) sections.push(`<b>🔧 Administração</b>\n${admin.map(line).join('\n')}`);
-    return text(`🎮 <b>Comandos do FortMe</b>\n\n${sections.join('\n\n')}\n\n<i>💎 Exclusivo do Clubinho Fortnite Brasil</i>`);
+    return text(say(session, 'help', { commands: sections.join('\n\n') }));
   }
 
   // /config ----------------------------------------------------------------------------------------------------
