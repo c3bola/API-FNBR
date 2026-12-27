@@ -4,7 +4,7 @@ import { Queryable } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { KNOWN_RARITY_CODES, rarityCodes, rarityKey, RarityKey } from '../cosmetics/rarity-art';
 import { html, Notice } from '../fortme/fortme.session';
-import { canReceive, inAudience, isReleasedTo, Receiver } from './fortcards.audiences';
+import { canReceive, inAudience, Receiver } from './fortcards.audiences';
 import { CREW, Source, sourceIcon, SOURCES } from './fortcards.config';
 import { Filter } from './fortcards.filter';
 import { rarityColors, rarityStyle } from './fortcards.rarities';
@@ -80,16 +80,6 @@ export const cardLine = (card: Pick<Card, 'id' | 'name' | 'rarity' | 'series'>):
 export async function findCards(ids: number[], db: Queryable = pool): Promise<Map<number, Card>> {
   const result = await db.query<Card>(`SELECT ${CARD_COLUMNS} ${CARD_FROM} WHERE k.id_card = ANY($1::int[])`, [ids]);
   return new Map(result.rows.map((card) => [card.id, card]));
-}
-
-/** Uma skin qualquer entre as liberadas daquela origem para a pessoa. As do Clube só entram no cupom quando alguém as liberou para ela no painel. */
-export async function drawCard(source: Source, { userId, isClub, plans }: Receiver, db: Queryable): Promise<Card> {
-  const result = await db.query<Card>(
-    `SELECT ${CARD_COLUMNS} ${CARD_FROM}
-     WHERE k.status = 'available' AND ((k.source = $1 AND ${canReceive('$2::uuid', '$3::boolean', '$4::int[]')})${source === 'itemshop' ? ` OR (k.source = '${CREW}' AND ${isReleasedTo('$2::uuid')})` : ''})
-     ORDER BY RANDOM() LIMIT 1`, [source, userId, isClub, plans]);
-  if (!result.rows[0]) throw new Notice('😕 Ainda não há cards liberados neste pacotinho. Nada foi gasto; tente mais tarde!');
-  return result.rows[0];
 }
 
 /** Uma skin do Clube liberada para o plano de quem assina; as repetidas só saem para quem já tem todas. */

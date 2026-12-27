@@ -3,6 +3,7 @@ import { RARITY_KEYS, RarityKey } from '../cosmetics/rarity-art';
 import { PublishedTemplate, siteTemplate } from '../render/site-templates';
 import { Card, CARD_COLUMNS, CARD_FROM, cardPayload, cardRarity, findCards, RARITY_CODE, SERIES_CODE } from './fortcards.cards';
 import { CREW, readSettings } from './fortcards.config';
+import { cardStyles } from './fortcards.evolution';
 
 type Part = 'seal' | 'number' | 'name' | 'description' | 'source' | 'season' | 'price' | 'signature';
 interface Layer {
@@ -39,10 +40,20 @@ export function templateParts({ canvas, width, height }: Pick<PublishedTemplate,
 
 const LISTED = `k.status = 'available' AND k.template_code IS NULL AND k.source <> '${CREW}' AND COALESCE(k.image_url, c.featured_url, c.icon_url) IS NOT NULL`;
 
+/** O card que ensina a evolução: até quatro estágios, todos com foto e com nome próprio. O mais novo entre os que têm mais estilos. */
+async function evolutionSample() {
+  const id = (await pool.query<{ id: number }>(
+    `SELECT k.id_card AS id ${CARD_FROM} JOIN LATERAL (SELECT COUNT(*) AS styles, BOOL_AND(s.image_url IS NOT NULL) AS drawn FROM gamification.tb_fortcards_style s WHERE s.fk_id_card = k.id_card) own ON own.styles > 0
+     WHERE ${LISTED} ORDER BY NOT own.drawn, LEAST(own.styles, 3) DESC, own.styles, k.site_image_url IS NULL, k.id_card DESC LIMIT 1`)).rows[0]?.id;
+  if (!id) return undefined;
+  const [cards, styles] = await Promise.all([findCards([id]), cardStyles(id)]);
+  return styles.length > 1 ? { card: cards.get(id)!, styles: styles.slice(0, 4) } : undefined;
+}
+
 /** O card de exemplo, com o maior número de partes preenchidas, e um card de cada raridade. O desenho é o que está no ar agora. */
 export async function cardGuide() {
-  const [template, { signature }, samples, groups] = await Promise.all([
-    siteTemplate('fortcards_card'), readSettings(),
+  const [template, { signature }, evolution, samples, groups] = await Promise.all([
+    siteTemplate('fortcards_card'), readSettings(), evolutionSample(),
     pool.query<Card>(
       `SELECT ${CARD_COLUMNS} ${CARD_FROM} WHERE ${LISTED}
        ORDER BY k.site_image_url IS NULL, k.source <> 'itemshop', k.price IS NULL, c.intro_season IS NULL, LENGTH(COALESCE(c.description, '')) NOT BETWEEN 12 AND 60, k.id_card DESC LIMIT 1`),
@@ -58,7 +69,7 @@ export async function cardGuide() {
   const cards = await findCards([...byRarity.values()].flatMap(({ id }) => id ?? []));
   const sample = samples.rows[0];
   return {
-    sample, parts: template && sample?.siteImageUrl ? templateParts(template, cardPayload(sample, signature)) : [],
+    sample, evolution, parts: template && sample?.siteImageUrl ? templateParts(template, cardPayload(sample, signature)) : [],
     rarities: RARITY_KEYS.flatMap((rarity) => {
       const { total, id } = byRarity.get(rarity) ?? { total: 0, id: null };
       const card = id ? cards.get(id) : undefined;

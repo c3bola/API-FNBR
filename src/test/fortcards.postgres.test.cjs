@@ -1223,3 +1223,43 @@ test('the album shows the unlocked styles and what can evolve, and the card page
     FROM gamification.tb_fortcards_card WHERE id_card = ANY($1::int[]) ON CONFLICT DO NOTHING`, [[cardId, cards[3]]]);
   assert.deepEqual((await site(200, 'GET', '/me/shop')).filter((owned) => cards.includes(owned.id)), [{ id: cardId, amount: 4 }]);
 });
+
+test('the chances of the rarities decide what comes out, and a pack is never left without cards', options, async () => {
+  const site = (path, token) => call(200, 'GET', `/fortcards-site${path}`, undefined, token);
+  const before = await call(200, 'GET', '/fortcards/draw-chances');
+  assert.equal(before.mode, 'equal');
+  assert.deepEqual(before.packs.map((pack) => pack.source), ['itemshop', 'battlepass']);
+  await call(200, 'POST', '/fortcards/cards/rarity', { cardIds: [cards[0]], rarity: 'Legendary' });
+  assert.match((await call(400, 'PUT', '/fortcards/draw-chances', { mode: 'rarity', chances: [{ rarity: 'SlurpSeries', chance: 100 }] })).message, /Nenhum card sairia/);
+  await call(400, 'PUT', '/fortcards/draw-chances', { mode: 'rarity', chances: [{ rarity: 'Rare', chance: 1 }, { rarity: 'Rare', chance: 2 }] });
+  // O Passe precisa de uma raridade com chance: `rarities` diz qual ele tem.
+  const pass = before.packs[1].rarities.map(({ rarity }) => ({ rarity, chance: 0.01 })).filter(({ rarity }) => rarity !== 'Legendary');
+  const pool1 = await pool.query(`UPDATE gamification.tb_fortcards_card SET status = 'pending' WHERE source = 'itemshop' AND rarity_key IS DISTINCT FROM 'Legendary' AND status = 'available' RETURNING id_card`);
+  try {
+    const saved = await call(200, 'PUT', '/fortcards/draw-chances', { mode: 'rarity', chances: [{ rarity: 'Legendary', chance: 100 }, ...pass] });
+    assert.deepEqual(saved.packs[0].rarities, [{ rarity: 'Legendary', cards: 1, chance: 100 }]);
+    assert.deepEqual(await site('/draw-chances', ''), { mode: 'rarity', packs: saved.packs });
+    const lia = await collector('Lia');
+    const session = signSession(await idOf(lia));
+    const pack = await call(201, 'POST', '/fortcards-site/me/packs', { coin: 'coupon' }, session);
+    assert.equal(pack.card.id, cards[0]);
+    const me = await site('/me', session);
+    assert.deepEqual([me.packsToday, me.hasTodayStar], [1, false]);
+    for (let index = 0; index < 3; index += 1) await call(201, 'POST', '/fortcards-site/me/packs', { coin: 'coupon' }, session);
+    assert.deepEqual((({ packsToday, hasTodayStar }) => [packsToday, hasTodayStar])(await site('/me', session)), [4, true]);
+  } finally {
+    await call(200, 'PUT', '/fortcards/draw-chances', { mode: 'equal', chances: before.chances });
+    await pool.query(`UPDATE gamification.tb_fortcards_card SET status = 'available' WHERE id_card = ANY($1::int[])`, [pool1.rows.map((row) => row.id_card)]);
+    await call(200, 'POST', '/fortcards/cards/rarity', { cardIds: [cards[0]], rarity: null });
+  }
+});
+
+test('the totals of the home page start hidden and saving the other settings keeps the choice', options, async () => {
+  const shown = async () => (await call(200, 'GET', '/fortcards-site/settings')).homeStatsEnabled;
+  assert.equal(await shown(), false);
+  const { crewPerMonth: _old, homeStatsEnabled: _stats, ...settings } = await call(200, 'GET', '/fortcards/settings');
+  await call(200, 'PUT', '/fortcards/settings', { ...settings, homeStatsEnabled: true });
+  await call(200, 'PUT', '/fortcards/settings', settings);
+  assert.equal(await shown(), true);
+  await call(200, 'PUT', '/fortcards/settings', { ...settings, homeStatsEnabled: false });
+});

@@ -51,16 +51,18 @@ export interface FortcardsSettings {
   evolutionEnabled: boolean;
   /** Cópias de um estágio que viram uma do seguinte. */
   evolutionCopies: number;
+  /** Totais de cards, colecionadores e trocas na página inicial do site. */
+  homeStatsEnabled: boolean;
   /** Texto do rodapé dos cards. Vazio, a camada sai da imagem. */
   signature: string;
 }
 
 export const DEFAULT_SETTINGS: FortcardsSettings = {
   startCoupons: 4, freeCouponTimes: ['03:15', '09:15', '15:15', '21:15'], couponLimit: 12, couponsPerStar: 4, starLimit: 1, tradeCards: 3, tradeMinutes: 30, offerDays: 7, crewPerMonth: 1, autoRelease: 'all',
-  evolutionEnabled: true, evolutionCopies: 4,
+  evolutionEnabled: true, evolutionCopies: 4, homeStatsEnabled: false,
   signature: '@FortCardsBot & @FortniteBrasil — Telegram',
 };
-const LIMITS: Record<Exclude<keyof FortcardsSettings, 'freeCouponTimes' | 'autoRelease' | 'evolutionEnabled' | 'signature'>, [min: number, max: number, label: string]> = {
+const LIMITS: Record<Exclude<keyof FortcardsSettings, 'freeCouponTimes' | 'autoRelease' | 'evolutionEnabled' | 'homeStatsEnabled' | 'signature'>, [min: number, max: number, label: string]> = {
   startCoupons: [0, 100, 'Cupons de boas-vindas'], couponLimit: [1, 1000, 'Limite de cupons'], couponsPerStar: [1, 100, 'Pacotinhos por estrela'],
   starLimit: [1, 100, 'Limite de estrelas'], tradeCards: [1, 5, 'Cards por troca'], tradeMinutes: [1, 1440, 'Prazo da troca'], offerDays: [1, 90, 'Prazo da oferta'],
   crewPerMonth: [1, 31, 'Skins do Clube por mês'], evolutionCopies: [2, 50, 'Cópias para evoluir'],
@@ -78,7 +80,7 @@ export function normalizeSettings(value: unknown): FortcardsSettings {
   }
   if (Array.isArray(input.freeCouponTimes)) settings.freeCouponTimes = [...new Set(input.freeCouponTimes.filter((time) => typeof time === 'string' && TIME.test(time)))].sort();
   settings.autoRelease = AUTO_RELEASE.find((option) => option === input.autoRelease) ?? DEFAULT_SETTINGS.autoRelease;
-  if (typeof input.evolutionEnabled === 'boolean') settings.evolutionEnabled = input.evolutionEnabled;
+  for (const key of ['evolutionEnabled', 'homeStatsEnabled'] as const) { const item = input[key]; if (typeof item === 'boolean') settings[key] = item; }
   if (typeof input.signature === 'string' && input.signature.trim().length <= MAX_SIGNATURE) settings.signature = input.signature.trim();
   return settings;
 }

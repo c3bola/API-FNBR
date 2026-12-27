@@ -6,6 +6,7 @@ import { fortcardsBot } from './fortcards.bot';
 import { readSettings, saveSettings } from './fortcards.config';
 import { CardFilter } from './fortcards.cards';
 import { fortcardsCatalog } from './fortcards.catalog';
+import { fortcardsDraw } from './fortcards.draw';
 import { fortcardsEffects } from './fortcards.effects';
 import { fortcardsGroups } from './fortcards.groups';
 import { fortcardsNotices } from './fortcards.notices';
@@ -32,6 +33,8 @@ fortcardsRoutes.post('/fortcards-bot/callbacks', route((request) => fortcardsBot
 fortcardsRoutes.get('/fortcards/summary', route(() => fortcardsPanel.summary()));
 fortcardsRoutes.get('/fortcards/settings', route(() => readSettings()));
 fortcardsRoutes.put('/fortcards/settings', route((request) => saveSettings(request.body)));
+fortcardsRoutes.get('/fortcards/draw-chances', route(() => fortcardsDraw.get()));
+fortcardsRoutes.put('/fortcards/draw-chances', route((request) => fortcardsDraw.save(request.body)));
 
 fortcardsRoutes.get('/fortcards/cards', route((request) => fortcardsPanel.cards({ ...filter(request), ...page(request) })));
 fortcardsRoutes.post('/fortcards/cards', route((request) => fortcardsPanel.createCard(request.body, currentUserId(request)), 201));

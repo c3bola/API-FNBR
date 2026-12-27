@@ -14,7 +14,7 @@ import { Filter, Page } from './fortcards.filter';
 import { cardGuide } from './fortcards.site-guide';
 import { fortcardsShop } from './fortcards.shop';
 import { acceptTrade, cancelTrade, openTrade, publishOffer } from './fortcards.trades';
-import { chooseCover, claimCrewCard, credit, crewClaims, findPlayer, lockPlayer, openAccount, openPack, Quest, reviewQuests } from './fortcards.wallet';
+import { chooseCover, claimCrewCard, credit, crewClaims, findPlayer, lockPlayer, openAccount, openPack, Quest, reviewQuests, todayOf } from './fortcards.wallet';
 
 export interface CardQuery extends Page, CardFilter { order?: string; repeated?: boolean }
 
@@ -49,8 +49,8 @@ class FortcardsSite {
   async settings() {
     const bot = await pool.query('SELECT LTRIM(username, \'@\') AS username FROM bot_engine.tb_bot WHERE id_bot = $1', [FORTCARDS_BOT]);
     const crewPerMonth = Math.max(0, ...(await clubPlansService.list(true)).filter((plan) => plan.benefits.receberCards).map((plan) => plan.cardQuota));
-    const { freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, evolutionEnabled, evolutionCopies } = await readSettings();
-    return { ...loginSettings(), botUsername: bot.rows[0]?.username ?? null, freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, crewPerMonth, evolutionEnabled, evolutionCopies };
+    const { freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, evolutionEnabled, evolutionCopies, homeStatsEnabled } = await readSettings();
+    return { ...loginSettings(), botUsername: bot.rows[0]?.username ?? null, freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, crewPerMonth, evolutionEnabled, evolutionCopies, homeStatsEnabled };
   }
 
   async overview() {
@@ -69,8 +69,8 @@ class FortcardsSite {
 
   /** O que a página dos cards explica, sempre com o desenho que está no ar. */
   async guide() {
-    const { sample, parts, rarities } = await cardGuide();
-    return { sample: sample && siteCard(sample), parts, rarities: rarities.map((item) => ({ ...item, card: siteCard(item.card) })) };
+    const { sample, parts, rarities, evolution } = await cardGuide();
+    return { sample: sample && siteCard(sample), parts, rarities: rarities.map((item) => ({ ...item, card: siteCard(item.card) })), evolution: evolution && { ...evolution, card: siteCard(evolution.card) } };
   }
 
   /** Um card que saiu dos pacotinhos continua com página enquanto estiver no álbum de alguém. */
@@ -146,14 +146,14 @@ class FortcardsSite {
     const { unreadNotifications: _unread, canPublishCombos: _combos, defaultSeasonId: _season, helpEnabled: _help, ...profile } =
       await elementarioMembers.profile(userId);
     const { player } = await openAccount(userId);
-    const [totals, claimed, rights, cover, config] = await Promise.all([
-      this.totals(userId), crewClaims(userId), clubRightsService.of(userId),
+    const [totals, today, claimed, rights, cover, config] = await Promise.all([
+      this.totals(userId), todayOf(userId), crewClaims(userId), clubRightsService.of(userId),
       pool.query('SELECT image_url AS url FROM gamification.tb_fortcards_cover WHERE id_cover = $1', [player.coverId]),
       pool.query('SELECT bot_notices FROM gamification.tb_fortcards_player WHERE fk_id_user = $1', [userId])]);
     const isClubMember = Boolean(rights && !rights.isSuspended);
     const crewQuota = isClubMember ? rights!.cardQuota : 0;
     return {
-      ...profile, ...totals, isClubMember, wallet: { coupons: player.coupons, stars: player.stars, vbucks: player.vbucks }, coverId: player.coverId,
+      ...profile, ...totals, ...today, isClubMember, wallet: { coupons: player.coupons, stars: player.stars, vbucks: player.vbucks }, coverId: player.coverId,
       coverUrl: cover.rows[0]?.url ?? null, hasAlbum: player.hasAlbum, crewQuota, crewAvailable: Math.max(0, crewQuota - claimed),
       botNotices: config.rows[0].bot_notices as boolean,
     };

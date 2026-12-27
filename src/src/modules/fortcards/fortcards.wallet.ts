@@ -5,8 +5,9 @@ import { callGateway } from '../../shared/gateway-client';
 import { Notice } from '../fortme/fortme.session';
 import { clubRightsService } from '../vips/club-rights.service';
 import { CLUB_ONLY, receiverOf } from './fortcards.audiences';
-import { Card, drawCard, drawCrewCard } from './fortcards.cards';
+import { Card, drawCrewCard } from './fortcards.cards';
 import { brasiliaDay, brasiliaMonth, Coin, COINS, FortcardsSettings, freeCouponSlots, readSettings, Source } from './fortcards.config';
+import { drawCard } from './fortcards.draw';
 
 const MEMBERSHIP_TIMEOUT_MS = 5_000;
 
@@ -112,6 +113,14 @@ export async function reviewQuests(botId: string, telegramUserId: number | null,
   return { completed, quests: quests.rows };
 }
 
+/** Pacotinhos de cupom abertos hoje, em Brasília, e se a estrela do dia já saiu. */
+export async function todayOf(userId: string, db: Queryable = pool): Promise<{ packsToday: number; hasTodayStar: boolean }> {
+  const day = brasiliaDay(new Date());
+  return (await db.query(
+    `SELECT (COUNT(*) FILTER (WHERE origin = 'card' AND coin = 'coupon'))::int AS "packsToday", COUNT(*) FILTER (WHERE origin = 'daily' AND reference = $2::text) > 0 AS "hasTodayStar"
+     FROM gamification.tb_fortcards_statement WHERE fk_id_user = $1 AND (created_at AT TIME ZONE 'America/Sao_Paulo')::date = $2::date`, [userId, day])).rows[0];
+}
+
 /** Abre um pacotinho: gasta a moeda, sorteia e guarda no álbum. Qualquer recusa desfaz tudo. */
 export async function openPack(userId: string, coin: 'coupon' | 'star'): Promise<OpenedPack> {
   const settings = await readSettings();
@@ -132,10 +141,8 @@ export async function openPack(userId: string, coin: 'coupon' | 'star'): Promise
     let gainedStar = false;
     if (coin === 'coupon' && player.stars < settings.starLimit) {
       const day = brasiliaDay(new Date());
-      const opened = await client.query(
-        `SELECT COUNT(*)::int AS total FROM gamification.tb_fortcards_statement
-         WHERE fk_id_user = $1 AND origin = 'card' AND coin = 'coupon' AND (created_at AT TIME ZONE 'America/Sao_Paulo')::date = $2::date`, [userId, day]);
-      gainedStar = opened.rows[0].total >= settings.couponsPerStar && await credit(client, userId, 'star', 1, 'daily', { reference: day });
+      const { packsToday } = await todayOf(userId, client);
+      gainedStar = packsToday >= settings.couponsPerStar && await credit(client, userId, 'star', 1, 'daily', { reference: day });
     }
     const quests = await completeQuests(client, userId);
     return { card, amount, gainedStar, quests: [...entry.quests, ...quests], player: (await findPlayer(userId, client))! };

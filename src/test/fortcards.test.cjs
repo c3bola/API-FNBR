@@ -4,6 +4,7 @@ const { test } = require('node:test');
 
 const { brasiliaDay, DEFAULT_SETTINGS, freeCouponSlots, normalizeSettings } = require('../dist/modules/fortcards/fortcards.config');
 const { cardPayload, cardValues, tradePayload } = require('../dist/modules/fortcards/fortcards.cards');
+const { DEFAULT_DRAW, normalizeDraw, pickCard, realChances } = require('../dist/modules/fortcards/fortcards.draw');
 const { DESIGNS, evolveMoments, MOMENTS, receiveMoments } = require('../dist/modules/fortcards/fortcards.effects');
 const { nextStage } = require('../dist/modules/fortcards/fortcards.evolution');
 const { evolutionStyles } = require('../dist/modules/fortcards/fortcards.styles');
@@ -147,4 +148,22 @@ test('an effect is looked for from the most specific moment to the most general'
   for (const code of [...receiveMoments({ ...card, templateCode: 'x' }, 2), ...evolveMoments(4), 'ready']) assert.ok(codes.includes(code), code);
   const contract = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../../openapi-fnbr/dist/openapi.yaml'), 'utf8');
   for (const design of DESIGNS) assert.match(contract, new RegExp(`- ${design}\\b`), design);
+});
+
+test('packs are equal for every card until the chances of the rarities are turned on', () => {
+  const cards = [...Array.from({ length: 8 }, (_, index) => ({ id: index + 1, rarity: 'rare', series: null })), { id: 9, rarity: 'legendary', series: null }, { id: 10, rarity: 'legendary', series: 'MarvelSeries' }];
+  const equal = normalizeDraw(undefined);
+  assert.deepEqual([equal.mode, Object.values(equal.chances).reduce((sum, chance) => Math.round((sum + chance) * 10) / 10, 0)], ['equal', 100]);
+  assert.deepEqual(realChances(cards, equal).map(({ rarity, cards: total, chance }) => [rarity, total, chance]), [['Rare', 8, 80], ['Legendary', 1, 10], ['MarvelSeries', 1, 10]]);
+  // Sem a lendária do catálogo, a parte dela é dividida entre as outras duas.
+  const rules = { mode: 'rarity', chances: { ...DEFAULT_DRAW.chances, Rare: 60, Legendary: 0, MarvelSeries: 20 } };
+  assert.deepEqual(realChances(cards, rules).map(({ chance }) => chance), [75, 0, 25]);
+  const total = 40_000; const drawn = {};
+  for (let index = 0; index < total; index += 1) { const { id } = pickCard(cards, rules, () => (index * 0.6180339887498949 + Math.random() * 1e-9) % 1); drawn[id] = (drawn[id] ?? 0) + 1; }
+  assert.equal(drawn[9], undefined, 'chance zero nunca sai');
+  assert.ok(Math.abs(drawn[10] / total - 0.25) < 0.02, String(drawn[10]));
+  assert.equal(pickCard([], rules), undefined);
+  assert.equal(pickCard([cards[8]], rules), undefined);
+  assert.equal(pickCard([], equal), undefined);
+  assert.equal(normalizeDraw({ mode: 'x', chances: { Rare: -1, Epic: 40 } }).chances.Rare, DEFAULT_DRAW.chances.Rare);
 });

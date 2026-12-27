@@ -15,6 +15,7 @@
     "build": "rimraf dist && tsc",
     "prebuild": "npm run generate:api",
     "generate:api": "node scripts/generate-api.mjs",
+    "album:art-guide": "npx tsc && node ../image-worker/scripts/run.mjs scripts/album-art-guide.mjs",
     "lint": "eslint . --ext .ts",
     "format": "prettier --write \"src/**/*.ts\"",
     "test": "npm run build && node --test test/*.test.cjs"
