@@ -4,7 +4,7 @@ import { pool } from '../../../infra/database/postgres.config';
 import { TODAY } from '../../bots/bots.service';
 import { rarityArt, rarityKey } from '../../cosmetics/rarity-art';
 import { ElementalImages } from '../elementals/elemental.images';
-import { answer, button, html, logMessage, markup, mediaSource, mention, Notice, Reply, Session, text } from '../fortme.session';
+import { answer, button, html, logMessage, markup, mediaSource, mention, Notice, personalText, Reply, Session, text } from '../fortme.session';
 import { say } from '../fortme.responses';
 
 export type SkinFeature = 'fortme' | 'fortgirl' | 'jonesyme';
@@ -81,7 +81,7 @@ export class SkinService {
     if (!session.communityId) return respond(value);
     if (await this.record(session, 'tryhardme', null, value)) return respond(value);
     const previous = await this.usage(session, 'tryhardme');
-    return text(say(session, 'tryhardme/repeated', { tryhard: previous?.percentage ?? 0 }));
+    return personalText(say(session, 'tryhardme/repeated', { tryhard: previous?.percentage ?? 0 }));
   }
 
   async vote(session: Session, feature: SkinFeature, vote: 'heart' | 'hat', usageId: string): Promise<Reply> {
@@ -122,7 +122,7 @@ export class SkinService {
   }
 
   private repeated(session: Session, feature: SkinFeature, usage: Usage): Reply {
-    return text(say(session, `${feature}/repeated`, { hearts: usage.hearts, hats: usage.hats }));
+    return personalText(say(session, `${feature}/repeated`, { hearts: usage.hearts, hats: usage.hats }));
   }
 
   private async randomContent(feature: string): Promise<Content | null> {

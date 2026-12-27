@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { button, close, html, medal, mention, Notice, Reply, Session, text, withAnswer } from '../fortme.session';
+import { button, close, html, medal, mention, Notice, personalText, Reply, Session, text, withAnswer } from '../fortme.session';
 import { categoryEmoji, ElementalCatalog, groupByCategory, Variant } from './elemental.catalog';
 import { ElementalImages, elementalValues } from './elemental.images';
 import { say } from '../fortme.responses';
@@ -112,6 +112,7 @@ export class ElementalSocial {
     return close('Agradecimento cancelado.');
   }
 
+  /** O menu é pessoal, mas o agradecimento é público: quem ajudou precisa ver. */
   async finishThanks(session: Session): Promise<Reply> {
     const { helperName } = await this.catalog.thanks(session.userId, session.communityId);
     const { total, added } = await this.catalog.finishThanks(session.userId, session.communityId);
@@ -119,7 +120,7 @@ export class ElementalSocial {
       ? `🌟 <b>${added} novo(s) elemental(is)</b> entraram na coleção de ${session.name}!`
       : `ℹ️ <i>Todos os elementais marcados já estavam na coleção de ${session.name}.</i>`;
     return withAnswer(text(
-      say(session, 'agradecer/done', { total, helper: html(helperName), result })), 'Agradecimento registrado!');
+      say(session, 'agradecer/done', { total, helper: html(helperName), result }), undefined, { action: 'replace' }), 'Agradecimento registrado!');
   }
 
   // Grupo ------------------------------------------------------------------------------------------------------
@@ -128,7 +129,7 @@ export class ElementalSocial {
     this.requireGroup(session, '⚠️ O ranking de guardiões é exclusivo para grupos. Use este comando no seu grupo de colecionadores!');
     const rows = await this.catalog.guardians(session.communityId!);
     if (!rows.length) {
-      return text(say(session, 'guardioes/empty'));
+      return personalText(say(session, 'guardioes/empty'));
     }
     const lines = rows.map((row, index) => `${medal(index)} <b>${html(row.name)}</b> — ${row.helps} ajuda(s)`);
     return text(say(session, 'guardioes', { ranking: lines.join('\n') }));
@@ -137,7 +138,7 @@ export class ElementalSocial {
   async diary(session: Session): Promise<Reply> {
     this.requireGroup(session, '⚠️ O diário de atividades é exclusivo para grupos. Use este comando no seu grupo de colecionadores!');
     const rows = await this.catalog.diary(session.communityId!);
-    if (!rows.length) return text(say(session, 'diario/empty'));
+    if (!rows.length) return personalText(say(session, 'diario/empty'));
     const lines = rows.map((row) => `• [${row.time}] <b>${html(row.name)}</b> obteve <b>${html(row.spriteName)}</b> (<i>${html(row.categoryName)}</i>)`);
     return text(say(session, 'diario', { activity: lines.join('\n') }));
   }

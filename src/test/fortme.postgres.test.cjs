@@ -113,6 +113,30 @@ test('the collection is marked through every menu and reflected in the queries',
   assert.match((await command('ranking', bia, null, { arguments: 'elementais' })).text, /Ana/);
 });
 
+test('in a group, only what concerns the group is public', options, async () => {
+  const chat = group();
+  const ana = person('Ana');
+  const bia = person('Bia');
+  const seen = async (name, user = ana, extra = {}) => Boolean((await command(name, user, chat, { isAddressed: true, ...extra })).ephemeral);
+  const { rows } = await pool.query(`SELECT SUBSTRING(c.command_trigger FROM 2) AS name FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module
+    WHERE m.fk_id_bot = 'fortme' AND NOT c.is_custom`);
+  // Sem argumento nem mensagem respondida: os públicos que caem num aviso de uso também são pessoais.
+  const open = [];
+  for (const { name } of rows) if (!await seen(name)) open.push(name);
+  assert.deepEqual(open.sort(), ['jardim', 'tryhardme']);
+  assert.equal(await seen('tryhardme'), true, 'a repetição é só para quem repetiu');
+  assert.equal(await seen('ranking', ana, { arguments: 'tryhard' }), false);
+
+  assert.equal(await seen('x1', ana, replyTo(bia)), false);
+  assert.equal(await seen('x1', bia, replyTo(ana)), true, 'duelo já aberto');
+
+  // O menu do agradecimento é pessoal; o resultado, público.
+  const menu = await command('agradecer', ana, chat, { isAddressed: true, ...replyTo(bia) });
+  assert.equal(menu.ephemeral, true);
+  const done = await press(find(menu, /^el_agr_cat_/), ana, chat).then((list) => press(find(list, /^el_agr_tog_/), ana, chat)).then((list) => press(find(list, /^el_agr_end_/), ana, chat));
+  assert.deepEqual([done.action, Boolean(done.ephemeral)], ['replace', false]);
+});
+
 test('cards and mosaics are queued once, cached by content and delivered once', options, async () => {
   const { rows: [template] } = await pool.query(`SELECT id_template, fk_id_published_version FROM bot_engine.tb_render_template WHERE fk_id_bot = 'fortme' AND code = 'elemental_card'`);
   const { rows: [version] } = await pool.query(

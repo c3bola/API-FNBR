@@ -464,6 +464,9 @@ test('the bot stays quiet where it should', options, async () => {
   assert.deepEqual([help.type, help.ephemeral], ['photo', true], 'com o @ a resposta só aparece para quem pediu');
   assert.notEqual((await send('ajuda', mara, { isAddressed: false })).type, 'none', 'no privado só há este bot');
   assert.notEqual((await send('card', mara, { ...group, isAddressed: false })).type, 'none', '/card é só do FortCards');
+  for (const name of ['start', 'ajuda', 'apoie', 'sobre', 'saldo', 'album', 'paratroca', 'card', 'trocar']) {
+    assert.equal((await send(name, mara, { ...group, isAddressed: true })).ephemeral, true, `/${name} sem uma troca só interessa a quem pediu`);
+  }
   await pool.query(`UPDATE bot_engine.tb_bot SET status = 'offline' WHERE id_bot IN ('fortme', 'sorteio', 'guardaoi')`);
   assert.equal((await send('ajuda', mara, { ...group, isAddressed: false })).type, 'photo', 'sem outro bot no ar, o comando não é disputado');
   await pool.query(`UPDATE bot_engine.tb_bot SET status = 'online' WHERE id_bot IN ('fortme', 'sorteio', 'guardaoi')`);

@@ -25,7 +25,10 @@ export interface BotRoutes {
   commandsOf(data: string): string[];
   /** Botões de um menu que pertence a quem enviou o comando respondido por ele. */
   isMenuOfReply?(data: string): boolean;
-  /** Comandos que outra pessoa precisa ver para responder: ficam públicos mesmo quando o nome é de mais de um bot. */
+  /**
+   * Comandos cuja resposta é para o grupo: outra pessoa precisa agir, ou o assunto é o grupo. Nos demais só quem pediu vê a resposta.
+   * Recusas, recados e o que sair com `ephemeral` são pessoais também nestes.
+   */
   publicCommands?: string[];
   /** Textos nativos, que o painel mostra e deixa trocar. */
   responses: Responses;
@@ -64,11 +67,13 @@ export class CommandDispatcher {
     // Comandos criados no painel são respondidos pelo gateway.
     if (entry.reason === 'unknown' || !handler) throw new FortmeError(404, 'Command not found.');
     if (!available(access) || entry.reason === 'not_addressed') return silent(context);
-    const isPersonal = entry.isShared && !this.routes.publicCommands?.includes(name);
+    const isGroup = context.chatType !== 'private';
+    const isPersonal = isGroup && !this.isPublic(name);
     const session: Session = { ...await this.session(access, context), isPersonal };
+    const personal = (reply: Reply): Reply => isGroup && reply.response ? { ...reply, response: { ...reply.response, ephemeral: true } } : reply;
     if (this.routes.responses[name]) session.texts = { [name]: session.responseConfig! };
-    const reply = !entry.allowed ? refusal(entry)
-      : await this.run(async () => applyCommandResponseConfig(await handler(session), session), (message) => text(html(message)));
+    const reply = !entry.allowed ? personal(refusal(entry))
+      : await this.run(async () => applyCommandResponseConfig(await handler(session), session), (message) => personal(text(html(message))));
     // A resposta fica sempre presa ao comando, em grupos e no privado.
     const response = reply.response && context.telegramMessageId
       ? { replyToMessageId: context.telegramMessageId, ...reply.response, ...(isPersonal ? { ephemeral: true } : {}) } : reply.response;
@@ -85,6 +90,9 @@ export class CommandDispatcher {
     if (!available(access)) return silent(context);
     const session = await this.session(access, context);
     session.texts = await panelTexts(context.botId);
+    // Uma imagem pedida por um botão segue a regra do comando que abriu a tela.
+    const commands = this.routes.commandsOf(data);
+    session.isPersonal = context.chatType !== 'private' && commands.length > 0 && !commands.some((name) => this.isPublic(name));
     const values = route.pattern.exec(data)!.slice(1);
     const blocked = await this.blockedButton(context.botId, data, access);
     const reply = await this.run(async () => {
@@ -97,6 +105,10 @@ export class CommandDispatcher {
       return session.said?.buttons.length ? applyCommandResponseConfig(result, session) : result;
     }, (message) => answer(message, true));
     return { ...reply, correlationId: context.correlationId };
+  }
+
+  private isPublic(command: string): boolean {
+    return Boolean(this.routes.publicCommands?.includes(command));
   }
 
   private resolve(context: FortmeTelegramContext, command?: string): Promise<BotContext> {

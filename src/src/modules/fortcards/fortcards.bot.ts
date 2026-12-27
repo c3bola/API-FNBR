@@ -281,7 +281,7 @@ class FortcardsBot {
     const { tradeCards, tradeMinutes } = await readSettings();
     const { botId } = session.context;
     const wanted = parseTrade(session.argument, isPrivate(session) ? 1 : tradeCards);
-    if (!wanted) return picture(art('trocas'), say(session, isPrivate(session) ? 'trocar/usage_private' : 'trocar/usage', { quota: quotaText(await tradeQuota(session.userId)) }));
+    if (!wanted) return picture(art('trocas'), say(session, isPrivate(session) ? 'trocar/usage_private' : 'trocar/usage', { quota: quotaText(await tradeQuota(session.userId)) }), undefined, { ephemeral: true });
     if (isPrivate(session)) return this.offer(session, wanted);
     const partner = await repliedUser(session);
     if (!partner) throw new Notice('🔁 Responda à mensagem de quem você quer trocar.');

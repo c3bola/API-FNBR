@@ -11,7 +11,7 @@ export interface Session {
   isAdmin: boolean;
   /** Assinantes do Clubinho e administradores. */
   isVip: boolean;
-  /** Num grupo, só quem pediu vê a resposta: o comando existe em mais de um bot. */
+  /** Num grupo, só quem pediu vê a resposta: ela não interessa aos outros. */
   isPersonal?: boolean;
   /** Nome já escapado para HTML. */
   name: string;
@@ -71,6 +71,9 @@ export function markup(keyboard: Keyboard): FortmeReplyMarkup {
 export function text(content: string, keyboard?: Keyboard, fields: ResponseFields = {}): Reply {
   return { status: 'ok', response: { type: 'text', parseMode: 'HTML', text: content, ...(keyboard ? { replyMarkup: markup(keyboard) } : {}), ...fields } };
 }
+
+/** Num comando público, a parte que só interessa a quem o enviou. */
+export const personalText = (content: string): Reply => text(content, undefined, { ephemeral: true });
 
 /** Só responde ao toque no botão, sem mexer na mensagem. */
 export function answer(content: string, showAlert = false, fields: ResponseFields = {}): Reply {

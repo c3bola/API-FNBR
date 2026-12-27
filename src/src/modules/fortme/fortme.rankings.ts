@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { FortmeDirectMessage } from '../../generated/fortme/models';
 import { pool } from '../../infra/database/postgres.config';
 import { TODAY } from '../bots/bots.service';
-import { html, logMessage, medal, mention, mediaSource, Notice, Reply, Session, text } from './fortme.session';
+import { html, logMessage, medal, mention, mediaSource, Notice, personalText, Reply, Session, text } from './fortme.session';
 import { say } from './fortme.responses';
 
 const SKINS: Record<string, { name: string; loved: string; hated: string }> = {
@@ -29,7 +29,7 @@ export class FortmeRankings {
     if (type === 'x1') return this.duels(session, session.communityId);
     if (type === 'tryhard') return this.tryhard(session, session.communityId);
     if (SKINS[type]) return this.skins(session, session.communityId, type);
-    return text(say(session, 'ranking/invalid'));
+    return personalText(say(session, 'ranking/invalid'));
   }
 
   /** Publica o ranking do dia em todos os grupos ativos. Grupos sem movimento ficam de fora. */
@@ -58,7 +58,7 @@ export class FortmeRankings {
        FROM gamification.tb_duel d JOIN iam.vw_user_profile p ON p.id_user IN (d.challenger_id, d.challenged_id)
        WHERE d.fk_id_comunidade = $1 AND (d.status = 'finished' OR d.winner_id IS NOT NULL)
        GROUP BY p.telegram_id, p.name HAVING COUNT(*) FILTER (WHERE d.winner_id = p.id_user) > 0 ORDER BY wins DESC, total, p.name LIMIT 10`, [communityId]);
-    if (!rows.length) return text(say(session, 'ranking/duels_empty'));
+    if (!rows.length) return personalText(say(session, 'ranking/duels_empty'));
     const lines = rows.map((row, index) => `${medal(index)} <b>${index + 1}.</b> ${person(row)} – ${row.wins} vitória(s) (${((row.wins / row.total) * 100).toFixed(1)}%)`);
     const title = rows[0].wins >= 10 ? '👑 <b>LENDA DO X1!</b> 👑' : rows[0].wins >= 5 ? '🔥 <b>DOMINANDO OS DUELOS!</b> 🔥' : '';
     return text(say(session, 'ranking', { ranking: lines.join('\n'), title }));
@@ -72,7 +72,7 @@ export class FortmeRankings {
        JOIN gamification.tb_fortme_vote v ON v.fk_daily_usage = u.id_usage JOIN iam.vw_user_profile p ON p.id_user = u.fk_id_user
        WHERE u.fk_id_comunidade = $1 AND f.code = $2 AND u.usage_date = ${TODAY}
        GROUP BY v.vote, p.telegram_id, p.name ORDER BY v.vote, total DESC, p.name`, [communityId, feature]);
-    if (!rows.length) return text(say(session, 'ranking/skins_empty', { ranking_name: name, command: `/${feature}` }));
+    if (!rows.length) return personalText(say(session, 'ranking/skins_empty', { ranking_name: name, command: `/${feature}` }));
     const top = (vote: string) => rows.find((row) => row.vote === vote);
     const [heart, hat] = [top('heart'), top('hat')];
     return text(say(session, 'ranking/skins', { ranking_name: name, ranking: [
@@ -86,7 +86,7 @@ export class FortmeRankings {
       `SELECT p.telegram_id::float8 AS "telegramId", p.name, u.tryhard_percentage AS value
        FROM gamification.tb_fortme_daily_usage u JOIN iam.vw_user_profile p ON p.id_user = u.fk_id_user
        WHERE u.fk_id_comunidade = $1 AND u.usage_date = ${TODAY} AND u.tryhard_percentage IS NOT NULL ORDER BY u.tryhard_percentage DESC, u.created_at`, [communityId]);
-    if (!rows.length) return text(say(session, 'ranking/tryhard_empty'));
+    if (!rows.length) return personalText(say(session, 'ranking/tryhard_empty'));
     const [most, least] = [rows[0], rows[rows.length - 1]];
     return text(say(session, 'ranking/tryhard', { most: person(most), most_value: most.value, least: person(least), least_value: 100 - least.value }));
   }
@@ -98,7 +98,7 @@ export class FortmeRankings {
        JOIN iam.vw_user_profile p ON p.id_user = c.fk_id_user AND p.status = 'active'
        WHERE NOT EXISTS (SELECT 1 FROM gamification.tb_elemental_user_config config WHERE config.fk_id_user = p.id_user AND NOT config.ranking_enabled)
        GROUP BY p.telegram_id, p.name ORDER BY total DESC, p.name LIMIT 10`);
-    if (!rows.length) return text(say(session, 'ranking/collectors_empty'));
+    if (!rows.length) return personalText(say(session, 'ranking/collectors_empty'));
     const lines = rows.map((row, index) => `${medal(index)} <b>${index + 1}.</b> ${person(row)} – ${row.total} elemental(is)`);
     return text(say(session, 'ranking/collectors', { ranking: lines.join('\n') }));
   }

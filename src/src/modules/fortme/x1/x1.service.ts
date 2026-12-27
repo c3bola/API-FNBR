@@ -5,7 +5,7 @@ import { transaction } from '../../../infra/database/transaction';
 import { FortmeExpiredDuel } from '../../../generated/fortme/models';
 import { ensureTelegramUser } from '../../../shared/telegram/telegram-identity';
 import { TODAY } from '../../bots/bots.service';
-import { answer, button, medal, mention, Notice, pick, Reply, self, Session, text } from '../fortme.session';
+import { answer, button, medal, mention, Notice, personalText, pick, Reply, self, Session, text } from '../fortme.session';
 import { say } from '../fortme.responses';
 import { X1_PHRASES } from './x1.phrases';
 
@@ -32,10 +32,10 @@ export class X1Service {
     const { context } = session;
     const communityId = this.requireGroup(session);
     if (!context.repliedUserId && session.argument.startsWith('@')) {
-      return text(say(session, 'x1/usage'));
+      return personalText(say(session, 'x1/usage'));
     }
-    if (!context.repliedUserId || context.repliedUserId === context.telegramUserId) return text(say(session, 'x1/solo', { phrase: phrase('solo', { player: self(session) }) }));
-    if (context.repliedUserIsBot) return text(say(session, 'x1/bot', { phrase: phrase('bot', { player: self(session) }) }));
+    if (!context.repliedUserId || context.repliedUserId === context.telegramUserId) return personalText(say(session, 'x1/solo', { phrase: phrase('solo', { player: self(session) }) }));
+    if (context.repliedUserIsBot) return personalText(say(session, 'x1/bot', { phrase: phrase('bot', { player: self(session) }) }));
 
     const challenged = await ensureTelegramUser(pool, {
       id: context.repliedUserId, firstName: context.repliedDisplayName, username: context.repliedUsername });
@@ -52,7 +52,7 @@ export class X1Service {
          VALUES ($1, $2, $3, NOW() + INTERVAL '30 minutes') RETURNING id_duel`, [communityId, session.userId, challenged.userId]);
       return created.rows[0].id_duel as string;
     });
-    if (!duelId) return text(say(session, 'x1/active', { rival }));
+    if (!duelId) return personalText(say(session, 'x1/active', { rival }));
     return text(say(session, 'x1', { rival }),
       [(Object.keys(MOVES) as DuelMove[]).map((move) => button(MOVES[move], `x1_${move}_${duelId}`))]);
   }
@@ -130,7 +130,7 @@ export class X1Service {
          FROM gamification.tb_duel d JOIN iam.vw_user_profile p ON p.id_user IN (d.challenger_id, d.challenged_id)
          WHERE d.fk_id_comunidade = $1 AND ${ON_TODAY} GROUP BY p.telegram_id, p.name ORDER BY duels DESC, p.name`, [communityId]),
     ]);
-    if (!totals.total) return text(say(session, 'x1stats/empty'));
+    if (!totals.total) return personalText(say(session, 'x1stats/empty'));
     const rate = (count: number) => ((count / totals.total) * 100).toFixed(1);
     const person = (player: { telegramId: number; name: string }) => mention(player.telegramId, player.name);
     const top = (key: 'wins' | 'fled') => players.reduce((best, player) => player[key] > best[key] ? player : best);
