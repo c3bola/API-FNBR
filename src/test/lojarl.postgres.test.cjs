@@ -159,6 +159,48 @@ test('a post is offered until the gateway confirms it, and once per shop', optio
   assert.equal((await check()).changed, false);
 });
 
+test('the panel chooses where the shop goes and what the caption says', options, async () => {
+  const chat = String(-100000000000 - unique());
+  const { rows: [{ id }] } = await pool.query(`INSERT INTO community.tb_comunidade (platform, platform_id, name, type, status, fk_id_mode) SELECT 'telegram', $1, 'Grupo B', 'supergroup', 'active', MIN(id_mode) FROM community.tb_mode RETURNING id_comunidade AS id`, [chat]);
+  await pool.query(`INSERT INTO bot_engine.tb_comunidade_bot_setting (fk_id_comunidade, fk_id_bot, presence) VALUES ($1, 'lojarl', 'present')`, [id]);
+  const summary = () => call(200, 'GET', '/lojarl/summary?botId=lojarl');
+  const save = (status, changes) => call(status, 'PUT', '/lojarl/settings?botId=lojarl', { autoPostChannel: true, autoPostGroups: true, postAllPages: false, ...changes });
+  const post = (status, body) => call(status, 'POST', '/lojarl/post-now?botId=lojarl', body);
+  rotate('p', [item('rl:7', 'Cristiano <3')]);
+  const [channel, group] = (await summary()).targets;
+  assert.deepEqual([channel.enabled, group.enabled, group.label], [true, true, 'Grupo B']);
+
+  // Um grupo desligado sai da rotina, mas ainda pode ser escolhido na hora.
+  await save(200, { targets: { [group.key]: false }, caption: 'Loja de {{date}}\n{{highlights}}' });
+  const after = await summary();
+  assert.deepEqual([after.targetsCount, after.targets.length], [1, 2]);
+  assert.match(after.captionVariables.find(({ name }) => name === 'highlights').sample, /Cristiano &lt;3/);
+  const routine = await check();
+  assert.deepEqual(routine.targets.map(({ key }) => key), [channel.key]);
+  assert.match(routine.caption, /^Loja de 28\/12\/2026\n• <b>Cristiano &lt;3<\/b> — 700 Credits\n\n.*itemshop/);
+
+  // As escolhas de uma publicação não mudam as salvas.
+  posts = [];
+  await post(200, { targets: [group.key], caption: 'Só hoje', postAllPages: true });
+  assert.deepEqual(posts[0].targets.map(({ key }) => key), [group.key]);
+  assert.match(posts[0].caption, /^Só hoje\n\n.*itemshop/);
+  assert.equal((await check()).targets.length, 1);
+  await post(200);
+  assert.match(posts[1].caption, /^Loja de/);
+  assert.deepEqual(posts[1].targets.map(({ key }) => key), [channel.key]);
+  await post(409, { targets: [] });
+  await post(409, { targets: [channel.key, 'group:1:0'] });
+
+  // O que o Telegram recusaria não é salvo, e a padrão não vira texto próprio.
+  for (const caption of ['<b>aberto', 'Oi {{nada}}', 'x'.repeat(1100), '{{button:Site|https://a.com}}']) await save(400, { caption });
+  assert.equal((await save(200, { caption: after.defaultCaption })).caption, null);
+  // Desligado para os novos, quem já foi marcado continua.
+  assert.equal((await save(200, { autoPostGroups: false, targets: { [group.key]: true } })).targets[group.key], true);
+  assert.equal((await summary()).targetsCount, 2);
+  await pool.query(`UPDATE bot_engine.tb_bot SET config_data = config_data - 'postTargets' - 'postCaption' || '{"autoPostGroups": true}' WHERE id_bot = 'lojarl'`);
+  await pool.query(`UPDATE bot_engine.tb_comunidade_bot_setting SET presence = 'absent' WHERE fk_id_comunidade = $1`, [id]);
+});
+
 test('an alert is sent when the item enters, and not again while it stays', options, async () => {
   const ana = person();
   rotate('d', [item('rl:8', 'Octane')]);

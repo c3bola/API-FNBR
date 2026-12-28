@@ -1,5 +1,4 @@
 import { pool } from '../../infra/database/postgres.config';
-import { html } from '../fortme/fortme.session';
 import { callGateway } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { AlertMatch, AlertNotification, markAlerts, newAlerts } from './lojarl.alerts';
@@ -7,12 +6,12 @@ import {
   attributionUrlOf,
   formatBrasiliaDate,
   formatItemPrice,
-  formatShopDateLabel,
   itemArtUrl,
   itemShopClient,
   ItemShopData,
   ItemShopMeta,
 } from './itemshop.client';
+import { buildCaption, captionIssues, captionVariables, DEFAULT_CAPTION } from './lojarl.caption';
 import { paintLabel, rarityLabel, sectionLabel, typeLabel } from './lojarl.texts';
 import { paginateShopSections, renderShopPageImage } from './lojarl.render';
 
@@ -25,19 +24,30 @@ export interface LojarlSettings {
   autoPostChannel: boolean;
   autoPostGroups: boolean;
   postAllPages: boolean;
+  /** Destinos ligados ou desligados um a um. Os que não estão aqui seguem `autoPostChannel` ou `autoPostGroups`. */
+  targets: Record<string, boolean>;
+  /** Legenda da postagem; nula usa a padrão. */
+  caption: string | null;
 }
+
+/** O que muda só em uma publicação feita pelo painel. */
+export interface PostOptions { targets?: string[]; caption?: string | null; postAllPages?: boolean }
 
 export interface PostTarget {
   key: string;
   label: string;
   chatId: number;
   threadId?: number;
+  /** Recebe a postagem automática. */
+  enabled: boolean;
 }
 
 const DEFAULT_SETTINGS: LojarlSettings = {
   autoPostChannel: true,
   autoPostGroups: true,
   postAllPages: false,
+  targets: {},
+  caption: null,
 };
 
 function readSettingsFromConfig(raw: Record<string, unknown> | null | undefined): LojarlSettings {
@@ -45,19 +55,18 @@ function readSettingsFromConfig(raw: Record<string, unknown> | null | undefined)
     autoPostChannel: raw?.autoPostChannel !== false,
     autoPostGroups: raw?.autoPostGroups !== false,
     postAllPages: raw?.postAllPages === true,
+    targets: (raw?.postTargets as Record<string, boolean> | undefined) ?? {},
+    caption: typeof raw?.postCaption === 'string' && raw.postCaption.trim() ? raw.postCaption : null,
   };
 }
 
-function buildPostCaption(shop: ItemShopData, meta: ItemShopMeta | undefined, totalPages: number): string {
-  const topSections = shop.sections.slice(0, 6).map((s) => `• <b>${html(sectionLabel(s.title))}</b> (${s.items.length})`).join('\n');
-  const more = shop.sections.length > 6 ? `\n<i>+${shop.sections.length - 6} seção(ões) — use /loja ou /secoes para explorar tudo!</i>` : '';
-  return [
-    `🏎️ <b>Loja Rocket League — ${formatShopDateLabel(shop.shopDate)}</b>`,
-    `📦 <b>${shop.itemCount} itens</b> em ${shop.sections.length} seções` + (totalPages > 1 ? ` · ${totalPages} páginas` : ''),
-    shop.expiresAt ? `⏰ Disponível até ${formatBrasiliaDate(shop.expiresAt)}` : '',
-    topSections ? `\n${topSections}${more}` : '',
-    `\n📊 <a href="${html(attributionUrlOf(meta))}">Data from itemshop.gg</a>`,
-  ].filter(Boolean).join('\n');
+/** Só o texto que difere do padrão é guardado: assim uma melhoria do padrão chega a quem não o mudou. */
+function cleanCaption(caption: string | null | undefined): string | null {
+  const text = caption?.trim();
+  if (!text || text === DEFAULT_CAPTION) return null;
+  const issues = captionIssues(text);
+  if (issues.length) throw new HttpError(400, issues.join(' '));
+  return text;
 }
 
 async function resolveBotRecord(botId: string) {
@@ -69,49 +78,47 @@ async function resolveBotRecord(botId: string) {
   return rows[0];
 }
 
+/** Todos os lugares que podem receber a loja, ligados ou não. */
 async function resolveTargets(botId: string, settings: LojarlSettings): Promise<PostTarget[]> {
   const targets: PostTarget[] = [];
   // O canal escolhido pode ser um dos grupos: cada conversa recebe a loja uma vez.
   const seen = new Set<number>();
 
-  if (settings.autoPostChannel) {
-    const { rows } = await pool.query<{ purpose: string; chat_id: string; thread_id: string | null }>(
-      `SELECT purpose, chat_id::text AS chat_id, thread_id::text AS thread_id
-         FROM bot_engine.tb_bot_channel
-        WHERE fk_id_bot = $1 AND purpose = 'shop:post'`,
-      [botId],
-    );
-    for (const row of rows) {
-      const chatId = Number(row.chat_id);
-      const threadId = row.thread_id ? Number(row.thread_id) : undefined;
-      const key = `channel:${chatId}:${threadId ?? 0}`;
-      if (!seen.has(chatId)) {
-        seen.add(chatId);
-        targets.push({ key, label: 'Canal da loja (shop:post)', chatId, threadId });
-      }
+  const { rows: channels } = await pool.query<{ purpose: string; chat_id: string; thread_id: string | null }>(
+    `SELECT purpose, chat_id::text AS chat_id, thread_id::text AS thread_id
+       FROM bot_engine.tb_bot_channel
+      WHERE fk_id_bot = $1 AND purpose = 'shop:post'`,
+    [botId],
+  );
+  for (const row of channels) {
+    const chatId = Number(row.chat_id);
+    const threadId = row.thread_id ? Number(row.thread_id) : undefined;
+    const key = `channel:${chatId}:${threadId ?? 0}`;
+    if (!seen.has(chatId)) {
+      seen.add(chatId);
+      targets.push({ key, label: threadId ? 'Tópico da loja' : 'Canal da loja', chatId, threadId, enabled: settings.targets[key] ?? settings.autoPostChannel });
     }
   }
 
-  if (settings.autoPostGroups) {
-    const { rows } = await pool.query<{ name: string; platform_id: string }>(
-      `SELECT c.name, c.platform_id
-         FROM bot_engine.tb_comunidade_bot_setting s
-         JOIN community.tb_comunidade c ON c.id_comunidade = s.fk_id_comunidade
-        WHERE s.fk_id_bot = $1
-          AND s.is_enabled AND s.presence <> 'absent'
-          AND NOT EXISTS (SELECT 1 FROM community.tb_blocked_chat b WHERE b.chat_id::text = c.platform_id)
-          AND c.status = 'active'
-          AND c.platform = 'telegram'`,
-      [botId],
-    );
-    for (const row of rows) {
-      const chatId = Number(row.platform_id);
-      if (!Number.isFinite(chatId)) continue;
-      const key = `group:${chatId}:0`;
-      if (!seen.has(chatId)) {
-        seen.add(chatId);
-        targets.push({ key, label: row.name, chatId });
-      }
+  const { rows: groups } = await pool.query<{ name: string; platform_id: string }>(
+    `SELECT c.name, c.platform_id
+       FROM bot_engine.tb_comunidade_bot_setting s
+       JOIN community.tb_comunidade c ON c.id_comunidade = s.fk_id_comunidade
+      WHERE s.fk_id_bot = $1
+        AND s.is_enabled AND s.presence <> 'absent'
+        AND NOT EXISTS (SELECT 1 FROM community.tb_blocked_chat b WHERE b.chat_id::text = c.platform_id)
+        AND c.status = 'active'
+        AND c.platform = 'telegram'
+      ORDER BY c.name`,
+    [botId],
+  );
+  for (const row of groups) {
+    const chatId = Number(row.platform_id);
+    if (!Number.isFinite(chatId)) continue;
+    const key = `group:${chatId}:0`;
+    if (!seen.has(chatId)) {
+      seen.add(chatId);
+      targets.push({ key, label: row.name, chatId, enabled: settings.targets[key] ?? settings.autoPostGroups });
     }
   }
 
@@ -156,8 +163,10 @@ class LojarlPanelService {
       },
       alertsCount: alertStats?.total ?? 0,
       alertUsersCount: alertStats?.users ?? 0,
-      targetsCount: targets.length,
-      targets: targets.map((t) => ({ key: t.key, label: t.label, chatId: t.chatId, threadId: t.threadId ?? null })),
+      targetsCount: targets.filter(({ enabled }) => enabled).length,
+      targets: targets.map((t) => ({ key: t.key, label: t.label, chatId: t.chatId, threadId: t.threadId ?? null, enabled: t.enabled })),
+      defaultCaption: DEFAULT_CAPTION,
+      captionVariables: captionVariables(shop, Math.max(1, pages.length)),
       lastPost: lastPost ? {
         fingerprint: lastPost.fingerprint,
         shopDate: lastPost.shop_date,
@@ -197,12 +206,15 @@ class LojarlPanelService {
       autoPostChannel: patch.autoPostChannel ?? current.autoPostChannel,
       autoPostGroups: patch.autoPostGroups ?? current.autoPostGroups,
       postAllPages: patch.postAllPages ?? current.postAllPages,
+      targets: { ...current.targets, ...patch.targets },
+      caption: patch.caption === undefined ? current.caption : cleanCaption(patch.caption),
     };
+    const { targets: postTargets, caption: postCaption, ...flags } = next;
     await pool.query(
       `UPDATE bot_engine.tb_bot
           SET config_data = config_data || $2::jsonb, updated_at = CURRENT_TIMESTAMP
         WHERE id_bot = $1`,
-      [botId, JSON.stringify(next)],
+      [botId, JSON.stringify({ ...flags, postTargets, postCaption })],
     );
     return next;
   }
@@ -222,35 +234,48 @@ class LojarlPanelService {
     };
   }
 
-  async targets(botId: string): Promise<PostTarget[]> {
+  private async allTargets(botId: string): Promise<PostTarget[]> {
     const bot = await resolveBotRecord(botId);
     return resolveTargets(botId, readSettingsFromConfig(bot.config_data));
   }
 
-  /** Publica em todos os destinos, mesmo nos que já receberam esta loja. A rotina não repete o que saiu por aqui. */
-  async postNow(botId: string) {
-    const targets = await this.targets(botId);
-    if (!targets.length) throw new HttpError(409, 'Nenhum destino configurado. Configure o canal "shop:post" ou ative o bot em pelo menos um grupo.');
+  /** Os que recebem a postagem automática e a do comando. */
+  async targets(botId: string): Promise<PostTarget[]> {
+    return (await this.allTargets(botId)).filter(({ enabled }) => enabled);
+  }
+
+  /**
+   * Publica nos destinos pedidos, ou em todos os ligados, mesmo nos que já receberam esta loja. A rotina não repete o que saiu por aqui.
+   * As escolhas valem só para esta publicação.
+   */
+  async postNow(botId: string, options: PostOptions = {}) {
+    const all = await this.allTargets(botId);
+    const targets = all.filter(({ key, enabled }) => options.targets ? options.targets.includes(key) : enabled);
+    if (!targets.length) throw new HttpError(409, 'Nenhum destino escolhido. Marque pelo menos um canal ou grupo.');
+    if (options.targets?.some((key) => !all.some((target) => target.key === key))) throw new HttpError(409, 'Um dos destinos não está mais disponível. Atualize a página e escolha de novo.');
+    const caption = options.caption === undefined ? undefined : cleanCaption(options.caption);
     const [{ data: shop, meta }, { entry }] = await Promise.all([itemShopClient.shop(), itemShopClient.rotation()]);
     const fingerprint = entry?.fingerprint ?? `manual-${shop.shopDate}`;
-    const { caption, imagesBase64 } = await this.draw(botId, shop, meta);
+    const post = await this.draw(botId, shop, meta, { caption, postAllPages: options.postAllPages });
     const result = await callGateway<{ delivered: number; failed: number; results: { key: string; ok: boolean }[] }>(
       `/internal/bots/${encodeURIComponent(botId)}/lojarl-post`,
-      { caption, imagesBase64, targets: targets.map(({ key, chatId, threadId }) => ({ key, chatId, threadId })) }, POST_TIMEOUT_MS);
+      { ...post, targets: targets.map(({ key, chatId, threadId }) => ({ key, chatId, threadId })) }, POST_TIMEOUT_MS);
     await this.logPosts(botId, fingerprint, shop.shopDate, targets, result.results.filter(({ ok }) => ok).map(({ key }) => key));
-    return { targets: targets.length, delivered: result.delivered, failed: result.failed, pages: imagesBase64.length, shopDate: shop.shopDate, fingerprint };
+    return { targets: targets.length, delivered: result.delivered, failed: result.failed, pages: post.imagesBase64.length, shopDate: shop.shopDate, fingerprint };
   }
 
   /** Imagens e legenda da publicação. */
-  private async draw(botId: string, shop: ItemShopData, meta: ItemShopMeta) {
-    const settings = readSettingsFromConfig((await resolveBotRecord(botId)).config_data);
+  private async draw(botId: string, shop: ItemShopData, meta: ItemShopMeta, options: Omit<PostOptions, 'targets'> = {}) {
+    const saved = readSettingsFromConfig((await resolveBotRecord(botId)).config_data);
+    const caption = options.caption === undefined ? saved.caption : options.caption;
+    const postAllPages = options.postAllPages ?? saved.postAllPages;
     const pages = paginateShopSections(shop.sections).length;
     if (!pages) throw new HttpError(409, 'A loja atual do Rocket League não possui itens para publicar.');
     const imagesBase64: string[] = [];
-    for (let index = 0; index < (settings.postAllPages ? pages : 1); index++) {
+    for (let index = 0; index < (postAllPages ? pages : 1); index++) {
       imagesBase64.push((await renderShopPageImage(botId, shop, meta, index)).image.toString('base64'));
     }
-    return { caption: buildPostCaption(shop, meta, pages), imagesBase64 };
+    return { caption: buildCaption(caption, shop, meta, pages), imagesBase64 };
   }
 
   private async logPosts(botId: string, fingerprint: string, shopDate: string | null, targets: PostTarget[], keys: string[]): Promise<void> {
@@ -297,7 +322,7 @@ class LojarlPanelService {
 
   /** O que chegou ou foi recusado de vez pelo Telegram: não será tentado de novo nesta loja. */
   async recordResults({ botId, fingerprint, shopDate, targets, alerts }: { botId: string; fingerprint: string; shopDate?: string | null; targets: string[]; alerts: AlertMatch[] }) {
-    await this.logPosts(botId, fingerprint, shopDate ?? null, await this.targets(botId), targets);
+    await this.logPosts(botId, fingerprint, shopDate ?? null, await this.allTargets(botId), targets);
     await markAlerts(botId, fingerprint, alerts);
     return { ok: true };
   }

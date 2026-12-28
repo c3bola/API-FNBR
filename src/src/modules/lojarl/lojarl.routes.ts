@@ -17,6 +17,6 @@ lojarlRoutes.post('/lojarl-bot/rotation-results', route((request) => lojarlPanel
 lojarlRoutes.get('/lojarl/summary', route((request) => lojarlPanel.summary(botIdOf(request))));
 lojarlRoutes.get('/lojarl/preview', route((request) => lojarlPanel.preview(botIdOf(request), Number(request.query.page ?? 1))));
 lojarlRoutes.put('/lojarl/settings', route((request) => lojarlPanel.updateSettings(botIdOf(request), request.body)));
-lojarlRoutes.post('/lojarl/post-now', route((request) => lojarlPanel.postNow(botIdOf(request))));
+lojarlRoutes.post('/lojarl/post-now', route((request) => lojarlPanel.postNow(botIdOf(request), request.body ?? {})));
 
 export { lojarlRoutes };
