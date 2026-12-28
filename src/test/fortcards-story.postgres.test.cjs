@@ -200,6 +200,10 @@ test('sound only reaches the site when it is on, and only files sent in the pane
   assert.equal((await site()).turnSoundUrl, null);
   await call(200, 'PUT', `/fortcards/stories/${story.id}`, { ...settings, soundEnabled: true, turnSoundUrl: url });
   assert.equal((await site()).turnSoundUrl, url);
+  assert.equal((await site()).copyGuardEnabled, false, 'o bloqueio de cópia começa desligado');
+  await call(200, 'PUT', `/fortcards/stories/${story.id}`, { ...settings, copyGuardEnabled: true });
+  assert.equal((await site()).copyGuardEnabled, true);
+  assert.equal((await call(200, 'PUT', `/fortcards/stories/${story.id}`, settings)).copyGuardEnabled, true, 'sem o campo, fica como está');
   await call(200, 'PUT', `/fortcards/stories/${story.id}`, { ...settings, isPublished: false });
   await site(404);
 });

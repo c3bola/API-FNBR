@@ -48,8 +48,8 @@ class FortcardsSiteStory {
   }
 
   private async live(code: string) {
-    const story = (await pool.query<StoryClub & { id: number; code: string; title: string; description: string; chapterLabel: string; effectsEnabled: boolean; soundEnabled: boolean; musicUrl: string | null; turnSoundUrl: string | null }>(
-      `SELECT ${CLUB}, s.id_story AS id, s.code, s.title, s.description, s.chapter_label AS "chapterLabel", s.effects_enabled AS "effectsEnabled", s.sound_enabled AS "soundEnabled",
+    const story = (await pool.query<StoryClub & { id: number; code: string; title: string; description: string; chapterLabel: string; effectsEnabled: boolean; soundEnabled: boolean; copyGuardEnabled: boolean; musicUrl: string | null; turnSoundUrl: string | null }>(
+      `SELECT ${CLUB}, s.id_story AS id, s.code, s.title, s.description, s.chapter_label AS "chapterLabel", s.effects_enabled AS "effectsEnabled", s.sound_enabled AS "soundEnabled", s.copy_guard_enabled AS "copyGuardEnabled",
               CASE WHEN s.sound_enabled THEN s.music_url END AS "musicUrl", CASE WHEN s.sound_enabled THEN s.turn_sound_url END AS "turnSoundUrl"
        FROM gamification.tb_fortcards_story s WHERE s.code = $1 AND ${STORY_READY}`, [code])).rows[0];
     if (!story) throw new HttpError(404, 'Este álbum não existe ou ainda não está no ar.');

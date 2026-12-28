@@ -23,7 +23,7 @@ import { blankCanvas, Layout, PAGE, PageContent, pageFields, seedCanvas, Slot, s
 
 export interface StoryInput {
   title: string; description: string; chapter: number | null; chapterLabel: string; isPublished: boolean;
-  effectsEnabled: boolean; soundEnabled: boolean; musicUrl: string | null; turnSoundUrl: string | null;
+  effectsEnabled: boolean; soundEnabled: boolean; copyGuardEnabled?: boolean; musicUrl: string | null; turnSoundUrl: string | null;
 }
 /** `none`: liberado para todos. `percent`: as últimas páginas. `pages`: as escolhidas uma a uma. */
 export interface StoryClub { access: 'none' | 'percent' | 'pages'; percent: number; text: string }
@@ -47,7 +47,7 @@ const VEIL = { width: 48, height: 32 };
 
 const STORY = `
   SELECT s.id_story AS id, s.code, s.title, s.description, s.chapter, s.chapter_label AS "chapterLabel", s.is_published AS "isPublished", s.effects_enabled AS "effectsEnabled",
-         s.sound_enabled AS "soundEnabled", s.music_url AS "musicUrl", s.turn_sound_url AS "turnSoundUrl",
+         s.sound_enabled AS "soundEnabled", s.copy_guard_enabled AS "copyGuardEnabled", s.music_url AS "musicUrl", s.turn_sound_url AS "turnSoundUrl",
          JSON_BUILD_OBJECT('access', s.club_access, 'percent', s.club_percent, 'text', s.club_text) AS club FROM gamification.tb_fortcards_story s`;
 /**
  * Cada página com a última versão salva. `hash` é o da versão publicada e `order`, a posição entre as duplas visíveis: junto com os
@@ -100,8 +100,8 @@ class FortcardsStory {
   async create({ code, ...input }: StoryInput & { code: string }, userId: string) {
     const storyId = await transaction(async (client) => {
       const created = await client.query(
-        `INSERT INTO gamification.tb_fortcards_story (code, title, description, chapter, chapter_label, is_published, effects_enabled, sound_enabled, music_url, turn_sound_url, fk_id_created_by, display_order)
-         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE(MAX(display_order), 0) + 1 FROM gamification.tb_fortcards_story ON CONFLICT (code) DO NOTHING RETURNING id_story`,
+        `INSERT INTO gamification.tb_fortcards_story (code, title, description, chapter, chapter_label, is_published, effects_enabled, sound_enabled, music_url, turn_sound_url, copy_guard_enabled, fk_id_created_by, display_order)
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11::boolean, FALSE), $12, COALESCE(MAX(display_order), 0) + 1 FROM gamification.tb_fortcards_story ON CONFLICT (code) DO NOTHING RETURNING id_story`,
         [code, ...storyValues(input), userId]);
       if (!created.rows[0]) throw new HttpError(409, 'Já existe um álbum com este endereço.');
       const id = created.rows[0].id_story as number;
@@ -115,7 +115,7 @@ class FortcardsStory {
   async update(storyId: number, input: StoryInput) {
     const result = await pool.query(
       `UPDATE gamification.tb_fortcards_story SET title = $2, description = $3, chapter = $4, chapter_label = $5, is_published = $6, effects_enabled = $7, sound_enabled = $8, music_url = $9,
-              turn_sound_url = $10, updated_at = NOW() WHERE id_story = $1`, [storyId, ...storyValues(input)]);
+              turn_sound_url = $10, copy_guard_enabled = COALESCE($11::boolean, copy_guard_enabled), updated_at = NOW() WHERE id_story = $1`, [storyId, ...storyValues(input)]);
     if (!result.rowCount) throw new HttpError(404, 'Álbum não encontrado.');
     wake();
     return this.get(storyId);
@@ -378,9 +378,9 @@ const pageView = (page: PageRow) => ({
   isPending: isPending(page), renderError: page.renderError, cardCodes: page.slots.map((slot) => slot.cardCode),
 });
 
-const storyValues = ({ title, description, chapter, chapterLabel, isPublished, effectsEnabled, soundEnabled, musicUrl, turnSoundUrl }: StoryInput) => {
+const storyValues = ({ title, description, chapter, chapterLabel, isPublished, effectsEnabled, soundEnabled, copyGuardEnabled, musicUrl, turnSoundUrl }: StoryInput) => {
   for (const url of [musicUrl, turnSoundUrl]) if (url && !url.startsWith('/uploads/audio/')) throw new HttpError(400, 'Envie o som pelo painel.');
-  return [title.trim(), description.trim(), chapter, chapterLabel.trim(), isPublished, effectsEnabled, soundEnabled, musicUrl, turnSoundUrl];
+  return [title.trim(), description.trim(), chapter, chapterLabel.trim(), isPublished, effectsEnabled, soundEnabled, musicUrl, turnSoundUrl, copyGuardEnabled ?? null];
 };
 
 const withoutCards = (canvas: object) => {
