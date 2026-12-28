@@ -7,6 +7,8 @@ import { isRarityKey, rarityArt, RARITY_LABELS, RarityKey } from '../cosmetics/r
 import { combosService } from '../combos/combos.service';
 import { cardPayload as fortcardsPayload, findCards, tradePayload, Card } from '../fortcards/fortcards.cards';
 import { readSettings } from '../fortcards/fortcards.config';
+import { itemShopClient } from '../lojarl/itemshop.client';
+import { buildItemCardPayload, buildShopMosaicPayload, sampleItemPayload, sampleShopPayload } from '../lojarl/lojarl.render';
 import { AWARDS_LOGO } from './awards-card.template';
 import { drawImage } from './render-queue';
 import { checkCanvas, renderService } from './render.service';
@@ -33,7 +35,8 @@ class RenderPreviewService {
     const { botId, baseCode } = await renderService.get(templateId);
     const json = await checkCanvas(canvas);
     const payload = await this.sample(botId, baseCode, scenario);
-    const { image, cellSize } = await drawImage({ kind: baseCode === 'elemental_mosaic' ? 'mosaic' : 'card', width, height, canvas: json, payload });
+    const kind = baseCode === 'elemental_mosaic' || baseCode === 'lojarl_shop' ? 'mosaic' : 'card';
+    const { image, cellSize } = await drawImage({ kind, width, height, canvas: json, payload });
     const warnings: string[] = [];
     if (width + height > MAX_SIDES) warnings.push('A soma da largura com a altura passa de 10.000 pixels, o limite do Telegram.');
     if (Math.max(width / height, height / width) > MAX_RATIO) warnings.push('A imagem é comprida demais: o Telegram aceita um lado até 20 vezes maior que o outro.');
@@ -62,6 +65,18 @@ class RenderPreviewService {
       const [give, ...others] = await this.fortcards(4);
       const last = others.pop() ?? give;
       return tradePayload([give, ...others], [last]);
+    }
+    if (baseCode === 'lojarl_shop') {
+      const live = await itemShopClient.shop().catch(() => null);
+      if (live?.data?.sections?.length) return buildShopMosaicPayload(live.data, live.meta, 0).payload;
+      return sampleShopPayload();
+    }
+    if (baseCode === 'lojarl_item') {
+      const live = await itemShopClient.shop().catch(() => null);
+      const firstSection = live?.data?.sections?.find((s) => s.items.length > 0);
+      const firstItem = firstSection?.items[0];
+      if (firstSection && firstItem) return buildItemCardPayload(firstItem, firstSection.title, live?.meta);
+      return sampleItemPayload();
     }
     if (baseCode === 'awards_skin') {
       const skin = await pool.query(

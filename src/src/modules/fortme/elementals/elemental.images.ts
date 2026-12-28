@@ -73,7 +73,7 @@ export class ElementalImages {
     templateCode: string,
     command: string,
     payload: { fields: Record<string, string>; images: Record<string, string | null>; variant?: string },
-    options: ImageOptions & { parseMode?: 'HTML' | 'Markdown'; /** Modelo próprio do item, que vale mais que o do comando enquanto estiver publicado. */ ownTemplateCode?: string | null },
+    options: ImageOptions & { kind?: 'card' | 'mosaic'; parseMode?: 'HTML' | 'Markdown'; /** Modelo próprio do item, que vale mais que o do comando enquanto estiver publicado. */ ownTemplateCode?: string | null },
   ): Promise<Reply | null> {
     const { context } = session;
     const cfg = session.responseConfig;
@@ -95,7 +95,7 @@ export class ElementalImages {
     return this.enqueue(
       session,
       command,
-      { kind: 'card', templateVersionId: version, payload, cacheKey },
+      { kind: options.kind ?? 'card', templateVersionId: version, payload, cacheKey },
       this.applyOptions(session, options),
       '⏳ <i>Gerando imagem...</i>',
     );

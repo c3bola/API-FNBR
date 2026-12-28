@@ -1,0 +1,33 @@
+name: Deploy API FNBR
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+      - 'openapitools.json'
+      - '.github/workflows/deploy-api-fnbr.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-api-fnbr
+  cancel-in-progress: false
+
+jobs:
+  deploy-api-fnbr:
+    name: Deploy API FNBR
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conectar na VM e rodar deploy da API FNBR
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          # Os deploys dividem uma fila no servidor (deploy.sh): este pode esperar pelos outros.
+          command_timeout: 60m
+          script_stop: true
+          # Pelo botão "Run workflow", publica mesmo sem mudança.
+          script: ~/deploy-api-fnbr.sh ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}

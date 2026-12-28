@@ -35,6 +35,11 @@ const LOG_PURPOSES: Record<string, { purpose: string; label: string }[]> = {
   'Coleção de Cards': [
     { purpose: 'log', label: 'Padrão (o que não tem tópico próprio)' }, { purpose: 'log:erro', label: 'Erros' }, { purpose: 'trocas', label: 'Vitrine de trocas (ofertas do /trocar)' },
   ],
+  'Loja Rocket League': [
+    { purpose: 'log', label: 'Padrão (o que não tem tópico próprio)' },
+    { purpose: 'log:erro', label: 'Erros' },
+    { purpose: 'shop:post', label: 'Canal / tópico da Loja Rocket League (postagem automática)' },
+  ],
 };
 
 const TOKEN = /\b\d{6,12}:[\w-]{30,}\b/g;

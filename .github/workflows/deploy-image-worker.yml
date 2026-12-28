@@ -1,0 +1,32 @@
+name: Deploy Image Worker (API FNBR)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'image-worker/**'
+      - 'scripts/**'
+      - '.github/workflows/deploy-image-worker.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-image-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy-image-worker:
+    name: Deploy Image Worker
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conectar na VM e rodar deploy do Image Worker
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          # Os deploys dividem uma fila no servidor (deploy.sh): este pode esperar pelos outros.
+          command_timeout: 60m
+          script_stop: true
+          # Pelo botão "Run workflow", publica mesmo sem mudança.
+          script: ~/deploy-image-worker.sh ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}

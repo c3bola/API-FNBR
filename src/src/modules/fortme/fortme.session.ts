@@ -172,8 +172,8 @@ export function resolveCommandText(defaultText: string, session: Session, hasMed
 /** Botões configurados no painel (callback ou link externo, com cor opcional). */
 export const configuredButtonsKeyboard = (buttons?: ResponseButton[]): Keyboard => configuredButtons(buttons) as Keyboard;
 
-/** Sem estes botões a interação não pode ser concluída: votos, duelos, a publicação de combos, o FNBR Awards e os menus do FortCards ficam mesmo com o teclado trocado. */
-const ESSENTIAL = /^(x1_(attack|defend|flee)_|cb_|aw_|fc_|\w+_(heart|hat)_)/;
+/** Sem estes botões a interação não pode ser concluída: votos, duelos, a publicação de combos, o FNBR Awards e os menus do FortCards e da loja do Rocket League ficam mesmo com o teclado trocado. */
+const ESSENTIAL = /^(x1_(attack|defend|flee)_|cb_|aw_|fc_|rl_|\w+_(heart|hat)_)/;
 
 /** Combina os botões do bot com os escritos no painel, no texto ou na lista de botões. */
 export function resolveCommandKeyboard(defaultKeyboard: Keyboard | undefined, session: Session): Keyboard | undefined {

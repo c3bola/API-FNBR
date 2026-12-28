@@ -13,6 +13,8 @@ function required(name: string): string {
 
 const origin = (value: string) => value.replace(/\/+$/, '');
 
+const DEFAULT_ALLOWED_HOSTS = ['itemshop.gg', 'cdn.source.gs', 'rl-cdn.psyonix.com'];
+
 export const env = {
   database: {
     host: required('DB_HOST'),
@@ -24,7 +26,10 @@ export const env = {
   apiOrigin: origin(process.env.API_ORIGIN || 'http://127.0.0.1:3010'),
   gatewayUrl: origin(process.env.GATEWAY_URL || 'http://127.0.0.1:3015'),
   gatewaySecret: required('GATEWAY_SECRET'),
-  allowedHosts: new Set((process.env.IMAGE_ALLOWED_HOSTS || '').split(',').map((host) => host.trim().toLowerCase()).filter(Boolean)),
+  allowedHosts: new Set([
+    ...DEFAULT_ALLOWED_HOSTS,
+    ...(process.env.IMAGE_ALLOWED_HOSTS || '').split(',').map((host) => host.trim().toLowerCase()).filter(Boolean),
+  ]),
   concurrency: Math.min(8, Math.max(1, Number(process.env.WORKER_CONCURRENCY) || 1)),
   externalFonts: process.env.EXTERNAL_FONTS || '',
 };

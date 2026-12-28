@@ -57,6 +57,7 @@ const RULES: [methods: string, path: RegExp, allowed: string[]][] = [
   // Imagens da base de conhecimento: qualquer tela com seletor de mídias, como o catálogo de cosméticos.
   ['GET', /^\/knowledge\/(images|seasons)$/, ['@any']],
   ['*', /^\/knowledge\/sync(\/|$)/, ['tools.knowledge']],
+  ['*', /^\/lojarl(\/|$)/, ['@bot']],
 ];
 
 /** Regra de uma rota. O teste de contrato usa isto para garantir que nenhuma ficou sem regra. */
@@ -82,7 +83,8 @@ async function targetBot(path: string, request: Request): Promise<string | null>
   const [, name, id] = path.split('/');
   const resource = name.toLowerCase();
   if (resource === 'bots') return decodeURIComponent(id);
-  if (!id) return String(request.query.botId ?? request.body?.botId ?? '') || null;
+  // As rotas da loja levam o bot na consulta: quem cuida só de uma cópia não mexe no original.
+  if (!id || resource === 'lojarl') return String(request.query.botId ?? request.body?.botId ?? '') || null;
   if (!/^\d{1,9}$/.test(id)) return null;
   const result = await pool.query(resource === 'modules'
     ? 'SELECT fk_id_bot AS bot FROM bot_engine.tb_module WHERE id_module = $1'
