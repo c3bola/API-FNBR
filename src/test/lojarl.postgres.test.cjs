@@ -194,6 +194,19 @@ test('the panel chooses where the shop goes and what the caption says', options,
   // O que o Telegram recusaria não é salvo, e a padrão não vira texto próprio.
   for (const caption of ['<b>aberto', 'Oi {{nada}}', 'x'.repeat(1100), '{{button:Site|https://a.com}}']) await save(400, { caption });
   assert.equal((await save(200, { caption: after.defaultCaption })).caption, null);
+  // O link da fonte fica onde o texto o põe, e só uma vez.
+  await post(200, { caption: '{{source}}\nLoja de {{date}}' });
+  assert.match(posts.at(-1).caption, /^<a href="[^"]+">Data from itemshop\.gg<\/a>\nLoja de 28\/12\/2026$/);
+  // O código de apoiador do bot entra na postagem e no fim do /loja, e some quando é desligado.
+  const support = (isActive) => call(200, 'PUT', '/contents/supporter-bots/lojarl', { isActive, mode: 'all', message: 'Apoie com {{code}}', commands: ['/reset'] });
+  await support(true);
+  await post(200);
+  assert.match(posts.at(-1).caption, /\n\nApoie com <code>[^\n]+\n\n📊 <a href=/);
+  assert.match((await send('reset', person())).response.text, /Apoie com <code>[^\n]+\n\n📊/);
+  await support(false);
+  await post(200);
+  assert.ok(!/Apoie|{{|\n{3}/.test(posts.at(-1).caption));
+  assert.ok(!(await send('reset', person())).response.text.includes('Apoie'));
   // Desligado para os novos, quem já foi marcado continua.
   assert.equal((await save(200, { autoPostGroups: false, targets: { [group.key]: true } })).targets[group.key], true);
   assert.equal((await summary()).targetsCount, 2);

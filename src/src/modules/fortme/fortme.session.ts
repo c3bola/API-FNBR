@@ -1,7 +1,9 @@
 import { randomInt } from 'crypto';
 import { FortmeApiResponse, FortmeButton, FortmeDirectMessage, FortmeReplyMarkup, FortmeTelegramContext, FortmeTelegramResponse } from '../../generated/fortme/models';
 import { pool } from '../../infra/database/postgres.config';
-import { blockingIssues, configuredButtons, extractButtons, fill, InlineButton, ResponseButton, ResponseConfig, ResponseVariant, Values } from '../resources/command-response';
+import { blockingIssues, configuredButtons, extractButtons, fill, InlineButton, ResponseButton, ResponseConfig, ResponseVariant, Values, withSupport } from '../resources/command-response';
+
+export interface BotSupport { text: string; commands: string[] }
 
 /** Quem está usando o bot, em qual chat e com quais permissões. */
 export interface Session {
@@ -22,6 +24,8 @@ export interface Session {
   texts?: Record<string, ResponseConfig>;
   /** O texto desta resposta já é o do painel (`say`); restam os botões escritos dentro dele. */
   said?: { buttons: InlineButton[][] };
+  /** Mensagem do código de apoiador deste bot e os comandos em que ela entra sozinha. Sem valor, está desligada. */
+  support?: BotSupport | null;
   /** Na prévia o texto com problema é mostrado como ficou, em vez de dar lugar ao nativo. */
   isPreview?: boolean;
 }
@@ -114,6 +118,7 @@ const commonValues = (session: Session): Values => ({
   username: session.context.username ? `@${html(session.context.username)}` : session.name,
   userid: session.context.telegramUserId,
   group: html(session.context.chatTitle || 'conversa privada'),
+  support: session.support?.text ?? '',
 });
 
 const fixedImage = (cfg?: ResponseConfig) => cfg?.imageEnabled !== false && cfg?.imageMode === 'fixed' && Boolean(cfg.mediaUrl);
@@ -132,14 +137,17 @@ export function responseOf(responses: Responses, key: string): { command: string
 export function compileResponse(session: Session, command: string, variant: ResponseVariant, values: Values) {
   const cfg = session.texts?.[command];
   const all = { ...commonValues(session), ...values };
+  const hasMedia = Boolean(variant.hasImage) || fixedImage(cfg);
+  const supported = (content: string) =>
+    variant.code === 'main' && session.support?.commands.includes(`/${command}`) ? withSupport(content, session.support.text, hasMedia) : content;
   const standard = fill(variant.defaultText, all);
   const template = (variant.code === 'main' ? cfg?.text : cfg?.variants?.[variant.code])?.trim();
-  if (!template) return { text: standard, buttons: [], isCustom: false };
+  if (!template) return { text: supported(standard), buttons: [], isCustom: false };
   const { text: content, buttons } = extractButtons(template);
   const custom = fill(content, { ...all, default: standard, texto: standard });
   // Um texto que o Telegram recusaria dá lugar ao nativo; na prévia ele aparece como ficou.
-  if (!session.isPreview && blockingIssues(custom, Boolean(variant.hasImage) || fixedImage(cfg)).length) return { text: standard, buttons, isCustom: false };
-  return { text: custom, buttons, isCustom: true };
+  if (!session.isPreview && blockingIssues(custom, hasMedia).length) return { text: supported(standard), buttons, isCustom: false };
+  return { text: supported(custom), buttons, isCustom: true };
 }
 
 /** `say` escreve a resposta que será enviada; `note`, uma mensagem que sai à parte. */

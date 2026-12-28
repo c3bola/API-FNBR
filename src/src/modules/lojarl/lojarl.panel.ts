@@ -1,6 +1,7 @@
 import { pool } from '../../infra/database/postgres.config';
 import { callGateway } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
+import { supportersService } from '../supporters/supporters.service';
 import { AlertMatch, AlertNotification, markAlerts, newAlerts } from './lojarl.alerts';
 import {
   attributionUrlOf,
@@ -125,13 +126,16 @@ async function resolveTargets(botId: string, settings: LojarlSettings): Promise<
   return targets;
 }
 
+/** A mesma legenda vai para todos os destinos: só entram os códigos liberados para todos os grupos. */
+const supportOf = async (botId: string) => (await supportersService.botSupport(botId, null))?.text ?? '';
+
 class LojarlPanelService {
   async summary(botId = LOJARL_BOT_ID) {
     const bot = await resolveBotRecord(botId);
     const settings = readSettingsFromConfig(bot.config_data);
     const targets = await resolveTargets(botId, settings);
 
-    const [{ rows: [alertStats] }, { rows: [lastPost] }, shopResult, rotationResult] = await Promise.all([
+    const [{ rows: [alertStats] }, { rows: [lastPost] }, shopResult, rotationResult, support] = await Promise.all([
       pool.query<{ total: number; users: number }>(
         `SELECT COUNT(*)::int AS total, COUNT(DISTINCT fk_id_user)::int AS users
            FROM bot_engine.tb_lojarl_alert WHERE fk_id_bot = $1`,
@@ -146,6 +150,7 @@ class LojarlPanelService {
       ),
       itemShopClient.shop().catch(() => null),
       itemShopClient.rotation().catch(() => null),
+      supportOf(botId),
     ]);
 
     const shop = shopResult?.data ?? null;
@@ -166,7 +171,7 @@ class LojarlPanelService {
       targetsCount: targets.filter(({ enabled }) => enabled).length,
       targets: targets.map((t) => ({ key: t.key, label: t.label, chatId: t.chatId, threadId: t.threadId ?? null, enabled: t.enabled })),
       defaultCaption: DEFAULT_CAPTION,
-      captionVariables: captionVariables(shop, Math.max(1, pages.length)),
+      captionVariables: captionVariables(shop && { shop, meta: shopResult?.meta, pages: Math.max(1, pages.length), support }),
       lastPost: lastPost ? {
         fingerprint: lastPost.fingerprint,
         shopDate: lastPost.shop_date,
@@ -275,7 +280,7 @@ class LojarlPanelService {
     for (let index = 0; index < (postAllPages ? pages : 1); index++) {
       imagesBase64.push((await renderShopPageImage(botId, shop, meta, index)).image.toString('base64'));
     }
-    return { caption: buildCaption(caption, shop, meta, pages), imagesBase64 };
+    return { caption: buildCaption(caption, { shop, meta, pages, support: await supportOf(botId) }), imagesBase64 };
   }
 
   private async logPosts(botId: string, fingerprint: string, shopDate: string | null, targets: PostTarget[], keys: string[]): Promise<void> {

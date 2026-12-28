@@ -5,6 +5,7 @@ import { ensureTelegramUser } from '../../shared/telegram/telegram-identity';
 import { BotContext, botContextService, CommandAccess } from '../bot-runtime/bot-context.service';
 import { botsService } from '../bots/bots.service';
 import { ResponseConfig } from '../resources/command-response';
+import { supportersService } from '../supporters/supporters.service';
 import { FortmeError } from './fortme.errors';
 import { answer, applyCommandResponseConfig, html, Notice, pick, Reply, Responses, Session, text } from './fortme.session';
 
@@ -130,6 +131,7 @@ export class CommandDispatcher {
       context, userId: access.userId, communityId: access.communityId, isAdmin, isVip: isAdmin || access.isSubscriber,
       name: html(context.displayName || context.username || 'Colecionador'), argument: context.arguments?.trim() ?? '',
       responseConfig: (access.command?.responseConfig ?? {}) as ResponseConfig,
+      support: await supportersService.botSupport(context.botId, access.communityId),
     };
   }
 

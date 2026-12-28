@@ -125,3 +125,43 @@ test('/comprovante está cadastrado no bot de sorteio e a página dos códigos t
   const { rows: [permission] } = await pool.query(`SELECT route FROM iam.tb_permission WHERE code = 'supporters.manage'`);
   assert.equal(permission.route, '/apoiadores');
 });
+
+test('each bot has its own supporter message, and it reaches the answers by itself', options, async () => {
+  const code = await call(201, 'POST', '/contents/supporter-codes', { code: `${tag}<B`, ownerName: 'Ana' }, admin);
+  const save = (status, botId, input) => call(status, 'PUT', `/contents/supporter-bots/${botId}`, input, admin);
+  const answer = async (body = {}) => (await runtime(200, 'POST', '/commands/regras/response', { values: { user: 'Ana' }, ...body })).text;
+  const { rows: [custom] } = await pool.query(
+    `INSERT INTO bot_engine.tb_command (fk_id_module, command_trigger, description, is_custom, response_config)
+     SELECT MIN(id_module), '/regras', 'Regras', TRUE, '{"text": "Oi {{user}}"}' FROM bot_engine.tb_module WHERE fk_id_bot = 'guardaoi' ON CONFLICT DO NOTHING RETURNING id_command AS id`);
+
+  // Todo bot ativo aparece, mesmo sem nunca ter sido configurado.
+  const bots = await call(200, 'GET', '/contents/supporter-bots', undefined, admin);
+  const { rows: active } = await pool.query('SELECT id_bot AS id FROM bot_engine.tb_bot WHERE is_active');
+  assert.deepEqual(bots.map(({ botId }) => botId).sort(), active.map(({ id }) => id).sort());
+  const guarda = bots.find(({ botId }) => botId === 'guardaoi');
+  assert.deepEqual([guarda.isActive, guarda.message, guarda.availableCommands.some(({ trigger }) => trigger === '/regras')], [false, null, true]);
+  assert.equal(await answer(), 'Oi Ana');
+
+  const rule = { isActive: true, mode: 'fixed', codeIds: [code.id] };
+  await save(200, 'guardaoi', { ...rule, message: 'Código {{code}}, de {{owner}}', commands: ['/regras', '/naoexiste'] });
+  const message = `Código <code>${tag}&lt;B</code>, de Ana`;
+  assert.equal(await answer(), `Oi Ana\n\n${message}`);
+  // Onde o texto já tem a variável, ela não se repete.
+  await pool.query(`UPDATE bot_engine.tb_command SET response_config = '{"text": "{{support}}\\nOi"}' WHERE id_command = $1`, [custom.id]);
+  assert.equal(await answer(), `${message}\nOi`);
+  const preview = await call(200, 'POST', `/commands/${custom.id}/preview`, { responseConfig: { text: '{{support}}' } }, admin);
+  assert.deepEqual([preview.text, preview.errors], [message, []]);
+
+  // Só o bot ligado muda.
+  assert.equal(await supporters.botSupport('sorteio', null), null);
+  for (const text of ['sem o código', '{{code}} {{nada}}', '<b>{{code}}', `{{code}}${'x'.repeat(400)}`]) await save(400, 'guardaoi', { ...rule, message: text });
+  await save(400, 'guardaoi', { isActive: true, mode: 'fixed', codeIds: [] });
+  await save(404, 'naoexiste', rule);
+  // A mensagem padrão não é guardada como própria.
+  assert.equal((await save(200, 'guardaoi', { ...rule, message: guarda.defaultMessage })).message, null);
+
+  await call(204, 'DELETE', `/contents/supporter-codes/${code.id}`, undefined, admin);
+  assert.equal(await supporters.botSupport('guardaoi', null), null);
+  await pool.query('DELETE FROM bot_engine.tb_command WHERE id_command = $1', [custom.id]);
+  await save(200, 'guardaoi', { isActive: false, mode: 'all', commands: [] });
+});

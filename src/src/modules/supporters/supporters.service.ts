@@ -2,6 +2,9 @@ import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { resolveImageField } from '../../shared/storage/image-store';
+import type { BotSupport } from '../fortme/fortme.session';
+import { commandCapabilities } from '../resources/command-capabilities';
+import { fill, htmlIssues, unknownVariables, visibleLength } from '../resources/command-response';
 import { subscribesNow } from '../vips/club-rights.service';
 
 export interface SupporterCodeInput {
@@ -27,7 +30,11 @@ export interface PlacementRule { placement: Placement; mode: PlacementMode; code
 export const SUPPORT_MODES = ['first', 'fixed', 'random', 'all'] as const;
 export type SupportMode = typeof SUPPORT_MODES[number];
 export interface SupportChoice { mode?: string | null; code?: string | null }
-type CodeRow = { id: number; code: string } & Record<string, unknown>;
+/** Mensagem que o bot escreve quando não há uma própria. */
+const DEFAULT_BOT_MESSAGE = '💜 Use o código de apoiador {{code}} na loja e ajude a comunidade!';
+const MAX_BOT_MESSAGE = 300;
+export interface BotSupportInput { isActive: boolean; mode: string; codeIds?: number[]; message?: string | null; commands?: string[] }
+type CodeRow = { id: number; code: string; ownerName: string } & Record<string, unknown>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -105,6 +112,15 @@ class SupportersService {
 
   async saveRule(placement: string, input: { mode: string; codeIds?: number[] }, userId: string): Promise<PlacementRule> {
     if (!isPlacement(placement)) throw new HttpError(404, 'Lugar não encontrado.');
+    const { mode, codeIds } = await this.checkRule(input);
+    await pool.query(
+      `INSERT INTO economy.tb_supporter_placement (placement, mode, code_ids, fk_id_updated_by) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (placement) DO UPDATE SET mode = EXCLUDED.mode, code_ids = EXCLUDED.code_ids, fk_id_updated_by = EXCLUDED.fk_id_updated_by, updated_at = NOW()`,
+      [placement, mode, codeIds, userId]);
+    return { placement, mode, codeIds };
+  }
+
+  private async checkRule(input: { mode: string; codeIds?: number[] }): Promise<{ mode: PlacementMode; codeIds: number[] }> {
     if (!PLACEMENT_MODES.includes(input.mode as PlacementMode)) throw new HttpError(400, 'Regra inválida.');
     const mode = input.mode as PlacementMode;
     let codeIds = mode === 'all' ? [] : [...new Set((input.codeIds ?? []).map(Number))];
@@ -113,20 +129,62 @@ class SupportersService {
     if ((mode === 'fixed' || mode === 'group') && !codeIds.length) throw new HttpError(400, mode === 'fixed' ? 'Escolha o código fixo.' : 'Escolha os códigos do grupo.');
     const found = codeIds.length ? (await pool.query('SELECT 1 FROM economy.tb_supporter_code WHERE id_supporter_code = ANY($1::int[])', [codeIds])).rowCount : 0;
     if (found !== codeIds.length) throw new HttpError(400, 'Algum dos códigos escolhidos não existe mais.');
-    await pool.query(
-      `INSERT INTO economy.tb_supporter_placement (placement, mode, code_ids, fk_id_updated_by) VALUES ($1, $2, $3, $4)
-       ON CONFLICT (placement) DO UPDATE SET mode = EXCLUDED.mode, code_ids = EXCLUDED.code_ids, fk_id_updated_by = EXCLUDED.fk_id_updated_by, updated_at = NOW()`,
-      [placement, mode, codeIds, userId]);
-    return { placement, mode, codeIds };
+    return { mode, codeIds };
   }
 
   /** O que a regra do lugar mostra agora, na ordem dos códigos. Nas imagens dos bots, só os liberados para o grupo. */
   private async resolve(placement: Placement, communityId: string | null = null): Promise<CodeRow[]> {
-    const rule = (await this.rules()).find((item) => item.placement === placement)!;
-    const rows = (await this.eligible(placement, communityId)).filter((row) => mayShow(rule, row.id));
-    if (rule.mode === 'fixed') return rows.slice(0, 1);
-    if (rule.mode === 'random') return rows.length ? [pick(rows)] : [];
-    return rows;
+    return choose((await this.rules()).find((item) => item.placement === placement)!, await this.eligible(placement, communityId));
+  }
+
+  // Mensagem de cada bot ----------------------------------------------------------------------------------------
+  /**
+   * Mensagem do código para as respostas de um bot, já em HTML, ou nulo quando o bot a deixou desligada ou não há código para o grupo.
+   * É o valor da variável `{{support}}`: um bot novo a ganha sem escrever nada, porque todos montam os textos pela API.
+   */
+  async botSupport(botId: string, communityId: string | null): Promise<BotSupport | null> {
+    const { rows: [bot] } = await pool.query<BotRule>(
+      'SELECT mode, code_ids AS "codeIds", message, commands FROM economy.tb_supporter_bot WHERE fk_id_bot = $1 AND is_active', [botId]);
+    if (!bot) return null;
+    const codes = choose(bot, await this.eligible('card', communityId));
+    return codes.length ? { text: botMessage(bot.message, codes), commands: bot.commands } : null;
+  }
+
+  /** Todos os bots ativos. O que ainda não foi configurado aparece desligado. */
+  async bots(botId?: string) {
+    const [{ rows: bots }, { rows: commands }] = await Promise.all([
+      pool.query<{ botId: string; botName: string; isActive: boolean } & BotRule>(
+        `SELECT b.id_bot AS "botId", b.name AS "botName", COALESCE(s.is_active, FALSE) AS "isActive", COALESCE(s.mode, 'all') AS mode, COALESCE(s.code_ids, '{}') AS "codeIds",
+                s.message, COALESCE(s.commands, '{}') AS commands
+         FROM bot_engine.tb_bot b LEFT JOIN economy.tb_supporter_bot s ON s.fk_id_bot = b.id_bot
+         WHERE b.is_active AND ($1::text IS NULL OR b.id_bot = $1) ORDER BY b.sort_order, b.name`, [botId ?? null]),
+      pool.query<{ botId: string; family: string; trigger: string; description: string; isCustom: boolean }>(
+        `SELECT b.id_bot AS "botId", COALESCE(b.fk_id_source_bot, b.id_bot) AS family, c.command_trigger AS trigger, COALESCE(c.description, '') AS description, c.is_custom AS "isCustom"
+         FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module JOIN bot_engine.tb_bot b ON b.id_bot = m.fk_id_bot
+         WHERE b.is_active AND c.is_active AND ($1::text IS NULL OR b.id_bot = $1) ORDER BY c.command_trigger`, [botId ?? null]),
+    ]);
+    return bots.map((bot) => ({
+      ...bot, defaultMessage: DEFAULT_BOT_MESSAGE,
+      // Só os comandos cujo texto passa pela API podem levar a mensagem.
+      availableCommands: commands.filter((command) => command.botId === bot.botId && commandCapabilities({ ...command, commandTrigger: command.trigger }).text)
+        .map(({ trigger, description }) => ({ trigger, description })),
+    }));
+  }
+
+  async saveBot(botId: string, input: BotSupportInput, userId: string) {
+    const [bot] = await this.bots(botId);
+    if (!bot) throw new HttpError(404, 'Bot não encontrado.');
+    const { mode, codeIds } = await this.checkRule(input);
+    const written = input.message?.trim();
+    const message = written && written !== DEFAULT_BOT_MESSAGE ? written : null;
+    if (message) checkBotMessage(message);
+    const commands = [...new Set(input.commands ?? bot.commands)].filter((trigger) => bot.availableCommands.some((command) => command.trigger === trigger));
+    await pool.query(
+      `INSERT INTO economy.tb_supporter_bot (fk_id_bot, is_active, mode, code_ids, message, commands, fk_id_updated_by) VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (fk_id_bot) DO UPDATE SET is_active = EXCLUDED.is_active, mode = EXCLUDED.mode, code_ids = EXCLUDED.code_ids, message = EXCLUDED.message,
+         commands = EXCLUDED.commands, fk_id_updated_by = EXCLUDED.fk_id_updated_by, updated_at = NOW()`,
+      [botId, input.isActive, mode, codeIds, message, commands, userId]);
+    return (await this.bots(botId))[0];
   }
 
   private async eligible(placement: Placement, communityId: string | null): Promise<CodeRow[]> {
@@ -171,13 +229,40 @@ class SupportersService {
       const result = await client.query('DELETE FROM economy.tb_supporter_code WHERE id_supporter_code = $1', [id]);
       if (!result.rowCount) throw new HttpError(404, 'Código não encontrado.');
       await client.query('UPDATE economy.tb_supporter_placement SET code_ids = ARRAY_REMOVE(code_ids, $1), updated_at = NOW() WHERE $1 = ANY(code_ids)', [id]);
+      await client.query('UPDATE economy.tb_supporter_bot SET code_ids = ARRAY_REMOVE(code_ids, $1), updated_at = NOW() WHERE $1 = ANY(code_ids)', [id]);
     });
   }
 }
 
 const isPlacement = (value: string): value is Placement => PLACEMENTS.includes(value as Placement);
 /** Se a regra pode mostrar o código (num sorteio, ele é um dos candidatos). */
-const mayShow = (rule: PlacementRule, id: number) => rule.mode === 'all' || (rule.mode === 'random' && !rule.codeIds.length) || rule.codeIds.includes(id);
+const mayShow = (rule: CodeRule, id: number) => rule.mode === 'all' || (rule.mode === 'random' && !rule.codeIds.length) || rule.codeIds.includes(id);
+type CodeRule = Pick<PlacementRule, 'mode' | 'codeIds'>;
+type BotRule = CodeRule & { message: string | null; commands: string[] };
+/** O que a regra mostra agora, entre os códigos possíveis. */
+function choose(rule: CodeRule, codes: CodeRow[]): CodeRow[] {
+  const rows = codes.filter((row) => mayShow(rule, row.id));
+  if (rule.mode === 'fixed') return rows.slice(0, 1);
+  if (rule.mode === 'random') return rows.length ? [pick(rows)] : [];
+  return rows;
+}
+
+const escape = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const botMessage = (message: string | null, codes: Pick<CodeRow, 'code' | 'ownerName'>[]) => fill(message ?? DEFAULT_BOT_MESSAGE, {
+  code: codes.map(({ code }) => `<code>${escape(code)}</code>`).join(', '), owner: codes.map(({ ownerName }) => escape(ownerName)).join(', '),
+});
+
+/** Uma mensagem errada faria o Telegram recusar a resposta inteira do comando. */
+function checkBotMessage(message: string): void {
+  const unknown = unknownVariables(message, ['code', 'owner']);
+  if (!message.includes('{{code}}')) throw new HttpError(400, 'A mensagem precisa mostrar o código: escreva {{code}} onde ele entra.');
+  if (message.includes('{{button:')) throw new HttpError(400, 'A mensagem do código não aceita botões.');
+  if (unknown.length) throw new HttpError(400, `Variável desconhecida: ${unknown.map((name) => `{{${name}}}`).join(', ')}.`);
+  const [issue] = htmlIssues(message);
+  if (issue) throw new HttpError(400, issue);
+  if (visibleLength(message) > MAX_BOT_MESSAGE) throw new HttpError(400, `A mensagem pode ter até ${MAX_BOT_MESSAGE} caracteres.`);
+}
+
 const pick = <T>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
 
 export const supportersService = new SupportersService();

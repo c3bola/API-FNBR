@@ -1,11 +1,12 @@
 import { pool } from '../../infra/database/postgres.config';
 import { HttpError } from '../../shared/http';
 import { gardenScenario } from '../fortme/elementals/garden.response';
-import { applyCommandResponseConfig, compileResponse, Reply, Session } from '../fortme/fortme.session';
+import { applyCommandResponseConfig, BotSupport, compileResponse, Reply, Session } from '../fortme/fortme.session';
 import { DEFAULT_MODERATION_CONFIG, moderationConfig } from '../moderation/moderation-config';
+import { supportersService } from '../supporters/supporters.service';
 import { Capabilities, commandCapabilities, isApiBot } from './command-capabilities';
 import {
-  blockingIssues, compose, ComposedResponse, extractButtons, InlineButton, MAX_CAPTION, MAX_TEXT, ResponseConfig, ResponseVariant, unknownVariables, Values, visibleLength,
+  blockingIssues, compose, ComposedResponse, extractButtons, InlineButton, MAX_CAPTION, MAX_TEXT, ResponseConfig, ResponseVariant, unknownVariables, Values, visibleLength, withSupport,
 } from './command-response';
 
 /** `family` é o bot original quando este é uma cópia: os dois usam o mesmo código. */
@@ -34,15 +35,18 @@ class CommandPreviewService {
   ): Promise<ComposedResponse> {
     const command = await this.find('m.fk_id_bot = $1 AND c.command_trigger = $2', [botId, `/${trigger}`]);
     const variant = this.variant(commandCapabilities(command), input.variant);
-    const values = Object.fromEntries(Object.entries(input.values));
+    const support = await supportersService.botSupport(botId, communityId);
+    const values = { support: support?.text ?? '', ...input.values };
     const request = {
       config: command.responseConfig, variant: variant.code === 'main' ? null : variant.code, defaultText: variant.defaultText,
       groupText: communityId ? await this.groupText(command, communityId) : null, values, suffix: input.suffix,
     };
-    const response = compose(request);
+    const supported = (composed: ComposedResponse): ComposedResponse => variant.code === 'main' && support?.commands.includes(command.commandTrigger)
+      ? { ...composed, text: withSupport(composed.text, support.text, Boolean(composed.mediaUrl) || Boolean(variant.hasImage)) } : composed;
+    const response = supported(compose(request));
     // Um texto do painel que o Telegram recusaria não pode deixar o comando sem resposta.
     if (!response.issues.length || response.origin === 'default' || !variant.defaultText) return response;
-    return { ...compose({ ...request, groupText: null, config: { ...request.config, text: null, variants: {} } }), issues: response.issues };
+    return { ...supported(compose({ ...request, groupText: null, config: { ...request.config, text: null, variants: {} } })), issues: response.issues };
   }
 
   async preview(commandId: number, { responseConfig, variant: variantCode, scenario: scenarioCode, groupId }: PreviewInput) {
@@ -54,9 +58,12 @@ class CommandPreviewService {
     const isGarden = command.family === 'fortme' && command.commandTrigger === '/jardim';
     const values: Values = isGarden ? gardenScenario(scenario.code, responseConfig.rowText) : scenario.values;
     const groupText = groupId ? await this.groupText(command, groupId) : null;
+    const support = await supportersService.botSupport(command.botId, groupId ?? null);
+    const isAutomatic = Boolean(support?.commands.includes(command.commandTrigger));
     const result = isApiBot(command.family) && !command.isCustom
-      ? this.fortmePreview(responseConfig, capabilities, variant, values, groupName)
-      : this.composedPreview(responseConfig, variant, values, groupText, groupName);
+      ? this.fortmePreview(responseConfig, capabilities, variant, values, groupName, support && { text: support.text, commands: [] })
+      : this.composedPreview(responseConfig, variant, { support: support?.text ?? '', ...values }, groupText, groupName);
+    if (support && isAutomatic && variant.code === 'main') result.text = withSupport(result.text, support.text, Boolean(result.image));
 
     const template = result.origin === 'group' ? groupText! : variant.code === 'main' ? responseConfig.text : responseConfig.variants?.[variant.code];
     const known = [...variant.variables, ...await this.commonVariables(command)].map((item) => item.tag);
@@ -79,13 +86,13 @@ class CommandPreviewService {
   }
 
   /** Passa pela mesma função que o FortMe e o FortCards usam para responder, com uma sessão de amostra. */
-  private fortmePreview(config: ResponseConfig, capabilities: Capabilities, variant: ResponseVariant, values: Values, groupName: string) {
+  private fortmePreview(config: ResponseConfig, capabilities: Capabilities, variant: ResponseVariant, values: Values, groupName: string, support: BotSupport | null) {
     const session: Session = {
       context: {
         botId: 'fortme', telegramUserId: 123456789, telegramChatId: -1, chatType: 'supergroup', correlationId: '00000000-0000-4000-8000-000000000000',
         displayName: 'Ana', username: 'ana', chatTitle: groupName,
       } as Session['context'],
-      userId: '', communityId: null, isAdmin: false, isVip: false, name: 'Ana', argument: '', responseConfig: config, texts: { preview: config }, isPreview: true,
+      userId: '', communityId: null, isAdmin: false, isVip: false, name: 'Ana', argument: '', responseConfig: config, texts: { preview: config }, support, isPreview: true,
     };
     const { text: content, buttons, isCustom } = compileResponse(session, 'preview', variant, values);
     session.said = { buttons };

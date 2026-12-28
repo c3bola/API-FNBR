@@ -72,6 +72,14 @@ export function extractButtons(template: string): { text: string; buttons: Inlin
 /** O Telegram conta só o texto visível, em unidades UTF-16. */
 export const visibleLength = (value: string): number => value.replace(/<[^>]*>/g, '').replace(/&(?:lt|gt|amp|quot|#\d+);/g, '.').length;
 
+/** Acrescenta a mensagem do código de apoiador no fim, se o texto ainda não a tem e ela cabe. */
+export function withSupport(text: string, support: string, hasMedia: boolean): string {
+  if (!text || !support || text.includes(support)) return text;
+  const full = `${text}\n\n${support}`;
+  // A folga é para o que ainda entra depois do texto, como o link de uma fonte.
+  return visibleLength(full) <= (hasMedia ? MAX_CAPTION : MAX_TEXT) - 100 ? full : text;
+}
+
 const ALLOWED_TAGS = new Set(['b', 'strong', 'i', 'em', 'u', 'ins', 's', 'strike', 'del', 'span', 'tg-spoiler', 'a', 'tg-emoji', 'code', 'pre', 'blockquote']);
 
 /** Confere a formatação como o Telegram faz: uma tag errada faz a mensagem inteira ser recusada. */
