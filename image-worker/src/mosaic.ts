@@ -7,26 +7,11 @@ import { DEFAULT_FONT } from './fonts.js';
 import { loadPicture } from './images.js';
 import { encode } from './output.js';
 import type { Template } from './queue.js';
+import { drawShopGrid, type ShopSectionBand } from './shop-grid.js';
 
 interface Item { imageUrl: string | null; isOwned: boolean; isDominated: boolean }
 interface Band {
   name: string; cardColor: string | null; panelColor: string | null; borderColor: string | null; progressColor: string | null; items: Item[];
-}
-export interface ShopCardItem {
-  name: string;
-  subtitle: string | null;
-  priceLabel: string;
-  imageUrl: string | null;
-  rarityColor: string | null;
-  paintName: string | null;
-  paintColor: string | null;
-  badge: string | null;
-}
-export interface ShopSectionBand {
-  title: string;
-  subtitle: string | null;
-  upcoming: boolean;
-  items: ShopCardItem[];
 }
 /** Mesmos campos de MosaicTheme, na API. */
 interface Theme {
@@ -57,6 +42,8 @@ const DEFAULT_COLOR = '#1E90FF';
 /** O Telegram reduz fotos maiores que isto e recusa as compridas demais. */
 const MAX_SIDE = 2560;
 const MAX_RATIO = 19;
+/** Aparece apagado no lugar da arte dos itens da loja que não têm imagem. */
+const SHOP_EMPTY_ART = '/uploads/lojarl/logo.webp';
 
 let crown: Promise<Image> | undefined;
 const loadCrown = () => crown ??= loadImage(path.join(ROOT, 'assets/crown.png'));
@@ -65,9 +52,14 @@ export async function renderMosaic(payload: MosaicPayload, template?: Template |
   if (payload.layout === 'shop') {
     const sections = (payload.shopSections ?? []).filter((section) => section.items.length > 0);
     if (!sections.length) throw new PermanentError('A loja não possui itens para desenhar.');
-    const pictures = await loadPictureUrls(sections.flatMap((section) => section.items.map((item) => item.imageUrl)));
+    const pictures = await loadPictureUrls([SHOP_EMPTY_ART, ...sections.flatMap((section) => section.items.map((item) => item.imageUrl))]);
     if (template) return encode(await fabricMosaicLayout({ ...payload, shopSections: sections }, template, pictures, report));
-    return encode(await shopContentCanvas(sections, pictures, payload.theme));
+    const canvas = createCanvas(1400, 1420);
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#020A1C';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    drawShopGrid(context, { x: 20, y: 20, width: 1360, height: 1380 }, sections, pictures, payload.theme, pictures.get(SHOP_EMPTY_ART) ?? null);
+    return encode(canvas);
   }
   const items = payload.bands.flatMap((band) => band.items);
   if (!items.length) throw new PermanentError('O mosaico não tem elementais.');
@@ -116,14 +108,8 @@ async function fabricMosaicLayout(payload: MosaicPayload, template: Template, pi
   const { autoColumns, ...overrides } = (gridNode?.mosaicTheme ?? {}) as GridTheme;
   const theme = { ...payload.theme, ...overrides };
   if (payload.layout === 'shop') {
-    const gridCanvas = await shopContentCanvas(payload.shopSections ?? [], pictures, theme);
-    const scale = Math.min(box.width / gridCanvas.width, box.height / gridCanvas.height);
-    if (report) report.cellSize = Math.round(SHOP_CARD_W * scale);
-    const drawW = gridCanvas.width * scale;
-    const drawH = gridCanvas.height * scale;
-    const drawX = box.x + (box.width - drawW) / 2;
-    const drawY = box.y + (box.height - drawH) / 2;
-    context.drawImage(gridCanvas, drawX, drawY, drawW, drawH);
+    const cellSize = drawShopGrid(context, box, payload.shopSections ?? [], pictures, theme, pictures.get(SHOP_EMPTY_ART) ?? null);
+    if (report) report.cellSize = Math.round(cellSize);
   } else {
     if (autoColumns) theme.maxColumns = bestColumns(payload.bands, theme, box);
     const isSprite = payload.layout === 'sprite';
@@ -248,178 +234,6 @@ async function loadPictureUrls(rawUrls: (string | null)[]): Promise<Map<string, 
     }));
   }
   return pictures;
-}
-
-const SHOP_CARD_W = 280;
-const SHOP_CARD_H = 338;
-const SHOP_HEADER_H = 54;
-const SHOP_DEFAULT_COLOR = '#38BDF8';
-
-function roundedRectPath(context: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  const radius = Math.min(r, w / 2, h / 2);
-  context.beginPath();
-  context.moveTo(x + radius, y);
-  context.arcTo(x + w, y, x + w, y + h, radius);
-  context.arcTo(x + w, y + h, x, y + h, radius);
-  context.arcTo(x, y + h, x, y, radius);
-  context.arcTo(x, y, x + w, y, radius);
-  context.closePath();
-}
-
-/** Grade de loja por seções (ex.: Rocket League) encaixada na área `mosaic.grid` do modelo Fabric. */
-async function shopContentCanvas(sections: ShopSectionBand[], pictures: Map<string, Image>, theme: Theme): Promise<Canvas> {
-  const maxItemsInSection = Math.max(1, ...sections.map((section) => section.items.length));
-  const columns = Math.max(1, Math.min(theme.maxColumns || 4, Math.min(4, maxItemsInSection)));
-  const gapX = Math.max(14, Math.min(40, theme.itemGap || 20));
-  const gapY = Math.max(14, Math.min(40, theme.rowGap || 22));
-  const sectionGap = Math.max(24, Math.min(60, theme.categoryGap || 34));
-  const pad = 16;
-
-  const contentWidth = pad * 2 + columns * SHOP_CARD_W + (columns - 1) * gapX;
-  let totalHeight = pad;
-  const layout = sections.map((section, idx) => {
-    const rows = Math.ceil(section.items.length / columns);
-    const blockHeight = SHOP_HEADER_H + rows * SHOP_CARD_H + Math.max(0, rows - 1) * gapY;
-    const y = totalHeight;
-    totalHeight += blockHeight + (idx < sections.length - 1 ? sectionGap : pad);
-    return { section, y, rows };
-  });
-
-  const canvas = createCanvas(Math.max(1, Math.round(contentWidth)), Math.max(1, Math.round(totalHeight)));
-  const context = canvas.getContext('2d');
-
-  for (const { section, y } of layout) {
-    // Cabeçalho da seção
-    roundedRectPath(context, pad, y, contentWidth - pad * 2, 42, 10);
-    context.fillStyle = 'rgba(12, 22, 46, 0.88)';
-    context.fill();
-    context.strokeStyle = section.upcoming ? 'rgba(245, 158, 11, 0.65)' : 'rgba(56, 189, 248, 0.45)';
-    context.lineWidth = 2;
-    context.stroke();
-
-    context.fillStyle = section.upcoming ? '#F59E0B' : '#38BDF8';
-    context.fillRect(pad + 12, y + 10, 5, 22);
-
-    write(context, section.title.toUpperCase().slice(0, 38), pad + 26, y + 9, 24);
-    const rightMeta = section.upcoming ? 'EM BREVE' : (section.subtitle ?? `${section.items.length} ${section.items.length === 1 ? 'ITEM' : 'ITENS'}`);
-    context.font = font(18);
-    const metaW = context.measureText(rightMeta).width;
-    context.fillStyle = section.upcoming ? '#FDE047' : '#94A3B8';
-    context.textBaseline = 'top';
-    context.fillText(rightMeta, contentWidth - pad - 16 - metaW, y + 12);
-
-    const gridTop = y + SHOP_HEADER_H;
-    for (const [index, item] of section.items.entries()) {
-      const col = index % columns;
-      const row = Math.floor(index / columns);
-      const x = pad + col * (SHOP_CARD_W + gapX);
-      const cy = gridTop + row * (SHOP_CARD_H + gapY);
-      drawShopCard(context, item, pictures, x, cy, SHOP_CARD_W, SHOP_CARD_H);
-    }
-  }
-  return canvas;
-}
-
-function drawShopCard(
-  context: CanvasRenderingContext2D,
-  item: ShopCardItem,
-  pictures: Map<string, Image>,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-): void {
-  const accent = item.rarityColor && /^#[0-9a-f]{6}$/i.test(item.rarityColor) ? item.rarityColor : SHOP_DEFAULT_COLOR;
-  const [r, g, b] = rgb(accent);
-
-  context.save();
-  roundedRectPath(context, x, y, w, h, 16);
-  const bg = context.createLinearGradient(x, y, x, y + h);
-  bg.addColorStop(0, `rgba(${Math.round(r * 0.34 + 10)}, ${Math.round(g * 0.34 + 14)}, ${Math.round(b * 0.34 + 28)}, 0.96)`);
-  bg.addColorStop(0.65, 'rgba(11, 18, 36, 0.96)');
-  bg.addColorStop(1, 'rgba(6, 10, 22, 0.98)');
-  context.fillStyle = bg;
-  context.fill();
-  context.clip();
-
-  // Faixa superior sutil da raridade
-  context.fillStyle = accent;
-  context.fillRect(x, y, w, 5);
-
-  // Arte do item
-  const artTop = y + 16;
-  const artHeight = 196;
-  const picture = item.imageUrl ? pictures.get(item.imageUrl) : undefined;
-  if (picture) {
-    const scale = Math.min((w - 28) / picture.width, artHeight / picture.height);
-    const drawW = picture.width * scale;
-    const drawH = picture.height * scale;
-    context.drawImage(picture, x + (w - drawW) / 2, artTop + (artHeight - drawH) / 2, drawW, drawH);
-  } else {
-    context.font = font(58);
-    context.fillStyle = 'rgba(255,255,255,0.22)';
-    context.textBaseline = 'top';
-    const qW = context.measureText('?').width;
-    context.fillText('?', x + (w - qW) / 2, artTop + 62);
-  }
-
-  // Selo de pintura (Rocket League Painted Variant)
-  if (item.paintName) {
-    const label = item.paintName.slice(0, 16).toUpperCase();
-    context.font = font(14);
-    const pillW = Math.min(w - 24, context.measureText(label).width + 32);
-    const pillX = x + w - pillW - 10;
-    const pillY = y + 14;
-    roundedRectPath(context, pillX, pillY, pillW, 24, 12);
-    context.fillStyle = 'rgba(5, 9, 20, 0.86)';
-    context.fill();
-    context.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-    context.lineWidth = 1.5;
-    context.stroke();
-    context.beginPath();
-    context.arc(pillX + 12, pillY + 12, 5, 0, Math.PI * 2);
-    context.fillStyle = item.paintColor && /^#[0-9a-f]{6}$/i.test(item.paintColor) ? item.paintColor : '#E2E8F0';
-    context.fill();
-    context.fillStyle = '#F8FAFC';
-    context.textBaseline = 'top';
-    context.fillText(label, pillX + 22, pillY + 5);
-  }
-
-  // Painel inferior com nome, subtítulo e preço
-  const footerY = y + h - 114;
-  context.fillStyle = 'rgba(5, 9, 20, 0.88)';
-  context.fillRect(x, footerY, w, 114);
-
-  const nameLines = wrap(context, item.name, w - 24, 22).slice(0, 2);
-  nameLines.forEach((line, idx) => {
-    write(context, line, x + 12, footerY + 10 + idx * 24, 22);
-  });
-
-  if (item.subtitle) {
-    context.font = font(14);
-    context.fillStyle = '#94A3B8';
-    context.textBaseline = 'top';
-    context.fillText(item.subtitle.slice(0, 28), x + 12, footerY + 60);
-  }
-
-  // Barra de preço
-  roundedRectPath(context, x + 12, y + h - 34, w - 24, 24, 8);
-  context.fillStyle = 'rgba(56, 189, 248, 0.16)';
-  context.fill();
-  context.font = font(17);
-  context.fillStyle = '#FDE047';
-  context.textBaseline = 'top';
-  const priceText = item.priceLabel.slice(0, 22);
-  const priceW = context.measureText(priceText).width;
-  context.fillText(priceText, x + (w - priceW) / 2, y + h - 30);
-
-  context.restore();
-
-  // Borda arredondada da raridade
-  roundedRectPath(context, x + 1.5, y + 1.5, w - 3, h - 3, 16);
-  context.strokeStyle = accent;
-  context.lineWidth = 3;
-  context.stroke();
 }
 
 async function categoryLayout({ bands, theme, backgroundUrl }: MosaicPayload, pictures: Map<string, Image>): Promise<Canvas> {

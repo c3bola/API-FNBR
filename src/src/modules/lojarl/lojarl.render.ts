@@ -10,17 +10,29 @@ import {
   ItemShopData,
   ItemShopItem,
   ItemShopMeta,
-  ItemShopSection, itemTypeLabel
+  ItemShopSection,
 } from './itemshop.client';
+import { colorArt, paintLabel, rarityLabel, sectionLabel, typeLabel } from './lojarl.texts';
 
 export const LOJARL_SHOP_TEMPLATE = 'lojarl_shop';
 export const LOJARL_ITEM_TEMPLATE = 'lojarl_item';
-const MAX_ITEMS_PER_PAGE = 16;
+const COLUMNS = 4;
+/** Fileiras de cards por imagem. Uma loja maior que `MAX_SHOP_PAGES` imagens, o limite de um álbum do Telegram, põe mais por página. */
+const LINES_PER_PAGE = 3;
+export const MAX_SHOP_PAGES = 10;
+/** Artes fixas do cabeçalho, em `public/lojarl/`. */
+const HEADER_ART = {
+  'art.arena': '/uploads/lojarl/arena.webp', 'art.boost': '/uploads/lojarl/impulso.webp', 'art.car': '/uploads/lojarl/carro.webp', 'art.logo': '/uploads/lojarl/logo.webp',
+};
+const SHOP_THEME = { maxColumns: COLUMNS, itemGap: 16, rowGap: 24, categoryGap: 24 };
 
 export interface ShopCardItemPayload {
   name: string;
   subtitle: string | null;
   priceLabel: string;
+  /** Preço sem o nome da moeda, que sai como ícone. */
+  priceText: string;
+  hasCoin: boolean;
   imageUrl: string | null;
   rarityColor: string | null;
   paintName: string | null;
@@ -33,6 +45,10 @@ export interface ShopSectionBandPayload {
   subtitle: string | null;
   upcoming: boolean;
   items: ShopCardItemPayload[];
+  /** Quantos cards vão em cada fileira. */
+  lines: number[];
+  /** Seções pequenas com o mesmo número dividem uma fileira. */
+  row: number;
 }
 
 export interface ShopPageSlice {
@@ -42,73 +58,90 @@ export interface ShopPageSlice {
   itemCount: number;
 }
 
+/** "Até 29/12/2026 às 17h", no horário de Brasília. */
+function untilLabel(iso: string | null | undefined): string | null {
+  if (!iso || Number.isNaN(Date.parse(iso))) return null;
+  const [date, time] = formatBrasiliaDate(iso).split(', ');
+  return `Até ${date} às ${time.replace(':00', 'h').replace(':', 'h')}`;
+}
+
+function priceOf(item: ItemShopItem): { text: string; hasCoin: boolean } {
+  if (item.soldOut) return { text: 'ESGOTADO', hasCoin: false };
+  const label = formatItemPrice(item.price);
+  const text = label.replace(/\s*credits?\b/i, '').replace(/\s+each$/i, ' cada').trim();
+  return /credits?\b/i.test(label) && text ? { text, hasCoin: true } : { text: label, hasCoin: false };
+}
+
 function toCardItem(item: ItemShopItem): ShopCardItemPayload {
-  const bundleHint = item.contents?.length ? `Pacote · ${item.contents.length} itens` : null;
+  const price = priceOf(item);
   return {
     name: item.name,
-    subtitle: bundleHint ?? itemTypeLabel(item) ?? null,
+    subtitle: item.contents?.length ? `Pacote com ${item.contents.length} ${item.contents.length === 1 ? 'item' : 'itens'}` : typeLabel(item),
     priceLabel: item.soldOut ? 'ESGOTADO' : formatItemPrice(item.price),
+    priceText: price.text,
+    hasCoin: price.hasCoin,
     imageUrl: itemArtUrl(item),
     rarityColor: item.rarity?.color ?? null,
-    paintName: item.paint?.name ?? null,
+    paintName: item.paint ? paintLabel(item.paint.name) : null,
     paintColor: item.paint?.color ?? null,
-    badge: item.badge ?? null,
+    badge: item.badge === 'New' ? 'Novo' : item.badge ?? null,
   };
 }
 
-/** Divide as seções da loja em páginas legíveis (~16 itens/página) para o layout Fabric. */
-export function paginateShopSections(sections: ItemShopSection[], maxPerPage = MAX_ITEMS_PER_PAGE): ShopPageSlice[] {
-  const nonEmpty = sections.filter((section) => section.items.length > 0);
-  if (!nonEmpty.length) return [];
+/** Divide os cards em fileiras de tamanho parecido, sem deixar um sozinho no fim. As menores, de cards maiores, vêm primeiro. */
+export function splitLines(total: number, columns = COLUMNS): number[] {
+  const lines = Math.ceil(total / columns);
+  const base = Math.floor(total / lines);
+  return Array.from({ length: lines }, (_, index) => base + (index >= lines - (total % lines) ? 1 : 0));
+}
 
-  const buckets: ShopSectionBandPayload[][] = [];
-  let current: ShopSectionBandPayload[] = [];
-  let currentCount = 0;
+/** Uma ou mais seções que dividem a mesma fileira, ou uma fileira de uma seção maior. */
+type ShopLine = { section: ItemShopSection; items: ItemShopItem[] }[];
 
-  const flush = () => {
-    if (current.length) {
-      buckets.push(current);
-      current = [];
-      currentCount = 0;
-    }
-  };
-
-  for (const section of nonEmpty) {
-    const cards = section.items.map(toCardItem);
-    const subtitle = section.endsAt ? `Até ${formatBrasiliaDate(section.endsAt)}` : null;
-
-    if (cards.length > maxPerPage) {
-      flush();
-      for (let i = 0; i < cards.length; i += maxPerPage) {
-        const chunk = cards.slice(i, i + maxPerPage);
-        const part = Math.floor(i / maxPerPage) + 1;
-        const totalParts = Math.ceil(cards.length / maxPerPage);
-        buckets.push([{
-          title: totalParts > 1 ? `${section.title} (${part}/${totalParts})` : section.title,
-          subtitle,
-          upcoming: section.upcoming,
-          items: chunk,
-        }]);
-      }
+function linesOf(sections: ItemShopSection[]): ShopLine[] {
+  const lines: ShopLine[] = [];
+  let canShare = false;
+  for (const section of sections) {
+    const { items } = section;
+    const last = lines.at(-1);
+    if (canShare && last && last.reduce((sum, group) => sum + group.items.length, 0) + items.length <= COLUMNS) {
+      last.push({ section, items });
       continue;
     }
-
-    if (currentCount > 0 && currentCount + cards.length > maxPerPage) {
-      flush();
-    }
-    current.push({ title: section.title, subtitle, upcoming: section.upcoming, items: cards });
-    currentCount += cards.length;
+    let start = 0;
+    for (const count of splitLines(items.length)) lines.push([{ section, items: items.slice(start, start += count) }]);
+    canShare = items.length < COLUMNS;
   }
-  flush();
-
-  const totalPages = buckets.length;
-  return buckets.map((bucket, idx) => ({
-    page: idx + 1,
-    totalPages,
-    sections: bucket,
-    itemCount: bucket.reduce((sum, s) => sum + s.items.length, 0),
-  }));
+  return lines;
 }
+
+/** Divide a loja em páginas com um número parecido de fileiras. Uma seção que continua na página seguinte repete o nome. */
+export function paginateShopSections(sections: ItemShopSection[], linesPerPage = LINES_PER_PAGE): ShopPageSlice[] {
+  const lines = linesOf(sections.filter((section) => section.items.length > 0));
+  if (!lines.length) return [];
+  const totalPages = Math.min(MAX_SHOP_PAGES, Math.ceil(lines.length / linesPerPage));
+  let start = 0;
+  return Array.from({ length: totalPages }, (_, index) => {
+    const count = Math.floor(lines.length / totalPages) + (index < lines.length % totalPages ? 1 : 0);
+    const bands: ShopSectionBandPayload[] = [];
+    let previous: ItemShopSection | null = null;
+    for (const [row, line] of lines.slice(start, start += count).entries()) {
+      for (const { section, items } of line) {
+        const cards = items.map(toCardItem);
+        const band = bands.at(-1);
+        if (band && previous === section) { band.items.push(...cards); band.lines.push(cards.length); }
+        else bands.push({ title: sectionLabel(section.title), subtitle: untilLabel(section.endsAt), upcoming: section.upcoming, items: cards, lines: [cards.length], row });
+        previous = section;
+      }
+    }
+    return { page: index + 1, totalPages, sections: bands, itemCount: bands.reduce((sum, band) => sum + band.items.length, 0) };
+  });
+}
+
+const twoDigits = (value: number) => String(value).padStart(2, '0');
+const amount = (value: number, one: string, many: string) => `${value} ${value === 1 ? one : many}`;
+const summaryOf = (shop: ItemShopData) =>
+  [formatShopDateLabel(shop.shopDate), amount(shop.itemCount, 'item', 'itens'), amount(shop.sections.length, 'seção', 'seções')].join('   •   ');
 
 export function buildShopMosaicPayload(shop: ItemShopData, meta: ItemShopMeta | undefined, pageIndex = 0) {
   const slices = paginateShopSections(shop.sections);
@@ -122,7 +155,7 @@ export function buildShopMosaicPayload(shop: ItemShopData, meta: ItemShopMeta | 
     payload: {
       layout: 'shop' as const,
       title: 'LOJA ROCKET LEAGUE',
-      theme: mosaicTheme({ maxColumns: 4, itemGap: 20, rowGap: 22, categoryGap: 32 }),
+      theme: mosaicTheme(SHOP_THEME),
       backgroundUrl: null,
       bands: [],
       shopSections: slice?.sections ?? [],
@@ -133,28 +166,43 @@ export function buildShopMosaicPayload(shop: ItemShopData, meta: ItemShopMeta | 
         'shop.page': slices.length > 1 ? `PÁG. ${clamped + 1}/${slices.length}` : 'LOJA COMPLETA',
         'shop.brand': '@LojaRLBot · Comunidade FNBR',
         'shop.attribution': meta?.attribution?.text?.trim() || 'Data from itemshop.gg',
+        'shop.source': 'Fonte: itemshop.gg',
+        'shop.summary': summaryOf(shop),
+        'shop.pageNumber': twoDigits(clamped + 1),
+        'shop.pageTotal': `/ ${twoDigits(Math.max(1, slices.length))}`,
       },
-      images: {},
+      images: HEADER_ART,
     },
   };
 }
 
 export function buildItemCardPayload(item: ItemShopItem, sectionTitle: string, meta?: ItemShopMeta) {
-  const until = item.availability?.untilLabel
+  const available = item.availability?.untilLabel
     ?? (item.availability?.until ? `Disponível até ${formatBrasiliaDate(item.availability.until)}` : 'Disponível na loja atual');
+  const price = priceOf({ ...item, soldOut: false });
   return {
     fields: {
-      'item.section': sectionTitle.toUpperCase(),
-      'item.rarity': (item.rarity?.name ?? 'ITEM').toUpperCase(),
+      'item.section': sectionLabel(sectionTitle).toUpperCase(),
+      'item.rarity': (item.rarity ? rarityLabel(item.rarity.name) : 'Item').toUpperCase(),
       'item.name': item.name,
-      'item.type': itemTypeLabel(item) ?? (item.contents?.length ? `Pacote com ${item.contents.length} itens` : 'Rocket League'),
-      'item.paint': item.paint ? `Pintura: ${item.paint.name}` : 'Sem pintura especial',
-      'item.price': item.soldOut ? 'ESGOTADO' : formatItemPrice(item.price),
-      'item.availability': until,
+      'item.type': item.contents?.length ? `Pacote com ${item.contents.length} ${item.contents.length === 1 ? 'item' : 'itens'}` : typeLabel(item) ?? 'Rocket League',
+      'item.paint': item.paint ? `Pintura: ${paintLabel(item.paint.name)}` : 'Sem pintura especial',
+      // Os campos vazios tiram a camada do desenho.
+      'item.paintName': item.paint ? paintLabel(item.paint.name) : '',
+      'item.price': price.hasCoin ? price.text : '',
+      'item.coin': price.hasCoin ? 'sim' : '',
+      // O que não é um valor em créditos vai para o outro lado do card.
+      'item.priceNote': item.soldOut ? 'ESGOTADO' : price.hasCoin ? '' : price.text,
+      'item.availability': available,
+      'item.until': item.availability?.untilLabel ?? untilLabel(item.availability?.until) ?? 'Na loja de hoje',
       'item.attribution': meta?.attribution?.text?.trim() || 'Data from itemshop.gg',
+      'item.source': 'Fonte: itemshop.gg',
     },
     images: {
-      'item.image': itemArtUrl(item),
+      ...HEADER_ART,
+      'item.image': itemArtUrl(item) ?? '/uploads/lojarl/sem-arte.webp',
+      'item.paintDot': item.paint ? colorArt(item.paint.name, '-ponto') : null,
+      'item.glow': colorArt(item.paint?.name) ?? colorArt(item.rarity?.name) ?? '/uploads/lojarl/cores/padrao.webp',
     },
   };
 }
@@ -183,57 +231,29 @@ export async function renderShopPageImage(botId: string, shop: ItemShopData, met
     height: template.height,
     canvas: JSON.stringify(template.canvas),
     payload: built.payload,
-    // Em PNG, quatro páginas pesariam demais para uma publicação.
+    // Em PNG, todas as páginas pesariam demais para uma publicação.
     output: 'jpeg',
   });
   return { image, page: built.page, totalPages: built.pages, width: template.width, height: template.height };
 }
 
-/** Amostra usada no editor Fabric quando a loja real não puder ser consultada. */
+const sampleItem = (name: string, type: string, credits: number, rarity: [string, string], paint: [string, string] | null = null): ItemShopItem => ({
+  id: name, itemKey: name, name, type, rarity: { name: rarity[0], color: rarity[1] }, price: { amount: credits, label: null, currency: 'Credits' }, images: null, badge: null,
+  availability: null, bundle: null, contents: [], soldOut: false, sourceUrl: null, paint: paint && { name: paint[0], color: paint[1] },
+});
+
+/** Amostra usada na prévia do Fabric quando a loja real não puder ser consultada. */
 export function sampleShopPayload() {
-  return {
-    layout: 'shop' as const,
-    title: 'LOJA ROCKET LEAGUE',
-    theme: mosaicTheme({ maxColumns: 4, itemGap: 20, rowGap: 22, categoryGap: 32 }),
-    backgroundUrl: null,
-    bands: [],
-    shopSections: [
-      {
-        title: 'Featured Shop',
-        subtitle: 'Até 28/12 17:00',
-        upcoming: false,
-        items: [
-          { name: 'Fennec', subtitle: 'Import Body', priceLabel: '700 Credits', imageUrl: null, rarityColor: '#ef4444', paintName: 'Titanium White', paintColor: '#e7e7e7', badge: null },
-          { name: 'Marred Shard', subtitle: 'Limited Animated Decal', priceLabel: '2.500 Credits', imageUrl: null, rarityColor: '#f08d3a', paintName: 'Cobalt', paintColor: '#3b82f6', badge: null },
-          { name: 'Dueling Dragons', subtitle: 'Black Market Goal Explosion', priceLabel: '2.000 Credits', imageUrl: null, rarityColor: '#a855f7', paintName: null, paintColor: null, badge: null },
-          { name: 'Cristiano', subtitle: 'Very Rare Wheels', priceLabel: '300 Credits', imageUrl: null, rarityColor: '#38bdf8', paintName: 'Black', paintColor: '#111827', badge: null },
-        ],
-      },
-    ],
-    fields: {
-      'shop.title': 'LOJA ROCKET LEAGUE',
-      'shop.date': '28/12/2026',
-      'shop.subtitle': '61 itens · 11 seções · Até 28/12 17:00',
-      'shop.page': 'PÁG. 1/4',
-      'shop.brand': '@LojaRLBot · Comunidade FNBR',
-      'shop.attribution': 'Data from itemshop.gg',
-    },
-    images: {},
-  };
+  const items = [
+    sampleItem('Marred Shard', 'Limited Animated Decal', 2500, ['Limited', '#f08d3a'], ['Titanium White', '#e7e7e7']),
+    sampleItem('Dueling Dragons', 'Black Market Goal Explosion', 2000, ['Black Market', '#d63cff']),
+    sampleItem('Fennec', 'Import Body', 700, ['Import', '#e0413e'], ['Crimson', '#cb0000']),
+    ...['Cristiano', 'Interstellar', 'Dissolver', 'Zomba'].map((name) => sampleItem(name, 'Wheels', 300, ['Very Rare', '#9b5cf0'], ['Sky Blue', '#27bce7'])),
+  ];
+  return buildShopMosaicPayload({
+    game: 'rocket-league', shopDate: '2026-12-28', updatedAt: null, expiresAt: null, stale: false, itemCount: items.length, images: [],
+    sections: [{ title: 'Featured Shop', upcoming: false, endsAt: '2026-12-29T20:00:00.000Z', items }],
+  }, undefined).payload;
 }
 
-export function sampleItemPayload() {
-  return {
-    fields: {
-      'item.section': 'FEATURED SHOP',
-      'item.rarity': 'IMPORT',
-      'item.name': 'Fennec',
-      'item.type': 'Import Body',
-      'item.paint': 'Pintura: Titanium White',
-      'item.price': '700 Credits',
-      'item.availability': 'Disponível até 28/12 17:00',
-      'item.attribution': 'Data from itemshop.gg',
-    },
-    images: { 'item.image': null },
-  };
-}
+export const sampleItemPayload = () => buildItemCardPayload(sampleItem('Fennec', 'Import Body', 700, ['Import', '#e0413e'], ['Titanium White', '#e7e7e7']), 'Featured Shop');

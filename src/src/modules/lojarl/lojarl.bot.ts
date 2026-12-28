@@ -8,8 +8,9 @@ import { FortmeJobs } from '../fortme/fortme.jobs';
 import { button, close, columns, html, Keyboard, Notice, Reply, Session, text, withAnswer } from '../fortme/fortme.session';
 import { addUserAlert, listUserAlerts, removeUserAlert, removeUserAlertByTerm } from './lojarl.alerts';
 import {
-  attributionUrlOf, formatBrasiliaDate, formatItemPrice, formatShopDateLabel, itemShopClient, ItemShopData, ItemShopItem, ItemShopMeta, normalizeSearchTerm, resetTimeInBrasilia, itemTypeLabel
+  attributionUrlOf, formatBrasiliaDate, formatItemPrice, formatShopDateLabel, itemShopClient, ItemShopData, ItemShopItem, ItemShopMeta, normalizeSearchTerm, resetTimeInBrasilia,
 } from './itemshop.client';
+import { paintLabel, rarityLabel, searchText, sectionLabel, typeLabel } from './lojarl.texts';
 import { lojarlPanel } from './lojarl.panel';
 import { buildItemCardPayload, buildShopMosaicPayload, LOJARL_ITEM_TEMPLATE, LOJARL_SHOP_TEMPLATE } from './lojarl.render';
 import { LOJARL_RESPONSES, say } from './lojarl.responses';
@@ -23,8 +24,8 @@ const owner = (session: Session) => session.context.telegramUserId;
 /** Exigido pelos termos da itemshop.gg onde os dados aparecem. Fica fora do texto do painel, para não sumir numa edição. */
 const withSource = (content: string, meta?: ItemShopMeta | null) => `${content}\n\n📊 <a href="${html(attributionUrlOf(meta))}">Data from itemshop.gg</a>`;
 const count = (amount: number) => `${amount} ${amount === 1 ? 'item' : 'itens'}`;
-const label = (item: ItemShopItem) => item.paint ? `${item.name} (${item.paint.name})` : item.name;
-const line = (item: ItemShopItem) => `• <b>${html(item.name)}</b>${item.paint ? ` (${html(item.paint.name)})` : ''} — <code>${html(item.soldOut ? 'ESGOTADO' : formatItemPrice(item.price))}</code>`;
+const label = (item: ItemShopItem) => item.paint ? `${item.name} (${paintLabel(item.paint.name)})` : item.name;
+const line = (item: ItemShopItem) => `• <b>${html(item.name)}</b>${item.paint ? ` (${html(paintLabel(item.paint.name))})` : ''} — <code>${html(item.soldOut ? 'ESGOTADO' : formatItemPrice(item.price))}</code>`;
 
 function parseDate(raw: string): string | null {
   const br = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(raw);
@@ -132,10 +133,10 @@ class LojarlBot {
     if (!shop.sections.length) return text(withSource(say(session, 'loja/empty'), meta));
     const content = say(session, 'secoes', {
       date: formatShopDateLabel(shop.shopDate),
-      sections: shop.sections.map((section, index) => `${index + 1}. <b>${html(section.title)}</b> — ${count(section.items.length)}${section.upcoming ? ' ⏳ <i>(em breve)</i>' : ''}`).join('\n'),
+      sections: shop.sections.map((section, index) => `${index + 1}. <b>${html(sectionLabel(section.title))}</b> — ${count(section.items.length)}${section.upcoming ? ' ⏳ <i>(em breve)</i>' : ''}`).join('\n'),
     });
     return text(withSource(content, meta), [
-      ...columns(shop.sections.map((section, index) => button(`${section.upcoming ? '⏳ ' : ''}${section.title.slice(0, 22)} (${section.items.length})`, `rl_s_${index}_0_${uid}`))),
+      ...columns(shop.sections.map((section, index) => button(`${section.upcoming ? '⏳ ' : ''}${sectionLabel(section.title).slice(0, 22)} (${section.items.length})`, `rl_s_${index}_0_${uid}`))),
       [button('🖼️ Loja em imagem', `rl_p_0_${uid}`), button('✖️ Fechar', `rl_x_${uid}`)],
     ]);
   }
@@ -149,7 +150,7 @@ class LojarlBot {
     const current = Math.min(page, pages - 1);
     const items = section.items.slice(current * ITEMS_PER_PAGE, (current + 1) * ITEMS_PER_PAGE);
     const content = say(session, 'secoes/items', {
-      section: `${html(section.title)}${section.upcoming ? ' · em breve' : ''}`, until: until(section.endsAt), page: current + 1, pages, items: items.map(line).join('\n'),
+      section: `${html(sectionLabel(section.title))}${section.upcoming ? ' · em breve' : ''}`, until: until(section.endsAt), page: current + 1, pages, items: items.map(line).join('\n'),
     });
     const move = [
       ...(current ? [button('⬅️ Anterior', `rl_s_${index}_${current - 1}_${uid}`)] : []),
@@ -168,7 +169,7 @@ class LojarlBot {
     const uid = owner(session);
     const { data: shop, meta } = await itemShopClient.shop();
     const found = entriesOf(shop).filter(({ item, section }) => normalizeSearchTerm(
-      [item.name, itemTypeLabel(item), item.rarity?.name, item.paint?.name, section].filter(Boolean).join(' ')).includes(query));
+      searchText(item, section)).includes(query));
     const asked = html(session.argument.slice(0, 60));
     if (!found.length) {
       return text(withSource(say(session, 'buscar/empty', { query: asked }), meta), [[button('📂 Ver seções', `rl_sec_${uid}`), button('🔔 Meus alertas', `rl_al_${uid}`)]]);
@@ -192,11 +193,11 @@ class LojarlBot {
     const caption = withSource(say(session, 'buscar', {
       item: html(item.name), price: html(item.soldOut ? 'ESGOTADO' : formatItemPrice(item.price)),
       details: [
-        itemTypeLabel(item) ? `📦 ${html(itemTypeLabel(item))}` : '', `📂 Seção: <b>${html(section)}</b>`,
-        item.rarity ? `✨ Raridade: <b>${html(item.rarity.name)}</b>` : '', item.paint ? `🎨 Pintura: <b>${html(item.paint.name)}</b>` : '',
+        typeLabel(item) ? `📦 ${html(typeLabel(item) ?? '')}` : '', `📂 Seção: <b>${html(sectionLabel(section))}</b>`,
+        item.rarity ? `✨ Raridade: <b>${html(rarityLabel(item.rarity.name))}</b>` : '', item.paint ? `🎨 Pintura: <b>${html(paintLabel(item.paint.name))}</b>` : '',
       ].filter(Boolean).join('\n'),
       until: until(item.availability?.until) || (item.availability?.untilLabel ? `⏰ ${html(item.availability.untilLabel)}` : ''),
-      contents: contents.length ? `🎁 <b>No pacote (${contents.length}):</b>\n${contents.slice(0, 6).map((part) => `• ${html(part.name ?? 'Item')}${part.paint?.name ? ` (${html(part.paint.name)})` : ''}`).join('\n')}${
+      contents: contents.length ? `🎁 <b>No pacote (${contents.length}):</b>\n${contents.slice(0, 6).map((part) => `• ${html(part.name ?? 'Item')}${part.paint?.name ? ` (${html(paintLabel(part.paint.name))})` : ''}`).join('\n')}${
         contents.length > 6 ? `\n<i>+${contents.length - 6}</i>` : ''}` : '',
     }), meta);
     const [open] = itemButton(item, uid);
@@ -213,7 +214,7 @@ class LojarlBot {
     const upcoming = shop.sections.filter((section) => section.upcoming);
     const content = say(session, 'reset', {
       date: formatShopDateLabel(shop.shopDate), until: until(shop.expiresAt), time: resetTimeInBrasilia(game?.reset ?? null) ?? 'horário não informado',
-      upcoming: upcoming.length ? `🚀 <b>Em breve:</b>\n${upcoming.map((section) => `• ${html(section.title)} (${section.items.length})`).join('\n')}` : '',
+      upcoming: upcoming.length ? `🚀 <b>Em breve:</b>\n${upcoming.map((section) => `• ${html(sectionLabel(section.title))} (${section.items.length})`).join('\n')}` : '',
     });
     return text(withSource(content, meta), [[button('🖼️ Ver a loja', `rl_p_0_${uid}`), button('✖️ Fechar', `rl_x_${uid}`)]]);
   }
@@ -253,7 +254,7 @@ class LojarlBot {
     const section = sections[current];
     const rest = section.items.length - MAX_LINES;
     const content = say(session, 'historico/day', {
-      date: formatShopDateLabel(shop.shopDate), total: shop.itemCount, page: current + 1, pages: sections.length, section: html(section.title),
+      date: formatShopDateLabel(shop.shopDate), total: shop.itemCount, page: current + 1, pages: sections.length, section: html(sectionLabel(section.title)),
       note: shop.exact === false ? `<i>A loja não mudou em ${formatShopDateLabel(date)}: esta é a que estava no ar.</i>` : '',
       items: `${section.items.slice(0, MAX_LINES).map(line).join('\n')}${rest > 0 ? `\n<i>+${rest}</i>` : ''}`,
     });

@@ -27,7 +27,7 @@ test('default Fabric templates for Rocket League shop and item card exist', () =
   assert.deepEqual([shop.width, shop.height], [1400, 1800]);
   assert.deepEqual([item.width, item.height], [822, 1122]);
   assert.ok(shop.canvas.objects.some((obj) => obj.bindField === 'mosaic.grid'));
-  assert.ok(shop.canvas.objects.some((obj) => obj.bindField === 'shop.attribution'));
+  assert.ok(shop.canvas.objects.some((obj) => obj.bindField === 'shop.source'));
   assert.ok(item.canvas.objects.some((obj) => obj.bindField === 'item.image'));
 });
 
@@ -79,20 +79,28 @@ test('paginateShopSections splits large Rocket League shops into readable Fabric
     ],
   };
 
-  const pages = paginateShopSections(shop.sections, 16);
-  assert.equal(pages.length, 3);
-  assert.equal(pages[0].itemCount, 10);
-  assert.equal(pages[1].itemCount, 16);
-  assert.equal(pages[2].itemCount, 4);
+  const pages = paginateShopSections(shop.sections);
+  assert.deepEqual(pages.map((page) => page.sections.map((section) => [section.title, section.lines])), [
+    [['Destaques', [3, 3, 4]]], [['RLCS', [4, 4, 4]]], [['RLCS', [4, 4]]],
+  ]);
+  assert.deepEqual(pages.map((page) => page.itemCount), [10, 12, 8]);
+
+  // Seções pequenas dividem uma fileira, e nenhuma loja passa do limite de um álbum do Telegram.
+  const small = [['A', 3], ['B', 1], ['C', 2]].map(([title, count]) => ({ title, upcoming: false, endsAt: null, items: mkItems(title, count) }));
+  assert.deepEqual(paginateShopSections(small)[0].sections.map((section) => section.row), [0, 0, 1]);
+  const huge = paginateShopSections([{ title: 'X', upcoming: false, endsAt: null, items: mkItems('x', 201) }]);
+  assert.equal(huge.length, 10);
+  assert.equal(huge.reduce((sum, page) => sum + page.itemCount, 0), 201);
+  assert.deepEqual(paginateShopSections([]), []);
 
   const built = buildShopMosaicPayload(shop, { attribution: { text: 'Data from itemshop.gg', url: 'https://itemshop.gg/rocket-league' } }, 0);
   assert.equal(built.payload.layout, 'shop');
   assert.equal(built.payload.fields['shop.attribution'], 'Data from itemshop.gg');
-  assert.equal(built.payload.shopSections[0].items[0].paintName, 'Titanium White');
+  assert.equal(built.payload.shopSections[0].items[0].paintName, 'Branco-titânio');
 
   const card = buildItemCardPayload(shop.sections[0].items[0], 'Featured Shop');
   assert.equal(card.fields['item.name'], 'feat Item 1');
-  assert.equal(card.fields['item.paint'], 'Pintura: Titanium White');
+  assert.equal(card.fields['item.paint'], 'Pintura: Branco-titânio');
 });
 
 test('ItemShopClient fails cleanly when ITEMSHOP_API_KEY is missing for history/items', async () => {
@@ -111,5 +119,20 @@ test('the item card fills the type, and an unknown bundle is not "0 items"', () 
   const { buildItemCardPayload } = require('../dist/modules/lojarl/lojarl.render');
   const item = { itemKey: 'rl:bundle:1', name: 'AUDI R8', images: { card: null, render: null }, contents: [], price: { amount: 2400, currency: 'Credits' } };
   assert.equal(buildItemCardPayload({ ...item, type: '0 items' }, 'Loja').fields['item.type'], 'Pacote');
-  assert.equal(buildItemCardPayload({ ...item, type: 'Goal Explosion' }, 'Loja').fields['item.type'], 'Goal Explosion');
+  assert.equal(buildItemCardPayload({ ...item, type: 'Goal Explosion' }, 'Loja').fields['item.type'], 'Explosão de gol');
+});
+
+test('the price of the card separates credits, other prices and sold out items', () => {
+  const item = { itemKey: 'rl:1', name: 'Fennec', type: 'Body', images: null, contents: [], soldOut: false, price: { amount: 2500, currency: 'Credits' } };
+  const fields = (changes) => { const { fields: f } = buildItemCardPayload({ ...item, ...changes }, 'Loja'); return [f['item.price'], f['item.coin'], f['item.priceNote']]; };
+  assert.deepEqual(fields({}), ['2.500', 'sim', '']);
+  assert.deepEqual(fields({ soldOut: true }), ['2.500', 'sim', 'ESGOTADO']);
+  assert.deepEqual(fields({ price: { amount: null, label: 'Included', currency: null } }), ['', '', 'Included']);
+  assert.deepEqual(fields({ price: { amount: null, label: '200–700 Credits each', currency: 'Credits' } }), ['200–700 cada', 'sim', '']);
+});
+
+test('search finds an item by its English and Portuguese names', () => {
+  const { searchText } = require('../dist/modules/lojarl/lojarl.texts.js');
+  const text = normalizeSearchTerm(searchText({ name: 'Zomba', type: 'Wheels', rarity: null, paint: { name: 'Titanium White', color: null } }));
+  for (const term of ['wheels', 'rodas', 'titanium white', 'branco-titanio']) assert.ok(text.includes(term), term);
 });

@@ -216,3 +216,27 @@ test('item art fills its own box: transparent margins do not count and every fit
   near(original.at(200, 200), [255, 0, 0, 255]);
   near(original.at(120, 120), [0, 0, 0, 255]);
 });
+
+test('the shop grid fills its area with any number of lines and draws items without art', async () => {
+  const item = (name, changes = {}) => ({ name, subtitle: 'Rodas', priceLabel: '300 Credits', priceText: '300', hasCoin: true, imageUrl: null, rarityColor: '#f08d3a', paintName: null, paintColor: null, badge: null, ...changes });
+  const section = (title, count, extra = {}) => ({ title, subtitle: 'Até 29/12/2026 às 17h', upcoming: false, items: Array.from({ length: count }, (_, index) => item(title + index)), ...extra });
+  const canvas = { version: '6.0.0', objects: [
+    { type: 'Rect', left: 700, top: 900, originX: 'center', originY: 'center', width: 1400, height: 1800, fill: '#020A1C', strokeWidth: 0 },
+    { type: 'Rect', left: 700, top: 1000, originX: 'center', originY: 'center', width: 1360, height: 1370, fill: '#ff0000', strokeWidth: 0, customType: 'mosaic_grid', bindField: 'mosaic.grid' }] };
+  const theme = { maxColumns: 4, itemGap: 16, rowGap: 24, categoryGap: 24 };
+  const draw = (shopSections) => renderMosaic({ layout: 'shop', theme, backgroundUrl: null, bands: [], shopSections, fields: {}, images: {} }, { width: 1400, height: 1800, canvas });
+  for (const [name, sections] of Object.entries({
+    linhas: [section('DESTAQUES', 11, { lines: [3, 4, 4], row: 0 })],
+    juntas: [section('FERRARI', 1, { lines: [1], row: 0 }), section('AUDI', 1, { lines: [1], row: 0 }), section('OUTRA', 3, { lines: [3], row: 1 })],
+    antiga: [section('SEM FILEIRAS', 9)],
+    cheia: Array.from({ length: 9 }, (_, index) => section('S' + index, 4, { lines: [4], row: index })),
+  })) {
+    const data = await draw(sections);
+    save('loja-' + name + '.png', data);
+    const { width, height, at } = await pixels(data);
+    assert.deepEqual([width, height], [1400, 1800]);
+    const [red, green] = at(690, 1000);
+    assert.ok(red < 120 && green < 120, name);
+    assert.deepEqual(at(5, 1795).slice(0, 3), [2, 10, 28], name);
+  }
+});

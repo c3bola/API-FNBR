@@ -11,15 +11,15 @@ import {
   itemArtUrl,
   itemShopClient,
   ItemShopData,
-  ItemShopMeta, itemTypeLabel
+  ItemShopMeta,
 } from './itemshop.client';
+import { paintLabel, rarityLabel, sectionLabel, typeLabel } from './lojarl.texts';
 import { paginateShopSections, renderShopPageImage } from './lojarl.render';
 
 export const LOJARL_BOT_ID = 'lojarl';
 const CATEGORY = 'Loja Rocket League';
 /** Vários grupos, com a espera que o Telegram pedir. */
 const POST_TIMEOUT_MS = 120_000;
-const MAX_IMAGES = 4;
 
 export interface LojarlSettings {
   autoPostChannel: boolean;
@@ -49,7 +49,7 @@ function readSettingsFromConfig(raw: Record<string, unknown> | null | undefined)
 }
 
 function buildPostCaption(shop: ItemShopData, meta: ItemShopMeta | undefined, totalPages: number): string {
-  const topSections = shop.sections.slice(0, 6).map((s) => `• <b>${html(s.title)}</b> (${s.items.length})`).join('\n');
+  const topSections = shop.sections.slice(0, 6).map((s) => `• <b>${html(sectionLabel(s.title))}</b> (${s.items.length})`).join('\n');
   const more = shop.sections.length > 6 ? `\n<i>+${shop.sections.length - 6} seção(ões) — use /loja ou /secoes para explorar tudo!</i>` : '';
   return [
     `🏎️ <b>Loja Rocket League — ${formatShopDateLabel(shop.shopDate)}</b>`,
@@ -171,16 +171,16 @@ class LojarlPanelService {
         itemCount: shop.itemCount,
         totalPages: Math.max(1, pages.length),
         sections: shop.sections.map((section) => ({
-          title: section.title,
+          title: sectionLabel(section.title),
           upcoming: section.upcoming,
           endsAt: section.endsAt,
           items: section.items.map((item) => ({
             itemKey: item.itemKey,
             name: item.name,
-            type: itemTypeLabel(item),
-            rarityName: item.rarity?.name ?? null,
+            type: typeLabel(item),
+            rarityName: item.rarity ? rarityLabel(item.rarity.name) : null,
             rarityColor: item.rarity?.color ?? null,
-            paintName: item.paint?.name ?? null,
+            paintName: item.paint ? paintLabel(item.paint.name) : null,
             paintColor: item.paint?.color ?? null,
             priceLabel: item.soldOut ? 'ESGOTADO' : formatItemPrice(item.price),
             imageUrl: itemArtUrl(item),
@@ -247,7 +247,7 @@ class LojarlPanelService {
     const pages = paginateShopSections(shop.sections).length;
     if (!pages) throw new HttpError(409, 'A loja atual do Rocket League não possui itens para publicar.');
     const imagesBase64: string[] = [];
-    for (let index = 0; index < (settings.postAllPages ? Math.min(pages, MAX_IMAGES) : 1); index++) {
+    for (let index = 0; index < (settings.postAllPages ? pages : 1); index++) {
       imagesBase64.push((await renderShopPageImage(botId, shop, meta, index)).image.toString('base64'));
     }
     return { caption: buildPostCaption(shop, meta, pages), imagesBase64 };

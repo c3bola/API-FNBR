@@ -1,6 +1,7 @@
 import { pool } from '../../infra/database/postgres.config';
 import { HttpError } from '../../shared/http';
-import { formatItemPrice, ItemShopData, ItemShopItem, normalizeSearchTerm, itemTypeLabel } from './itemshop.client';
+import { formatItemPrice, ItemShopData, ItemShopItem, normalizeSearchTerm } from './itemshop.client';
+import { paintLabel, searchText, sectionLabel } from './lojarl.texts';
 
 const MAX_ALERTS_PER_USER = 15;
 const MAX_ITEMS_PER_MESSAGE = 20;
@@ -74,7 +75,7 @@ export async function removeUserAlertByTerm(botId: string, userId: string, rawTe
 }
 
 function itemMatches(item: ItemShopItem, normalizedTerm: string): boolean {
-  return normalizeSearchTerm([item.name, itemTypeLabel(item), item.rarity?.name, item.paint?.name].filter(Boolean).join(' ')).includes(normalizedTerm);
+  return normalizeSearchTerm(searchText(item)).includes(normalizedTerm);
 }
 
 /**
@@ -101,9 +102,9 @@ export async function newAlerts(botId: string, fingerprint: string, shop: ItemSh
     const person = people.get(telegramId) ?? { telegramUserId: Number(telegramId), matches: [], items: [] };
     person.matches.push(match);
     for (const { item, section } of fresh) {
-      const paint = item.paint?.name ?? null;
+      const paint = item.paint ? paintLabel(item.paint.name) : null;
       if (person.items.length < MAX_ITEMS_PER_MESSAGE && !person.items.some((other) => other.name === item.name && other.paint === paint)) {
-        person.items.push({ name: item.name, paint, price: formatItemPrice(item.price), section });
+        person.items.push({ name: item.name, paint, price: formatItemPrice(item.price), section: sectionLabel(section) });
       }
     }
     people.set(telegramId, person);
