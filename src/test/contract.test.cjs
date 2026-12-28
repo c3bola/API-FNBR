@@ -63,3 +63,12 @@ test('the public operations of the site only read and declare that they need no 
     assert.deepEqual(operation.security, [], path);
   }
 });
+
+test('the health check tells the version of package.json that is running', async (t) => {
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  t.after(() => server.close());
+  const health = await (await fetch(`http://127.0.0.1:${server.address().port}/health`)).json();
+  assert.equal(health.version, require('../package.json').version);
+  assert.match(String(health.commit), /^([0-9a-f]{7,}|null)$/);
+});

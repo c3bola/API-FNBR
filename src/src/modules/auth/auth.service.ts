@@ -5,6 +5,7 @@ import { getJwtSecret } from '../../shared/jwt-secret';
 import { AuthRepository, AuthUser } from './auth.repository';
 import { verifyGoogleCredential } from './google-identity';
 import { VerifiedTelegramUser, verifyTelegramIdToken } from './telegram-identity';
+import { appVersion } from '../../shared/version';
 
 const MAX_LOGIN_AGE_SECONDS = 24 * 60 * 60;
 const DEV_TELEGRAM_ID = '121823278'; // Conta SuperAdmin criada por iam.sql
@@ -86,7 +87,7 @@ export class AuthService {
     const row = await this.authRepository.getUserSessionData(userId);
     if (!row) return null;
     return {
-      system: { name: 'FNBR', version: '0.0.1' },
+      system: { name: 'FNBR', ...appVersion },
       user: {
         id: row.id_user,
         name: row.first_name,

@@ -32,6 +32,7 @@ import path from 'path';
 import { corsPolicy } from './shared/cors-origins';
 import { findAssetFile, uploadsDirectory } from './shared/storage/image-store';
 import { HttpError } from './shared/http';
+import { appVersion } from './shared/version';
 import { fortmeServiceAuth } from './modules/fortme/fortme.auth';
 import { recordMalformedReplayDiagnostic } from './modules/replays/replays.repository';
 import { replayContainerRoutes, replayDiagnosticsRoutes } from './modules/replays/replay-diagnostics.routes';
@@ -107,9 +108,9 @@ app.use('/uploads', express.static(uploadsDirectory()));
 app.get('/health', async (_req: Request, res: Response) => {
   try {
     await pool.query('SELECT 1');
-    res.status(200).json({ status: 'UP', database: 'ok', timestamp: new Date().toISOString() });
+    res.status(200).json({ status: 'UP', ...appVersion, database: 'ok', timestamp: new Date().toISOString() });
   } catch {
-    res.status(503).json({ status: 'DOWN', database: 'unavailable', timestamp: new Date().toISOString() });
+    res.status(503).json({ status: 'DOWN', ...appVersion, database: 'unavailable', timestamp: new Date().toISOString() });
   }
 });
 
