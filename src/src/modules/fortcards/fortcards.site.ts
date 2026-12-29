@@ -21,9 +21,13 @@ import { FOR_TRADE, markFavorite, markForTrade, tradeChoices } from './fortcards
 import { chooseCover, claimCrewCard, credit, crewClaims, findPlayer, lockPlayer, openAccount, openPack, PackCard, Quest, todayOf } from './fortcards.wallet';
 
 export interface CardQuery extends Page, CardFilter { order?: string; repeated?: boolean; favorite?: boolean; forTrade?: boolean }
+export interface CollectorQuery extends Page { search?: string; order?: string; notLiked?: boolean }
 
 /** Colunas pelas quais o site ordena. O valor recebido só escolhe entre elas, então pode compor o SQL. */
 const ORDERS: Record<string, string> = { newest: 'c.added_at DESC NULLS LAST, k.id_card DESC', number: 'k.id_card', name: 'c.name, k.id_card' };
+/** Empates seguem quem joga há mais tempo, para as páginas não repetirem nem pularem ninguém. */
+const COLLECTOR_ORDERS: Record<string, string> = {
+  likes: 'likes.total DESC, album.cards DESC, p.created_at, p.fk_id_user', cards: 'album.cards DESC, p.created_at, p.fk_id_user', newest: 'p.created_at DESC, p.fk_id_user', name: 'LOWER(COALESCE(config.display_name, u.name)), p.fk_id_user' };
 const orderOf = (order?: string) => ORDERS[order ?? ''] ?? ORDERS.number;
 
 /** Nome e endereço do perfil, que é o mesmo do Elementário. O endereço só aparece para quem deixou o perfil público. */
@@ -127,6 +131,31 @@ class FortcardsSite {
     return result.rows;
   }
 
+  /**
+   * Os álbuns que qualquer pessoa pode visitar. Quem saiu do ranking não entra na lista, mesmo com o perfil público: o link continua valendo.
+   * Com `viewerId`, diz o que a pessoa já curtiu.
+   */
+  collectors({ search, order, notLiked, ...page }: CollectorQuery, viewerId?: string) {
+    const filter = new Filter();
+    let mine = '';
+    if (viewerId) {
+      filter.add(viewerId, (value) => {
+        const liked = `EXISTS (SELECT 1 FROM gamification.tb_fortcards_album_like l WHERE l.fk_id_user = ${value}::uuid AND l.fk_id_owner = p.fk_id_user)`;
+        mine = `, p.fk_id_user = ${value}::uuid AS "isMine", ${liked} AS "isLiked"`;
+        return notLiked ? `p.fk_id_user <> ${value}::uuid AND NOT ${liked}` : `${value}::uuid IS NOT NULL`;
+      });
+    }
+    return filter
+      .add(search?.trim().replace(/^@/, ''), (value) => `(POSITION(LOWER(${value}) IN LOWER(COALESCE(config.display_name, u.name))) > 0 OR POSITION(LOWER(${value}) IN config.handle) > 0)`)
+      .page(`${person('u', 'config')} AS person, cover.image_url AS "coverUrl", album.cards, likes.total AS likes${mine}`,
+        `FROM gamification.tb_fortcards_player p JOIN iam.vw_user_profile u ON u.id_user = p.fk_id_user AND u.status = 'active'
+         JOIN ${CONFIG} config ON config.fk_id_user = p.fk_id_user AND config.is_public AND config.ranking_enabled AND config.handle IS NOT NULL
+         JOIN (SELECT fk_id_user, COUNT(*)::int AS cards FROM gamification.tb_fortcards_album GROUP BY fk_id_user) album ON album.fk_id_user = p.fk_id_user
+         LEFT JOIN gamification.tb_fortcards_cover cover ON cover.id_cover = p.fk_id_cover
+         CROSS JOIN LATERAL (SELECT COUNT(*)::int AS total FROM gamification.tb_fortcards_album_like l JOIN iam.vw_user_profile fan ON fan.id_user = l.fk_id_user AND fan.status = 'active'
+           WHERE l.fk_id_owner = p.fk_id_user) likes`, COLLECTOR_ORDERS[order ?? ''] ?? COLLECTOR_ORDERS.likes, page);
+  }
+
   /** Um perfil privado responde o mesmo que um inexistente. */
   async publicPlayer(handle: string) {
     const found = (await pool.query(
@@ -140,10 +169,12 @@ class FortcardsSite {
 
   async collector(handle: string, filter: CardQuery) {
     const { userId, ...profile } = await this.publicPlayer(handle);
-    const [totals, likes, album] = await Promise.all([this.totals(userId), likesOf(userId), this.album(userId, { ...filter, favorite: false, forTrade: false })]);
+    const [totals, likes, album, elementals] = await Promise.all([
+      this.totals(userId), likesOf(userId), this.album(userId, { ...filter, favorite: false, forTrade: false }),
+      pool.query('SELECT COUNT(*)::int AS total FROM gamification.tb_elemental_collection WHERE fk_id_user = $1', [userId])]);
     // O que falta para evoluir e as marcas são assunto de quem tem o álbum.
     const items = album.items.map(({ canEvolve: _canEvolve, isForTrade: _isForTrade, forTradeAmount: _forTrade, isFavorite: _isFavorite, ...card }) => card);
-    return { ...profile, ...totals, likes, album: { ...album, items } };
+    return { ...profile, ...totals, likes, elementals: elementals.rows[0].total as number, album: { ...album, items } };
   }
 
   /** A curtida de quem entrou no site no álbum de um perfil público. */

@@ -8,7 +8,7 @@ import { fortcardsNotices } from './fortcards.notices';
 import { fortcardsRarities } from './fortcards.rarities-panel';
 import { tradeQuota } from './fortcards.quota';
 import { fortcardsShop } from './fortcards.shop';
-import { CardQuery, fortcardsSite as site } from './fortcards.site';
+import { CardQuery, CollectorQuery, fortcardsSite as site } from './fortcards.site';
 import { fortcardsSiteStory as stories } from './fortcards.site-story';
 
 /** Site fortcards.me: a leitura é pública; `/me` age sempre sobre quem está no token. */
@@ -20,6 +20,7 @@ const filter = (request: Request): CardQuery => ({
   search: text(request, 'search'), rarity: text(request, 'rarity'), source: text(request, 'source'),
   groupId: request.query.event === undefined ? undefined : Number(request.query.event), order: text(request, 'order'),
   repeated: flag(request, 'repeated'), favorite: flag(request, 'favorite'), forTrade: flag(request, 'forTrade'), ...page(request) });
+const albums = (request: Request): CollectorQuery => ({ search: text(request, 'search'), order: text(request, 'order'), notLiked: flag(request, 'notLiked'), ...page(request) });
 const base = '/fortcards-site';
 
 fortcardsSiteRoutes.get(`${base}/settings`, route(() => site.settings()));
@@ -34,6 +35,7 @@ fortcardsSiteRoutes.get(`${base}/shop`, route(() => site.shop()));
 fortcardsSiteRoutes.get(`${base}/covers`, route(() => site.covers()));
 fortcardsSiteRoutes.get(`${base}/offers`, route((request) => site.offers({ search: text(request, 'search'), ...page(request) })));
 fortcardsSiteRoutes.get(`${base}/ranking`, route((request) => site.ranking(Number(request.query.limit ?? 50))));
+fortcardsSiteRoutes.get(`${base}/collectors`, route((request) => site.collectors(albums(request))));
 fortcardsSiteRoutes.get(`${base}/collectors/:handle`, route((request) => site.collector(request.params.handle, filter(request))));
 fortcardsSiteRoutes.get(`${base}/collectors/:handle/stories/:code`, route((request) => stories.collector(request.params.handle, request.params.code)));
 fortcardsSiteRoutes.get(`${base}/stories`, route(() => stories.list()));
@@ -47,6 +49,7 @@ fortcardsSiteRoutes.get(`${base}/me/album`, me((userId, request) => site.album(u
 fortcardsSiteRoutes.get(`${base}/me/stories/:code`, me((userId, { params }) => stories.owned(params.code, userId)));
 fortcardsSiteRoutes.get(`${base}/me/stories/:code/book`, me((userId, { params }) => stories.get(params.code, userId)));
 fortcardsSiteRoutes.get(`${base}/me/locked-cards`, me((userId) => site.lockedCards(userId)));
+fortcardsSiteRoutes.get(`${base}/me/collectors`, me((userId, request) => site.collectors(albums(request), userId)));
 fortcardsSiteRoutes.get(`${base}/me/likes/:handle`, me((userId, { params }) => site.like(userId, params.handle)));
 fortcardsSiteRoutes.put(`${base}/me/likes/:handle`, me((userId, { params, body }) => site.like(userId, params.handle, body.isLiked)));
 fortcardsSiteRoutes.put(`${base}/me/cover`, me((userId, { body }) => site.chooseCover(userId, body.coverId)));

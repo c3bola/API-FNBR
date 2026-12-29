@@ -1641,6 +1641,27 @@ test('albums of public profiles can be liked once, by somebody else', options, a
   assert.deepEqual([await paid(fan, given), await paid(idol, received)], [1, 1]);
   assert.equal((await call(200, 'GET', `/fortcards-site/collectors/${handle}`)).likes, 1);
   assert.equal((await call(200, 'GET', '/fortcards-site/me', undefined, idolToken)).likes, 1);
+
+  // A lista de colecionadores: só álbuns públicos, com cards e de quem está no ranking.
+  await call(200, 'PATCH', '/fortcards-site/me', { isPublic: true, name: 'Fã sem cards' }, fanToken);
+  const list = (query, token) => call(200, 'GET', `/fortcards-site/${token ? 'me/' : ''}collectors?${query}`, undefined, token);
+  const visitor = await list(`search=${handle}`);
+  assert.deepEqual([visitor.total, visitor.items[0].person.handle, visitor.items[0].cards, visitor.items[0].likes, 'isLiked' in visitor.items[0]], [1, handle, 1, 1, false]);
+  assert.deepEqual((await list(`search=${handle}`, fanToken)).items.map(({ isMine, isLiked }) => [isMine, isLiked]), [[false, true]]);
+  assert.deepEqual((await list(`search=${handle}`, idolToken)).items.map(({ isMine, isLiked }) => [isMine, isLiked]), [[true, false]]);
+  assert.equal((await list(`search=${handle}&notLiked=true`, fanToken)).total, 0, 'já curtiu');
+  assert.equal((await list(`search=${handle}&notLiked=true`, idolToken)).total, 0, 'o próprio');
+  assert.ok(!(await list('pageSize=60&order=newest')).items.some((item) => item.person.name === 'Fã sem cards'));
+  for (const order of ['likes', 'cards', 'name']) assert.ok((await list(`order=${order}`)).total >= 1);
+  await call(200, 'PATCH', '/fortcards-site/me', { rankingEnabled: false }, idolToken);
+  assert.equal((await list(`search=${handle}`)).total, 0, 'fora do ranking');
+  await call(200, 'GET', `/fortcards-site/collectors/${handle}`);
+  await call(200, 'PATCH', '/fortcards-site/me', { rankingEnabled: true }, idolToken);
+  await call(200, 'PATCH', '/fortcards-site/me', { isPublic: false }, idolToken);
+  assert.equal((await list(`search=${handle}`)).total, 0, 'privado');
+  await call(200, 'PATCH', '/fortcards-site/me', { isPublic: true }, idolToken);
+  assert.equal((await call(200, 'GET', `/elementario/collectors/${handle}`)).fortcards, 1);
+  assert.equal((await call(200, 'GET', `/fortcards-site/collectors/${handle}`)).elementals, 0);
   assert.deepEqual(await like(200, false), { isMine: false, isLiked: false, likes: 0 });
   for (const { id, kind, title } of [given, received]) await call(200, 'PUT', `/fortcards/quests/${id}`, { kind, title, rewardCoin: 'vbuck', rewardAmount: 100, isActive: false });
 });

@@ -127,7 +127,8 @@ class ElementarioMembers {
       pool.query(
         `SELECT
            (SELECT COUNT(*)::int FROM gamification.tb_elemental_collection WHERE fk_id_user = $1) AS collected,
-           (SELECT COUNT(*)::int FROM gamification.tb_elemental_help_log WHERE fk_id_sender = $1 AND action = 'thank') AS helps`,
+           (SELECT COUNT(*)::int FROM gamification.tb_elemental_help_log WHERE fk_id_sender = $1 AND action = 'thank') AS helps,
+           (SELECT COUNT(*)::int FROM gamification.tb_fortcards_album WHERE fk_id_user = $1) AS fortcards`,
         [person.userId],
       ),
     ]);
@@ -136,7 +137,7 @@ class ElementarioMembers {
     const points = standing?.points ?? (collected * 20 + helps * 10);
     return {
       name: person.name, handle: person.handle, avatarUrl: person.avatarUrl, since: person.since,
-      collected, helps, points, position: standing?.position ?? null,
+      collected, helps, points, position: standing?.position ?? null, fortcards: totals.rows[0].fortcards as number,
     };
   }
 
