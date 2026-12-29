@@ -511,7 +511,17 @@ test('the bot stays quiet where it should', options, async () => {
   await pool.query(`UPDATE bot_engine.tb_bot SET status = 'offline' WHERE id_bot IN ('fortme', 'sorteio', 'guardaoi')`);
   assert.equal((await send('ajuda', mara, { ...group, isAddressed: false })).type, 'photo', 'sem outro bot no ar, o comando não é disputado');
   await pool.query(`UPDATE bot_engine.tb_bot SET status = 'online' WHERE id_bot IN ('fortme', 'sorteio', 'guardaoi')`);
-  assert.match((await send('card', mara, group)).text, /privado/);
+  const setPrivate = (value) => pool.query(`UPDATE bot_engine.tb_command c SET is_private_only = $1 FROM bot_engine.tb_module m WHERE m.id_module = c.fk_id_module AND m.fk_id_bot = 'fortcards' AND c.command_trigger = '/card'`, [value]);
+  await setPrivate(true);
+  const refused = await send('card', mara, group);
+  assert.deepEqual([/privado/.test(refused.text), refused.ephemeral], [true, true], 'só no privado quando o painel manda');
+  assert.doesNotMatch((await send('card', mara)).text ?? '', /só funciona no privado/);
+  await setPrivate(false);
+  for (const name of ['card', 'estrela', 'clube', 'capa', 'tarefas', 'evoluir']) {
+    const answer = await send(name, mara, group);
+    assert.equal(answer.ephemeral, true, `/${name} responde no grupo só para quem pediu`);
+    assert.doesNotMatch(answer.text ?? answer.caption ?? '', /só funciona no privado/);
+  }
   assert.match((await send('tutorial', mara)).caption, /Bem-vindo/);
   await call(404, 'POST', '/fortcards-bot/commands/naoexiste', { botId: 'fortcards', correlationId: crypto.randomUUID(), telegramChatId: 1, telegramUserId: 1, chatType: 'private' }, 'service-test');
   await call(400, 'POST', '/fortcards-bot/callbacks', { botId: 'fortcards', correlationId: crypto.randomUUID(), telegramChatId: 1, telegramUserId: 1, chatType: 'private', callbackData: 'fc_nada' }, 'service-test');

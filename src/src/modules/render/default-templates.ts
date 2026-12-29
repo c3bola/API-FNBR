@@ -1,5 +1,6 @@
 import { AWARDS_SKIN } from './awards-card.template';
 import { FORTCARDS_DEFAULT_TEMPLATES } from './fortcards.templates';
+import { LOJAFORTNITE_DEFAULT_TEMPLATES } from './lojafortnite.templates';
 import { LOJARL_DEFAULT_TEMPLATES } from './lojarl.templates';
 import { SKIN_COMBO } from './skin-combo.template';
 import { SKIN_COMBO_SET } from './skin-combo-set.template';
@@ -138,6 +139,7 @@ export const DEFAULT_TEMPLATES: Record<string, DefaultRenderTemplate[]> = {
   fortme: FORTME_DEFAULT_TEMPLATES,
   fortcards: FORTCARDS_DEFAULT_TEMPLATES,
   lojarl: LOJARL_DEFAULT_TEMPLATES,
+  lojafortnite: LOJAFORTNITE_DEFAULT_TEMPLATES,
 };
 
 export function defaultTemplateByCode(code: string): DefaultRenderTemplate | undefined {

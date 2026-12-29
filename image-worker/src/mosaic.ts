@@ -4,10 +4,11 @@ import { renderFabricSurface, type FabricNode } from './card.js';
 import { ROOT } from './env.js';
 import { PermanentError } from './errors.js';
 import { DEFAULT_FONT } from './fonts.js';
-import { loadPicture } from './images.js';
+import { fortnitePainter } from './fortnite-cards.js';
+import { loadPicture, loadThumbnail } from './images.js';
 import { encode } from './output.js';
 import type { Template } from './queue.js';
-import { drawShopGrid, type ShopSectionBand } from './shop-grid.js';
+import { drawShopGrid, rocketPainter, type ShopPainter, type ShopSectionBand } from './shop-grid.js';
 
 interface Item { imageUrl: string | null; isOwned: boolean; isDominated: boolean }
 interface Band {
@@ -29,6 +30,8 @@ export interface MosaicPayload {
   backgroundUrl: string | null;
   bands: Band[];
   shopSections?: ShopSectionBand[];
+  /** Desenho dos cards da loja; sem ele, o do Rocket League. */
+  style?: 'fortnite';
   fields?: Record<string, string>;
   images?: Record<string, string | null>;
 }
@@ -44,6 +47,19 @@ const MAX_SIDE = 2560;
 const MAX_RATIO = 19;
 /** Aparece apagado no lugar da arte dos itens da loja que não têm imagem. */
 const SHOP_EMPTY_ART = '/uploads/lojarl/logo.webp';
+const VBUCK_ART = '/uploads/lojafortnite/vbuck.png';
+/** As artes da loja do Fortnite têm 2048 px, e o maior card usa menos que isto. */
+const THUMBNAIL = 480;
+
+/** A loja do Fortnite carrega as artes reduzidas: inteiras, as de uma página passariam de 500 MB na memória. */
+async function shopArt({ style }: MosaicPayload, sections: ShopSectionBand[]): Promise<{ pictures: Map<string, Image>; painter: ShopPainter }> {
+  const urls = sections.flatMap((section) => section.items.map((item) => item.imageUrl));
+  const own = style === 'fortnite' ? VBUCK_ART : SHOP_EMPTY_ART;
+  const [pictures, extra] = await Promise.all([
+    style === 'fortnite' ? loadPictureUrls(urls, 3, (url) => loadThumbnail(url, THUMBNAIL)) : loadPictureUrls(urls), loadPictureUrls([own])]);
+  const art = extra.get(own) ?? null;
+  return { pictures, painter: style === 'fortnite' ? fortnitePainter(art) : rocketPainter(art) };
+}
 
 let crown: Promise<Image> | undefined;
 const loadCrown = () => crown ??= loadImage(path.join(ROOT, 'assets/crown.png'));
@@ -52,13 +68,13 @@ export async function renderMosaic(payload: MosaicPayload, template?: Template |
   if (payload.layout === 'shop') {
     const sections = (payload.shopSections ?? []).filter((section) => section.items.length > 0);
     if (!sections.length) throw new PermanentError('A loja não possui itens para desenhar.');
-    const pictures = await loadPictureUrls([SHOP_EMPTY_ART, ...sections.flatMap((section) => section.items.map((item) => item.imageUrl))]);
-    if (template) return encode(await fabricMosaicLayout({ ...payload, shopSections: sections }, template, pictures, report));
+    const { pictures, painter } = await shopArt(payload, sections);
+    if (template) return encode(await fabricMosaicLayout({ ...payload, shopSections: sections }, template, pictures, report, painter));
     const canvas = createCanvas(1400, 1420);
     const context = canvas.getContext('2d');
     context.fillStyle = '#020A1C';
     context.fillRect(0, 0, canvas.width, canvas.height);
-    drawShopGrid(context, { x: 20, y: 20, width: 1360, height: 1380 }, sections, pictures, payload.theme, pictures.get(SHOP_EMPTY_ART) ?? null);
+    drawShopGrid(context, { x: 20, y: 20, width: 1360, height: 1380 }, sections, pictures, payload.theme, painter);
     return encode(canvas);
   }
   const items = payload.bands.flatMap((band) => band.items);
@@ -81,7 +97,7 @@ function nodeBox(node: FabricNode): { x: number; y: number; width: number; heigh
 }
 
 /** Renderiza o mosaico usando fielmente o modelo criado no Fabric, encaixando a grade na área `mosaic.grid`. */
-async function fabricMosaicLayout(payload: MosaicPayload, template: Template, pictures: Map<string, Image>, report?: MosaicReport): Promise<Canvas> {
+async function fabricMosaicLayout(payload: MosaicPayload, template: Template, pictures: Map<string, Image>, report?: MosaicReport, painter: ShopPainter = rocketPainter(null)): Promise<Canvas> {
   const allNodes = (template.canvas.objects ?? []) as FabricNode[];
   const gridIndex = allNodes.findIndex(isGridPlaceholder);
   const gridNode = gridIndex >= 0 ? allNodes[gridIndex] : null;
@@ -108,7 +124,7 @@ async function fabricMosaicLayout(payload: MosaicPayload, template: Template, pi
   const { autoColumns, ...overrides } = (gridNode?.mosaicTheme ?? {}) as GridTheme;
   const theme = { ...payload.theme, ...overrides };
   if (payload.layout === 'shop') {
-    const cellSize = drawShopGrid(context, box, payload.shopSections ?? [], pictures, theme, pictures.get(SHOP_EMPTY_ART) ?? null);
+    const cellSize = drawShopGrid(context, box, payload.shopSections ?? [], pictures, theme, painter);
     if (report) report.cellSize = Math.round(cellSize);
   } else {
     if (autoColumns) theme.maxColumns = bestColumns(payload.bands, theme, box);
@@ -220,13 +236,13 @@ async function loadPictures(items: Item[]): Promise<Map<string, Image>> {
   return loadPictureUrls(items.map((item) => item.imageUrl));
 }
 
-async function loadPictureUrls(rawUrls: (string | null)[]): Promise<Map<string, Image>> {
+async function loadPictureUrls(rawUrls: (string | null)[], together = 8, load = loadPicture): Promise<Map<string, Image>> {
   const urls = [...new Set(rawUrls.filter((url): url is string => Boolean(url)))];
   const pictures = new Map<string, Image>();
-  for (let index = 0; index < urls.length; index += 8) {
-    await Promise.all(urls.slice(index, index + 8).map(async (url) => {
+  for (let index = 0; index < urls.length; index += together) {
+    await Promise.all(urls.slice(index, index + together).map(async (url) => {
       try {
-        pictures.set(url, await loadPicture(url));
+        pictures.set(url, await load(url));
       } catch (error) {
         if (!(error instanceof PermanentError)) throw error;
         console.warn('[Mosaico] Arte indisponível.', { url, message: error.message });

@@ -1,6 +1,7 @@
 import { DEFAULT_MODERATION_CONFIG } from '../moderation/moderation-config';
 import { FORTCARDS_RESPONSES } from '../fortcards/fortcards.responses';
 import { FORTME_RESPONSES } from '../fortme/fortme.responses';
+import { LOJAFORTNITE_RESPONSES } from '../lojafortnite/lojafortnite.responses';
 import { LOJARL_RESPONSES } from '../lojarl/lojarl.responses';
 import { ResponseVariant } from './command-response';
 import { GUARDAOI_RESPONSES, SORTEIO_RESPONSES } from './gateway.responses';
@@ -55,7 +56,7 @@ const CASH: ResponseVariant[] = [
 
 const family = (code: string, responses: Record<string, ResponseVariant[]>) => Object.fromEntries(Object.entries(responses).map(([command, variants]) => [`${code}/${command}`, variants]));
 const NATIVE: Record<string, ResponseVariant[]> = {
-  ...family('fortme', FORTME_RESPONSES), ...family('fortcards', FORTCARDS_RESPONSES), ...family('lojarl', LOJARL_RESPONSES),
+  ...family('fortme', FORTME_RESPONSES), ...family('fortcards', FORTCARDS_RESPONSES), ...family('lojarl', LOJARL_RESPONSES), ...family('lojafortnite', LOJAFORTNITE_RESPONSES),
   ...family('sorteio', SORTEIO_RESPONSES), ...family('guardaoi', GUARDAOI_RESPONSES), 'guardaoi/warn': [WARN], 'sorteio/caixa': CASH,
 };
 
@@ -70,8 +71,11 @@ const FORTCARDS_TEMPLATES: Record<string, string> = {
 const LOJARL_TEMPLATES: Record<string, string> = {
   '/loja': 'lojarl_shop', '/buscar': 'lojarl_item',
 };
+const LOJAFORTNITE_TEMPLATES: Record<string, string> = {
+  '/loja': 'lojafn_loja', '/item': 'lojafn_item', '/previsao': 'lojafn_previsao',
+};
 /** Bots cuja resposta inteira vem da API, com texto, imagem e botões trocáveis pelo painel. */
-const API_BOTS: Record<string, Record<string, string>> = { fortme: TEMPLATES, fortcards: FORTCARDS_TEMPLATES, lojarl: LOJARL_TEMPLATES };
+const API_BOTS: Record<string, Record<string, string>> = { fortme: TEMPLATES, fortcards: FORTCARDS_TEMPLATES, lojarl: LOJARL_TEMPLATES, lojafortnite: LOJAFORTNITE_TEMPLATES };
 export const isApiBot = (family: string): boolean => family in API_BOTS;
 
 /** Outra pessoa precisa ver a resposta e agir: votar na skin, aceitar o duelo ou a troca, atender o chamado. */

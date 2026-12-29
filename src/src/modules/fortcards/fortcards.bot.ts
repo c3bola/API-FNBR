@@ -37,11 +37,6 @@ const owner = (session: Session) => session.context.telegramUserId;
 const person = (trader: Trader) => mention(trader.telegramId, trader.name);
 const reward = (quest: Quest) => `${COINS[quest.rewardCoin].icon} ${quest.rewardAmount.toLocaleString('pt-BR')} ${COINS[quest.rewardCoin].label}`;
 
-const privateOnly = (run: (session: Session) => Reply | Promise<Reply>) => (session: Session) => {
-  if (!isPrivate(session)) throw new Notice('💬 Este comando só funciona no privado do bot.');
-  return run(session);
-};
-
 class FortcardsBot {
   private readonly images = new ElementalImages(new FortmeJobs());
   private readonly dispatcher = new CommandDispatcher({
@@ -50,14 +45,14 @@ class FortcardsBot {
       ajuda: (session) => this.tutorial(session, 0),
       apoie: (session) => this.support(session),
       sobre: (session) => picture(art('sobre'), say(session, 'sobre')),
-      card: privateOnly((session) => this.pack(session, 'coupon')),
-      estrela: privateOnly((session) => this.pack(session, 'star')),
-      clube: privateOnly((session) => this.crew(session)),
-      capa: privateOnly((session) => this.covers(session, 0)),
-      tarefas: privateOnly((session) => this.quests(session)),
+      card: (session) => this.pack(session, 'coupon'),
+      estrela: (session) => this.pack(session, 'star'),
+      clube: (session) => this.crew(session),
+      capa: (session) => this.covers(session, 0),
+      tarefas: (session) => this.quests(session),
       saldo: (session) => this.balance(session),
       album: (session) => /^\d{1,9}$/.test(session.argument) ? this.ownCard(session, Number(session.argument)) : this.album(session, 0),
-      evoluir: privateOnly((session) => this.evolve(session)),
+      evoluir: (session) => this.evolve(session),
       trocar: (session) => this.trade(session),
       paratroca: (session) => this.forTrade(session),
     },

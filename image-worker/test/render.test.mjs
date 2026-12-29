@@ -240,3 +240,21 @@ test('the shop grid fills its area with any number of lines and draws items with
     assert.deepEqual(at(5, 1795).slice(0, 3), [2, 10, 28], name);
   }
 });
+
+test('the Fortnite shop uses its own cards, with the colors of the offer, and leaves out an empty section title', async () => {
+  const item = (name, changes = {}) => ({ name, subtitle: 'Traje', priceLabel: '1.500 V-Bucks', priceText: '1.500', hasCoin: true, oldPrice: '2.000', imageUrl: null, rarityColor: null, paintName: null, paintColor: null, badge: 'Novo', colors: ['#00c800', '#00c800'], ...changes });
+  const canvas = { version: '6.0.0', objects: [
+    { type: 'Rect', left: 700, top: 500, originX: 'center', originY: 'center', width: 1400, height: 1000, fill: '#020A1C', strokeWidth: 0 },
+    { type: 'Rect', left: 700, top: 500, originX: 'center', originY: 'center', width: 1360, height: 900, fill: '#ff0000', strokeWidth: 0, customType: 'mosaic_grid', bindField: 'mosaic.grid' }] };
+  const theme = { maxColumns: 6, itemGap: 12, rowGap: 12, categoryGap: 20 };
+  const draw = (title, count, changes) => renderMosaic({ layout: 'shop', style: 'fortnite', theme, backgroundUrl: null, bands: [], fields: {}, images: {},
+    shopSections: [{ title, subtitle: null, upcoming: false, items: Array.from({ length: count }, (_, index) => item('Skin ' + index, changes)) }] }, { width: 1400, height: 1000, canvas });
+  const titled = await pixels(await draw('MARVEL', 6));
+  const untitled = await pixels(await draw('', 6, { isHit: true, badge: null, oldPrice: null, hasCoin: false }));
+  const isGreen = ([red, green, blue]) => green > 150 && red < 190 && blue < 190;
+  // O primeiro card começa no alto da área só quando a seção não tem nome.
+  assert.ok(!isGreen(titled.at(200, 65)));
+  assert.ok(isGreen(untitled.at(200, 65)));
+  assert.ok(isGreen(titled.at(200, 125)));
+  save('loja-fortnite.png', await draw('MARVEL', 17));
+});

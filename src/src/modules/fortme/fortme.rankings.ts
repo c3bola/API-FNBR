@@ -34,7 +34,6 @@ export class FortmeRankings {
 
   /** Publica o ranking do dia em todos os grupos ativos. Grupos sem movimento ficam de fora. */
   async send(session: Session): Promise<Reply> {
-    if (session.communityId) throw new Notice('⚠️ Este comando só pode ser usado no privado do bot.');
     const type = rankingType(session.argument);
     if (type !== 'tryhard' && type !== 'x1' && !SKINS[type]) {
       return text('📊 <b>Comando /sendrank</b>\n\n<b>Uso:</b> <code>/sendrank &lt;tipo&gt;</code>\n\n<b>Tipos disponíveis:</b>\n'

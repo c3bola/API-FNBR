@@ -186,6 +186,7 @@ function refusal({ reason, blockMessage, blockSource }: CommandAccess): Reply {
   if (reason === 'group_not_authorized' && blockSource !== 'list') return { status: 'ok', response: { type: 'none' } };
   if (reason === 'admin_only') return text('❌ Este comando é apenas para administradores!');
   if (reason === 'club_only') return text('💎 Este comando é exclusivo para membros do <b>Clubinho Fortnite Brasil</b>.');
+  if (reason === 'private_only') return text('💬 Este comando só funciona no privado do bot.');
   if (reason === 'group_not_authorized') return text('🚫 Este comando não está liberado neste grupo.');
   return text(pick(DISABLED));
 }

@@ -32,26 +32,52 @@ function resolveUrl(reference: string): URL {
 /** Conteúdo em PNG, JPEG ou GIF: o node-canvas não lê WebP, que é convertido aqui. */
 export async function imageData(reference: string): Promise<Buffer> {
   const url = resolveUrl(reference).href;
-  const hit = cache.get(url);
-  if (hit && hit.expiresAt > Date.now()) {
-    // Reinserir mantém as mais usadas no fim da fila de descarte.
-    cache.delete(url);
-    cache.set(url, hit);
-    return hit.data;
-  }
+  const hit = cached(url);
+  if (hit) return hit;
+  const data = await download(url);
+  remember(url, data);
+  return data;
+}
+
+async function download(url: string): Promise<Buffer> {
   const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (response.status === 404) throw new PermanentError('A imagem original não existe mais.');
   if (!response.ok) throw new Error(`A imagem respondeu ${response.status}.`);
   if (Number(response.headers.get('content-length')) > MAX_BYTES) throw new PermanentError('A imagem original é grande demais.');
   const raw = Buffer.from(await response.arrayBuffer());
   if (raw.length > MAX_BYTES) throw new PermanentError('A imagem original é grande demais.');
-  const data = raw.toString('latin1', 8, 12) === 'WEBP' ? await webpToPng(raw) : raw;
-  remember(url, data);
-  return data;
+  return raw.toString('latin1', 8, 12) === 'WEBP' ? webpToPng(raw) : raw;
 }
 
 export async function loadPicture(reference: string): Promise<Image> {
   return loadImage(await imageData(reference));
+}
+
+/** Arte reduzida para caber em `size`. Só a versão pequena fica guardada. */
+export async function loadThumbnail(reference: string, size: number): Promise<Image> {
+  const url = resolveUrl(reference).href;
+  const key = `${size}:${url}`;
+  const hit = cached(key);
+  if (hit) return loadImage(hit);
+  const picture = await loadImage(await download(url));
+  const scale = size / Math.max(picture.width, picture.height);
+  if (scale >= 1) return picture;
+  const canvas = createCanvas(Math.max(1, Math.round(picture.width * scale)), Math.max(1, Math.round(picture.height * scale)));
+  const context = canvas.getContext('2d');
+  context.quality = 'best';
+  context.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  const data = canvas.toBuffer('image/png', { compressionLevel: 3 });
+  remember(key, data);
+  return loadImage(data);
+}
+
+function cached(key: string): Buffer | null {
+  const hit = cache.get(key);
+  if (!hit || hit.expiresAt <= Date.now()) return null;
+  // Reinserir mantém as mais usadas no fim da fila de descarte.
+  cache.delete(key);
+  cache.set(key, hit);
+  return hit.data;
 }
 
 function remember(url: string, data: Buffer): void {

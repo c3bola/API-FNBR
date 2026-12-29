@@ -13,7 +13,7 @@ function required(name: string): string {
 
 const origin = (value: string) => value.replace(/\/+$/, '');
 
-const DEFAULT_ALLOWED_HOSTS = ['itemshop.gg', 'cdn.source.gs', 'rl-cdn.psyonix.com'];
+const DEFAULT_ALLOWED_HOSTS = ['itemshop.gg', 'cdn.source.gs', 'rl-cdn.psyonix.com', 'fortnite-api.com', 'cdn.fortnite-api.com'];
 
 export const env = {
   database: {

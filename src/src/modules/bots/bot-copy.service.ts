@@ -49,10 +49,10 @@ class BotCopyService {
          SELECT $1, code, name, description, icon, status FROM bot_engine.tb_module WHERE fk_id_bot = $2 ORDER BY id_module`, [input.id, input.sourceBotId]);
       await client.query(
         `INSERT INTO bot_engine.tb_command (fk_id_module, command_trigger, aliases, description, category_name, icon, response_config, custom_config,
-                                            access_level, min_access_level, group_scope, requires_worker, is_custom, is_active, is_ephemeral)
+                                            access_level, min_access_level, group_scope, requires_worker, is_custom, is_active, is_ephemeral, is_private_only)
          SELECT copy.id_module, c.command_trigger, c.aliases, c.description, c.category_name, c.icon,
                 CASE WHEN $3 OR c.is_custom THEN c.response_config ELSE '{}'::jsonb END, CASE WHEN $4 THEN c.custom_config ELSE '{}'::jsonb END,
-                c.access_level, c.min_access_level, c.group_scope, c.requires_worker, c.is_custom, c.is_active, c.is_ephemeral
+                c.access_level, c.min_access_level, c.group_scope, c.requires_worker, c.is_custom, c.is_active, c.is_ephemeral, c.is_private_only
          FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module
          JOIN bot_engine.tb_module copy ON copy.fk_id_bot = $1 AND copy.code = m.code
          WHERE m.fk_id_bot = $2 ORDER BY c.id_command`, [input.id, input.sourceBotId, input.responses, input.settings]);

@@ -9,7 +9,7 @@ import { GROUP_RULE_COLUMNS, groupDecision, groupRuleJoins, strictest } from '..
 interface NewCommand { commandTrigger: string; description?: string; accessLevel?: string }
 interface CommandChanges {
   commandTrigger?: string; aliases?: string[]; description?: string; categoryName?: string | null;
-  icon?: string; isActive?: boolean; isEphemeral?: boolean; responseConfig?: ResponseConfig; customConfig?: object;
+  icon?: string; isActive?: boolean; isEphemeral?: boolean; isPrivateOnly?: boolean; responseConfig?: ResponseConfig; customConfig?: object;
   /** Versão aberta no editor: se outra pessoa salvou depois, a edição é recusada. */
   expectedUpdatedAt?: string;
 }
@@ -17,7 +17,7 @@ interface CommandChanges {
 const COMMAND_COLUMNS = `
   c.id_command AS id, c.fk_id_module AS "moduleId", c.command_trigger AS "commandTrigger", c.aliases, c.description,
   c.category_name AS "categoryName", c.icon, c.is_active AS "isActive", c.response_config AS "responseConfig", c.custom_config AS "customConfig",
-  c.access_level AS "accessLevel", c.min_access_level AS "minAccessLevel", c.requires_worker AS "requiresWorker", c.is_custom AS "isCustom", c.is_ephemeral AS "isEphemeral", c.updated_at AS "updatedAt",
+  c.access_level AS "accessLevel", c.min_access_level AS "minAccessLevel", c.requires_worker AS "requiresWorker", c.is_custom AS "isCustom", c.is_ephemeral AS "isEphemeral", c.is_private_only AS "isPrivateOnly", c.updated_at AS "updatedAt",
   ARRAY(SELECT g.fk_id_comunidade::text FROM bot_engine.tb_command_authorized_group g WHERE g.fk_id_command = c.id_command) AS "authorizedGroupIds",
   (SELECT COALESCE(SUM(u.executions), 0)::int FROM bot_engine.tb_command_usage u
    WHERE u.fk_id_command = c.id_command AND u.usage_date > ${TODAY} - 7) AS "metricExecutions"`;
@@ -111,7 +111,7 @@ class ResourcesService {
        WHERE m.fk_id_bot = $1 ORDER BY c.id_command`,
       [botId, communityId],
     );
-    return result.rows.filter((row) => !communityId || groupDecision(row).allowed).map(({
+    return result.rows.filter((row) => !communityId || (groupDecision(row).allowed && !row.isPrivateOnly)).map(({
       module_status, command_trigger, is_custom, group_scope, module_allowed, module_message, command_allowed, command_message, is_listed, ...row
     }) => ({ ...row, accessLevel: strictest(row.accessLevel, row.minAccessLevel, module_status === 'testing' ? 'admin' : 'community') }));
   }
@@ -143,7 +143,7 @@ class ResourcesService {
        SET command_trigger = COALESCE($2, command_trigger), aliases = COALESCE($3, aliases), description = COALESCE($4, description),
            category_name = CASE WHEN $5 THEN $6 ELSE category_name END, icon = COALESCE($7, icon), is_active = COALESCE($8, is_active),
            response_config = COALESCE($9::jsonb, response_config), custom_config = COALESCE($10::jsonb, custom_config),
-           is_ephemeral = COALESCE($13, is_ephemeral),
+           is_ephemeral = COALESCE($13, is_ephemeral), is_private_only = COALESCE($14, is_private_only),
            updated_at = CURRENT_TIMESTAMP
        WHERE id_command = $1 AND ($11::text IS NULL OR EXISTS (
          SELECT 1 FROM bot_engine.tb_module m WHERE m.id_module = c.fk_id_module AND m.fk_id_bot = $11))
@@ -151,7 +151,7 @@ class ResourcesService {
       [commandId, newTrigger || null, aliases ?? null,
         input.description ?? null, input.categoryName !== undefined, input.categoryName ?? null, input.icon ?? null, input.isActive ?? null,
         input.responseConfig ? JSON.stringify(input.responseConfig) : null, input.customConfig ? JSON.stringify(input.customConfig) : null, botId ?? null,
-        input.expectedUpdatedAt ?? null, input.isEphemeral ?? null],
+        input.expectedUpdatedAt ?? null, input.isEphemeral ?? null, input.isPrivateOnly ?? null],
     );
     if (!result.rowCount && input.expectedUpdatedAt) throw new HttpError(409, 'Este comando foi alterado por outra pessoa. Abra-o de novo para ver a versão atual.');
     if (!result.rowCount) throw new HttpError(404, 'Comando não encontrado.');

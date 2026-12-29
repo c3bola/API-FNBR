@@ -2,6 +2,7 @@ import { pool } from '../../infra/database/postgres.config';
 import { callGateway } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { supportersService } from '../supporters/supporters.service';
+import { PostTarget, shopTargets } from '../bots/shop-targets';
 import { AlertMatch, AlertNotification, markAlerts, newAlerts } from './lojarl.alerts';
 import {
   attributionUrlOf,
@@ -33,15 +34,6 @@ export interface LojarlSettings {
 
 /** O que muda só em uma publicação feita pelo painel. */
 export interface PostOptions { targets?: string[]; caption?: string | null; postAllPages?: boolean }
-
-export interface PostTarget {
-  key: string;
-  label: string;
-  chatId: number;
-  threadId?: number;
-  /** Recebe a postagem automática. */
-  enabled: boolean;
-}
 
 const DEFAULT_SETTINGS: LojarlSettings = {
   autoPostChannel: true,
@@ -79,53 +71,6 @@ async function resolveBotRecord(botId: string) {
   return rows[0];
 }
 
-/** Todos os lugares que podem receber a loja, ligados ou não. */
-async function resolveTargets(botId: string, settings: LojarlSettings): Promise<PostTarget[]> {
-  const targets: PostTarget[] = [];
-  // O canal escolhido pode ser um dos grupos: cada conversa recebe a loja uma vez.
-  const seen = new Set<number>();
-
-  const { rows: channels } = await pool.query<{ purpose: string; chat_id: string; thread_id: string | null }>(
-    `SELECT purpose, chat_id::text AS chat_id, thread_id::text AS thread_id
-       FROM bot_engine.tb_bot_channel
-      WHERE fk_id_bot = $1 AND purpose = 'shop:post'`,
-    [botId],
-  );
-  for (const row of channels) {
-    const chatId = Number(row.chat_id);
-    const threadId = row.thread_id ? Number(row.thread_id) : undefined;
-    const key = `channel:${chatId}:${threadId ?? 0}`;
-    if (!seen.has(chatId)) {
-      seen.add(chatId);
-      targets.push({ key, label: threadId ? 'Tópico da loja' : 'Canal da loja', chatId, threadId, enabled: settings.targets[key] ?? settings.autoPostChannel });
-    }
-  }
-
-  const { rows: groups } = await pool.query<{ name: string; platform_id: string }>(
-    `SELECT c.name, c.platform_id
-       FROM bot_engine.tb_comunidade_bot_setting s
-       JOIN community.tb_comunidade c ON c.id_comunidade = s.fk_id_comunidade
-      WHERE s.fk_id_bot = $1
-        AND s.is_enabled AND s.presence <> 'absent'
-        AND NOT EXISTS (SELECT 1 FROM community.tb_blocked_chat b WHERE b.chat_id::text = c.platform_id)
-        AND c.status = 'active'
-        AND c.platform = 'telegram'
-      ORDER BY c.name`,
-    [botId],
-  );
-  for (const row of groups) {
-    const chatId = Number(row.platform_id);
-    if (!Number.isFinite(chatId)) continue;
-    const key = `group:${chatId}:0`;
-    if (!seen.has(chatId)) {
-      seen.add(chatId);
-      targets.push({ key, label: row.name, chatId, enabled: settings.targets[key] ?? settings.autoPostGroups });
-    }
-  }
-
-  return targets;
-}
-
 /** A mesma legenda vai para todos os destinos: só entram os códigos liberados para todos os grupos. */
 const supportOf = async (botId: string) => (await supportersService.botSupport(botId, null))?.text ?? '';
 
@@ -133,7 +78,7 @@ class LojarlPanelService {
   async summary(botId = LOJARL_BOT_ID) {
     const bot = await resolveBotRecord(botId);
     const settings = readSettingsFromConfig(bot.config_data);
-    const targets = await resolveTargets(botId, settings);
+    const targets = await shopTargets(botId, settings);
 
     const [{ rows: [alertStats] }, { rows: [lastPost] }, shopResult, rotationResult, support] = await Promise.all([
       pool.query<{ total: number; users: number }>(
@@ -241,7 +186,7 @@ class LojarlPanelService {
 
   private async allTargets(botId: string): Promise<PostTarget[]> {
     const bot = await resolveBotRecord(botId);
-    return resolveTargets(botId, readSettingsFromConfig(bot.config_data));
+    return shopTargets(botId, readSettingsFromConfig(bot.config_data));
   }
 
   /** Os que recebem a postagem automática e a do comando. */

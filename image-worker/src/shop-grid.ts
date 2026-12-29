@@ -6,6 +6,8 @@ export interface ShopCardItem {
   paintName: string | null; paintColor: string | null; badge: string | null;
   /** Preço sem o nome da moeda, para sair ao lado do ícone dela. */
   priceText?: string; hasCoin?: boolean;
+  /** Só no estilo da loja do Fortnite. */
+  colors?: string[]; oldPrice?: string | null; isHit?: boolean;
 }
 export interface ShopSectionBand {
   title: string; subtitle: string | null; upcoming: boolean; items: ShopCardItem[];
@@ -15,8 +17,8 @@ export interface ShopSectionBand {
   row?: number;
 }
 export interface ShopGridTheme { maxColumns: number; itemGap: number; rowGap: number; categoryGap: number }
-interface Box { x: number; y: number; width: number; height: number }
-type Point = [x: number, y: number];
+export interface Box { x: number; y: number; width: number; height: number }
+export type Point = [x: number, y: number];
 
 /** O desenho foi pensado para uma área desta largura; em outra, tudo acompanha a proporção. */
 const DESIGN_WIDTH = 1360;
@@ -30,6 +32,20 @@ const CYAN = '#00E1F5';
 const DEFAULT_GLOW = '#1D6FE8';
 const title = (size: number) => `italic bold ${size}px "Kanit"`;
 const small = (size: number) => `italic ${size}px "Fira Sans Condensed"`;
+
+/** Como uma loja desenha seus títulos e cards. A grade cuida das fileiras e do espaço. */
+export interface ShopPainter {
+  headerHeight: (sections: ShopSectionBand[]) => number; headerGap: number; rowHeight: (cells: number) => number; slant: (cells: number) => number;
+  drawHeader: (context: CanvasRenderingContext2D, section: ShopSectionBand, x: number, y: number, width: number) => void;
+  drawCard: (context: CanvasRenderingContext2D, item: ShopCardItem, pictures: Map<string, Image>, box: Box, slantLeft: number, slantRight: number) => void;
+}
+/** O da loja do Rocket League. */
+export const rocketPainter = (emptyArt: Image | null): ShopPainter => ({
+  headerHeight: () => HEADER, headerGap: HEADER_GAP, rowHeight: (cells) => cells <= 3 ? WIDE_ROW : ROW,
+  // Como no modelo, as divisas das fileiras de cards grandes são inclinadas. As pontas ficam retas.
+  slant: (cells) => cells <= 3 ? SLANT : 0,
+  drawHeader, drawCard: (context, item, pictures, box, slantLeft, slantRight) => drawCard(context, item, pictures, emptyArt, box, slantLeft, slantRight),
+});
 
 interface Group { section: ShopSectionBand; columns: number }
 interface Row { groups: Group[]; lines: { cells: number; items: ShopCardItem[] }[] }
@@ -57,14 +73,15 @@ function rowsOf(sections: ShopSectionBand[], maxColumns: number): Row[] {
 }
 
 /** Desenha as seções na área da grade e devolve a largura do menor card. */
-export function drawShopGrid(context: CanvasRenderingContext2D, box: Box, sections: ShopSectionBand[], pictures: Map<string, Image>, theme: ShopGridTheme, emptyArt: Image | null): number {
+export function drawShopGrid(context: CanvasRenderingContext2D, box: Box, sections: ShopSectionBand[], pictures: Map<string, Image>, theme: ShopGridTheme, painter: ShopPainter): number {
   const unit = box.width / DESIGN_WIDTH;
   const height = box.height / unit;
   const [gap, lineGap, sectionGap] = [clamp(theme.itemGap, 6, 40), clamp(theme.rowGap, 6, 60), clamp(theme.categoryGap, 10, 80)];
   const rows = rowsOf(sections, clamp(theme.maxColumns || 4, 1, 6));
-  const base = (cells: number) => cells <= 3 ? WIDE_ROW : ROW;
-  const fixed = rows.reduce((sum, row, index) => sum + HEADER + HEADER_GAP + (row.lines.length - 1) * lineGap + (index ? sectionGap : 0), 0);
-  const flexible = rows.reduce((sum, row) => sum + row.lines.reduce((total, line) => total + base(line.cells), 0), 0);
+  const headers = painter.headerHeight(sections);
+  const header = headers ? headers + painter.headerGap : 0;
+  const fixed = rows.reduce((sum, row, index) => sum + header + (row.lines.length - 1) * lineGap + (index ? sectionGap : 0), 0);
+  const flexible = rows.reduce((sum, row) => sum + row.lines.reduce((total, line) => total + painter.rowHeight(line.cells), 0), 0);
   const stretch = Math.min(MAX_STRETCH, Math.max(0.4, (height - fixed) / flexible));
   // Com fileiras demais, tudo encolhe para nada passar da área.
   const shrink = Math.min(1, height / (fixed + flexible * stretch));
@@ -81,19 +98,18 @@ export function drawShopGrid(context: CanvasRenderingContext2D, box: Box, sectio
     let column = 0;
     for (const { section, columns } of row.groups) {
       const share = row.groups.length > 1 ? columns : cells;
-      drawHeader(context, section, column * (cellWidth + gap), y, share * cellWidth + (share - 1) * gap);
+      if (header) painter.drawHeader(context, section, column * (cellWidth + gap), y, share * cellWidth + (share - 1) * gap);
       column += share;
     }
-    y += HEADER + HEADER_GAP;
+    y += header;
     for (const [lineIndex, line] of row.lines.entries()) {
       if (lineIndex) y += lineGap;
       const width = (DESIGN_WIDTH - (line.cells - 1) * gap) / line.cells;
-      const rowHeight = base(line.cells) * stretch;
+      const rowHeight = painter.rowHeight(line.cells) * stretch;
       smallest = Math.min(smallest, width);
-      // Como no modelo, as divisas das fileiras de cards grandes são inclinadas. As pontas ficam retas.
-      const slant = line.cells <= 3 ? SLANT : 0;
+      const slant = painter.slant(line.cells);
       for (const [cell, item] of line.items.entries()) {
-        drawCard(context, item, pictures, emptyArt, { x: cell * (width + gap), y, width, height: rowHeight }, cell ? slant / 2 : 0, cell < line.cells - 1 ? slant / 2 : 0);
+        painter.drawCard(context, item, pictures, { x: cell * (width + gap), y, width, height: rowHeight }, cell ? slant / 2 : 0, cell < line.cells - 1 ? slant / 2 : 0);
       }
       y += rowHeight;
     }
@@ -326,28 +342,28 @@ function contain(context: CanvasRenderingContext2D, picture: Image, area: Box): 
 }
 
 /** Maior letra com que o texto cabe na largura. A fonte escolhida fica no contexto. */
-function fit(context: CanvasRenderingContext2D, content: string, font: (size: number) => string, size: number, minimum: number, width: number): number {
+export function fit(context: CanvasRenderingContext2D, content: string, font: (size: number) => string, size: number, minimum: number, width: number): number {
   for (let current = size; ; current -= 1) {
     context.font = font(current);
     if (current <= minimum || context.measureText(content).width <= width) return current;
   }
 }
 
-function cut(context: CanvasRenderingContext2D, content: string, width: number): string {
+export function cut(context: CanvasRenderingContext2D, content: string, width: number): string {
   if (context.measureText(content).width <= width) return content;
   let end = content.length - 1;
   while (end > 1 && context.measureText(`${content.slice(0, end).trimEnd()}…`).width > width) end--;
   return `${content.slice(0, end).trimEnd()}…`;
 }
 
-function polygon(context: CanvasRenderingContext2D, points: Point[]): void {
+export function polygon(context: CanvasRenderingContext2D, points: Point[]): void {
   context.beginPath();
   for (const [x, y] of points) context.lineTo(x, y);
   context.closePath();
   context.fill();
 }
 
-function rounded(context: CanvasRenderingContext2D, points: Point[], radius: number): void {
+export function rounded(context: CanvasRenderingContext2D, points: Point[], radius: number): void {
   const [last, first] = [points[points.length - 1], points[0]];
   context.beginPath();
   context.moveTo((last[0] + first[0]) / 2, (last[1] + first[1]) / 2);
@@ -360,10 +376,10 @@ function rounded(context: CanvasRenderingContext2D, points: Point[], radius: num
 
 const clamp = (value: number, minimum: number, maximum: number) => Math.min(maximum, Math.max(minimum, value));
 
-function rgb(color: string | null | undefined): [number, number, number] | null {
+export function rgb(color: string | null | undefined): [number, number, number] | null {
   if (!color || !/^#[0-9a-f]{6}$/i.test(color)) return null;
   const value = parseInt(color.slice(1), 16);
   return [value >> 16, (value >> 8) & 255, value & 255];
 }
 
-const rgba = (color: [number, number, number], alpha: number) => `rgba(${color.join(', ')}, ${alpha})`;
+export const rgba = (color: [number, number, number], alpha: number) => `rgba(${color.join(', ')}, ${alpha})`;

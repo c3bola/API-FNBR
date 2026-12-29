@@ -4,16 +4,16 @@ import { HttpError } from '../../shared/http';
 const WAIT_MS = 25_000;
 const POLL_MS = 250;
 
-export interface DrawInput { kind: 'card' | 'mosaic'; width: number; height: number; canvas: string; payload: object; output?: 'png' | 'jpeg' }
+export interface DrawInput { kind: 'card' | 'mosaic'; width: number; height: number; canvas: string; payload: object; output?: 'png' | 'jpeg'; waitMs?: number }
 
 /** Pede um desenho ao image-worker e espera por ele. A imagem volta pelo banco, sem passar pelo Telegram. */
-export async function drawImage({ kind, width, height, canvas, payload, output = 'png' }: DrawInput): Promise<{ image: Buffer; cellSize: number | null }> {
+export async function drawImage({ kind, width, height, canvas, payload, output = 'png', waitMs = WAIT_MS }: DrawInput): Promise<{ image: Buffer; cellSize: number | null }> {
   await pool.query(`DELETE FROM bot_engine.tb_render_preview WHERE created_at < NOW() - INTERVAL '5 minutes'`);
   const created = await pool.query(
     `INSERT INTO bot_engine.tb_render_preview (kind, width, height, canvas_json, payload, output) VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6) RETURNING id_preview AS id`,
     [kind, width, height, canvas, JSON.stringify(payload), output]);
   const { id } = created.rows[0];
-  const deadline = Date.now() + WAIT_MS;
+  const deadline = Date.now() + waitMs;
   try {
     while (Date.now() < deadline) {
       const row = (await pool.query(

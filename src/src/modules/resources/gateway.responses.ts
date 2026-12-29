@@ -32,13 +32,12 @@ export const SORTEIO_RESPONSES: Record<string, ResponseVariant[]> = {
   pix: [
     nativeResponse('main', 'Dados para pagamento', '💰 <b>Pagamento via PIX - Clubinho FNBR</b>\n\n💵 <b>Valor mínimo:</b> {{base_value}}/mês\n\n{{plans}}\n\n✨ Valores extras são muito bem-vindos e ajudam a manter o clubinho ativo!\n\n'
       + '📅 <b>Pagamento antecipado:</b>\nVocê pode pagar quantos meses quiser:\n{{months}}\n\n🔑 <b>Chave PIX:</b>\n<code>{{pix_key}}</code>\n<i>(Toque para copiar)</i>\n{{holder}}\n\n'
-      + '🤖 <b>Ativação automática via Mercado Pago:</b>\nCadastre seus dados em /cadastro antes de pagar para receber as opções de plano automaticamente aqui no privado!\n\n'
+      + '🤖 <b>Ativação automática via Mercado Pago:</b>\nCadastre seus dados em /cadastro antes de pagar para receber as opções de plano automaticamente no privado!\n\n'
       + '📝 <b>Ou envio manual do comprovante:</b>\n1️⃣ Tire um print do comprovante\n2️⃣ Envie para um administrador\n3️⃣ Aguarde a confirmação da sua assinatura\n\n✅ Use /assinatura para ver a sua situação\n📋 Use /regulamento para ver o regulamento', {
       base_value: ['Valor base da assinatura', 'R$ 5,00'], plans: ['Planos com preço (vazio com um só)', '📦 <b>Planos</b>\n• Básico: R$ 5,00/mês\n• Elite: R$ 10,00/mês'],
       months: ['Valor de 3, 6 e 12 meses', '• 3 meses = R$ 15,00\n• 6 meses = R$ 30,00\n• 12 meses = R$ 60,00'], pix_key: ['Chave PIX', 'pix@exemplo.com'],
       holder: ['Titular da chave (pode ficar vazio)', '👤 <b>Titular:</b> Nome do titular'],
     }),
-    nativeResponse('group', 'Pedido num grupo', '💰 Use /pix no privado para receber as informações de pagamento!'),
   ],
   assinatura: [
     nativeResponse('main', 'Com assinatura',
@@ -76,6 +75,8 @@ export const GUARDAOI_RESPONSES: Record<string, ResponseVariant[]> = {
     nativeResponse('open', 'Já tem um ticket', '⚠️ Você já possui um ticket em aberto.\n\n📋 Tipo: {{type}}\n🆔 Ticket: {{ticket}}\n\nAguarde o atendimento dos administradores.', TICKET),
     nativeResponse('created', 'Ticket criado',
       '✅ <b>Ticket criado com sucesso!</b>\n\n🆔 Ticket: {{ticket}}\n📋 Tipo: {{type}}\n\n💬 Descreva sua solicitação aqui: suas mensagens serão enviadas à equipe.\n\nℹ️ Você será notificado quando o atendimento começar.', TICKET),
+    nativeResponse('created_group', 'Ticket criado num grupo',
+      '✅ <b>Ticket criado com sucesso!</b>\n\n🆔 Ticket: {{ticket}}\n📋 Tipo: {{type}}\n\n💬 Abra o meu privado e descreva a sua solicitação lá: o que você escreve no grupo fica visível para todos.', TICKET),
   ],
   tag: [
     nativeResponse('main', 'Título atual', '⭐ <b>Informações do Clubinho</b>\n\n<b>🏷️ Cargo atual:</b> {{title}}\n{{expires}}\n\n<b>💡 Para alterar:</b>\n<code>/tag novo_cargo</code>\n\n<b>⚠️ Limite:</b> {{limit}} caracteres',

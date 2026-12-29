@@ -13,6 +13,7 @@ import { startFortcardsMemberships, stopFortcardsMemberships } from './modules/f
 import { startFortcardsNotices, stopFortcardsNotices } from './modules/fortcards/fortcards.notice-sender';
 import { startFortcardsSchedules, stopFortcardsSchedules } from './modules/fortcards/fortcards.schedules';
 import { startFortcardsShop, stopFortcardsShop } from './modules/fortcards/fortcards.shop';
+import { startLojafortnite, stopLojafortnite } from './modules/lojafortnite/lojafortnite.scheduler';
 import { renderService } from './modules/render/render.service';
 import { startFortcardsSiteImages, stopFortcardsSiteImages } from './modules/fortcards/fortcards.site-images';
 import { loadRarities } from './modules/fortcards/fortcards.rarities';
@@ -35,6 +36,7 @@ async function bootstrap() {
   startFortcardsMemberships();
   startFortcardsNotices();
   startFortcardsShop();
+  startLojafortnite();
   startMercadoPagoRetries();
   startComboImages();
   startKnowledgeScheduler();
@@ -60,6 +62,7 @@ async function bootstrap() {
         stopFortcardsMemberships();
         stopFortcardsNotices();
         stopFortcardsShop();
+        stopLojafortnite();
         stopFortcardsStories();
         stopFortcardsSiteImages();
         stopMercadoPagoRetries();

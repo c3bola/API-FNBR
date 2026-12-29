@@ -8,7 +8,7 @@ import { vipsService } from '../vips/vips.service';
 export interface CommandAccess {
   trigger: string;
   allowed: boolean;
-  reason: 'ok' | 'unknown' | 'disabled' | 'group_not_authorized' | 'club_only' | 'admin_only' | 'not_addressed';
+  reason: 'ok' | 'unknown' | 'disabled' | 'group_not_authorized' | 'club_only' | 'admin_only' | 'private_only' | 'not_addressed';
   responseText: string | null;
   responseMediaUrl: string | null;
   responseConfig: Record<string, unknown>;
@@ -93,7 +93,9 @@ class BotContextService {
     if (userStatus !== 'active') return { allowed: false, reason: 'user_blocked', role };
     if (setting && !setting.rows[0]?.enabled) return { allowed: false, reason: 'bot_unavailable', role };
     const access = await this.evaluate(botId, command, { userId, userStatus, communityId, role, isSubscriber, isEnabled: true }, 'none');
-    return { allowed: access.allowed, reason: access.reason, role };
+    // "Só no privado" limita onde o comando é digitado, e não os botões da equipe.
+    const allowed = access.allowed || access.reason === 'private_only';
+    return { allowed, reason: allowed ? 'ok' : access.reason, role };
   }
 
   private async community(botId: string, enabledByDefault: boolean, userId: string, chat: TelegramChat) {
@@ -126,7 +128,7 @@ class BotContextService {
   ): Promise<CommandAccess> {
     const trigger = `/${command.replace(/^\/+/, '').toLowerCase()}`;
     const result = await pool.query(
-      `SELECT c.id_command, c.access_level, c.min_access_level, c.response_config, c.custom_config, c.is_active, c.is_ephemeral, m.status AS module_status, $3::uuid IS NOT NULL AND ${SHARED} AS is_shared, ${GROUP_RULE_COLUMNS}
+      `SELECT c.id_command, c.access_level, c.min_access_level, c.response_config, c.custom_config, c.is_active, c.is_ephemeral, c.is_private_only, m.status AS module_status, $3::uuid IS NOT NULL AND ${SHARED} AS is_shared, ${GROUP_RULE_COLUMNS}
        FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module ${groupRuleJoins('$3')}
        WHERE m.fk_id_bot = $1 AND (c.command_trigger = $2 OR $2 = ANY(c.aliases)) ORDER BY (c.command_trigger = $2) DESC LIMIT 1`,
       [botId, trigger, context.communityId]);
@@ -146,7 +148,9 @@ class BotContextService {
       : !row.is_active || row.module_status === 'inactive' ? 'disabled'
       : group && !group.allowed ? 'group_not_authorized'
         : level === 'admin' && !isAdmin ? 'admin_only'
-          : level === 'club' && !isAdmin && !context.isSubscriber ? 'club_only' : 'ok';
+          : level === 'club' && !isAdmin && !context.isSubscriber ? 'club_only'
+            // Por último: quem decide um botão de outro grupo (`authorize`) só ignora esta regra depois de passar por todas as outras.
+            : row.is_private_only && context.communityId ? 'private_only' : 'ok';
     if (reason === 'ok' && context.userStatus === 'active' && context.isEnabled && (count === 'all' || (count === 'native' && !row.is_custom))) {
       await pool.query(
         `INSERT INTO bot_engine.tb_command_usage AS u (fk_id_command, usage_date, fk_id_user) VALUES ($1, ${TODAY}, $2)

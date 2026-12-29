@@ -2,6 +2,7 @@ import { pool } from '../../infra/database/postgres.config';
 import { HttpError } from '../../shared/http';
 import { mosaicTheme } from '../render/mosaic-theme';
 import { drawImage } from '../render/render-queue';
+import { MAX_SHOP_PAGES, PageSlice, paginateShop, splitLines as split } from '../render/shop-pages';
 import {
   formatBrasiliaDate,
   formatItemPrice,
@@ -17,9 +18,9 @@ import { colorArt, paintLabel, rarityLabel, sectionLabel, typeLabel } from './lo
 export const LOJARL_SHOP_TEMPLATE = 'lojarl_shop';
 export const LOJARL_ITEM_TEMPLATE = 'lojarl_item';
 const COLUMNS = 4;
-/** Fileiras de cards por imagem. Uma loja maior que `MAX_SHOP_PAGES` imagens, o limite de um álbum do Telegram, põe mais por página. */
+/** Fileiras de cards por imagem. Uma loja que passaria de `MAX_SHOP_PAGES` imagens põe mais por página. */
 const LINES_PER_PAGE = 3;
-export const MAX_SHOP_PAGES = 10;
+export { MAX_SHOP_PAGES };
 /** Artes fixas do cabeçalho, em `public/lojarl/`. */
 const HEADER_ART = {
   'art.arena': '/uploads/lojarl/arena.webp', 'art.boost': '/uploads/lojarl/impulso.webp', 'art.car': '/uploads/lojarl/carro.webp', 'art.logo': '/uploads/lojarl/logo.webp',
@@ -38,24 +39,6 @@ export interface ShopCardItemPayload {
   paintName: string | null;
   paintColor: string | null;
   badge: string | null;
-}
-
-export interface ShopSectionBandPayload {
-  title: string;
-  subtitle: string | null;
-  upcoming: boolean;
-  items: ShopCardItemPayload[];
-  /** Quantos cards vão em cada fileira. */
-  lines: number[];
-  /** Seções pequenas com o mesmo número dividem uma fileira. */
-  row: number;
-}
-
-export interface ShopPageSlice {
-  page: number;
-  totalPages: number;
-  sections: ShopSectionBandPayload[];
-  itemCount: number;
 }
 
 /** "Até 29/12/2026 às 17h", no horário de Brasília. */
@@ -88,55 +71,12 @@ function toCardItem(item: ItemShopItem): ShopCardItemPayload {
   };
 }
 
-/** Divide os cards em fileiras de tamanho parecido, sem deixar um sozinho no fim. As menores, de cards maiores, vêm primeiro. */
-export function splitLines(total: number, columns = COLUMNS): number[] {
-  const lines = Math.ceil(total / columns);
-  const base = Math.floor(total / lines);
-  return Array.from({ length: lines }, (_, index) => base + (index >= lines - (total % lines) ? 1 : 0));
-}
+export const splitLines = (total: number, columns = COLUMNS): number[] => split(total, columns);
 
-/** Uma ou mais seções que dividem a mesma fileira, ou uma fileira de uma seção maior. */
-type ShopLine = { section: ItemShopSection; items: ItemShopItem[] }[];
-
-function linesOf(sections: ItemShopSection[]): ShopLine[] {
-  const lines: ShopLine[] = [];
-  let canShare = false;
-  for (const section of sections) {
-    const { items } = section;
-    const last = lines.at(-1);
-    if (canShare && last && last.reduce((sum, group) => sum + group.items.length, 0) + items.length <= COLUMNS) {
-      last.push({ section, items });
-      continue;
-    }
-    let start = 0;
-    for (const count of splitLines(items.length)) lines.push([{ section, items: items.slice(start, start += count) }]);
-    canShare = items.length < COLUMNS;
-  }
-  return lines;
-}
-
-/** Divide a loja em páginas com um número parecido de fileiras. Uma seção que continua na página seguinte repete o nome. */
-export function paginateShopSections(sections: ItemShopSection[], linesPerPage = LINES_PER_PAGE): ShopPageSlice[] {
-  const lines = linesOf(sections.filter((section) => section.items.length > 0));
-  if (!lines.length) return [];
-  const totalPages = Math.min(MAX_SHOP_PAGES, Math.ceil(lines.length / linesPerPage));
-  let start = 0;
-  return Array.from({ length: totalPages }, (_, index) => {
-    const count = Math.floor(lines.length / totalPages) + (index < lines.length % totalPages ? 1 : 0);
-    const bands: ShopSectionBandPayload[] = [];
-    let previous: ItemShopSection | null = null;
-    for (const [row, line] of lines.slice(start, start += count).entries()) {
-      for (const { section, items } of line) {
-        const cards = items.map(toCardItem);
-        const band = bands.at(-1);
-        if (band && previous === section) { band.items.push(...cards); band.lines.push(cards.length); }
-        else bands.push({ title: sectionLabel(section.title), subtitle: untilLabel(section.endsAt), upcoming: section.upcoming, items: cards, lines: [cards.length], row });
-        previous = section;
-      }
-    }
-    return { page: index + 1, totalPages, sections: bands, itemCount: bands.reduce((sum, band) => sum + band.items.length, 0) };
-  });
-}
+/** Divide a loja em páginas com um número parecido de fileiras. */
+export const paginateShopSections = (sections: ItemShopSection[], linesPerPage = LINES_PER_PAGE): PageSlice<ShopCardItemPayload>[] => paginateShop(
+  sections.map((section) => ({ title: sectionLabel(section.title), subtitle: untilLabel(section.endsAt), upcoming: section.upcoming, items: section.items.map(toCardItem) })),
+  { columns: COLUMNS, linesPerPage });
 
 const twoDigits = (value: number) => String(value).padStart(2, '0');
 const amount = (value: number, one: string, many: string) => `${value} ${value === 1 ? one : many}`;

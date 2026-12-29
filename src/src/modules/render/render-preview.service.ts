@@ -7,6 +7,7 @@ import { isRarityKey, rarityArt, RARITY_LABELS, RarityKey } from '../cosmetics/r
 import { combosService } from '../combos/combos.service';
 import { cardPayload as fortcardsPayload, findCards, tradePayload, Card } from '../fortcards/fortcards.cards';
 import { readSettings } from '../fortcards/fortcards.config';
+import { lojafortniteSample } from '../lojafortnite/lojafortnite.sample';
 import { itemShopClient } from '../lojarl/itemshop.client';
 import { buildItemCardPayload, buildShopMosaicPayload, sampleItemPayload, sampleShopPayload } from '../lojarl/lojarl.render';
 import { AWARDS_LOGO } from './awards-card.template';
@@ -35,7 +36,7 @@ class RenderPreviewService {
     const { botId, baseCode } = await renderService.get(templateId);
     const json = await checkCanvas(canvas);
     const payload = await this.sample(botId, baseCode, scenario);
-    const kind = baseCode === 'elemental_mosaic' || baseCode === 'lojarl_shop' ? 'mosaic' : 'card';
+    const kind = ['elemental_mosaic', 'lojarl_shop', 'lojafn_loja', 'lojafn_previsao'].includes(baseCode) ? 'mosaic' : 'card';
     const { image, cellSize } = await drawImage({ kind, width, height, canvas: json, payload });
     const warnings: string[] = [];
     if (width + height > MAX_SIDES) warnings.push('A soma da largura com a altura passa de 10.000 pixels, o limite do Telegram.');
@@ -66,6 +67,7 @@ class RenderPreviewService {
       const last = others.pop() ?? give;
       return tradePayload([give, ...others], [last]);
     }
+    if (baseCode.startsWith('lojafn_')) return lojafortniteSample(baseCode);
     if (baseCode === 'lojarl_shop') {
       const live = await itemShopClient.shop().catch(() => null);
       if (live?.data?.sections?.length) return buildShopMosaicPayload(live.data, live.meta, 0).payload;

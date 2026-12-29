@@ -21,6 +21,7 @@ import { mercadoPagoWebhookRoutes } from './modules/mercado-pago/mercado-pago.ro
 import { resourcesRoutes } from './modules/resources/resources.routes';
 import { analyticsRoutes } from './modules/analytics/analytics.routes';
 import { awardsRoutes } from './modules/awards/awards.routes';
+import { lojafortniteRoutes } from './modules/lojafortnite/lojafortnite.routes';
 import { lojarlRoutes } from './modules/lojarl/lojarl.routes';
 import { brandRoutes } from './modules/brand/brand.routes';
 import { knowledgeRoutes } from './modules/knowledge/knowledge.routes';
@@ -45,10 +46,10 @@ app.set('query parser', 'extended');
 export const PANEL_PREFIXES = [
   '/dashboard', '/bots', '/modules', '/commands', '/dynamic-variables', '/groups', '/members', '/vips', '/club-plans', '/announcements', '/giveaways',
   '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/extras', '/cosmetics', '/awards', '/knowledge',
-  '/fortcards', '/app-logos', '/site-templates', '/lojarl',
+  '/fortcards', '/app-logos', '/site-templates', '/lojarl', '/lojafortnite',
 ];
 /** Operações do bot_gateway, com o token de serviço. */
-export const SERVICE_PREFIXES = ['/bot-runtime', '/bot-deliveries', '/fortcards-bot', '/lojarl-bot'];
+export const SERVICE_PREFIXES = ['/bot-runtime', '/bot-deliveries', '/fortcards-bot', '/lojarl-bot', '/lojafortnite-bot'];
 /** Site Elementário: a leitura é pública; só o que está em `/me` exige login, de qualquer conta ativa. */
 export const SITE_PREFIX = '/elementario';
 /** Site FNBR Awards: a leitura é pública; só `/me` exige login, de qualquer conta ativa. */
@@ -103,6 +104,7 @@ app.use('/uploads/awards', express.static(path.join(__dirname, '..', 'public', '
 app.use('/uploads/fortcards', express.static(path.join(__dirname, '..', 'public', 'fortcards'), { maxAge: '7d' }));
 // Cabeçalho e brilhos das imagens da loja do Rocket League.
 app.use('/uploads/lojarl', express.static(path.join(__dirname, '..', 'public', 'lojarl'), { maxAge: '7d' }));
+app.use('/uploads/lojafortnite', express.static(path.join(__dirname, '..', 'public', 'lojafortnite'), { maxAge: '7d' }));
 // Páginas prontas e sons dos álbuns: o nome é o hash do conteúdo, que por isso nunca muda.
 for (const folder of ['album', 'audio', 'cards']) app.use(`/uploads/${folder}`, express.static(path.join(uploadsDirectory(), folder), { maxAge: '365d', immutable: true }));
 app.use('/uploads', express.static(uploadsDirectory()));
@@ -127,7 +129,7 @@ app.use('/api/v1/matches', replayContainerRoutes);
 app.use(panelAccess(PANEL_PREFIXES));
 app.use(contractValidation([...PANEL_PREFIXES, ...SERVICE_PREFIXES, SITE_PREFIX, AWARDS_SITE_PREFIX, FORTCARDS_SITE_PREFIX]));
 app.use('/api/v1', botsRoutes, resourcesRoutes, cosmeticsRoutes, groupsRoutes, membersRoutes, vipsRoutes, announcementsRoutes, giveawaysRoutes,
-  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes, knowledgeRoutes, fortcardsRoutes, fortcardsSiteRoutes, brandRoutes, siteTemplatesRoutes, lojarlRoutes);
+  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes, knowledgeRoutes, fortcardsRoutes, fortcardsSiteRoutes, brandRoutes, siteTemplatesRoutes, lojarlRoutes, lojafortniteRoutes);
 
 app.use(contractErrors);
 app.use(async (err: Error, req: Request, res: Response, _next: NextFunction) => {
