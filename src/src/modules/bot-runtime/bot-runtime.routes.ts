@@ -235,8 +235,8 @@ botRuntimeRoutes.patch(`${base}/cash/config`, bot((_botId, { body }) => vipsServ
 // Integração Mercado Pago (cadastro prévio e escolha de plano/atendimento via SorteioFnbrBot)
 botRuntimeRoutes.get(`${base}/mercado-pago/profile/:telegramUserId`, bot(async (_botId, { params }) => {
   const userId = await runtime.userId(Number(params.telegramUserId));
-  const [profile, remindersEnabled] = await Promise.all([mercadoPagoService.getProfile(userId), mercadoPagoService.remindersEnabled(userId)]);
-  return { profile, remindersEnabled };
+  const [profile, remindersEnabled, accounts] = await Promise.all([mercadoPagoService.getProfile(userId), mercadoPagoService.remindersEnabled(userId), mercadoPagoService.linkedAccounts(userId)]);
+  return { profile, remindersEnabled, accounts };
 }));
 botRuntimeRoutes.put(`${base}/mercado-pago/reminders`, bot(async (_botId, { body }) => mercadoPagoService.setReminders(await telegramUser(body.user), body.isEnabled)));
 botRuntimeRoutes.put(`${base}/mercado-pago/profile`, bot(async (_botId, { body }) => {
@@ -247,6 +247,8 @@ botRuntimeRoutes.delete(`${base}/mercado-pago/profile/:telegramUserId`, bot(asyn
   const userId = await runtime.userId(Number(params.telegramUserId));
   return mercadoPagoService.deleteProfile(userId);
 }));
+botRuntimeRoutes.post(`${base}/mercado-pago/claim`, bot(async (_botId, { body }) =>
+  mercadoPagoService.claimByPixId(await telegramUser(body.user), body.pixId)));
 botRuntimeRoutes.post(`${base}/mercado-pago/payments/:paymentId/choose`, bot(async (_botId, { params, body }) => {
   const userId = await runtime.userId(Number(body.telegramUserId));
   return mercadoPagoService.choosePlan(params.paymentId, userId, Number(body.planId), Number(body.months));

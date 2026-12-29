@@ -9,6 +9,7 @@ import { clubUpgradeOrders } from '../vips/club-upgrade-orders';
 import { affordable } from '../vips/club-upgrades';
 import { NewPayment, vipsService } from '../vips/vips.service';
 import { MercadoPagoClient, mercadoPagoClient } from './mercado-pago.client';
+import { parsePixId } from './pix-code';
 import {
   CalculatedPlanOption,
   calculatePlanOptions,
@@ -56,6 +57,10 @@ const NOTIFY_PENDING = `
   notified_at IS NULL AND notify_attempts < 30 AND (last_notify_at IS NULL OR last_notify_at < NOW() - INTERVAL '90 seconds')
   AND status IN ('awaiting_choice', 'unmatched', 'ambiguous', 'refunded')`;
 
+/** Tentativas de informar o ID de um Pix por pessoa e hora: sobra para corrigir um erro e não serve para adivinhar. */
+const MAX_CLAIMS = 10;
+const CLAIM_WINDOW_MS = 3_600_000;
+
 /** Quanto tempo atrás a conferência da conta olha: cobre a API parada por até alguns dias. */
 const SYNC_DAYS = 3;
 
@@ -88,6 +93,9 @@ const queryString = (query: Record<string, unknown>, key: string): string | unde
 };
 
 class MercadoPagoService {
+  private readonly claims = new Map<string, number[]>();
+  private syncing: Promise<number> | null = null;
+
   constructor(private readonly client: MercadoPagoClient = mercadoPagoClient) {}
 
   // ---- Cadastro prévio do pagador (via SorteioFnbrBot) ----
@@ -408,14 +416,55 @@ class MercadoPagoService {
     }
   }
 
+  /**
+   * A pessoa informa o ID do comprovante e recebe o Pix que ninguém reconheceu. É o que identifica o primeiro pagamento,
+   * porque o Mercado Pago não diz quem pagou; ao escolher o plano, a conta de origem fica vinculada.
+   */
+  async claimByPixId(userId: string, input: string): Promise<{ amount: number; isSettled: boolean }> {
+    const recent = (this.claims.get(userId) ?? []).filter((time) => time > Date.now() - CLAIM_WINDOW_MS);
+    if (recent.length >= MAX_CLAIMS) throw new HttpError(429, 'Foram muitas tentativas. Tente de novo em uma hora ou envie o comprovante pelo bot.');
+    const pixId = parsePixId(input);
+    if (!pixId) throw new HttpError(400, 'Este não parece o ID da transação. Ele começa com E, tem 32 caracteres e aparece no comprovante do Pix.');
+    if (this.claims.size > 5000) this.claims.clear();
+    this.claims.set(userId, [...recent, Date.now()]);
+
+    let payment = await this.findByPixId(pixId);
+    if (!payment) {
+      // Quem acabou de pagar não precisa esperar a próxima conferência da conta.
+      await this.syncNow();
+      payment = await this.findByPixId(pixId);
+    }
+    if (!payment) throw new HttpError(404, 'Ainda não encontramos este Pix. Confira o ID e tente de novo em um minuto.');
+    if (payment.userId === userId && payment.status === 'awaiting_choice') return { amount: payment.amount, isSettled: false };
+    const isOffered = ['unmatched', 'ambiguous'].includes(payment.status)
+      && await this.offer(payment, userId, 'receipt', await clubPlansService.list(true), ['unmatched', 'ambiguous']);
+    if (!isOffered) throw new HttpError(409, 'Este Pix já foi usado ou está com a equipe. Se ele é seu, fale com um administrador.');
+    return { amount: payment.amount, isSettled: (await this.findByPixId(pixId))?.status === 'confirmed' };
+  }
+
+  private async findByPixId(pixId: string): Promise<{ id: string; amount: number; status: string; userId: string | null } | undefined> {
+    return (await pool.query(
+      `SELECT id_mp_payment AS id, amount::float8 AS amount, status, fk_id_user AS "userId" FROM economy.tb_mp_pix_payment
+       WHERE LOWER(raw_payload->>'e2e_id') IN (LOWER($1), LOWER('PIX' || $1)) AND created_at > NOW() - INTERVAL '30 days' LIMIT 1`, [pixId])).rows[0];
+  }
+
+  /** Várias pessoas ao mesmo tempo esperam a mesma conferência. */
+  private async syncNow(): Promise<void> {
+    if (process.env.MERCADO_PAGO_POLL === '0' || !process.env.MERCADO_PAGO_ACCESS_TOKEN?.trim()) return;
+    this.syncing ??= this.syncRecentPayments().finally(() => { this.syncing = null; });
+    await this.syncing.catch((error) => console.warn('[MercadoPago] A conferência pedida por um ID de Pix falhou:', error instanceof Error ? error.message : error));
+  }
+
   /** Entrega a alguém um recebimento ainda em aberto: a pessoa recebe as opções de plano no privado. */
-  private async offer(payment: { id: string; amount: number }, userId: string, method: string, plans: ClubPlan[]): Promise<void> {
+  private async offer(payment: { id: string; amount: number }, userId: string, method: string, plans: ClubPlan[],
+    from = ['unmatched', 'ambiguous', 'awaiting_choice']): Promise<boolean> {
     const updated = await pool.query(
       `UPDATE economy.tb_mp_pix_payment SET status = 'awaiting_choice', fk_id_user = $2, match_method = $3, plan_pending = FALSE,
               calculated_options = $4::jsonb, notified_at = NULL, notify_attempts = 0, last_notify_at = NULL, updated_at = NOW()
-       WHERE id_mp_payment = $1 AND status IN ('unmatched', 'ambiguous', 'awaiting_choice') AND fk_id_user IS DISTINCT FROM $2`,
-      [payment.id, userId, method, JSON.stringify(calculatePlanOptions(payment.amount, plans))]);
+       WHERE id_mp_payment = $1 AND status = ANY($5::text[]) AND fk_id_user IS DISTINCT FROM $2`,
+      [payment.id, userId, method, JSON.stringify(calculatePlanOptions(payment.amount, plans)), from]);
     if (updated.rowCount) await this.notify(payment.id);
+    return Boolean(updated.rowCount);
   }
 
   // ---- Contas de onde saem os Pix de cada pessoa ----
@@ -445,6 +494,11 @@ class MercadoPagoService {
     if (!open.rowCount) return;
     const plans = await clubPlansService.list(true);
     for (const payment of open.rows) await this.offer(payment, userId, 'account', plans);
+  }
+
+  /** Contas cujos Pix já são reconhecidos como desta pessoa. */
+  async linkedAccounts(userId: string): Promise<string[]> {
+    return (await pool.query('SELECT label FROM economy.tb_mp_payer_account WHERE fk_id_user = $1 ORDER BY created_at', [userId])).rows.map((row) => row.label);
   }
 
   async listAccounts() {

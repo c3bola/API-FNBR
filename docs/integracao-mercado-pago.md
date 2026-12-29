@@ -4,6 +4,8 @@
 
 Foi implementada a integração de **recebimento de PIX via Mercado Pago** reutilizando a arquitetura existente do ecossistema FNBR (`API-FNBR`, `bot_gateway` e `fn_admin_panel`):
 
+> O cadastro prévio abaixo foi substituído pelo ID do comprovante: veja "Primeiro pagamento" mais adiante.
+
 - **Cadastro prévio pelo `SorteioFnbrBot` (`/cadastro` e atalho no `/pix`)**:
   - Fluxo guiado no privado do bot solicitando **Nome completo (como na conta bancária)**, **CPF** (validado com dígitos verificadores) e **E-mail** (opcional, útil para desempate).
   - Tela de **confirmação** exibindo os dados antes de gravar (`Nome`, `CPF` mascarado como `***.000.000-**` e `E-mail`).
@@ -145,7 +147,13 @@ O que identifica a origem de um Pix de outro banco é a **conta** (banco, agênc
 - Reconhecido o dono, ele recebe as opções de plano no privado: a assinatura só é criada quando ele escolhe.
 - Transferir a conta leva os recebimentos em aberto (30 dias) para a nova pessoa. O que já virou assinatura não muda.
 
-Para liberar o primeiro pagamento sem a equipe, o bot precisa gerar a cobrança Pix (`POST /v1/payments` com `external_reference`) em vez de divulgar a chave.
+### Primeiro pagamento: ID do comprovante (verificado em 29/12/2026)
+O `/cadastro` de nome e CPF não reconhecia ninguém: entre contas do Mercado Pago o CPF também vem genérico (`99999999999`), e nenhum dos 100 Pix de transferência dos últimos 330 dias trouxe o nome. Ele saiu dos sites e do bot; quem o fez ainda pode apagar os dados.
+- **O que se pede é só o ID da transação** (E2E, 32 caracteres começando com `E`), no site ou colado no privado do bot. `claimByPixId` procura o recebimento, conferindo a conta na hora se ele ainda não chegou. Num Pix de outro banco o Mercado Pago grava o ID com `PIX` na frente.
+- Vale uma vez, só para Pix sem dono dos últimos 30 dias, com 10 tentativas por hora. Ao escolher o plano, a conta fica vinculada e os próximos são reconhecidos sozinhos. Com um pedido de upgrade no mesmo valor, o upgrade já é confirmado.
+- **Valor preenchido sem tarifa:** `pix-code.ts` monta o "copia e cola" de cada plano e período a partir da chave. É um Pix comum, sem cobrança no Mercado Pago: os testes de R$ 0,01 entraram inteiros. O identificador (`txid`) do código **não volta** na API, nem no Pix entre contas nem no de outro banco, e por isso não serve para reconhecer quem pagou.
+
+Para dispensar também o ID, seria preciso gerar a cobrança (`POST /v1/payments` com `external_reference`), que tem tarifa.
 
 ### Servidor MCP do Mercado Pago (opcional, só para desenvolvimento)
 O endereço é `https://mcp.mercadopago.com/mcp`, com login pelo navegador. `https://mercadopago.com` é o site e não responde como servidor MCP.

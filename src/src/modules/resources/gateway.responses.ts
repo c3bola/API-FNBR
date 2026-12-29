@@ -6,8 +6,8 @@ const COMMANDS: Record<string, [string, string]> = {
   commands: ['Comandos que a pessoa pode usar', '📚 <b>Lista de Comandos</b>\n\n👥 <b>COMUNIDADE</b>\n/pix - Dados para pagamento\n/assinatura - Situação da assinatura'],
 };
 const HOW_TO_JOIN = '🎯 <b>Como participar:</b> toque em "Participar da ação" na mensagem do grupo e aguarde o resultado.';
-const PROFILE: Record<string, [string, string]> = {
-  full_name: ['Nome cadastrado', 'Ana Souza'], cpf: ['CPF, com os números escondidos', '***.456.789-**'], email: ['E-mail', 'ana@exemplo.com'],
+const ACCOUNTS: Record<string, [string, string]> = {
+  accounts: ['Contas já reconhecidas (vazio sem nenhuma)', '✅ <b>Contas já reconhecidas:</b>\n• Banco Exemplo · conta ••••1234'],
 };
 const SCHEDULE: Record<string, [string, string]> = { schedule: ['Planos em ordem, depois de um upgrade de parte dos meses (vazio com um só)', '🗓️ <b>Nos meses pagos:</b> Elite até 28/02/2027, depois Clubinho até 31/05/2027'] };
 const QUOTAS: Record<string, [string, string]> = { quotas: ['Divulgações disponíveis (vazio sem o benefício)', '📣 <b>Divulgações nos grupos:</b> 2 de 3'] };
@@ -22,18 +22,18 @@ export const SORTEIO_RESPONSES: Record<string, ResponseVariant[]> = {
       '🎁 <b>Ações promocionais:</b> quando houver uma nos grupos, toque em "Participar da ação" e aguarde o resultado.',
       '⭐ <b>Clubinho:</b> a assinatura que mantém a comunidade e dá benefícios a quem apoia.', '📦 <b>Planos</b>\n{{plans}}',
       '📅 Dá para pagar <b>3, 6 ou 12 meses</b> de uma vez (trimestral, semestral ou anual): é só enviar o valor total no PIX. Use /pix para ver a chave.',
-      '{{automatic}}', '📝 <b>Prefere não cadastrar?</b> Depois de pagar, envie o comprovante com /comprovante e aguarde um administrador liberar.',
+      '{{automatic}}', '📝 <b>Não achou o ID?</b> Envie o comprovante com /comprovante e aguarde um administrador liberar.',
       'ℹ️ /help mostra todos os comandos.',
     ].join('\n\n'), {
       ...FIRST_NAME, plans: ['Planos e preços por período', '• <b>Clubinho</b>\n   mensal: R$ 5,00 · trimestral: R$ 15,00 · semestral: R$ 30,00 · anual: R$ 60,00'],
-      automatic: ['Situação da liberação automática', '🤖 <b>Liberação automática:</b> use /cadastro e informe nome, CPF e e-mail uma única vez. Quando o seu PIX chegar, eu reconheço o pagamento e libero na hora.'],
+      automatic: ['Situação da liberação automática', '🤖 <b>Liberação automática:</b> depois de pagar, me envie aqui o <b>ID da transação</b> que aparece no comprovante. Só na primeira vez: depois eu reconheço a sua conta.'],
     }),
     nativeResponse('start_group', 'Início no grupo', `👋 Olá, <b>{{first_name}}</b>! Você já está registrado e pode participar das ações promocionais.\n\n{{commands}}\n\n${HOW_TO_JOIN}`, { ...FIRST_NAME, ...COMMANDS }),
   ],
   pix: [
     nativeResponse('main', 'Dados para pagamento', '💰 <b>Pagamento via PIX - Clubinho FNBR</b>\n\n💵 <b>Valor mínimo:</b> {{base_value}}/mês\n\n{{plans}}\n\n✨ Valores extras são muito bem-vindos e ajudam a manter o clubinho ativo!\n\n'
       + '📅 <b>Pagamento antecipado:</b>\nVocê pode pagar quantos meses quiser:\n{{months}}\n\n🔑 <b>Chave PIX:</b>\n<code>{{pix_key}}</code>\n<i>(Toque para copiar)</i>\n{{holder}}\n\n'
-      + '🤖 <b>Ativação automática via Mercado Pago:</b>\nCadastre seus dados em /cadastro antes de pagar para receber as opções de plano automaticamente no privado!\n\n'
+      + '🤖 <b>Ativação automática via Mercado Pago:</b>\nDepois de pagar, me envie no privado o <b>ID da transação</b> do comprovante (começa com E e tem 32 caracteres) e escolha o plano. Só na primeira vez: depois eu reconheço a sua conta.\n\n'
       + '📝 <b>Ou envio manual do comprovante:</b>\n1️⃣ Tire um print do comprovante\n2️⃣ Envie para um administrador\n3️⃣ Aguarde a confirmação da sua assinatura\n\n✅ Use /assinatura para ver a sua situação\n📋 Use /regulamento para ver o regulamento', {
       base_value: ['Valor base da assinatura', 'R$ 5,00'], plans: ['Planos com preço (vazio com um só)', '📦 <b>Planos</b>\n• Básico: R$ 5,00/mês\n• Elite: R$ 10,00/mês'],
       months: ['Valor de 3, 6 e 12 meses', '• 3 meses = R$ 15,00\n• 6 meses = R$ 30,00\n• 12 meses = R$ 60,00'], pix_key: ['Chave PIX', 'pix@exemplo.com'],
@@ -63,7 +63,7 @@ export const SORTEIO_RESPONSES: Record<string, ResponseVariant[]> = {
       after: ['O que acontece depois', 'ℹ️ Depois disso, os meses que você já pagou continuam no plano de antes.'] }),
     nativeResponse('order', 'Pedido esperando o PIX',
       '⏳ <b>Falta só o PIX</b>\n\n📦 <b>Upgrade:</b> {{plan}} por {{months}}\n💰 <b>Valor exato:</b> <code>{{price}}</code>\n🔑 <b>Chave PIX:</b> <code>{{pix_key}}</code>\n{{holder}}\n⌛ <b>Valor garantido até:</b> {{expires}}\n\n'
-      + 'Com o /cadastro feito, eu reconheço o PIX nesse valor e o plano muda sozinho. Sem ele, mande o /comprovante e diga à equipe que é um upgrade.', {
+      + 'Depois de pagar, me envie no privado o <b>ID da transação</b> do comprovante, e o plano muda sozinho. Se a sua conta já é reconhecida, nem isso é preciso.', {
         plan: ['Plano escolhido', 'Elite'], months: ['Meses escolhidos', '2 meses'], price: ['Valor a pagar', 'R$ 10,00'], pix_key: ['Chave PIX', 'pix@exemplo.com'],
         holder: ['Titular da chave (pode ficar vazio)', '👤 <b>Titular:</b> Ana Souza'], expires: ['Até quando o valor vale', '03/01/2027'],
       }),
@@ -76,13 +76,13 @@ export const SORTEIO_RESPONSES: Record<string, ResponseVariant[]> = {
     nativeResponse('usage', 'Como usar', '🏷️ <b>Escolha o seu título</b>\n\n<code>/settag SuaTag</code>\n\n<b>Exemplo:</b> <code>/settag Pro Player</code>'),
   ],
   cadastro: [
-    nativeResponse('main', 'Cadastro ativo', '✅ <b>Seu cadastro PIX automático está ativo</b>\n\n👤 <b>Nome:</b> {{full_name}}\n🪪 <b>CPF:</b> <code>{{cpf}}</code>\n📧 <b>E-mail:</b> {{email}}\n\n'
-      + 'Quando você fizer um PIX para a chave do Clubinho, identificaremos o pagamento automaticamente e enviaremos as opções de plano aqui no privado.', PROFILE),
+    nativeResponse('main', 'Como funciona', '🤖 <b>Liberação automática</b>\n\n1️⃣ Faça o PIX pela chave do /pix.\n2️⃣ Copie o <b>ID da transação</b> no comprovante: começa com E e tem 32 caracteres.\n'
+      + '3️⃣ Cole o ID aqui e escolha o plano.\n\nÉ só na primeira vez: depois eu reconheço a conta de onde o PIX saiu.\n\n{{accounts}}', ACCOUNTS),
   ],
   comprovante: [
     nativeResponse('main', 'Pedido do arquivo', '🧾 <b>Envio do comprovante</b>\n\nEnvie agora a <b>foto</b> ou o <b>PDF</b> do comprovante do PIX. Eu passo para um administrador liberar a sua assinatura.'),
     nativeResponse('sent', 'Comprovante enviado', '✅ <b>Comprovante enviado!</b>\n\nUm administrador vai conferir e liberar a sua assinatura. Você recebe o aviso aqui.\n\n{{tip}}',
-      { tip: ['Dica do cadastro automático (vazia para quem já fez)', '💡 <b>Dica:</b> cadastre seus dados com /cadastro e a sua assinatura passa a ser liberada automaticamente.'] }),
+      { tip: ['Dica da liberação automática (vazia para quem já a usa)', '💡 <b>Dica:</b> envie o ID da transação do comprovante e a sua assinatura é liberada sem esperar um administrador.'] }),
   ],
 };
 

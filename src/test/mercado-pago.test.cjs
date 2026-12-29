@@ -427,3 +427,29 @@ describe('Webhook: simulação e credenciais', () => {
     assert.equal(looksLikePublicKey('APP_USR-1234567890123456-122113-0123456789abcdef0123456789abcdef-123456789'), false);
   });
 });
+
+describe('Pix copia e cola e ID do comprovante', () => {
+  const { normalizePixKey, parsePixId, pixCode } = require('../dist/modules/mercado-pago/pix-code.js');
+
+  test('o código leva a chave e o valor, e o CRC confere', () => {
+    // Mesmo formato do código pago de verdade em 29/12/2026, com o identificador vazio.
+    const code = pixCode('pix@exemplo.com', 9, 'José da Conceição Albuquerque Neto');
+    assert.match(code, /^00020126370014br\.gov\.bcb\.pix0115pix@exemplo\.com52040000530398654049\.005802BR5925Jose da Conceicao Albuque6009SAO PAULO62070503\*\*\*6304[0-9A-F]{4}$/);
+    let crc = 0xffff;
+    for (const byte of Buffer.from(code.slice(0, -4))) { crc ^= byte << 8; for (let i = 0; i < 8; i += 1) crc = (crc & 0x8000 ? (crc << 1) ^ 0x1021 : crc << 1) & 0xffff; }
+    assert.equal(code.slice(-4), crc.toString(16).toUpperCase().padStart(4, '0'));
+    assert.equal(pixCode('chave estranha', 9, null), null);
+    assert.equal(pixCode('pix@exemplo.com', 0, null), null);
+  });
+
+  test('a chave é escrita como o Banco Central a registra', () => {
+    const cases = { ' Pix@Exemplo.com ': 'pix@exemplo.com', '529.982.247-25': '52998224725', '(11) 98765-4321': '+5511987654321', '+55 11 98765-4321': '+5511987654321', '12.345.678/0001-95': '12345678000195' };
+    for (const [raw, key] of Object.entries(cases)) assert.equal(normalizePixKey(raw), key, raw);
+  });
+
+  test('o ID é achado com o prefixo do Mercado Pago, no meio do texto e quebrado em linhas', () => {
+    const id = 'E31872495202612291942abcDEFGHIJ1';
+    for (const text of [id, ` ${id} `, `PIX${id}`, `ID da transação: ${id}\nValor R$ 3,00`, `${id.slice(0, 20)}\n${id.slice(20)}`]) assert.equal(parsePixId(text), id, text);
+    for (const text of ['', 'E123', `${id}9`, id.slice(1), '198050944290']) assert.equal(parsePixId(text), null, text);
+  });
+});

@@ -3,6 +3,7 @@ import { HttpError } from '../../shared/http';
 import { TODAY } from '../bots/bots.service';
 import { mercadoPagoService, PayerProfileInput } from '../mercado-pago/mercado-pago.service';
 import { planPerks } from '../mercado-pago/mercado-pago.utils';
+import { pixCode } from '../mercado-pago/pix-code';
 import { clubPlansService } from './club-plans.service';
 import { clubRightsService } from './club-rights.service';
 import { clubUpgradeOrders } from './club-upgrade-orders';
@@ -38,26 +39,34 @@ class ClubSiteService {
       isEnabled: true, intro: settings.intro, botUrl: bot,
       plans: plans.filter((plan) => plan.monthlyPrice !== null).map((plan) => ({
         id: plan.id, name: plan.name, monthlyPrice: plan.monthlyPrice!, isDefault: plan.isDefault, badgeImageUrl: plan.badgeImageUrl, badgeIcon: plan.badgeIcon, benefits: planPerks(plan),
-        periods: PERIODS.map((months) => ({ months, price: Math.round(plan.monthlyPrice! * months * 100) / 100 })),
+        periods: this.periods(plan.monthlyPrice!),
       })),
     };
   }
 
   async account(userId: string) {
     await this.requireEnabled();
-    const [person, paid, upgrades, payer, cash, payments, isActive, order] = await Promise.all([
+    const [person, paid, upgrades, payer, cash, payments, isActive, order, plans, linkedAccounts] = await Promise.all([
       pool.query('SELECT telegram_id IS NOT NULL AS "hasTelegram", is_owner AS "isOwner" FROM iam.vw_user_profile WHERE id_user = $1', [userId]),
       clubRightsService.paid(userId), vipsService.upgrades(userId), mercadoPagoService.getProfile(userId), vipsService.cashConfig(),
-      mercadoPagoService.openPayments(userId), clubRightsService.isActive(userId), clubUpgradeOrders.open(userId)]);
+      mercadoPagoService.openPayments(userId), clubRightsService.isActive(userId), clubUpgradeOrders.open(userId),
+      clubPlansService.list(true), mercadoPagoService.linkedAccounts(userId)]);
     const { hasTelegram, isOwner } = person.rows[0];
     const contract = paid && (await pool.query(
       `SELECT monthly_price::float8 AS price, ($2::date - ${TODAY})::int AS days FROM economy.tb_club_plan_version WHERE id_plan_version = $1`, [paid.planVersionId, paid.expiresAt])).rows[0];
     return {
       hasTelegram, isOwner: isOwner && isActive, upgrades, order,
       subscription: paid && { planId: paid.planId, planName: paid.planName, monthlyPrice: contract.price, expiresAt: paid.expiresAt, daysLeft: contract.days, isSuspended: paid.isSuspended, schedule: paid.schedule },
+      linkedAccounts,
       payer: payer && { fullName: payer.fullName, cpfMasked: payer.cpfMasked, email: payer.email },
       // A chave só aparece para quem já pode assinar: sem Telegram, o pagamento não teria para quem ir.
-      pix: hasTelegram && cash.pixKey ? { key: cash.pixKey, holder: cash.pixHolder } : null,
+      pix: hasTelegram && cash.pixKey ? {
+        key: cash.pixKey, holder: cash.pixHolder, orderCode: order && pixCode(cash.pixKey, order.price, cash.pixHolder),
+        codes: plans.filter((plan) => plan.monthlyPrice !== null).flatMap((plan) => this.periods(plan.monthlyPrice!).flatMap((period) => {
+          const code = pixCode(cash.pixKey!, period.price, cash.pixHolder);
+          return code ? [{ planId: plan.id, ...period, code }] : [];
+        })),
+      } : null,
       payments,
     };
   }
@@ -75,6 +84,13 @@ class ClubSiteService {
   async deletePayer(userId: string) {
     await this.requireEnabled();
     await mercadoPagoService.deleteProfile(userId);
+    return this.account(userId);
+  }
+
+  /** O ID do comprovante identifica o primeiro Pix; com um pedido de upgrade no mesmo valor, já confirma o upgrade. */
+  async claim(userId: string, pixId: string) {
+    await this.requireTelegram(userId);
+    await mercadoPagoService.claimByPixId(userId, pixId);
     return this.account(userId);
   }
 
@@ -97,6 +113,10 @@ class ClubSiteService {
     await this.requireEnabled();
     await clubUpgradeOrders.cancel(userId);
     return this.account(userId);
+  }
+
+  private periods(monthlyPrice: number) {
+    return PERIODS.map((months) => ({ months, price: Math.round(monthlyPrice * months * 100) / 100 }));
   }
 
   private async requireEnabled(): Promise<void> {

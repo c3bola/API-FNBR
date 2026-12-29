@@ -376,3 +376,66 @@ test('a página do Clubinho só abre nos sites ligados no painel, e a pessoa ass
   for (let attempt = 0; attempt < 3; attempt += 1) await me(400, 'PUT', '/payer', { fullName: person.fullName, cpf: '11111111111' });
   await me(429, 'PUT', '/payer', { fullName: person.fullName, cpf: person.cpf });
 });
+
+test('o ID do comprovante entrega o primeiro Pix, uma vez só, e a conta fica reconhecida', options, async () => {
+  const [ana, bia] = [await newUser(), await newUser()];
+  const pixId = () => `E31872495202612291942${crypto.randomBytes(6).toString('hex').slice(0, 11)}`;
+  const account_id = String(unique());
+  // Como chega de outro banco: sem o pagador e com `PIX` na frente do ID.
+  const from = (e2e) => pay(ana, { payer: { id: 1, email: 'XXXXXXXXXXX' },
+    point_of_interaction: { sub_type: 'INTER_PSP', transaction_data: { transaction_id: `PIX${e2e}`, bank_info: { payer: { long_name: 'Banco Exemplo S.A.', branch: '1', account_id } } } } });
+  const claim = (status, person, id) => call(status, 'POST', '/bot-runtime/sorteio/mercado-pago/claim', { user: { id: person.telegramId, firstName: 'Pagante' }, pixId: id }, 'service-test');
+
+  const e2e = pixId();
+  await claim(400, ana, 'nao-e-um-id');
+  await claim(404, ana, e2e);
+  // Ninguém conferiu a conta ainda: o próprio pedido confere.
+  const id = from(e2e);
+  assert.deepEqual(await claim(200, ana, e2e), { amount: 3, isSettled: false });
+  const saved = await row(id);
+  assert.deepEqual([saved.status, saved.fk_id_user, saved.match_method], ['awaiting_choice', ana.id, 'receipt']);
+  await claim(200, ana, e2e);
+  await claim(409, bia, e2e);
+  assert.equal(about(id).filter((item) => item.url.endsWith('/notify')).length, 1);
+
+  await service.choosePlan(saved.id_mp_payment, ana.id, saved.calculated_options[0].planId, 1);
+  await claim(409, ana, e2e);
+  const next = from(pixId()); await hook(next);
+  assert.deepEqual([(await row(next)).fk_id_user, (await row(next)).match_method], [ana.id, 'account']);
+  const profile = await call(200, 'GET', `/bot-runtime/sorteio/mercado-pago/profile/${ana.telegramId}`, undefined, 'service-test');
+  assert.equal(profile.accounts.length, 1);
+
+  // Duas pessoas com o mesmo ID ao mesmo tempo: só uma fica com o Pix.
+  const disputed = pixId();
+  pay(ana, { payer: { email: 'XXXXXXXXXXX' }, point_of_interaction: { transaction_data: { e2e_id: disputed } } });
+  await service.syncRecentPayments();
+  const results = await Promise.allSettled([service.claimByPixId(ana.id, disputed), service.claimByPixId(bia.id, disputed)]);
+  assert.equal(results.filter((item) => item.status === 'fulfilled').length, 1);
+
+  const guesser = await newUser();
+  for (let index = 0; index < 10; index += 1) await assert.rejects(service.claimByPixId(guesser.id, pixId()), { statusCode: 404 });
+  await assert.rejects(service.claimByPixId(guesser.id, pixId()), { statusCode: 429 });
+});
+
+test('a página do site traz o código Pix de cada período, e o ID confirma o pedido de upgrade', options, async () => {
+  const { clubSiteService } = require('../dist/modules/vips/club-site.service.js');
+  const { clubUpgradeOrders } = require('../dist/modules/vips/club-upgrade-orders.js');
+  await pool.query(`UPDATE economy.tb_cash_config SET pix_key = 'pix@exemplo.com', site_page = '{"fortcards":true,"elementario":true}'::jsonb`);
+  const [base] = await call(200, 'GET', '/club-plans', undefined, admin);
+  await call(201, 'POST', '/club-plans', { name: `Maior ${unique()}`, monthlyPrice: 50, groupQuota: 2, channelQuota: 0, cycleDays: 30, benefits: base.benefits }, admin);
+  const person = await newUser();
+  const account = await clubSiteService.account(person.id);
+  const plans = (await clubSiteService.page('fortcards')).plans;
+  assert.equal(account.pix.codes.length, plans.length * 4);
+  for (const { price, code } of account.pix.codes) assert.ok(code.includes(`54${String(price.toFixed(2).length).padStart(2, '0')}${price.toFixed(2)}5802BR`));
+
+  const cheap = [...plans].sort((a, b) => a.monthlyPrice - b.monthlyPrice)[0];
+  await call(201, 'POST', '/vips/payments', { telegramId: person.telegramId, months: 2, amount: cheap.monthlyPrice * 2, planId: cheap.id }, admin);
+  const [upgrade] = (await clubSiteService.account(person.id)).upgrades;
+  const ordered = await clubSiteService.orderUpgrade(person.id, { planId: upgrade.planId, months: 1 });
+  assert.ok(ordered.pix.orderCode.includes(ordered.order.price.toFixed(2)));
+  const e2e = `E31872495202612291942${crypto.randomBytes(6).toString('hex').slice(0, 11)}`;
+  pay(person, { transaction_amount: ordered.order.price, payer: { email: 'XXXXXXXXXXX' }, point_of_interaction: { transaction_data: { e2e_id: e2e } } });
+  assert.deepEqual(await service.claimByPixId(person.id, e2e), { amount: ordered.order.price, isSettled: true });
+  assert.equal(await clubUpgradeOrders.open(person.id), null);
+});
