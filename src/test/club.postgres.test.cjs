@@ -498,3 +498,31 @@ test('every link to the staff group is known, and only the ones Telegram revoked
     gateway.close();
   }
 });
+
+test('the badge of a plan shows on the profile only while the subscription counts, and edits without it keep it', options, async () => {
+  const { elite } = await plans();
+  const badge = { badgeImageUrl: null, badgeIcon: '👑' };
+  await panel(200, 'PUT', `/club-plans/${elite.id}`, { ...editable(elite), ...badge });
+  const kept = await panel(200, 'PUT', `/club-plans/${elite.id}`, editable(elite));
+  assert.deepEqual([kept.badgeIcon, kept.version], ['👑', elite.version], 'o ícone não cria versão');
+  const { planBadge } = require('../dist/modules/vips/club-rights.service.js');
+  const badgeOf = async (id) => (await pool.query(`SELECT ${planBadge('u.id_user')} AS badge FROM iam.tb_user u WHERE u.id_user = $1`, [id])).rows[0].badge;
+  const person = await subscriber('elite');
+  assert.deepEqual(await badgeOf(person.id), { name: elite.name, imageUrl: null, icon: '👑' });
+  assert.equal(await badgeOf((await subscriber('simples')).id), null, 'plano sem imagem e sem emoji');
+  await pool.query(`UPDATE economy.tb_subscription SET start_date = CURRENT_DATE - 60, end_date = CURRENT_DATE - 5 WHERE fk_id_user = $1`, [person.id]);
+  assert.equal(await badgeOf(person.id), null);
+  await panel(200, 'PUT', `/club-plans/${elite.id}`, { ...editable(elite), badgeImageUrl: null, badgeIcon: null });
+});
+
+test('topics seen by the bots can be chosen, and the General one has no number', options, async () => {
+  const chatId = -1000000000000 - unique();
+  const seen = (threadId, name, extra = {}) => bot(204, 'PUT', '/topics', { chatId, threadId, name, ...extra });
+  await seen(1, 'Geral');
+  await seen(12, 'Logs');
+  await seen(12, 'Registros');
+  await seen(12, 'Logs', { isOriginal: true, isClosed: true });
+  await seen(15, 'Avisos');
+  assert.deepEqual(await panel(200, 'GET', `/bots/guardaoi/topics?chatId=${chatId}`), {
+    isForum: true, topics: [{ threadId: 15, name: 'Avisos', isClosed: false }, { threadId: 12, name: 'Registros', isClosed: true }] });
+});

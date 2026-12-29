@@ -117,7 +117,7 @@ export class ElementalAdmin {
     return text(`✅ <b>Elemental ${isNew ? 'cadastrado' : 'atualizado'}!</b>\n\n${summary}\n🏆 <b>Temporada:</b> ${html(season.rows[0]?.name ?? 'nenhuma ativa')}\n\n`
       + '<i>O card é gerado no primeiro pedido, ou agora com /buildcards.</i>',
     season.rows[0] ? [this.visibilityRow(variantId, true)] : undefined,
-    { directMessages: await logMessage(session.context.botId, `📊 <b>Elemental ${isNew ? 'novo' : 'atualizado'}</b>\n\n${summary}\n🛠️ <b>Por:</b> ${session.name}`, {
+    { directMessages: await logMessage(session.context.botId, 'elementais', `📊 <b>Elemental ${isNew ? 'novo' : 'atualizado'}</b>\n\n${summary}\n🛠️ <b>Por:</b> ${session.name}`, {
       type: 'photo', fileUrl: imageUrl, ...(season.rows[0] ? { replyMarkup: markup([this.visibilityRow(variantId, true)]) } : {}) }) });
   }
 

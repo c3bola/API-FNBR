@@ -11,6 +11,7 @@ import { startElementalScheduler, stopElementalScheduler } from './modules/conte
 import { startKnowledgeScheduler, stopKnowledgeScheduler } from './modules/knowledge/knowledge.scheduler';
 import { startMercadoPagoRetries, stopMercadoPagoRetries } from './modules/mercado-pago/mercado-pago.scheduler';
 import { fortcardsCatalog } from './modules/fortcards/fortcards.catalog';
+import { startFortcardsIssues, stopFortcardsIssues } from './modules/fortcards/fortcards.issues';
 import { startFortcardsMemberships, stopFortcardsMemberships } from './modules/fortcards/fortcards.membership';
 import { startFortcardsNotices, stopFortcardsNotices } from './modules/fortcards/fortcards.notice-sender';
 import { startFortcardsSchedules, stopFortcardsSchedules } from './modules/fortcards/fortcards.schedules';
@@ -40,6 +41,7 @@ async function bootstrap() {
   startFortcardsMemberships();
   startFortcardsNotices();
   startFortcardsShop();
+  startFortcardsIssues();
   startLojafortnite();
   startMercadoPagoRetries();
   startComboImages();
@@ -67,6 +69,7 @@ async function bootstrap() {
         stopFortcardsMemberships();
         stopFortcardsNotices();
         stopFortcardsShop();
+        stopFortcardsIssues();
         stopLojafortnite();
         stopFortcardsStories();
         stopFortcardsSiteImages();

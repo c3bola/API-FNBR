@@ -752,7 +752,7 @@ test('a join quest can use a chat of the community, by its name', options, async
   const review = await call(200, 'POST', '/fortcards-site/me/quests/review', undefined, signSession(await idOf(rui)));
   const seen = review.quests.find((item) => item.id === quest.id);
   assert.deepEqual([seen.chatName, seen.chatUrl, seen.isDone], [name, 'https://t.me/canalteste', false]);
-  await call(204, 'DELETE', `/fortcards/quests/${quest.id}`);
+  await pool.query('DELETE FROM gamification.tb_fortcards_quest WHERE id_quest = $1', [quest.id]);
 });
 
 test('the sync finds the origin, releases what was launched and never undoes a person', options, async () => {
@@ -1936,4 +1936,176 @@ test('the suspense of an effect reaches the site, and an older panel does not er
   const { id, isBuiltin: _builtin, suspenseMs, ...older } = gold;
   assert.equal((await call(200, 'PUT', `/fortcards/effects/${id}`, older)).suspenseMs, suspenseMs);
   await call(400, 'PUT', `/fortcards/effects/${id}`, { ...older, suspenseMs: 9000 });
+});
+
+// O que dava para repetir sem fim -----------------------------------------------------------------------------------
+const google = async () => {
+  const providerId = `g${unique()}`;
+  return { providerId, async join() {
+    const { rows: [{ id }] } = await pool.query(`INSERT INTO iam.tb_user (fk_id_role) SELECT id_role FROM iam.tb_role WHERE NOT is_admin LIMIT 1 RETURNING id_user AS id`);
+    await pool.query(`INSERT INTO iam.tb_user_identity (fk_id_user, provider, provider_user_id, provider_data) VALUES ($1, 'google', $2, '{"first_name":"Gu"}')`, [id, providerId]);
+    const { card } = await call(201, 'POST', '/fortcards-site/me/packs', { coin: 'coupon' }, signSession(id));
+    return { id, cardId: card.id };
+  } };
+};
+/** O que `link` faz ao ligar o Google de uma conta ao Telegram de outra. */
+async function linkGoogle(from, into, providerId) {
+  const { transaction } = require('../dist/infra/database/transaction.js');
+  const { joinCollections } = require('../dist/modules/fortcards/fortcards.merge.js');
+  await transaction(async (client) => {
+    await joinCollections(client, from, into, providerId);
+    await client.query('DELETE FROM iam.tb_user_identity WHERE fk_id_user = $1', [from]);
+    await client.query('DELETE FROM iam.tb_user WHERE id_user = $1', [from]);
+  });
+}
+const issuesOf = async (user, status = 'open') => {
+  await call(200, 'POST', '/fortcards/issues/scan');
+  const id = await idOf(user);
+  return (await call(200, 'GET', `/fortcards/issues?status=${status}&pageSize=100`)).items.filter((item) => item.user.id === id);
+};
+const totalCopies = async (user) => Object.values(await albumOf(user)).reduce((sum, amount) => sum + amount, 0);
+
+test('a Google account is added to a collection only once, and the staff decides about the others', options, async () => {
+  const [zoe, max] = [await collector('Zoe'), await collector('Max')];
+  const account = await google();
+  const first = await account.join();
+  await linkGoogle(first.id, await idOf(zoe), account.providerId);
+  assert.equal(await totalCopies(zoe), 1);
+  assert.deepEqual(await issuesOf(zoe), [], 'a primeira união não é um problema');
+  // Apagar os dados do site solta o Google; entrar de novo com ele e ligar não rende mais nada, nem em outro Telegram.
+  for (const person of [zoe, max]) {
+    const again = await account.join();
+    await linkGoogle(again.id, await idOf(person), account.providerId);
+    assert.equal(await totalCopies(person), person === zoe ? 1 : 0);
+  }
+  // Outro Google, no Telegram que já juntou um, também espera.
+  const other = await google();
+  await linkGoogle((await other.join()).id, await idOf(zoe), other.providerId);
+  assert.equal(await totalCopies(zoe), 1);
+  const held = await issuesOf(zoe);
+  assert.deepEqual(held.map((item) => [item.kind, item.amount]), [['merge', 1], ['merge', 1]]);
+  const decide = (item, body, status = 200) => call(status, 'POST', `/fortcards/issues/${item.id}/decision`, body);
+  await decide(held[0], { action: 'apply', cards: [{ cardId: held[0].cards[0].cardId, amount: 5 }] }, 400);
+  assert.equal((await decide(held[0], { action: 'apply', note: 'Conta antiga', notify: true })).status, 'applied');
+  await decide(held[0], { action: 'apply' }, 409);
+  assert.equal(await totalCopies(zoe), 2);
+  assert.equal((await decide(held[1], { action: 'ignore' })).status, 'ignored');
+  assert.deepEqual(await issuesOf(zoe), [], 'os cards entregues têm origem');
+});
+
+test('liking again keeps the first date, so a repeating quest does not count it twice', options, async () => {
+  const [fan, idol] = [await collector('Fã 2'), await collector('Ídolo 2', [cards[0]])];
+  const { likeState, setLike } = require('../dist/modules/fortcards/fortcards.likes.js');
+  const [from, to] = [await idOf(fan), await idOf(idol)];
+  const quest = await newQuest({ kind: 'like', title: 'Curtir todo dia', repeatUnit: 'day' });
+  await setLike(from, to, true);
+  assert.equal(await paid(fan, quest), 1);
+  // No outro dia, a mesma curtida não paga de novo.
+  await pool.query(`UPDATE gamification.tb_fortcards_album_like SET created_at = created_at - INTERVAL '2 days' WHERE fk_id_user = $1`, [from]);
+  await pool.query(`UPDATE gamification.tb_fortcards_quest_done SET created_at = created_at - INTERVAL '2 days', period_at = period_at - INTERVAL '2 days' WHERE fk_id_user = $1 AND fk_id_quest = $2`, [from, quest.id]);
+  await pool.query(`UPDATE gamification.tb_fortcards_statement SET reference = 'ontem' WHERE fk_id_user = $1 AND origin = 'quest' AND note = $2`, [from, quest.title]);
+  await setLike(from, to, false);
+  assert.equal((await likeState(from, to)).isLiked, false);
+  await setLike(from, to, true);
+  assert.equal((await likeState(from, to)).isLiked, true);
+  assert.equal(await paid(fan, quest), 1);
+  await call(200, 'PUT', `/fortcards/quests/${quest.id}`, { kind: 'like', title: quest.title, rewardCoin: 'vbuck', rewardAmount: 100, isActive: false });
+});
+
+test('the same cards going back and forth count once, and the panel shows the pair', options, async () => {
+  const { acceptTrade, cancelTrade, openTrade } = require('../dist/modules/fortcards/fortcards.trades.js');
+  const [a, b] = [await collector('Ida', [cards[0]]), await collector('Volta', [cards[1]])];
+  const [first, second] = [{ userId: await idOf(a), name: 'Ida' }, { userId: await idOf(b), name: 'Volta' }];
+  const quest = await newQuest({ kind: 'trade', title: 'Duas trocas', target: 2 });
+  let [from, to, give, take] = [first, second, cards[0], cards[1]];
+  for (let round = 0; round < 5; round += 1) {
+    const trade = await openTrade({ userId: from.userId, partner: to, communityId: null, give: [give], take: [take] });
+    await acceptTrade(trade.id, to.userId);
+    [from, to] = [to, from];
+  }
+  assert.deepEqual([await paid(a, quest), await paid(b, quest)], [0, 0]);
+  const pair = [...await issuesOf(a), ...await issuesOf(b)].filter((item) => item.kind === 'trades');
+  assert.deepEqual(pair.map((item) => item.amount), [4]);
+  await call(409, 'POST', `/fortcards/issues/${pair[0].id}/decision`, { action: 'apply' });
+  await call(200, 'POST', `/fortcards/issues/${pair[0].id}/decision`, { action: 'ignore' });
+  await own(a, [cards[2]]); await own(b, [cards[3]]);
+  await acceptTrade((await openTrade({ userId: first.userId, partner: second, communityId: null, give: [cards[2]], take: [cards[3]] })).id, second.userId);
+  assert.deepEqual([await paid(a, quest), await paid(b, quest)], [1, 1], 'cards novos contam');
+
+  // Propostas diretas não se acumulam sem resposta.
+  const pending = [];
+  const mine = Object.keys(await albumOf(a)).map(Number)[0]; const theirs = Object.keys(await albumOf(b)).map(Number)[0];
+  const propose = () => openTrade({ userId: first.userId, partner: second, communityId: null, give: [mine], take: [theirs] });
+  for (let index = 0; index < 5; index += 1) pending.push(await propose());
+  await assert.rejects(propose, /5 propostas esperando/);
+  await cancelTrade(pending[0].id, first.userId);
+  await cancelTrade((await propose()).id, first.userId);
+  await call(200, 'PUT', `/fortcards/quests/${quest.id}`, { kind: 'trade', title: quest.title, rewardCoin: 'vbuck', rewardAmount: 100, isActive: false });
+});
+
+test('an offer pays its quest after an hour in the showcase, and not when canceled right away', options, async () => {
+  const { cancelTrade, openTrade, publishOffer } = require('../dist/modules/fortcards/fortcards.trades.js');
+  const eva = await collector('Eva', [cards[0]]);
+  const userId = await idOf(eva);
+  const quest = await newQuest({ kind: 'offer', title: 'Publicar oferta' });
+  const publish = async () => { const { id } = await openTrade({ userId, partner: null, communityId: null, give: [cards[0]], take: [cards[1]] }); await publishOffer(id, userId); return id; };
+  await cancelTrade(await publish(), userId);
+  await send('start', eva);
+  assert.equal(await paid(eva, quest), 0);
+  await pool.query(`UPDATE gamification.tb_fortcards_trade SET created_at = NOW() - INTERVAL '61 minutes' WHERE id_trade = $1`, [await publish()]);
+  await send('start', eva);
+  assert.equal(await paid(eva, quest), 1);
+  await call(200, 'PUT', `/fortcards/quests/${quest.id}`, { kind: 'offer', title: quest.title, rewardCoin: 'vbuck', rewardAmount: 100, isActive: false });
+});
+
+test('what is missing, left over or overspent waits for the staff', options, async () => {
+  const [ivo, bia] = [await collector('Ivo'), await collector('Bia')];
+  const [ivoId, biaId] = [await idOf(ivo), await idOf(bia)];
+  const decide = (item, body) => call(200, 'POST', `/fortcards/issues/${item.id}/decision`, body);
+  await send('card', ivo);
+  assert.deepEqual(await issuesOf(ivo), []);
+  const [cardId] = Object.keys(await albumOf(ivo)).map(Number);
+  // Pagou pelo pacotinho e o card sumiu; e apareceu um que ninguém deu.
+  await pool.query('DELETE FROM gamification.tb_fortcards_album WHERE fk_id_user = $1', [ivoId]);
+  const extra = cards.find((id) => id !== cardId);
+  await pool.query('INSERT INTO gamification.tb_fortcards_album (fk_id_user, fk_id_card, amount) VALUES ($1, $2, 3)', [ivoId, extra]);
+  const found = Object.fromEntries((await issuesOf(ivo)).map((item) => [item.kind, item]));
+  assert.deepEqual([Object.keys(found).sort(), found.extra.cards[0].amount, found.missing.cards[0].cardId], [['extra', 'missing'], 3, cardId]);
+  await decide(found.missing, { action: 'apply' });
+  await decide(found.extra, { action: 'ignore' });
+  assert.deepEqual(await issuesOf(ivo), [], 'ignorado não volta sozinho');
+  await pool.query('UPDATE gamification.tb_fortcards_album SET amount = 4 WHERE fk_id_user = $1 AND fk_id_card = $2', [ivoId, extra]);
+  const [grown] = await issuesOf(ivo);
+  assert.deepEqual([grown.kind, grown.amount], ['extra', 4], 'volta quando cresce');
+  await decide(grown, { action: 'apply' });
+  assert.deepEqual([await albumOf(ivo), await issuesOf(ivo)], [{ [cardId]: 1 }, []]);
+
+  // Apagar a coleção explica a falta dos cards.
+  await call(204, 'DELETE', '/fortcards-site/me/collection', undefined, signSession(ivoId));
+  assert.deepEqual(await issuesOf(ivo), []);
+
+  // Abriu dois pacotinhos com cupons que nunca recebeu, como nas contas ligadas várias vezes.
+  await send('card', bia); await send('card', bia);
+  await pool.query(`DELETE FROM gamification.tb_fortcards_statement WHERE fk_id_user = $1 AND origin = 'start'`, [biaId]);
+  const [over] = await issuesOf(bia);
+  assert.deepEqual([over.kind, over.coin, over.amount], ['overspent', 'coupon', 4]);
+  await decide(over, { action: 'apply', note: 'Contas repetidas' });
+  assert.deepEqual([await totalCopies(bia), await issuesOf(bia)], [0, []]);
+  // Saldo menor que o extrato: a correção devolve a diferença.
+  await pool.query('UPDATE gamification.tb_fortcards_player SET coupons = 0 WHERE fk_id_user = $1', [biaId]);
+  const [low] = await issuesOf(bia);
+  assert.deepEqual([low.kind, low.amount], ['balance', 2]);
+  await decide(low, { action: 'apply' });
+  assert.deepEqual([(await player(bia)).coupons, await issuesOf(bia)], [2, []]);
+});
+
+test('erasing the collection does not erase what is owed to a channel quest', options, async () => {
+  const bob = await collector('Bob');
+  const userId = await idOf(bob);
+  const quest = await newQuest({ kind: 'join', title: 'Canal da dívida', chat: '@canaldadivida' });
+  await pool.query(`INSERT INTO gamification.tb_fortcards_quest_done (fk_id_user, fk_id_quest, chat, left_at, taken, owed) VALUES ($1, $2, '@canaldadivida', NOW(), 40, 60)`, [userId, quest.id]);
+  await call(204, 'DELETE', '/fortcards-site/me/collection', undefined, signSession(userId));
+  const { rows: [debt] } = await pool.query('SELECT taken, owed FROM gamification.tb_fortcards_quest_done WHERE fk_id_user = $1 AND fk_id_quest = $2', [userId, quest.id]);
+  assert.deepEqual(debt, { taken: 0, owed: 60 });
+  await pool.query('DELETE FROM gamification.tb_fortcards_quest WHERE id_quest = $1', [quest.id]);
 });

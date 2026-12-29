@@ -312,3 +312,15 @@ test('the background follows the content when the template asks for it, with the
   const shop = await draw(nodes({ fitBackground: true, border: 20 }), [], 'shop', { shopSections });
   assert.ok(shop.width === 1200 && shop.height < 1000, `${shop.width}x${shop.height}`);
 });
+
+test('the watermark is drawn over everything, only when it is on', async () => {
+  const mark = { isEnabled: true, kind: 'text', text: '████', src: '', position: 'mc', size: 60, opacity: 1, angle: 0, color: '#00ff00', hasShadow: false };
+  const card = (watermark) => ({ width: 100, height: 100, canvas: { objects: [{ type: 'Rect', left: 50, top: 50, originX: 'center', originY: 'center', width: 100, height: 100, fill: '#ff0000', strokeWidth: 0 }], watermark } });
+  const payload = { fields: {}, images: {} };
+  const plain = await renderCard(card(undefined), payload);
+  assert.deepEqual(await renderCard(card({ ...mark, isEnabled: false }), payload), plain);
+  assert.notDeepEqual(await renderCard(card(mark), payload), plain);
+  const picture = await pixels(await renderCard(card({ ...mark, kind: 'image', src: `asset://${id(2)}`, position: 'br', size: 40 }), payload));
+  assert.deepEqual(picture.at(5, 5), (await pixels(plain)).at(5, 5));
+  assert.notDeepEqual(picture.at(80, 80), (await pixels(plain)).at(80, 80));
+});

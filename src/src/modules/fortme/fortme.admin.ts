@@ -116,7 +116,7 @@ export class FortmeAdmin {
 
   private async staffChange(session: Session, title: string, name: string, telegramId: number): Promise<Reply> {
     const summary = `${title}\n\n👤 <b>Nome:</b> ${html(name)}\n🆔 <b>ID:</b> <code>${telegramId}</code>`;
-    return text(summary, undefined, { directMessages: await logMessage(session.context.botId, `${summary}\n🛠️ <b>Por:</b> ${session.name}`) });
+    return text(summary, undefined, { directMessages: await logMessage(session.context.botId, 'configuracao', `${summary}\n🛠️ <b>Por:</b> ${session.name}`) });
   }
 
   private async admin(session: Session, telegramId: number): Promise<Admin | undefined> {

@@ -1,3 +1,4 @@
+import { threadOrGeneral } from './topics.service';
 import { pool } from '../../infra/database/postgres.config';
 import { Queryable } from '../../infra/database/transaction';
 import { invalidateGatewayCache } from '../../shared/gateway-client';
@@ -244,7 +245,7 @@ class BotsService {
       `INSERT INTO bot_engine.tb_bot_channel (fk_id_bot, purpose, chat_id, thread_id) VALUES ($1, $2, $3, $4)
        ON CONFLICT (fk_id_bot, purpose) DO UPDATE SET chat_id = EXCLUDED.chat_id, thread_id = EXCLUDED.thread_id, updated_at = NOW()
        RETURNING purpose, chat_id::float8 AS "chatId", thread_id::float8 AS "threadId"`,
-      [botId, normalized, input.chatId, input.threadId ?? null],
+      [botId, normalized, input.chatId, threadOrGeneral(input.threadId)],
     );
     await invalidateGatewayCache({ botId, scopes: ['channels'] });
     return result.rows[0];

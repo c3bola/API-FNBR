@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { createCanvas, loadImage, type Canvas, type CanvasRenderingContext2D, type Image } from 'canvas';
-import { renderFabricSurface, type CardPayload, type FabricNode } from './card.js';
+import { renderFabricSurface, stampWatermark, type CardPayload, type FabricNode } from './card.js';
 import { ROOT } from './env.js';
 import { PermanentError } from './errors.js';
 import { DEFAULT_FONT } from './fonts.js';
@@ -80,7 +80,7 @@ export async function renderMosaic(payload: MosaicPayload, template?: Template |
     const sections = (payload.shopSections ?? []).filter((section) => section.items.length > 0);
     if (!sections.length) throw new PermanentError('A loja não possui itens para desenhar.');
     const { pictures, painter } = await shopArt(payload, sections);
-    if (template) return encode(await fabricMosaicLayout({ ...payload, shopSections: sections }, template, pictures, report, painter));
+    if (template) return encode(await stampWatermark(await fabricMosaicLayout({ ...payload, shopSections: sections }, template, pictures, report, painter), template));
     const canvas = createCanvas(1400, 1420);
     const context = canvas.getContext('2d');
     context.fillStyle = '#020A1C';
@@ -91,7 +91,7 @@ export async function renderMosaic(payload: MosaicPayload, template?: Template |
   const items = payload.bands.flatMap((band) => band.items);
   if (!items.length) throw new PermanentError('O mosaico não tem elementais.');
   const pictures = await loadPictures(items);
-  if (template) return encode(await fabricMosaicLayout(payload, template, pictures, report));
+  if (template) return encode(await stampWatermark(await fabricMosaicLayout(payload, template, pictures, report), template));
   return encode(payload.layout === 'sprite' ? await spriteLayout(payload, pictures) : await categoryLayout(payload, pictures));
 }
 

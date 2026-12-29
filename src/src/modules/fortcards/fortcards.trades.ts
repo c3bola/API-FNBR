@@ -10,6 +10,8 @@ import { requireQuota, TradeMode } from './fortcards.quota';
 import { addCard, completeAndNotify, removeCard } from './fortcards.wallet';
 
 const MAX_OPEN_OFFERS = 5;
+/** Propostas diretas esperando resposta ao mesmo tempo. */
+const MAX_OPEN_DIRECT = 5;
 
 export interface Trader { userId: string; name: string; telegramId: number | null }
 export interface Trade { id: string; kind: 'direct' | 'offer'; status: 'draft' | 'open' | 'done' | 'cancelled'; owner: Trader; partner: Trader | null; give: Card[]; take: Card[]; isExpired: boolean;
@@ -85,7 +87,12 @@ export async function openTrade({ userId, partner, communityId, give, take }: Ne
     }
     if (isWanted) await requireMarked(client, userId, take);
     await requireTradable(client, [...known.values()], [{ userId, name: '' }, ...(partner ? [partner] : [])], userId);
+    // A cota trava a pessoa, então duas propostas ao mesmo tempo não passam do limite.
     await requireQuota(client, userId, modeOf(isWanted));
+    if (partner) {
+      const open = await client.query(`SELECT COUNT(*)::int AS total FROM gamification.tb_fortcards_trade WHERE fk_id_user = $1 AND kind = 'direct' AND status = 'open' AND expires_at > NOW()`, [userId]);
+      if (open.rows[0].total >= MAX_OPEN_DIRECT) throw new Notice(`🔁 Você já tem ${MAX_OPEN_DIRECT} propostas esperando resposta. Cancele uma ou espere o prazo antes de abrir outra.`);
+    }
     const created = await client.query(
       `INSERT INTO gamification.tb_fortcards_trade (fk_id_user, fk_id_partner, fk_id_comunidade, kind, status, expires_at, is_wanted)
        VALUES ($1, $2, $3, $4, $5, NOW() + MAKE_INTERVAL(mins => $6), $7) RETURNING id_trade AS id`,

@@ -45,7 +45,7 @@ export class FortmeRankings {
     const messages = type === 'x1' ? await this.duelMessages(botId) : type === 'tryhard' ? await this.tryhardMessages(botId) : await this.skinMessages(botId, type);
     if (!messages.length) return text('ℹ️ Nenhum grupo teve movimento nesse ranking hoje. Nada foi enviado.');
     const groups = new Set(messages.map((message) => message.chatId)).size;
-    const log = await logMessage(botId, `📊 <b>Comando /sendrank executado</b>\n\n👤 <b>Admin:</b> ${session.name}\n📝 <b>Tipo:</b> ${type}\n🏠 <b>Grupos:</b> ${groups}`);
+    const log = await logMessage(botId, 'rankings', `📊 <b>Comando /sendrank executado</b>\n\n👤 <b>Admin:</b> ${session.name}\n📝 <b>Tipo:</b> ${type}\n🏠 <b>Grupos:</b> ${groups}`);
     return text(`✅ Ranking de <b>${type}</b> a caminho de ${groups} grupo(s)!`, undefined, { directMessages: [...messages, ...log] });
   }
 

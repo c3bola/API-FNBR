@@ -10,6 +10,8 @@ clubSiteRoutes.get('/clubinho', route((request) => clubSiteService.page(request.
 clubSiteRoutes.get('/clubinho/me', route((request) => clubSiteService.account(currentUserId(request))));
 clubSiteRoutes.put('/clubinho/me/payer', route((request) => clubSiteService.savePayer(currentUserId(request), request.body)));
 clubSiteRoutes.delete('/clubinho/me/payer', route((request) => clubSiteService.deletePayer(currentUserId(request))));
+clubSiteRoutes.post('/clubinho/me/upgrade', route((request) => clubSiteService.orderUpgrade(currentUserId(request), request.body)));
+clubSiteRoutes.delete('/clubinho/me/upgrade', route((request) => clubSiteService.cancelUpgrade(currentUserId(request))));
 clubSiteRoutes.post('/clubinho/me/payments/:paymentId/choose', route((request) => clubSiteService.choose(
   currentUserId(request), request.params.paymentId, request.body)));
 

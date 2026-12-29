@@ -18,7 +18,7 @@ const LOG_PURPOSES: Record<string, { purpose: string; label: string }[]> = {
     { purpose: 'log', label: 'Padrão (o que não tem tópico próprio)' }, { purpose: 'log:boas-vindas', label: 'Entradas' }, { purpose: 'log:ban', label: 'Banimentos' },
     { purpose: 'log:mute', label: 'Silenciamentos' }, { purpose: 'log:warn', label: 'Advertências' }, { purpose: 'log:liberacao', label: 'Liberações' },
     { purpose: 'log:deteccao', label: 'Detecção automática' }, { purpose: 'log:divulgacao', label: 'Divulgações' }, { purpose: 'log:clubinho', label: 'Clubinho' },
-    { purpose: 'log:configuracao', label: 'Configurações' }, { purpose: 'log:rotinas', label: 'Rotinas' }, { purpose: 'log:erro', label: 'Erros' },
+    { purpose: 'log:configuracao', label: 'Configurações' }, { purpose: 'log:rotinas', label: 'Rotinas' }, { purpose: 'log:extra', label: 'Uso dos extras (#nome)' }, { purpose: 'log:erro', label: 'Erros' },
     { purpose: 'log:votacao', label: 'Votações de banimento' }, { purpose: 'log:auditoria', label: 'Auditoria do painel' },
     { purpose: 'rules', label: 'Canal de regras (usado pelo /livre)' }, { purpose: 'noticias', label: 'Canal de notícias (divulgações aprovadas)' },
     { purpose: 'clube:votacao', label: 'Votações do Clubinho (criado pelo bot na primeira)' },
@@ -31,7 +31,10 @@ const LOG_PURPOSES: Record<string, { purpose: string; label: string }[]> = {
     { purpose: 'log', label: 'Padrão (o que não tem tópico próprio)' }, { purpose: 'log:basic', label: 'Geral' }, { purpose: 'log:raffle', label: 'Sorteios' },
     { purpose: 'log:subscription', label: 'Assinaturas' }, { purpose: 'log:erro', label: 'Erros' },
   ],
-  'Engajamento': [{ purpose: 'log', label: 'Padrão (o que não tem tópico próprio)' }, { purpose: 'log:erro', label: 'Erros' }],
+  'Engajamento': [
+    { purpose: 'log', label: 'Padrão (o que não tem tópico próprio)' }, { purpose: 'log:elementais', label: 'Elementais' }, { purpose: 'log:skins', label: 'Mídias de skins (TryhardMe)' },
+    { purpose: 'log:rankings', label: 'Rankings enviados' }, { purpose: 'log:configuracao', label: 'Administradores do bot' }, { purpose: 'log:erro', label: 'Erros' },
+  ],
   'Coleção de Cards': [
     { purpose: 'log', label: 'Padrão (o que não tem tópico próprio)' }, { purpose: 'log:erro', label: 'Erros' }, { purpose: 'trocas', label: 'Vitrine de trocas (ofertas do /trocar)' },
   ],

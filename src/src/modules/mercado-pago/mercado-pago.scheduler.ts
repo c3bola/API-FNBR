@@ -1,3 +1,4 @@
+import { vipsService } from '../vips/vips.service';
 import { mercadoPagoService } from './mercado-pago.service';
 
 const POLL_MS = 60_000;
@@ -5,6 +6,7 @@ let timer: NodeJS.Timeout | null = null;
 let running = false;
 
 async function tick(): Promise<void> {
+  await vipsService.advancePlans().catch((error) => console.error('[Vips] Erro ao passar para o plano seguinte:', error instanceof Error ? error.message : error));
   // Sem o token a integração está desligada.
   if (running || !process.env.MERCADO_PAGO_ACCESS_TOKEN?.trim()) return;
   running = true;

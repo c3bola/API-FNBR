@@ -5,6 +5,7 @@ import { mercadoPagoService, PayerProfileInput } from '../mercado-pago/mercado-p
 import { planPerks } from '../mercado-pago/mercado-pago.utils';
 import { clubPlansService } from './club-plans.service';
 import { clubRightsService } from './club-rights.service';
+import { clubUpgradeOrders } from './club-upgrade-orders';
 import { vipsService } from './vips.service';
 
 export type ClubSite = 'elementario' | 'fortcards';
@@ -36,7 +37,7 @@ class ClubSiteService {
     return {
       isEnabled: true, intro: settings.intro, botUrl: bot,
       plans: plans.filter((plan) => plan.monthlyPrice !== null).map((plan) => ({
-        id: plan.id, name: plan.name, monthlyPrice: plan.monthlyPrice!, isDefault: plan.isDefault, benefits: planPerks(plan),
+        id: plan.id, name: plan.name, monthlyPrice: plan.monthlyPrice!, isDefault: plan.isDefault, badgeImageUrl: plan.badgeImageUrl, badgeIcon: plan.badgeIcon, benefits: planPerks(plan),
         periods: PERIODS.map((months) => ({ months, price: Math.round(plan.monthlyPrice! * months * 100) / 100 })),
       })),
     };
@@ -44,16 +45,16 @@ class ClubSiteService {
 
   async account(userId: string) {
     await this.requireEnabled();
-    const [person, paid, upgrades, payer, cash, payments, isActive] = await Promise.all([
+    const [person, paid, upgrades, payer, cash, payments, isActive, order] = await Promise.all([
       pool.query('SELECT telegram_id IS NOT NULL AS "hasTelegram", is_owner AS "isOwner" FROM iam.vw_user_profile WHERE id_user = $1', [userId]),
       clubRightsService.paid(userId), vipsService.upgrades(userId), mercadoPagoService.getProfile(userId), vipsService.cashConfig(),
-      mercadoPagoService.openPayments(userId), clubRightsService.isActive(userId)]);
+      mercadoPagoService.openPayments(userId), clubRightsService.isActive(userId), clubUpgradeOrders.open(userId)]);
     const { hasTelegram, isOwner } = person.rows[0];
     const contract = paid && (await pool.query(
       `SELECT monthly_price::float8 AS price, ($2::date - ${TODAY})::int AS days FROM economy.tb_club_plan_version WHERE id_plan_version = $1`, [paid.planVersionId, paid.expiresAt])).rows[0];
     return {
-      hasTelegram, isOwner: isOwner && isActive, upgrades,
-      subscription: paid && { planId: paid.planId, planName: paid.planName, monthlyPrice: contract.price, expiresAt: paid.expiresAt, daysLeft: contract.days, isSuspended: paid.isSuspended },
+      hasTelegram, isOwner: isOwner && isActive, upgrades, order,
+      subscription: paid && { planId: paid.planId, planName: paid.planName, monthlyPrice: contract.price, expiresAt: paid.expiresAt, daysLeft: contract.days, isSuspended: paid.isSuspended, schedule: paid.schedule },
       payer: payer && { fullName: payer.fullName, cpfMasked: payer.cpfMasked, email: payer.email },
       // A chave só aparece para quem já pode assinar: sem Telegram, o pagamento não teria para quem ir.
       pix: hasTelegram && cash.pixKey ? { key: cash.pixKey, holder: cash.pixHolder } : null,
@@ -78,10 +79,23 @@ class ClubSiteService {
   }
 
   /** A pessoa recebe a confirmação e o convite do grupo pelo bot, como em qualquer pagamento. */
-  async choose(userId: string, paymentId: string, { planId, months }: { planId: number; months?: number }) {
+  async choose(userId: string, paymentId: string, { planId, months, upgradeMonths }: { planId: number; months?: number; upgradeMonths?: number }) {
     await this.requireTelegram(userId);
-    const { subscriber } = await mercadoPagoService.choosePlan(paymentId, userId, planId, months ?? null);
+    const { subscriber } = await mercadoPagoService.choosePlan(paymentId, userId, planId, months ?? null, upgradeMonths);
     await vipsService.applyOnTelegram(subscriber, true);
+    return this.account(userId);
+  }
+
+  /** O valor fica travado por alguns dias; o Pix dele confirma sozinho. */
+  async orderUpgrade(userId: string, { planId, months }: { planId: number; months: number }) {
+    await this.requireTelegram(userId);
+    await clubUpgradeOrders.create(userId, planId, months);
+    return this.account(userId);
+  }
+
+  async cancelUpgrade(userId: string) {
+    await this.requireEnabled();
+    await clubUpgradeOrders.cancel(userId);
     return this.account(userId);
   }
 

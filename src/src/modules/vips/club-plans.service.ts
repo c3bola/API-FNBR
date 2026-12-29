@@ -15,24 +15,36 @@ export const ALL_BENEFITS = JSON.stringify(Object.fromEntries(BENEFIT_KEYS.map((
 export interface ClubPlan {
   id: number; versionId: number; version: number; code: string; name: string; isDefault: boolean; isActive: boolean;
   monthlyPrice: number | null; groupQuota: number; channelQuota: number; cardQuota: number; cycleDays: number; benefits: Benefits; subscribers: number;
+  /** O que aparece no perfil de quem assina, nos sites: a imagem ou, sem ela, o emoji. */
+  badgeImageUrl: string | null; badgeIcon: string | null;
 }
 export interface PlanInput {
   name: string; monthlyPrice: number | null; groupQuota: number; channelQuota: number; cycleDays: number; benefits: Benefits;
   /** Skins do Clube por mês no FortCards. Sem ela, fica como está; num plano novo, vale 1. */
   cardQuota?: number;
+  /** Sem eles, ficam como estão. */
+  badgeImageUrl?: string | null; badgeIcon?: string | null;
 }
 export interface PlanUpdate extends PlanInput { isActive: boolean; applyToCurrent: boolean }
 
+const IMAGE = /^(\/uploads\/|https:\/\/)\S+$/;
 const formatBrl = (value: number): string => `R$ ${value.toFixed(2).replace('.', ',')}`;
 
 const PLANS = `
   SELECT p.id_plan AS id, v.id_plan_version AS "versionId", v.version, p.code, p.name, p.is_default AS "isDefault", p.is_active AS "isActive",
          v.monthly_price::float8 AS "monthlyPrice", v.group_quota AS "groupQuota", v.channel_quota AS "channelQuota", v.card_quota AS "cardQuota", v.cycle_days AS "cycleDays",
+         p.badge_url AS "badgeImageUrl", p.badge_icon AS "badgeIcon",
          '${ALL_BENEFITS}'::jsonb || v.benefits AS benefits,
          (SELECT COUNT(*)::int FROM economy.tb_subscription s JOIN economy.tb_club_plan_version sv ON sv.id_plan_version = s.fk_id_plan_version
           WHERE sv.fk_id_plan = p.id_plan AND s.status = 'active' AND s.end_date >= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Sao_Paulo')::date) AS subscribers
   FROM economy.tb_club_plan p
   JOIN LATERAL (SELECT * FROM economy.tb_club_plan_version WHERE fk_id_plan = p.id_plan ORDER BY version DESC LIMIT 1) v ON TRUE`;
+
+function badgeOf({ badgeImageUrl, badgeIcon }: Pick<PlanInput, 'badgeImageUrl' | 'badgeIcon'>): [string | null, string | null] {
+  const [url, icon] = [badgeImageUrl?.trim() || null, badgeIcon?.trim() || null];
+  if (url && !IMAGE.test(url)) throw new HttpError(400, 'A imagem do plano precisa ser da biblioteca ou um endereço https.');
+  return [url, icon];
+}
 
 class ClubPlansService {
   async list(onlyActive = false, db: Queryable = pool): Promise<ClubPlan[]> {
@@ -51,8 +63,8 @@ class ClubPlansService {
     return transaction(async (client) => {
       await this.requireMinimum(client, input.monthlyPrice);
       const created = await client.query(
-        `INSERT INTO economy.tb_club_plan (code, name, sort_order) VALUES ($1, $2, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM economy.tb_club_plan))
-         ON CONFLICT (code) DO NOTHING RETURNING id_plan`, [code, input.name.trim()]);
+        `INSERT INTO economy.tb_club_plan (code, name, sort_order, badge_url, badge_icon) VALUES ($1, $2, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM economy.tb_club_plan), $3, $4)
+         ON CONFLICT (code) DO NOTHING RETURNING id_plan`, [code, input.name.trim(), ...badgeOf(input)]);
       if (!created.rows[0]) throw new HttpError(409, 'Já existe um plano com este nome.');
       await this.publish(client, created.rows[0].id_plan, { ...input, cardQuota: input.cardQuota ?? 1 }, userId);
       return this.get(created.rows[0].id_plan, client);
@@ -60,7 +72,7 @@ class ClubPlansService {
   }
 
   /** Mudar preço, cotas ou benefícios cria outra versão. Quem já assina só passa a ela no próximo pagamento, ou agora com `applyToCurrent`. */
-  async update(id: number, { cardQuota, ...changes }: PlanUpdate, userId: string): Promise<ClubPlan> {
+  async update(id: number, { cardQuota, badgeImageUrl, badgeIcon, ...changes }: PlanUpdate, userId: string): Promise<ClubPlan> {
     return transaction(async (client) => {
       await client.query('SELECT 1 FROM economy.tb_club_plan WHERE id_plan = $1 FOR UPDATE', [id]);
       const current = await this.get(id, client);
@@ -68,7 +80,8 @@ class ClubPlansService {
       if (current.isDefault && !input.isActive) throw new HttpError(409, 'O plano padrão não pode ser desligado.');
       if (current.isDefault && input.monthlyPrice === null) throw new HttpError(400, 'O plano padrão precisa de um preço.');
       if (input.isActive) await this.requireMinimum(client, input.monthlyPrice);
-      await client.query('UPDATE economy.tb_club_plan SET name = $2, is_active = $3 WHERE id_plan = $1', [id, input.name.trim(), input.isActive]);
+      const badge = badgeOf({ badgeImageUrl: badgeImageUrl === undefined ? current.badgeImageUrl : badgeImageUrl, badgeIcon: badgeIcon === undefined ? current.badgeIcon : badgeIcon });
+      await client.query('UPDATE economy.tb_club_plan SET name = $2, is_active = $3, badge_url = $4, badge_icon = $5 WHERE id_plan = $1', [id, input.name.trim(), input.isActive, ...badge]);
       const changed = (['monthlyPrice', 'groupQuota', 'channelQuota', 'cardQuota', 'cycleDays'] as const).some((key) => current[key] !== input[key])
         || BENEFIT_KEYS.some((key) => current.benefits[key] !== input.benefits[key]);
       if (changed) await this.publish(client, id, input, userId);
@@ -77,6 +90,12 @@ class ClubPlansService {
         await client.query(
           `UPDATE economy.tb_subscription s SET fk_id_plan_version = $2, updated_at = NOW() FROM economy.tb_club_plan_version v
            WHERE v.id_plan_version = s.fk_id_plan_version AND v.fk_id_plan = $1 AND s.status = 'active' AND v.id_plan_version <> $2`, [id, saved.versionId]);
+        // Os trechos futuros deste plano também passam à versão nova.
+        await client.query(
+          `UPDATE economy.tb_subscription s SET updated_at = NOW(), plan_schedule = (
+             SELECT JSONB_AGG(CASE WHEN v.fk_id_plan = $1 THEN JSONB_SET(item, '{versionId}', TO_JSONB($2::int)) ELSE item END ORDER BY place)
+             FROM JSONB_ARRAY_ELEMENTS(s.plan_schedule) WITH ORDINALITY list(item, place) LEFT JOIN economy.tb_club_plan_version v ON v.id_plan_version = (item->>'versionId')::int)
+           WHERE s.status = 'active' AND JSONB_ARRAY_LENGTH(s.plan_schedule) > 0`, [id, saved.versionId]);
       }
       return saved;
     });
@@ -109,7 +128,7 @@ class ClubPlansService {
     return plan;
   }
 
-  private async publish(client: PoolClient, planId: number, input: Required<PlanInput>, userId: string): Promise<void> {
+  private async publish(client: PoolClient, planId: number, input: Required<Omit<PlanInput, 'badgeImageUrl' | 'badgeIcon'>>, userId: string): Promise<void> {
     const benefits = Object.fromEntries(BENEFIT_KEYS.map((key) => [key, input.benefits[key]]));
     await client.query(
       `INSERT INTO economy.tb_club_plan_version (fk_id_plan, version, monthly_price, group_quota, channel_quota, card_quota, cycle_days, benefits, fk_id_created_by)

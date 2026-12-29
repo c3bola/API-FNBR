@@ -9,6 +9,7 @@ const HOW_TO_JOIN = '🎯 <b>Como participar:</b> toque em "Participar do sortei
 const PROFILE: Record<string, [string, string]> = {
   full_name: ['Nome cadastrado', 'Ana Souza'], cpf: ['CPF, com os números escondidos', '***.456.789-**'], email: ['E-mail', 'ana@exemplo.com'],
 };
+const SCHEDULE: Record<string, [string, string]> = { schedule: ['Planos em ordem, depois de um upgrade de parte dos meses (vazio com um só)', '🗓️ <b>Nos meses pagos:</b> Elite até 28/02/2027, depois Clubinho até 31/05/2027'] };
 const QUOTAS: Record<string, [string, string]> = { quotas: ['Divulgações disponíveis (vazio sem o benefício)', '📣 <b>Divulgações nos grupos:</b> 2 de 3'] };
 const TICKET: Record<string, [string, string]> = { type: ['Assunto', '❓ Dúvida'], ticket: ['Número do ticket', '#A1B2C3D4'] };
 const TITLE: Record<string, [string, string]> = { title: ['Título escolhido', 'Pro Player'], result: ['Onde foi aplicado', '✅ Aplicado em 2 grupo(s).'] };
@@ -41,22 +42,32 @@ export const SORTEIO_RESPONSES: Record<string, ResponseVariant[]> = {
   ],
   assinatura: [
     nativeResponse('main', 'Com assinatura',
-      '📋 <b>Sua Assinatura</b>\n\n{{status}}\n📦 <b>Plano:</b> {{plan}}\n📆 <b>Válida até:</b> {{expires}}\n⏰ <b>Dias restantes:</b> {{days}}\n💰 <b>Valor mensal:</b> {{monthly}}\n{{title}}\n{{quotas}}\n\n{{upgrade}}', {
+      '📋 <b>Sua Assinatura</b>\n\n{{status}}\n📦 <b>Plano:</b> {{plan}}\n📆 <b>Válida até:</b> {{expires}}\n⏰ <b>Dias restantes:</b> {{days}}\n💰 <b>Valor mensal:</b> {{monthly}}\n{{title}}\n{{schedule}}\n{{quotas}}\n\n{{upgrade}}', {
         status: ['Situação', '✅ <b>Status:</b> Ativa'], plan: ['Nome do plano', 'Clubinho'], expires: ['Validade', '31/12/2026'], days: ['Dias restantes', '30'], monthly: ['Valor mensal', 'R$ 5,00'],
-        title: ['Título escolhido (pode ficar vazio)', '🏷️ <b>Título:</b> Pro Player'], ...QUOTAS,
-        upgrade: ['Convite para o upgrade (vazio sem plano maior)', '⬆️ Quer um plano maior? Veja quanto falta com /upgrade.'],
+        title: ['Título escolhido (pode ficar vazio)', '🏷️ <b>Título:</b> Pro Player'], ...QUOTAS, ...SCHEDULE,
+        upgrade: ['Convite para o upgrade ou pedido esperando o PIX (vazio sem plano maior)', '⬆️ Quer um plano maior? Escolha por quantos meses com /upgrade.'],
       }),
     nativeResponse('none', 'Sem assinatura', '❌ <b>Você não possui assinatura ativa.</b>\n\n💡 Use /pix para ver como assinar.\n📱 Depois, envie o comprovante para um administrador.'),
     nativeResponse('admin', 'Super Admin', '🛡️ <b>Você é Super Admin</b>\n\nTem todos os benefícios do Clubinho sem precisar assinar, menos participar dos sorteios exclusivos.\n\n{{quotas}}', QUOTAS),
   ],
   upgrade: [
     nativeResponse('main', 'Planos maiores',
-      '⬆️ <b>Upgrade de plano</b>\n\n📦 <b>Seu plano:</b> {{plan}}, até {{expires}}\n\nVocê paga só a diferença dos <b>{{days}} dias</b> que faltam, e a validade não muda:\n{{upgrades}}\n\n'
-      + '🔑 <b>Chave PIX:</b> <code>{{pix_key}}</code>\n{{holder}}\n\nCom o /cadastro feito, faça o PIX nesse valor e escolha o upgrade aqui no privado. Sem ele, mande o /comprovante e diga à equipe que é um upgrade.\n\n⏳ O valor cai a cada dia que passa.', {
-        plan: ['Plano de hoje', 'Clubinho'], expires: ['Validade', '31/12/2026'], days: ['Dias restantes', '18'],
-        upgrades: ['Planos maiores e a diferença', '• <b>Elite</b>: R$ 3,00 agora, e R$ 10,00/mês na renovação'], pix_key: ['Chave PIX', 'pix@exemplo.com'],
-        holder: ['Titular da chave (pode ficar vazio)', '👤 <b>Titular:</b> Ana Souza'],
+      '⬆️ <b>Upgrade de plano</b>\n\n📦 <b>Seu plano:</b> {{plan}}, até {{expires}}\n{{schedule}}\n\nVocê escolhe por quantos dos meses já pagos quer um plano maior e paga só a diferença. A validade não muda:\n{{upgrades}}\n\n👇 Toque no plano que você quer:', {
+        plan: ['Plano de hoje', 'Clubinho'], expires: ['Validade', '31/12/2026'], days: ['Dias restantes', '18'], ...SCHEDULE,
+        upgrades: ['Planos maiores e o menor valor', '• <b>Elite</b>: a partir de R$ 5,00 por 1 mês'],
       }),
+    nativeResponse('months', 'Escolha dos meses', '⬆️ <b>Upgrade para {{new_plan}}</b>\n\n📅 Por quantos meses? O valor de cada opção é só a diferença entre os planos.', {
+      new_plan: ['Plano escolhido', 'Elite'], monthly: ['Preço mensal do plano escolhido', 'R$ 10,00'] }),
+    nativeResponse('confirm', 'Confirmação do valor', '⬆️ <b>Confirme o upgrade</b>\n\n📦 <b>Plano:</b> {{new_plan}}\n📅 <b>Período:</b> {{months}} ({{days}} dias), até {{until}}\n💰 <b>Valor:</b> {{price}}\n\n{{after}}', {
+      new_plan: ['Plano escolhido', 'Elite'], months: ['Meses escolhidos', '2 meses'], days: ['Dias do upgrade', '60'], until: ['Último dia do plano maior', '28/02/2027'], price: ['Valor a pagar', 'R$ 10,00'],
+      after: ['O que acontece depois', 'ℹ️ Depois disso, os meses que você já pagou continuam no plano de antes.'] }),
+    nativeResponse('order', 'Pedido esperando o PIX',
+      '⏳ <b>Falta só o PIX</b>\n\n📦 <b>Upgrade:</b> {{plan}} por {{months}}\n💰 <b>Valor exato:</b> <code>{{price}}</code>\n🔑 <b>Chave PIX:</b> <code>{{pix_key}}</code>\n{{holder}}\n⌛ <b>Valor garantido até:</b> {{expires}}\n\n'
+      + 'Com o /cadastro feito, eu reconheço o PIX nesse valor e o plano muda sozinho. Sem ele, mande o /comprovante e diga à equipe que é um upgrade.', {
+        plan: ['Plano escolhido', 'Elite'], months: ['Meses escolhidos', '2 meses'], price: ['Valor a pagar', 'R$ 10,00'], pix_key: ['Chave PIX', 'pix@exemplo.com'],
+        holder: ['Titular da chave (pode ficar vazio)', '👤 <b>Titular:</b> Ana Souza'], expires: ['Até quando o valor vale', '03/01/2027'],
+      }),
+    nativeResponse('cancelled', 'Pedido cancelado', '❌ <b>Pedido de upgrade cancelado.</b>\n\nO seu plano continua como está. Se já fez o PIX, ele aparece aqui para você escolher como usar.\n\n💡 Use /upgrade para escolher de novo.'),
     nativeResponse('top', 'Já está no maior plano', '👑 <b>Você já está no maior plano</b> ({{plan}}). Obrigado por apoiar a comunidade!', { plan: ['Plano de hoje', 'Elite'] }),
     nativeResponse('none', 'Sem assinatura', '❌ <b>O upgrade é para quem já assina o Clubinho.</b>\n\n💡 Use /pix para ver os planos e como assinar.'),
   ],

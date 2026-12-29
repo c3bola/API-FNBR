@@ -82,7 +82,7 @@ const PANEL: AuditRule[] = [
     ['POST', '/bots', 'Criou uma cópia de bot'], ['POST', '/bots/:botId/activate', 'Ativou o bot', BOT()], ['PATCH', '/bots/:botId', 'Alterou o bot', BOT()],
     ['POST', '/bots/:botId/admins', 'Adicionou administrador do bot', BOT()], ['DELETE', '/bots/:botId/admins/:adminId', 'Removeu administrador do bot',
       row('bot_engine.tb_bot_admin', 'id_bot_admin', `(SELECT p.name FROM iam.vw_user_profile p WHERE p.id_user = t.fk_id_user) || ' (' || t.fk_id_bot || ')'`, 'adminId')],
-    ['PUT', '/bots/:botId/channels/:purpose', 'Definiu um destino do bot', CHANNEL], ['DELETE', '/bots/:botId/channels/:purpose', 'Removeu um destino do bot', CHANNEL],
+    ['PUT', '/bots/:botId/channels/:purpose', 'Definiu um destino do bot', CHANNEL], ['DELETE', '/bots/:botId/channels/:purpose', 'Removeu um destino do bot', CHANNEL], ['POST', '/bots/:botId/topics', 'Criou um tópico pelo bot', BOT()],
     ['PUT', '/bots/:botId/groups/:groupId/permissions', 'Alterou as permissões do bot no grupo', GROUP_POLICY], ['PATCH', '/bots/:botId/events/:eventId', 'Editou uma mensagem de log', BOT()],
     ['POST', '/modules', 'Criou um módulo'], ['DELETE', '/modules/:moduleId', 'Excluiu um módulo', MODULE], ['PATCH', '/modules/:moduleId/status', 'Mudou o estado do módulo', MODULE],
     ['POST', '/modules/:moduleId/commands', 'Criou um comando'], ['PUT', '/commands/:commandId', 'Alterou o comando', COMMAND], ['DELETE', '/commands/:commandId', 'Excluiu o comando', COMMAND],
@@ -158,6 +158,7 @@ const PANEL: AuditRule[] = [
     ['POST', '/fortcards/covers', 'Adicionou uma capa do FortCards'], ['PUT', '/fortcards/covers/:coverId', 'Alterou uma capa do FortCards', FC('cover', 'id_cover', 't.name', 'coverId')], ['DELETE', '/fortcards/covers/:coverId', 'Excluiu uma capa do FortCards', FC('cover', 'id_cover', 't.name', 'coverId')],
     ['POST', '/fortcards/quests', 'Criou uma missão'], ['PUT', '/fortcards/quests/:questId', 'Alterou uma missão', QUEST], ['DELETE', '/fortcards/quests/:questId', 'Excluiu uma missão', QUEST],
     ['POST', '/fortcards/players/:userId/bonus', 'Deu um bônus a um jogador', PERSON('id_user', 'userId')], ['POST', '/fortcards/deliveries', 'Entregou um card a um jogador'], ['POST', '/fortcards/trades/:tradeId/cancel', 'Cancelou uma troca'],
+    ['POST', '/fortcards/issues/:issueId/decision', 'Decidiu uma inconsistência da coleção', { sql: `SELECT p.name, to_jsonb(t) - 'seen_at' - 'fingerprint' AS state FROM gamification.tb_fortcards_issue t JOIN iam.vw_user_profile p ON p.id_user = t.fk_id_user WHERE t.id_issue::text = $1`, params: ['issueId'] }],
     ['POST', '/fortcards/effects', 'Criou um efeito'], ['PUT', '/fortcards/effects/:effectId', 'Alterou um efeito', FC('effect', 'id_effect', 't.name', 'effectId')], ['DELETE', '/fortcards/effects/:effectId', 'Excluiu um efeito', FC('effect', 'id_effect', 't.name', 'effectId')],
     ['PUT', '/fortcards/effect-rules', 'Alterou quando cada efeito aparece'], ['PUT', '/fortcards/rarities/:rarity', 'Alterou uma raridade', RARITY], ['DELETE', '/fortcards/rarities/:rarity', 'Voltou uma raridade ao original', RARITY],
     ['POST', '/fortcards/notices', 'Enviou uma notificação'], ['DELETE', '/fortcards/notices/:noticeId', 'Excluiu uma notificação', FC('notice', 'id_notice', 't.title', 'noticeId')], ['PUT', '/fortcards/notice-settings', 'Alterou as notificações automáticas'],
@@ -204,6 +205,7 @@ const BOTS: AuditRule[] = [
 
 /** Escritas do painel que não mudam nada para ninguém: prévias, testes, envio de arquivo e conferências. */
 export const NOT_AUDITED = [
+  'POST /fortcards/issues/scan',
   'POST /bots/:botId/groups/reconcile', 'POST /bots/:botId/events/test', 'POST /commands/:commandId/preview', 'POST /awards/cards/cosmetic', 'POST /render-templates/:templateId/preview',
   'POST /render-assets', 'POST /render-assets/from-cosmetic', 'POST /render-assets/from-knowledge', 'POST /fortcards/story-pages/:pageId/preview', 'POST /fortcards/story-audio',
 ];

@@ -10,6 +10,7 @@ import { fortcardsChanges } from './fortcards.changes';
 import { fortcardsCoins } from './fortcards.coins';
 import { fortcardsDraw } from './fortcards.draw';
 import { fortcardsEffects } from './fortcards.effects';
+import { fortcardsIssues } from './fortcards.issues';
 import { fortcardsPackCards } from './fortcards.pack-cards';
 import { fortcardsPacks } from './fortcards.packs';
 import { fortcardsGroups } from './fortcards.groups';
@@ -104,6 +105,11 @@ fortcardsRoutes.post('/fortcards/deliveries', route((request) => fortcardsPanel.
 
 fortcardsRoutes.get('/fortcards/trades', route((request) => fortcardsPanel.trades({ status: text(request, 'status'), ...page(request) })));
 fortcardsRoutes.post('/fortcards/trades/:tradeId/cancel', route((request) => fortcardsPanel.cancelTrade(request.params.tradeId)));
+
+// Inconsistências na entrega de cards
+fortcardsRoutes.get('/fortcards/issues', route((request) => fortcardsIssues.list({ kind: text(request, 'kind'), status: text(request, 'status'), ...page(request) })));
+fortcardsRoutes.post('/fortcards/issues/scan', route(async () => ({ open: await fortcardsIssues.scan() })));
+fortcardsRoutes.post('/fortcards/issues/:issueId/decision', route((request) => fortcardsIssues.decide(Number(request.params.issueId), request.body, currentUserId(request))));
 
 // Efeitos do site
 fortcardsRoutes.get('/fortcards/effects', route(() => fortcardsEffects.list()));

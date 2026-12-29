@@ -68,6 +68,14 @@ export const LIVE_QUEST = '(q.is_active AND (q.starts_at IS NULL OR q.starts_at 
 export const QUEST_DONE = '(d.fk_id_user IS NOT NULL AND (q.repeat_unit IS NULL OR COALESCE(d.period_at, d.created_at) >= win.since))';
 
 const S = 'gamification.tb_fortcards';
+/**
+ * Uma troca `t` só conta quando leva algo novo: os mesmos cards indo e voltando entre as mesmas duas pessoas valem uma vez a cada 30 dias.
+ */
+export const REPEATED_TRADE = `EXISTS (SELECT 1 FROM ${S}_trade before JOIN ${S}_trade_item old ON old.fk_id_trade = before.id_trade JOIN ${S}_trade_item item ON item.fk_id_card = old.fk_id_card AND item.fk_id_trade = t.id_trade
+  WHERE before.status = 'done' AND before.id_trade <> t.id_trade AND ((before.fk_id_user, before.fk_id_partner) IN ((t.fk_id_user, t.fk_id_partner), (t.fk_id_partner, t.fk_id_user)))
+    AND before.finished_at < t.finished_at AND before.finished_at > t.finished_at - INTERVAL '30 days')`;
+/** Uma troca aberta conta quando alguém a aceita ou, na vitrine, depois de uma hora no ar: abrir e cancelar em seguida não paga missão. */
+const OPENED_TRADE = `(t.status = 'done' OR (t.status = 'open' AND t.kind = 'offer' AND t.created_at < NOW() - INTERVAL '1 hour'))`;
 /** Quanto a pessoa `$1` já fez de cada missão `q`. As de canal dependem da conferência no Telegram, que chega em `$2`. */
 export const PROGRESS = `(CASE q.kind
   WHEN 'start' THEN 1
@@ -80,16 +88,16 @@ export const PROGRESS = `(CASE q.kind
   WHEN 'shop' THEN (SELECT COUNT(*) FROM ${S}_statement s WHERE s.fk_id_user = $1 AND s.origin = 'shop' AND s.created_at >= win.since)
   WHEN 'crew' THEN (SELECT COUNT(*) FROM ${S}_crew_claim c WHERE c.fk_id_user = $1 AND c.created_at >= win.since)
   WHEN 'evolve' THEN (SELECT COUNT(*) FROM ${S}_evolution e WHERE e.fk_id_user = $1 AND e.created_at >= win.since)
-  WHEN 'trade' THEN (SELECT COUNT(*) FROM ${S}_trade t WHERE t.status = 'done' AND (t.fk_id_user = $1 OR t.fk_id_partner = $1) AND t.finished_at >= win.since)
-  WHEN 'offer' THEN (SELECT COUNT(*) FROM ${S}_trade t WHERE t.status IN ('open', 'done') AND NOT t.is_wanted AND t.fk_id_user = $1 AND t.created_at >= win.since)
-  WHEN 'wanted' THEN (SELECT COUNT(*) FROM ${S}_trade t WHERE t.status IN ('open', 'done') AND t.is_wanted AND t.fk_id_user = $1 AND t.created_at >= win.since)
-  WHEN 'like' THEN (SELECT COUNT(*) FROM ${S}_album_like l WHERE l.fk_id_user = $1 AND l.created_at >= win.since)
-  WHEN 'liked' THEN (SELECT COUNT(*) FROM ${S}_album_like l WHERE l.fk_id_owner = $1 AND l.created_at >= win.since)
+  WHEN 'trade' THEN (SELECT COUNT(*) FROM ${S}_trade t WHERE t.status = 'done' AND (t.fk_id_user = $1 OR t.fk_id_partner = $1) AND t.finished_at >= win.since AND NOT ${REPEATED_TRADE})
+  WHEN 'offer' THEN (SELECT COUNT(*) FROM ${S}_trade t WHERE ${OPENED_TRADE} AND NOT t.is_wanted AND t.fk_id_user = $1 AND t.created_at >= win.since)
+  WHEN 'wanted' THEN (SELECT COUNT(*) FROM ${S}_trade t WHERE ${OPENED_TRADE} AND t.is_wanted AND t.fk_id_user = $1 AND t.created_at >= win.since)
+  WHEN 'like' THEN (SELECT COUNT(*) FROM ${S}_album_like l WHERE l.fk_id_user = $1 AND l.removed_at IS NULL AND l.created_at >= win.since)
+  WHEN 'liked' THEN (SELECT COUNT(*) FROM ${S}_album_like l WHERE l.fk_id_owner = $1 AND l.removed_at IS NULL AND l.created_at >= win.since)
   WHEN 'receive' THEN
     (SELECT COALESCE(SUM(1 + CARDINALITY(s.extra_cards)), 0) FROM ${S}_statement s WHERE s.fk_id_user = $1 AND s.origin IN ('card', 'shop') AND s.created_at >= win.since)
     + (SELECT COUNT(*) FROM ${S}_crew_claim c WHERE c.fk_id_user = $1 AND c.created_at >= win.since)
     + (SELECT COALESCE(SUM(v.amount), 0) FROM ${S}_delivery v WHERE v.fk_id_user = $1 AND v.created_at >= win.since)
-    + (SELECT COUNT(*) FROM ${S}_trade t JOIN ${S}_trade_item i ON i.fk_id_trade = t.id_trade WHERE t.status = 'done' AND t.finished_at >= win.since
+    + (SELECT COUNT(*) FROM ${S}_trade t JOIN ${S}_trade_item i ON i.fk_id_trade = t.id_trade WHERE t.status = 'done' AND t.finished_at >= win.since AND NOT ${REPEATED_TRADE}
          AND ((t.fk_id_user = $1 AND i.side = 'take') OR (t.fk_id_partner = $1 AND i.side = 'give')))
   ELSE COALESCE(q.chat = ANY($2::text[]), FALSE)::int END)`;
 

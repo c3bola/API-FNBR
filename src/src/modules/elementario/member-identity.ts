@@ -4,7 +4,7 @@ import { authService } from '../auth/auth.routes';
 import { TelegramLoginInput } from '../auth/auth.service';
 import { verifyGoogleCredential } from '../auth/google-identity';
 import { configuredTelegramClientIds } from '../auth/telegram-identity';
-import { mergeFortcards } from '../fortcards/fortcards.merge';
+import { joinCollections, rememberGoogle } from '../fortcards/fortcards.merge';
 import { removeAvatar } from './avatar-store';
 import { mergeMembers } from './elementario.members';
 
@@ -43,6 +43,7 @@ async function link(userId: string, provider: Provider, providerUserId: string, 
     if (!ownerId) {
       await client.query('INSERT INTO iam.tb_user_identity (fk_id_user, provider, provider_user_id, provider_data) VALUES ($1, $2, $3, $4)',
         [userId, provider, providerUserId, JSON.stringify(data)]);
+      await rememberGoogle(client, userId);
       return { account: current, avatar: null };
     }
     const other = rows.find((row) => row.id_user === ownerId)!;
@@ -50,7 +51,8 @@ async function link(userId: string, provider: Provider, providerUserId: string, 
     const canMerge = kept.status === 'active' && dropped.status === 'active' && !dropped.is_admin
       && !kept.providers.includes('google') && dropped.providers.join() === 'google';
     if (!canMerge) throw new HttpError(409, `Este usuário do ${PROVIDER_NAMES[provider]} já está ligado a outra conta.`);
-    await mergeFortcards(client, dropped.id_user, kept.id_user);
+    const google = await client.query(`SELECT provider_user_id AS id FROM iam.tb_user_identity WHERE fk_id_user = $1 AND provider = 'google'`, [dropped.id_user]);
+    await joinCollections(client, dropped.id_user, kept.id_user, google.rows[0].id);
     const unused = await mergeMembers(client, dropped.id_user, kept.id_user);
     await client.query('UPDATE iam.tb_user_identity SET fk_id_user = $2 WHERE fk_id_user = $1', [dropped.id_user, kept.id_user]);
     await client.query('DELETE FROM iam.tb_user WHERE id_user = $1', [dropped.id_user]);

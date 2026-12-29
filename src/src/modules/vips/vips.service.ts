@@ -7,12 +7,13 @@ import { TODAY } from '../bots/bots.service';
 import { clubSuspended } from '../moderation/in-force';
 import { ALL_BENEFITS, BenefitKey, ClubPlan, clubPlansService } from './club-plans.service';
 import { clubRightsService } from './club-rights.service';
-import { UpgradeOption, upgradeOptions } from './club-upgrades';
+import { addPlanDays, applyUpgrade, DAYS_PER_MONTH, Segment } from './club-timeline';
+import { planRef, UpgradeOption, upgradeOptions } from './club-upgrades';
 import { promotionsService } from './promotions.service';
 
 const EXPIRING_DAYS = 7;
 const NOTICE_DAYS = 3;
-const DAYS_PER_MONTH = 30;
+const DAY_MS = 86_400_000;
 
 export interface NewPayment {
   userId: string;
@@ -32,9 +33,14 @@ export interface NewPayment {
   planPending?: boolean;
   /** ID do pagamento no Mercado Pago, impedindo registro duplicado. */
   mpPaymentId?: string | null;
-  /** Troca para um plano mais caro nos dias que faltam. Exige `planId` e não muda a validade. */
+  /** Troca para um plano mais caro por `months` meses, ou por tudo o que falta. Exige `planId` e não muda a validade. */
   isUpgrade?: boolean;
+  /** Preço travado no pedido de upgrade. */
+  agreedPrice?: number;
 }
+
+/** O que `plan_schedule` guarda. */
+interface ScheduleItem { versionId: number | null; until: string }
 
 interface CashConfig { baseValue: number; rafflePercent: number; communityPercent: number; pixKey: string | null; pixHolder: string | null }
 
@@ -106,30 +112,84 @@ class VipsService {
     return clubRightsService.isActive(userId, db);
   }
 
-  /** Planos mais caros para os dias que faltam da assinatura vigente. Vazio para quem não assina. */
-  async upgrades(userId: string, db: Queryable = pool): Promise<UpgradeOption[]> {
-    const paid = await clubRightsService.paid(userId, db);
-    if (!paid?.expiresAt) return [];
-    const current = (await db.query(
-      `SELECT v.monthly_price::float8 AS price, ($2::date - ${TODAY})::int AS days FROM economy.tb_club_plan_version v WHERE v.id_plan_version = $1`,
-      [paid.planVersionId, paid.expiresAt])).rows[0];
-    return upgradeOptions({ planId: paid.planId, monthlyPrice: current.price, days: current.days, endDate: paid.expiresAt }, await clubPlansService.list(true, db));
+  /** Trechos da assinatura vigente a partir de hoje. Vazio para quem não assina. */
+  private async timeline(userId: string, db: Queryable): Promise<{ today: string; subscriptionId: number | null; segments: Segment[] }> {
+    const row = (await db.query(
+      `SELECT ${TODAY}::text AS today, s.id_subscription AS id, s.end_date::text AS ends, s.plan_schedule AS schedule, s.fk_id_plan_version AS "versionId"
+       FROM (SELECT 1) one LEFT JOIN economy.tb_subscription s ON s.fk_id_user = $1 AND s.status = 'active' AND s.end_date >= ${TODAY}`, [userId])).rows[0];
+    if (!row.id) return { today: row.today, subscriptionId: null, segments: [] };
+    const saved = (row.schedule as ScheduleItem[]).length ? row.schedule as ScheduleItem[] : [{ versionId: row.versionId as number | null, until: row.ends as string }];
+    // O último trecho vai sempre até o vencimento, mesmo que a equipe o tenha mudado.
+    const items = saved.filter(({ until }, index) => until >= row.today && (index === 0 || saved[index - 1].until < row.ends));
+    const kept = items.length ? items : [saved.at(-1)!];
+    const versions = (await db.query(
+      `SELECT v.id_plan_version AS "versionId", v.fk_id_plan AS "planId", v.monthly_price::float8 AS price, p.is_default AND v.version = MAX(v.version) OVER (PARTITION BY p.id_plan) AS fallback
+       FROM economy.tb_club_plan_version v JOIN economy.tb_club_plan p ON p.id_plan = v.fk_id_plan`)).rows;
+    let from = Date.parse(row.today);
+    const segments = kept.map(({ versionId, until }, index) => {
+      const { planId, price, versionId: known } = versions.find((item) => versionId === null ? item.fallback : item.versionId === versionId);
+      const end = Date.parse(index === kept.length - 1 || until > row.ends ? row.ends : until);
+      const days = Math.round((end - from) / DAY_MS);
+      from = end;
+      return { planId, price, versionId: known, days };
+    });
+    return { today: row.today, subscriptionId: row.id, segments };
   }
 
-  /** Cobra a diferença dos dias que faltam. O pagamento automático precisa cobrir o preço; a equipe pode combinar outro valor. */
+  private async saveTimeline(db: Queryable, subscriptionId: number, segments: Segment[]): Promise<void> {
+    let days = 0;
+    const offsets = segments.map((item) => ({ versionId: item.versionId, days: days += item.days }));
+    await db.query(
+      `UPDATE economy.tb_subscription SET fk_id_plan_version = $2, updated_at = NOW(),
+         plan_schedule = CASE WHEN JSONB_ARRAY_LENGTH($3::jsonb) < 2 THEN '[]'::jsonb ELSE
+           (SELECT JSONB_AGG(JSONB_BUILD_OBJECT('versionId', (item->'versionId'), 'until', (${TODAY} + (item->>'days')::int)::text) ORDER BY place) FROM JSONB_ARRAY_ELEMENTS($3::jsonb) WITH ORDINALITY list(item, place)) END
+       WHERE id_subscription = $1`, [subscriptionId, segments[0].versionId, JSON.stringify(offsets)]);
+  }
+
+  /** Quem terminou os meses de um plano passa ao seguinte. Repetir não muda nada. */
+  async advancePlans(): Promise<number> {
+    const due = (await pool.query(
+      `SELECT fk_id_user AS id FROM economy.tb_subscription
+       WHERE status = 'active' AND end_date >= ${TODAY} AND JSONB_ARRAY_LENGTH(plan_schedule) > 0 AND (plan_schedule->0->>'until')::date < ${TODAY}`)).rows;
+    for (const { id } of due) {
+      await transaction(async (client) => {
+        await client.query('SELECT 1 FROM iam.tb_user WHERE id_user = $1 FOR UPDATE', [id]);
+        await this.advance(client, id);
+      });
+    }
+    return due.length;
+  }
+
+  private async advance(client: PoolClient, userId: string): Promise<void> {
+    const { subscriptionId, segments } = await this.timeline(userId, client);
+    if (!subscriptionId) return;
+    const before = await clubRightsService.paid(userId, client);
+    if (before!.planVersionId === segments[0].versionId) return;
+    await this.saveTimeline(client, subscriptionId, segments);
+    const { name } = await clubPlansService.get(segments[0].planId, client);
+    await this.recordChange(client, userId, 'plan', name, null, null, 'Fim dos meses do plano anterior');
+  }
+
+  /** Planos maiores e o preço de cada quantidade de meses. Vazio para quem não assina. */
+  async upgrades(userId: string, db: Queryable = pool): Promise<UpgradeOption[]> {
+    const { today, segments } = await this.timeline(userId, db);
+    return segments.length ? upgradeOptions(segments, today, await clubPlansService.list(true, db)) : [];
+  }
+
+  /** Cobra a diferença dos meses escolhidos, ou de tudo o que falta. O pagamento automático precisa cobrir o preço; a equipe pode combinar outro valor. */
   private async registerUpgrade(client: PoolClient, input: NewPayment) {
     if (!input.planId) throw new HttpError(400, 'Escolha o plano do upgrade.');
     const option = (await this.upgrades(input.userId, client)).find((item) => item.planId === input.planId);
     if (!option) throw new HttpError(409, 'Este upgrade não está disponível: é preciso ter uma assinatura vigente em um plano mais barato.');
-    const amount = input.amount ?? option.price;
-    if (input.isAutomatic && amount + 0.001 < option.price) throw new HttpError(409, `O upgrade para ${option.planName} custa mais do que o valor pago.`);
+    // Com menos tempo do que o pedido, por ter passado algum dia, vale tudo o que falta.
+    const period = option.periods.find((item) => item.months === (input.months ?? option.months)) ?? option;
+    const amount = input.amount ?? period.price;
+    if (input.isAutomatic && amount + 0.001 < Math.min(period.price, input.agreedPrice ?? Infinity)) throw new HttpError(409, `O upgrade para ${option.planName} custa mais do que o valor pago.`);
     const plan = await clubPlansService.forPayment(client, input.userId, input.planId);
-    const saved = await client.query(
-      `UPDATE economy.tb_subscription SET fk_id_plan_version = $2, updated_at = NOW() WHERE fk_id_user = $1 AND status = 'active' RETURNING id_subscription`,
-      [input.userId, plan.versionId]);
-    await this.recordChange(client, input.userId, 'plan', plan.name, null, input.registeredBy, 'Upgrade de plano');
-    const months = Math.max(1, Math.ceil(option.days / DAYS_PER_MONTH));
-    return { subscriptionId: saved.rows[0].id_subscription as number, start: null, end: option.endDate, months, amount, plan };
+    const { subscriptionId, segments } = await this.timeline(input.userId, client);
+    await this.saveTimeline(client, subscriptionId!, applyUpgrade(segments, planRef(plan), period.days));
+    await this.recordChange(client, input.userId, 'plan', plan.name, null, input.registeredBy, `Upgrade de plano por ${period.days} dias`);
+    return { subscriptionId: subscriptionId!, start: null, end: period.endDate, months: period.months, amount, plan };
   }
 
   /** Sem período informado, soma 30 dias por mês pago ao fim da assinatura vigente ou a partir de hoje. */
@@ -160,15 +220,23 @@ class VipsService {
     const amount = input.amount ?? (plan.monthlyPrice === null ? null : plan.monthlyPrice * months);
     if (amount === null) throw new HttpError(400, `O plano ${plan.name} ainda não tem preço. Informe o valor pago.`);
     const before = await clubRightsService.paid(input.userId, client);
+    const { segments } = await this.timeline(input.userId, client);
 
     const saved = subscriptionId
       ? await client.query(
-        `UPDATE economy.tb_subscription SET end_date = GREATEST(end_date, $2::date), fk_id_plan_version = $3, expiry_notified_at = NULL, updated_at = NOW()
-         WHERE id_subscription = $1 RETURNING id_subscription`, [subscriptionId, end, plan.versionId])
+        `UPDATE economy.tb_subscription s SET end_date = GREATEST(s.end_date, $2::date), expiry_notified_at = NULL, updated_at = NOW()
+         FROM (SELECT id_subscription, end_date FROM economy.tb_subscription WHERE id_subscription = $1) old
+         WHERE s.id_subscription = old.id_subscription RETURNING s.id_subscription, (s.end_date - old.end_date)::int AS added`, [subscriptionId, end])
       : await client.query(
         'INSERT INTO economy.tb_subscription (fk_id_user, start_date, end_date, fk_id_plan_version) VALUES ($1, $2, $3, $4) RETURNING id_subscription',
         [input.userId, start, end, plan.versionId]);
-    if (before && before.planId !== plan.id) {
+    if (subscriptionId) {
+      const { added } = saved.rows[0];
+      // Sem tempo a mais, a equipe está corrigindo o plano da assinatura inteira.
+      await this.saveTimeline(client, subscriptionId, added > 0 ? addPlanDays(segments, planRef(plan), added) : [{ ...planRef(plan), days: 0 }]);
+    }
+    const now = await clubRightsService.paid(input.userId, client);
+    if (before && now && before.planId !== now.planId) {
       await this.recordChange(client, input.userId, 'plan', plan.name, null, input.registeredBy, input.isAutomatic ? 'Troca no pagamento automático' : 'Troca no pagamento');
     }
     return this.savePayment(client, input, { subscriptionId: saved.rows[0].id_subscription, start, end, months, amount, plan });
@@ -262,7 +330,7 @@ class VipsService {
     await transaction(async (client) => {
       const plan = await clubPlansService.forPayment(client, userId, planId);
       const result = await client.query(
-        `UPDATE economy.tb_subscription SET fk_id_plan_version = $2, updated_at = NOW() WHERE fk_id_user = $1 AND status = 'active'`, [userId, plan.versionId]);
+        `UPDATE economy.tb_subscription SET fk_id_plan_version = $2, plan_schedule = '[]', updated_at = NOW() WHERE fk_id_user = $1 AND status = 'active'`, [userId, plan.versionId]);
       if (!result.rowCount) throw new HttpError(409, 'Não há assinatura ativa para trocar de plano.');
       await this.recordChange(client, userId, 'plan', plan.name, null, changedBy, null);
     });
@@ -318,6 +386,7 @@ class VipsService {
 
   /** Vence o que passou da data e devolve quem precisa ser avisado ou perder o título. */
   async daily() {
+    await this.advancePlans();
     await pool.query(`UPDATE economy.tb_subscription SET status = 'expired', updated_at = NOW() WHERE status = 'active' AND end_date < ${TODAY}`);
     const expiring = await pool.query(
       `SELECT v.* FROM (${VIPS}) v JOIN economy.tb_subscription s ON s.id_subscription = v."subscriptionId"

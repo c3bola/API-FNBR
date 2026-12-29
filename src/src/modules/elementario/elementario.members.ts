@@ -4,7 +4,7 @@ import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { slugify } from '../contents/contents.service';
-import { holdsBenefit, inClub } from '../vips/club-rights.service';
+import { holdsBenefit, inClub, planBadge } from '../vips/club-rights.service';
 import { removeAvatar, storeAvatar } from './avatar-store';
 import { elementarioCatalog } from './elementario.catalog';
 
@@ -30,7 +30,7 @@ class ElementarioMembers {
               config.is_public AS "isPublic", config.ranking_enabled AS "rankingEnabled", config.fk_id_default_season AS "defaultSeasonId",
               config.help_enabled AS "helpEnabled", config.dm_enabled AS "dmEnabled", config.mentions_enabled AS "mentionsEnabled", person.created_at AS since,
               ARRAY(SELECT provider::text FROM iam.tb_user_identity WHERE fk_id_user = person.id_user ORDER BY provider) AS providers,
-              ${inClub('person.id_user')} AS "isClubMember", ${holdsBenefit('person.id_user', 'publicarCombos')} AS "canPublishCombos"
+              ${inClub('person.id_user')} AS "isClubMember", ${planBadge('person.id_user')} AS "clubBadge", ${holdsBenefit('person.id_user', 'publicarCombos')} AS "canPublishCombos"
        FROM iam.vw_user_profile person JOIN gamification.tb_elemental_user_config config ON config.fk_id_user = person.id_user WHERE person.id_user = $1`, [userId]);
     const notifications = await this.notifications(userId);
     return { ...result.rows[0], unreadNotifications: notifications.filter((item) => item.isUnread).length };
@@ -136,7 +136,7 @@ class ElementarioMembers {
     const helps = standing?.helps ?? totals.rows[0].helps;
     const points = standing?.points ?? (collected * 20 + helps * 10);
     return {
-      name: person.name, handle: person.handle, avatarUrl: person.avatarUrl, since: person.since,
+      name: person.name, handle: person.handle, avatarUrl: person.avatarUrl, since: person.since, clubBadge: person.clubBadge,
       collected, helps, points, position: standing?.position ?? null, fortcards: totals.rows[0].fortcards as number,
     };
   }
@@ -149,7 +149,7 @@ class ElementarioMembers {
   async publicMember(handle: string) {
     const result = await pool.query(
       `SELECT person.id_user AS "userId", COALESCE(config.display_name, person.name) AS name, config.handle,
-              COALESCE(config.avatar_url, person.avatar_url) AS "avatarUrl", person.created_at AS since
+              COALESCE(config.avatar_url, person.avatar_url) AS "avatarUrl", person.created_at AS since, ${planBadge('person.id_user')} AS "clubBadge"
        FROM gamification.tb_elemental_user_config config JOIN iam.vw_user_profile person ON person.id_user = config.fk_id_user AND person.status = 'active'
        WHERE config.handle = LOWER($1) AND config.is_public`, [handle]);
     if (!result.rows[0]) throw new HttpError(404, 'Este Elementário não existe ou é privado.');

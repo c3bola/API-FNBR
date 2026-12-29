@@ -8,7 +8,7 @@ const enabled = Boolean(process.env.CORE_TEST_DATABASE) && process.env.CORE_TEST
 const options = { skip: !enabled && 'CORE_TEST_DATABASE não configurado' };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
-let server; let base; let pool; let token;
+let server; let base; let pool; let token; let adaptFields; let fieldsOf; let defaultTemplateByCode;
 async function call(status, method, url, body) {
   const isForm = body instanceof FormData;
   const response = await fetch(base + url, {
@@ -27,6 +27,8 @@ before(async () => {
   server = require('../dist/apifnbr.js').default.listen(0, '127.0.0.1');
   await once(server, 'listening');
   base = `http://127.0.0.1:${server.address().port}/api/v1`;
+  ({ adaptFields, fieldsOf } = require('../dist/modules/render/template-fields.js'));
+  ({ defaultTemplateByCode } = require('../dist/modules/render/default-templates.js'));
   token = (await (await fetch(`${base}/auth/mock`, { method: 'POST' })).json()).token;
 });
 after(async () => {
@@ -113,4 +115,28 @@ test('the library lists uploads and only imports images of the catalogue', optio
   assert.ok(page.data.some((item) => item.id === asset.id && item.reference === `asset://${asset.id}`));
   assert.equal((await call(200, 'GET', '/render-assets?search=inexistente-zzz')).pagination.total, 0);
   await call(404, 'POST', '/render-assets/from-cosmetic', { cosmeticId: 2000000000 });
+});
+
+test('a template copied to another bot shows the data of the chosen template there', options, async () => {
+  const skin = await template('fortme_skin');
+  assert.match((await call(409, 'POST', `/render-templates/${skin.id}/copy`, { name: 'Sem par', source: 'default', targetBotId: 'fortcards' })).message, /Escolha qual modelo/);
+  const copy = await call(201, 'POST', `/render-templates/${skin.id}/copy`, { name: 'Skin no FortCards', source: 'default', targetBotId: 'fortcards', targetBaseCode: 'fortcards_card' });
+  assert.deepEqual([copy.botId, copy.baseCode, copy.publishedVersion], ['fortcards', 'fortcards_card', null]);
+  const known = fieldsOf([defaultTemplateByCode('fortcards_card').canvas]).fields;
+  const { fields } = fieldsOf([copy.latest.canvas]);
+  assert.ok(fields.has('card.name') && ![...fields].some((field) => field.startsWith('skin.')));
+  assert.deepEqual([...fields].filter((field) => !known.has(field)), []);
+  // O modelo de origem não muda.
+  assert.deepEqual((await template('fortme_skin')).latest, skin.latest);
+  await call(204, 'DELETE', `/render-templates/${copy.id}`);
+});
+
+test('a layer without a pair in the other bot becomes fixed text, and an image leaves', options, () => {
+  const canvas = { objects: [
+    { type: 'Textbox', bindField: 'skin.name', customName: 'Nome' }, { type: 'Textbox', bindField: 'skin.votes', customName: 'Votos' }, { type: 'Image', bindField: 'skin.banner' },
+    { type: 'Rect', showFor: ['Epic'] }, { type: 'Group', objects: [{ type: 'Image', bindField: 'skin.image' }] }, { type: 'Rect', showIf: 'skin.set' }] };
+  const { objects } = adaptFields(canvas, { fields: new Set(['card.name', 'card.image']), hasRarity: false });
+  assert.deepEqual(objects, [
+    { type: 'Textbox', customName: 'Nome', bindField: 'card.name' }, { type: 'Textbox', customName: 'Votos (sem campo)', bindField: null },
+    { type: 'Group', objects: [{ type: 'Image', bindField: 'card.image' }] }, { type: 'Rect' }]);
 });

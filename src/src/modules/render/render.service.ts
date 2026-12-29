@@ -6,6 +6,7 @@ import { FORTCARDS_BOT } from '../fortcards/fortcards.config';
 import { isRarityKey } from '../cosmetics/rarity-art';
 import { MOSAIC_BORDER, MOSAIC_PROPERTIES } from './mosaic-theme';
 import { siteTemplatesService } from './site-templates';
+import { adaptFields, fieldsOf } from './template-fields';
 
 /** O Fabric escreve cada traçado ponto a ponto: um modelo só de formas passa de 1 MB com facilidade. */
 const MAX_CANVAS_BYTES = 4 * 1024 * 1024;
@@ -134,21 +135,40 @@ class RenderService {
     return this.get(result.rows[0].id_template);
   }
 
-  /** Cópia independente: nasce sem publicação e recebe os mesmos dados do modelo de origem. */
-  async copy(templateId: string, input: { name: string; source: 'latest' | 'default' }, userId: string) {
+  /**
+   * Cópia independente: nasce sem publicação. No mesmo bot recebe os dados do modelo de origem; em outro bot, os do
+   * modelo de mesmo tipo de lá ou, quando ele não existe, os do modelo escolhido em `targetBaseCode`.
+   */
+  async copy(templateId: string, input: { name: string; source: 'latest' | 'default'; targetBotId?: string; targetBaseCode?: string }, userId: string) {
     const origin = await this.get(templateId);
     const preset = input.source === 'default' ? presetOf(origin) : undefined;
     const content = preset ? { width: preset.width, height: preset.height, fabricVersion: '7.4.0', canvas: preset.canvas } : origin.latest;
     if (!content) throw new HttpError(409, 'O modelo de origem ainda não tem conteúdo.');
     const name = input.name.trim();
     if (!name) throw new HttpError(400, 'Informe o nome do modelo.');
+    const botId = input.targetBotId ?? origin.botId;
+    const baseCode = input.targetBaseCode ?? origin.baseCode;
+    const { width, height, fabricVersion } = content;
+    let { canvas } = content;
+    if (botId !== origin.botId || baseCode !== origin.baseCode) {
+      const target = await this.base(botId, baseCode);
+      if (baseCode !== origin.baseCode) canvas = adaptFields(canvas, fieldsOf(target));
+    }
     const created = await pool.query(
       `INSERT INTO bot_engine.tb_render_template (fk_id_bot, code, name, base_code)
        VALUES ($1, LEFT($2, 41) || '_' || SUBSTRING(MD5(public.uuid_generate_v4()::text) FROM 1 FOR 8), $3, $2) RETURNING id_template AS id`,
-      [origin.botId, origin.baseCode, name]);
-    const { width, height, fabricVersion, canvas } = content;
+      [botId, baseCode, name]);
     await this.createVersion(created.rows[0].id, { width, height, fabricVersion, canvas }, userId);
     return this.get(created.rows[0].id);
+  }
+
+  /** Desenhos do modelo do bot que dá os dados: o último salvo e o que vem com o sistema. */
+  private async base(botId: string, baseCode: string): Promise<object[]> {
+    const found = await pool.query(
+      `SELECT (SELECT v.canvas_json FROM bot_engine.tb_render_template_version v WHERE v.fk_id_template = t.id_template ORDER BY v.version DESC LIMIT 1) AS canvas
+       FROM bot_engine.tb_render_template t WHERE t.fk_id_bot = $1 AND t.code = $2 AND COALESCE(t.base_code, t.code) = $2`, [botId, baseCode]);
+    if (!found.rowCount) throw new HttpError(409, 'O bot de destino não tem um modelo deste tipo. Escolha qual modelo dele dá os dados.');
+    return [found.rows[0].canvas, defaultTemplateByCode(baseCode)?.canvas].filter(Boolean) as object[];
   }
 
   /** Só cópias podem ser excluídas, e só quando nenhum comando as usa. */
@@ -213,10 +233,25 @@ export async function checkCanvas(input: object): Promise<string> {
     const showFor = node?.showFor;
     if (showFor && !(Array.isArray(showFor) && showFor.every(isRarityKey))) throw new HttpError(400, 'O modelo tem uma camada com raridade desconhecida.');
   }
+  checkWatermark((input as { watermark?: unknown }).watermark);
   const assets = collectAssets(input);
   const known = await pool.query('SELECT COUNT(*)::int AS total FROM bot_engine.tb_render_asset WHERE id_asset = ANY($1::uuid[])', [[...assets]]);
   if (known.rows[0].total !== assets.size) throw new HttpError(400, 'O modelo usa uma imagem que não foi enviada.');
   return canvas;
+}
+
+const WATERMARK_POSITIONS = ['tl', 'tc', 'tr', 'ml', 'mc', 'mr', 'bl', 'bc', 'br', 'tile'];
+
+/** Marca d'água guardada no modelo (`watermark.ts` do image-worker). O endereço da imagem é conferido com as outras do modelo. */
+export function checkWatermark(value: unknown): void {
+  if (value === undefined || value === null) return;
+  const mark = value as Record<string, unknown>;
+  const between = (key: string, min: number, max: number) => typeof mark[key] === 'number' && mark[key] >= min && mark[key] <= max;
+  const isValid = typeof value === 'object' && typeof mark.isEnabled === 'boolean' && (mark.kind === 'text' || mark.kind === 'image') && typeof mark.text === 'string' && mark.text.length <= 80
+    && typeof mark.src === 'string' && WATERMARK_POSITIONS.includes(mark.position as string) && between('size', 3, 100) && between('opacity', 0.05, 1) && between('angle', -180, 180)
+    && /^#[0-9a-f]{6}$/i.test(String(mark.color)) && typeof mark.hasShadow === 'boolean';
+  if (!isValid) throw new HttpError(400, 'A marca d’água do modelo tem um valor inválido.');
+  if (mark.isEnabled && (mark.kind === 'image' ? !mark.src : !(mark.text as string).trim())) throw new HttpError(400, mark.kind === 'image' ? 'Escolha a imagem da marca d’água.' : 'Escreva o texto da marca d’água.');
 }
 
 /** Ajustes da grade guardados no próprio modelo. O worker confia neles, então só entram valores dentro dos limites. */

@@ -3,7 +3,7 @@ import { env } from './env.js';
 
 const LEASE = '3 minutes';
 
-export interface Template { canvas: { objects?: object[] }; width: number; height: number }
+export interface Template { canvas: { objects?: object[]; watermark?: unknown }; width: number; height: number }
 
 export interface Job {
   id: string;

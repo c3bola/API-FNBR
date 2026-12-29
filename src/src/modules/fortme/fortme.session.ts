@@ -102,10 +102,11 @@ export function mediaSource(fileId: string | null | undefined, url: string | nul
   return null;
 }
 
-/** Mensagem para o canal de log do bot, se houver um configurado. */
-export async function logMessage(botId: string, content: string, fields: Partial<FortmeDirectMessage> = {}): Promise<FortmeDirectMessage[]> {
+/** Mensagem para o tópico do assunto (`log:<kind>`) ou, sem ele, para o canal de log do bot. */
+export async function logMessage(botId: string, kind: 'elementais' | 'skins' | 'rankings' | 'configuracao', content: string, fields: Partial<FortmeDirectMessage> = {}): Promise<FortmeDirectMessage[]> {
   const result = await pool.query(
-    `SELECT chat_id::float8 AS "chatId", thread_id::float8 AS "threadId" FROM bot_engine.tb_bot_channel WHERE fk_id_bot = $1 AND purpose = 'log'`, [botId]);
+    `SELECT chat_id::float8 AS "chatId", thread_id::float8 AS "threadId" FROM bot_engine.tb_bot_channel WHERE fk_id_bot = $1 AND purpose IN ('log', $2)
+     ORDER BY purpose = 'log' LIMIT 1`, [botId, `log:${kind}`]);
   const channel = result.rows[0];
   if (!channel) return [];
   return [{ chatId: channel.chatId, ...(channel.threadId ? { threadId: channel.threadId } : {}), type: 'text', text: content, parseMode: 'HTML', ...fields }];

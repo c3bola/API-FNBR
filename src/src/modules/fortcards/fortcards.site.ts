@@ -5,7 +5,7 @@ import { elementarioMembers, MemberUpdate } from '../elementario/elementario.mem
 import { loginSettings } from '../elementario/member-identity';
 import { Notice } from '../fortme/fortme.session';
 import { clubPlansService } from '../vips/club-plans.service';
-import { clubRightsService } from '../vips/club-rights.service';
+import { clubRightsService, planBadge } from '../vips/club-rights.service';
 import { Card, CARD_COLUMNS, CARD_FROM, cardFilter, CardFilter, cardRarity, cardSeal } from './fortcards.cards';
 import { Coin, COINS, CREW, FORTCARDS_BOT, readSettings, SOURCES } from './fortcards.config';
 import { evolveMoments, fortcardsEffects, receiveMoments } from './fortcards.effects';
@@ -14,6 +14,7 @@ import { fortcardsPacks } from './fortcards.packs';
 import { fortcardsSiteOptions } from './fortcards.site-options';
 import { cardStyles, evolutionOf, evolutions, evolutionView, evolve, Stage, STAGES } from './fortcards.evolution';
 import { Filter, Page } from './fortcards.filter';
+import { LOCKED_COPIES } from './fortcards.ledger';
 import { likesOf, likeState, setLike } from './fortcards.likes';
 import { cardGuide } from './fortcards.site-guide';
 import { lockedCards, reviewQuests, upcomingQuests } from './fortcards.membership';
@@ -145,7 +146,7 @@ class FortcardsSite {
     let mine = '';
     if (viewerId) {
       filter.add(viewerId, (value) => {
-        const liked = `EXISTS (SELECT 1 FROM gamification.tb_fortcards_album_like l WHERE l.fk_id_user = ${value}::uuid AND l.fk_id_owner = p.fk_id_user)`;
+        const liked = `EXISTS (SELECT 1 FROM gamification.tb_fortcards_album_like l WHERE l.fk_id_user = ${value}::uuid AND l.fk_id_owner = p.fk_id_user AND l.removed_at IS NULL)`;
         mine = `, p.fk_id_user = ${value}::uuid AS "isMine", ${liked} AS "isLiked"`;
         return notLiked ? `p.fk_id_user <> ${value}::uuid AND NOT ${liked}` : `${value}::uuid IS NOT NULL`;
       });
@@ -158,13 +159,13 @@ class FortcardsSite {
          JOIN (SELECT fk_id_user, COUNT(*)::int AS cards FROM gamification.tb_fortcards_album GROUP BY fk_id_user) album ON album.fk_id_user = p.fk_id_user
          LEFT JOIN gamification.tb_fortcards_cover cover ON cover.id_cover = p.fk_id_cover
          CROSS JOIN LATERAL (SELECT COUNT(*)::int AS total FROM gamification.tb_fortcards_album_like l JOIN iam.vw_user_profile fan ON fan.id_user = l.fk_id_user AND fan.status = 'active'
-           WHERE l.fk_id_owner = p.fk_id_user) likes`, COLLECTOR_ORDERS[order ?? ''] ?? COLLECTOR_ORDERS.likes, page);
+           WHERE l.fk_id_owner = p.fk_id_user AND l.removed_at IS NULL) likes`, COLLECTOR_ORDERS[order ?? ''] ?? COLLECTOR_ORDERS.likes, page);
   }
 
   /** Um perfil privado responde o mesmo que um inexistente. */
   async publicPlayer(handle: string) {
     const found = (await pool.query(
-      `SELECT u.id_user AS "userId", ${person('u', 'config')} AS person, p.created_at AS since, cover.image_url AS "coverUrl"
+      `SELECT u.id_user AS "userId", ${person('u', 'config')} AS person, p.created_at AS since, cover.image_url AS "coverUrl", ${planBadge('u.id_user')} AS "clubBadge"
        FROM ${CONFIG} config JOIN iam.vw_user_profile u ON u.id_user = config.fk_id_user AND u.status = 'active'
        JOIN gamification.tb_fortcards_player p ON p.fk_id_user = u.id_user LEFT JOIN gamification.tb_fortcards_cover cover ON cover.id_cover = p.fk_id_cover
        WHERE config.handle = LOWER($1) AND config.is_public`, [handle])).rows[0];
@@ -236,11 +237,15 @@ class FortcardsSite {
       const player = await lockPlayer(client, userId);
       await client.query(
         `UPDATE gamification.tb_fortcards_trade SET status = 'cancelled', finished_at = NOW() WHERE status IN ('draft', 'open') AND (fk_id_user = $1 OR fk_id_partner = $1)`, [userId]);
+      await client.query(
+        `INSERT INTO gamification.tb_fortcards_removal (fk_id_user, fk_id_card, amount, reason)
+         SELECT $1, id, SUM(amount), 'reset' FROM (SELECT fk_id_card AS id, amount FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 UNION ALL ${LOCKED_COPIES}) copies
+         WHERE amount > 0 GROUP BY id`, [userId]);
       await client.query('DELETE FROM gamification.tb_fortcards_evolved WHERE fk_id_user = $1', [userId]);
       await client.query('DELETE FROM gamification.tb_fortcards_album WHERE fk_id_user = $1', [userId]);
-      // O que estava retirado some junto com o resto: voltar ao canal não traz de volta uma coleção apagada.
+      // O que estava retirado some junto com o resto: voltar ao canal não traz de volta uma coleção apagada. O que a pessoa ainda deve continua.
       await client.query('DELETE FROM gamification.tb_fortcards_locked_card WHERE fk_id_user = $1', [userId]);
-      await client.query('UPDATE gamification.tb_fortcards_quest_done SET taken = 0, owed = 0 WHERE fk_id_user = $1 AND left_at IS NOT NULL', [userId]);
+      await client.query('UPDATE gamification.tb_fortcards_quest_done SET taken = 0 WHERE fk_id_user = $1 AND left_at IS NOT NULL', [userId]);
       for (const [coin, { column }] of Object.entries(COINS) as [Coin, typeof COINS[Coin]][]) if (player[column]) await credit(client, userId, coin, -player[column], 'reset');
       await client.query('UPDATE gamification.tb_fortcards_player SET album_at = NULL, fk_id_cover = NULL, free_until = NOW() WHERE fk_id_user = $1', [userId]);
     });

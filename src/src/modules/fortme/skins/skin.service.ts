@@ -117,7 +117,7 @@ export class SkinService {
        INSERT INTO gamification.tb_fortme_content (fk_id_feature, fk_created_by, name, tag, media_type, telegram_file_id)
        SELECT id_feature, $2, $3, $1, $4, $5 FROM feature`, [tag, session.userId, key, mediaType, fileId]);
     return text(`✅ Mídia registrada para <b>${html(key)}</b>.`, undefined, {
-      directMessages: await logMessage(session.context.botId, `📥 <b>Mídia do TryhardMe registrada</b>\n\n🗂️ ${html(key)}\n👤 ${session.name}`, { type: mediaType, fileId }),
+      directMessages: await logMessage(session.context.botId, 'skins', `📥 <b>Mídia do TryhardMe registrada</b>\n\n🗂️ ${html(key)}\n👤 ${session.name}`, { type: mediaType, fileId }),
     });
   }
 

@@ -5,6 +5,8 @@ import { HttpError } from '../../shared/http';
 import { personJson } from '../../shared/person';
 import { supportService } from '../support/support.service';
 import { ClubPlan, clubPlansService } from '../vips/club-plans.service';
+import { clubUpgradeOrders } from '../vips/club-upgrade-orders';
+import { affordable } from '../vips/club-upgrades';
 import { NewPayment, vipsService } from '../vips/vips.service';
 import { MercadoPagoClient, mercadoPagoClient } from './mercado-pago.client';
 import {
@@ -321,6 +323,7 @@ class MercadoPagoService {
    * A reserva em `last_notify_at` impede dois envios ao mesmo tempo; o que falhar volta em `retryNotifications`.
    */
   async notify(recordId: string): Promise<boolean> {
+    if (await this.settleOrder(recordId)) return true;
     const claimed = await pool.query(
       `UPDATE economy.tb_mp_pix_payment SET notify_attempts = notify_attempts + 1, last_notify_at = NOW()
        WHERE id_mp_payment = $1 AND ${NOTIFY_PENDING} RETURNING id_mp_payment`, [recordId]);
@@ -351,6 +354,25 @@ class MercadoPagoService {
       return true;
     } catch (error) {
       console.warn('[MercadoPago] Pagamento salvo, mas o aviso falhou e será repetido:', error instanceof Error ? error.message : error);
+      return false;
+    }
+  }
+
+  /**
+   * O Pix no valor exato do pedido de upgrade confirma o pedido sozinho. Outro valor, ou um pedido que não vale mais, segue para a escolha da pessoa.
+   * A notificação do upgrade sai como a de qualquer pagamento, no privado e no registro de assinaturas.
+   */
+  private async settleOrder(recordId: string): Promise<boolean> {
+    const row = (await pool.query(
+      `SELECT fk_id_user AS "userId", amount::float8 AS amount FROM economy.tb_mp_pix_payment WHERE id_mp_payment = $1 AND status = 'awaiting_choice' AND notified_at IS NULL`, [recordId])).rows[0];
+    const order = row?.userId ? await clubUpgradeOrders.open(row.userId) : null;
+    if (!order || Math.abs(order.price - row.amount) > 0.001) return false;
+    try {
+      const { subscriber } = await this.choosePlan(recordId, row.userId, order.planId, null, order.months);
+      await vipsService.applyOnTelegram(subscriber, true);
+      return true;
+    } catch (error) {
+      console.warn('[MercadoPago] O pedido de upgrade não pôde ser confirmado sozinho:', error instanceof Error ? error.message : error);
       return false;
     }
   }
@@ -493,9 +515,9 @@ class MercadoPagoService {
 
   // ---- Escolha automática do plano pelo usuário no Telegram ----
 
-  /** Upgrades que o valor recebido cobre agora. Calculados na hora, porque o preço cai a cada dia. */
+  /** Upgrades que o valor recebido cobre agora, com a maior quantidade de meses. Calculados na hora, porque o preço cai a cada dia. */
   private async affordableUpgrades(userId: string, amount: number) {
-    return (await vipsService.upgrades(userId)).filter((option) => option.price <= amount + 0.001);
+    return affordable(await vipsService.upgrades(userId), amount);
   }
 
   /** Pagamentos da pessoa à espera da escolha, para o site. */
@@ -510,8 +532,8 @@ class MercadoPagoService {
     })));
   }
 
-  /** Sem `months`, o pagamento é usado para um upgrade. */
-  async choosePlan(paymentRecordId: string, userId: string, planId: number, months: number | null) {
+  /** Sem `months`, o pagamento é usado para um upgrade de `upgradeMonths` meses, ou de tudo o que falta. */
+  async choosePlan(paymentRecordId: string, userId: string, planId: number, months: number | null, upgradeMonths?: number) {
     return transaction(async (client) => {
       const row = (await client.query(
         `SELECT id_mp_payment AS id, mp_payment_id AS "mpPaymentId", status, amount::float8 AS amount,
@@ -535,11 +557,13 @@ class MercadoPagoService {
         if (!monthOption) throw new HttpError(400, 'Esta quantidade de meses não está disponível para o valor pago.');
       }
 
+      const pending = months === null ? await clubUpgradeOrders.open(userId, client) : null;
+      const order = pending?.planId === planId && pending.months === upgradeMonths ? pending : null;
       const registered = await vipsService.registerPaymentInTransaction(client, {
         userId,
         registeredBy: null,
         amount: row.amount,
-        ...(months === null ? { isUpgrade: true } : { months }),
+        ...(months === null ? { isUpgrade: true, months: upgradeMonths, agreedPrice: order?.price } : { months }),
         paymentMethod: 'pix',
         planId,
         isAutomatic: true,
@@ -554,6 +578,7 @@ class MercadoPagoService {
          WHERE id_mp_payment = $1`,
         [paymentRecordId, planId, months, registered.transactionId],
       );
+      if (order) await clubUpgradeOrders.settle(order.id, paymentRecordId, client);
       // Identificada pelo cadastro, a pessoa confirmou o pagamento: a conta passa a ser reconhecida sozinha.
       if (row.key) await this.linkAccount(client, row, userId, null, false);
 

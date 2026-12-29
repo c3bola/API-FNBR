@@ -4,6 +4,7 @@ import { availableFont } from './fonts.js';
 import { loadPicture } from './images.js';
 import { encode, type Output } from './output.js';
 import type { Template } from './queue.js';
+import { drawWatermark, type Watermark } from './watermark.js';
 
 export interface CardPayload {
   fields: Record<string, string>; images: Record<string, string | null>;
@@ -34,7 +35,16 @@ const isImage = (node: Node) => String(node.type).toLowerCase() === 'image';
 
 export async function renderCard(template: Template, payload: CardPayload, output: Output = 'png'): Promise<Buffer> {
   const rendered = await renderFabricSurface(template, (template.canvas.objects ?? []) as Node[], payload, true);
-  return encode(rendered, output);
+  return encode(await stampWatermark(rendered, template), output);
+}
+
+/** Marca d'água do modelo, quando ligada no Fabric. Devolve a mesma imagem, já marcada. */
+export async function stampWatermark(image: Canvas, template: Template): Promise<Canvas> {
+  const mark = template.canvas.watermark as Watermark | undefined;
+  if (!mark?.isEnabled) return image;
+  const picture = mark.kind === 'image' && mark.src ? await loadPicture(mark.src) : null;
+  drawWatermark(image.getContext('2d') as never, image.width, image.height, mark, picture);
+  return image;
 }
 
 /** Desenha um conjunto de camadas Fabric em um canvas isolado (reutilizado por cards e mosaicos). */

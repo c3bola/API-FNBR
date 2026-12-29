@@ -1,3 +1,4 @@
+import { threadOrGeneral } from '../bots/topics.service';
 import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { invalidateGatewayConfig } from '../../shared/gateway-client';
@@ -141,7 +142,7 @@ class BotRuntimeService {
     const result = await pool.query(
       `INSERT INTO bot_engine.tb_bot_channel (fk_id_bot, purpose, chat_id, thread_id) VALUES ($1, $2, $3, $4)
        ON CONFLICT (fk_id_bot, purpose) DO UPDATE SET chat_id = EXCLUDED.chat_id, thread_id = EXCLUDED.thread_id, updated_at = NOW()
-       RETURNING purpose, chat_id::float8 AS "chatId", thread_id::float8 AS "threadId"`, [botId, purpose, input.chatId, input.threadId ?? null]);
+       RETURNING purpose, chat_id::float8 AS "chatId", thread_id::float8 AS "threadId"`, [botId, purpose, input.chatId, threadOrGeneral(input.threadId)]);
     return result.rows[0];
   }
 

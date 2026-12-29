@@ -8,6 +8,7 @@ import { announcementsService } from '../announcements/announcements.service';
 import { botEventsService } from '../bots/bot-events.service';
 import { botGroupsService } from '../bots/bot-groups.service';
 import { botsService } from '../bots/bots.service';
+import { topicsService } from '../bots/topics.service';
 import { giveawaysService } from '../giveaways/giveaways.service';
 import { blockedChatsService } from '../groups/blocked-chats.service';
 import { groupsService } from '../groups/groups.service';
@@ -18,6 +19,7 @@ import { resourcesService } from '../resources/resources.service';
 import { supportService } from '../support/support.service';
 import { clubPlansService } from '../vips/club-plans.service';
 import { clubRightsService } from '../vips/club-rights.service';
+import { clubUpgradeOrders } from '../vips/club-upgrade-orders';
 import { promotionsService } from '../vips/promotions.service';
 import { vipsService } from '../vips/vips.service';
 import { mercadoPagoService } from '../mercado-pago/mercado-pago.service';
@@ -70,6 +72,7 @@ botRuntimeRoutes.patch(`${base}/commands/:commandId`, bot((botId, { params, body
 botRuntimeRoutes.post(`${base}/commands/:trigger/response`, bot(async (botId, { params, body }) => commandPreviewService.compose(
   botId, params.trigger, await runtime.optionalCommunityId(body.chatId), body)));
 botRuntimeRoutes.get(`${base}/channels`, bot((botId) => runtime.channels(botId)));
+botRuntimeRoutes.put(`${base}/topics`, bot((_botId, { body }) => topicsService.seen(body), 204));
 botRuntimeRoutes.put(`${base}/channels/:purpose`, bot((botId, { params, body }) => runtime.saveChannel(botId, params.purpose, body)));
 
 // Moderação
@@ -176,8 +179,17 @@ botRuntimeRoutes.get(`${base}/club/title-holders`, bot(() => vipsService.titleHo
 botRuntimeRoutes.get(`${base}/club/plans`, bot(() => clubPlansService.list(true)));
 botRuntimeRoutes.get(`${base}/club/rights/:telegramUserId`, bot(async (_botId, { params }) => ({
   rights: await clubRightsService.of(await runtime.userId(Number(params.telegramUserId))) })));
-botRuntimeRoutes.get(`${base}/club/upgrades/:telegramUserId`, bot(async (_botId, { params }) => ({
-  upgrades: await vipsService.upgrades(await runtime.userId(Number(params.telegramUserId))) })));
+botRuntimeRoutes.get(`${base}/club/upgrades/:telegramUserId`, bot(async (_botId, { params }) => {
+  const userId = await runtime.userId(Number(params.telegramUserId));
+  const [upgrades, order] = await Promise.all([vipsService.upgrades(userId), clubUpgradeOrders.open(userId)]);
+  return { upgrades, order };
+}));
+botRuntimeRoutes.post(`${base}/club/upgrades/:telegramUserId`, bot(async (_botId, { params, body }) => clubUpgradeOrders.create(
+  await runtime.userId(Number(params.telegramUserId)), body.planId, body.months)));
+botRuntimeRoutes.delete(`${base}/club/upgrades/:telegramUserId`, bot(async (_botId, { params }) => {
+  await clubUpgradeOrders.cancel(await runtime.userId(Number(params.telegramUserId)));
+  return { cancelled: true };
+}));
 
 // Divulgações. Aprovar e recusar é decisão de administrador, conferida aqui e não só no botão.
 const reviewer = (botId: string, telegramId: number) => runtime.requireRole(botId, telegramId, ['owner', 'admin']);
@@ -240,7 +252,7 @@ botRuntimeRoutes.post(`${base}/mercado-pago/payments/:paymentId/choose`, bot(asy
   return mercadoPagoService.choosePlan(params.paymentId, userId, Number(body.planId), Number(body.months));
 }));
 botRuntimeRoutes.post(`${base}/mercado-pago/payments/:paymentId/upgrade`, bot(async (_botId, { params, body }) =>
-  mercadoPagoService.choosePlan(params.paymentId, await runtime.userId(Number(body.telegramUserId)), Number(body.planId), null)));
+  mercadoPagoService.choosePlan(params.paymentId, await runtime.userId(Number(body.telegramUserId)), Number(body.planId), null, body.months)));
 botRuntimeRoutes.post(`${base}/mercado-pago/payments/:paymentId/support`, bot(async (_botId, { params, body }) => {
   const userId = await runtime.userId(Number(body.telegramUserId));
   return mercadoPagoService.requestAdminSupport(params.paymentId, userId);

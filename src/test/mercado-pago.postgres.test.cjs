@@ -258,7 +258,7 @@ test('quem se cadastra depois de pagar recebe o pagamento, e a equipe resolve o 
   assert.ok((await call(200, 'GET', '/vips/mp-payments', undefined, admin)).some((item) => item.id === other && item.status === 'ignored'));
 });
 
-test('o upgrade cobra só a diferença dos dias que faltam e não muda a validade', options, async () => {
+test('o upgrade cobra só a diferença dos meses escolhidos e não muda a validade', options, async () => {
   const service_ = (status, method, path, body) => call(status, method, `/bot-runtime/sorteio${path}`, body, 'service-test');
   const plans = await call(200, 'GET', '/club-plans', undefined, admin);
   const { id: _id, versionId: _v, version: _n, code: _c, isDefault: _d, subscribers: _s, isActive: _a, ...base } = plans.find((plan) => plan.isDefault);
@@ -272,11 +272,13 @@ test('o upgrade cobra só a diferença dos dias que faltam e não muda a validad
     const saved = await row(first);
     await service.choosePlan(saved.id_mp_payment, person.id, saved.calculated_options[0].planId, 2);
     const option = (await service_(200, 'GET', `/club/upgrades/${person.telegramId}`)).upgrades.find((item) => item.planId === bigger.id);
-    assert.deepEqual([option.days, option.price], [60, 12]);
+    assert.deepEqual([option.days, option.price, option.periods.map(({ months, days, price }) => [months, days, price])], [60, 12, [[1, 30, 6], [2, 60, 12]]]);
 
-    // Um valor menor que a diferença não oferece o upgrade; o valor certo, sim, com ou sem opção de meses.
-    const short = pay(person, { transaction_amount: 11.99 }); await hook(short);
+    // O valor recebido só oferece os meses que ele paga; menos que um mês não oferece nada.
+    const short = pay(person, { transaction_amount: 5.99 }); await hook(short);
     assert.ok(!about(short)[0].body.upgrades.some((item) => item.planId === bigger.id));
+    const partial = pay(person, { transaction_amount: 11.99 }); await hook(partial);
+    assert.deepEqual(about(partial)[0].body.upgrades.find((item) => item.planId === bigger.id).periods.map((period) => period.months), [1]);
     await service_(409, 'POST', `/mercado-pago/payments/${(await row(short)).id_mp_payment}/upgrade`, { telegramUserId: person.telegramId, planId: bigger.id });
     const paid = pay(person, { transaction_amount: 12 }); await hook(paid);
     assert.ok(about(paid)[0].body.upgrades.some((item) => item.planId === bigger.id));
@@ -292,6 +294,50 @@ test('o upgrade cobra só a diferença dos dias que faltam e não muda a validad
     assert.ok(!(await service_(200, 'GET', `/club/upgrades/${person.telegramId}`)).upgrades.some((item) => item.planId === bigger.id));
   } finally {
     await call(200, 'PUT', `/club-plans/${bigger.id}`, { ...base, name, monthlyPrice: base.monthlyPrice + 6, isActive: false, applyToCurrent: false }, admin);
+  }
+});
+
+test('a pessoa pede o upgrade por alguns meses, o Pix do valor confirma sozinho e depois ela volta ao plano pago', options, async () => {
+  const bot = (status, method, path, body) => call(status, method, `/bot-runtime/sorteio${path}`, body, 'service-test');
+  const { vipsService } = require('../dist/modules/vips/vips.service.js');
+  const plans = await call(200, 'GET', '/club-plans', undefined, admin);
+  const { id: baseId, versionId: _v, version: _n, code: _c, isDefault: _d, subscribers: _s, isActive: _a, ...base } = plans.find((plan) => plan.isDefault);
+  const name = `Por meses ${unique()}`;
+  const bigger = await call(201, 'POST', '/club-plans', { ...base, name, monthlyPrice: base.monthlyPrice + 10 }, admin);
+  try {
+    const person = await register(await newUser());
+    const url = `/club/upgrades/${person.telegramId}`;
+    await bot(409, 'POST', url, { planId: bigger.id, months: 1 });
+    await vipsService.registerPayment({ userId: person.id, planId: baseId, months: 3, paymentMethod: 'pix', amount: 9, registeredBy: null });
+    const { expiresAt } = await vipsService.get(person.id);
+    await bot(409, 'POST', url, { planId: bigger.id, months: 4 });
+    await bot(200, 'POST', url, { planId: bigger.id, months: 2 });
+    const order = await bot(200, 'POST', url, { planId: bigger.id, months: 1 });
+    assert.deepEqual([order.planName, order.months, order.price], [name, 1, 10]);
+    assert.equal((await bot(200, 'GET', url)).order.id, order.id, 'um pedido por pessoa: o novo substitui o anterior');
+
+    // Outro valor segue para a escolha; o valor do pedido aplica sem perguntar.
+    const other = pay(person, { transaction_amount: 10.5 }); await hook(other);
+    assert.equal((await row(other)).status, 'awaiting_choice');
+    const exact = pay(person, { transaction_amount: 10 }); await hook(exact);
+    const saved = await row(exact);
+    assert.notEqual(saved.status, 'awaiting_choice');
+    const { rows: [now] } = await pool.query(
+      `SELECT s.end_date::text AS ends, s.plan_schedule AS schedule, v.fk_id_plan AS plan FROM economy.tb_subscription s JOIN economy.tb_club_plan_version v ON v.id_plan_version = s.fk_id_plan_version WHERE s.fk_id_user = $1`, [person.id]);
+    assert.deepEqual([now.plan, now.ends, now.schedule.length], [bigger.id, String(expiresAt).slice(0, 10), 2]);
+    assert.equal((await bot(200, 'GET', url)).order, null);
+
+    // Terminado o mês, ela volta ao plano que já tinha pago, com a mesma validade.
+    await pool.query(`UPDATE economy.tb_subscription SET plan_schedule = JSONB_SET(plan_schedule, '{0,until}', TO_JSONB((CURRENT_DATE - 2)::text)) WHERE fk_id_user = $1`, [person.id]);
+    assert.ok(await vipsService.advancePlans() >= 1);
+    const after = await vipsService.get(person.id);
+    assert.deepEqual([after.plan.id, after.expiresAt], [baseId, expiresAt]);
+
+    await bot(200, 'POST', url, { planId: bigger.id, months: 1 });
+    assert.deepEqual(await bot(200, 'DELETE', url), { cancelled: true });
+    assert.equal((await bot(200, 'GET', url)).order, null);
+  } finally {
+    await call(200, 'PUT', `/club-plans/${bigger.id}`, { ...base, name, monthlyPrice: base.monthlyPrice + 10, isActive: false, applyToCurrent: false }, admin);
   }
 });
 

@@ -16,6 +16,8 @@ export interface ClubRights {
   cardQuota: number;
   /** Punição em vigor: a assinatura continua, mas nenhum benefício vale. */
   isSuspended: boolean;
+  /** Planos da assinatura, do atual ao último, quando há mais de um. */
+  schedule: { planName: string; until: string }[];
 }
 
 /** Estados que ocupam uma unidade sem ainda tê-la gasto. */
@@ -52,6 +54,12 @@ export const holdsBenefit = (userColumn: string, benefit: BenefitKey) => `(${ben
   LEFT JOIN economy.tb_vip_profile vp ON vp.fk_id_user = s.fk_id_user
   WHERE s.fk_id_user = ${userColumn} AND s.status = 'active' AND s.end_date >= ${TODAY} AND NOT ${clubSuspended('s.fk_id_user')}
     AND COALESCE((vp.benefits->>'${benefit}')::boolean, (pv.benefits->>'${benefit}')::boolean, TRUE)))`;
+
+/** SQL: imagem ou ícone do plano que a pessoa assina agora, para o perfil dos sites. Nulo sem assinatura em vigor ou num plano sem os dois. */
+export const planBadge = (userColumn: string) => `(SELECT JSON_BUILD_OBJECT('name', plan.name, 'imageUrl', plan.badge_url, 'icon', plan.badge_icon)
+  FROM economy.tb_subscription s ${VERSION} JOIN economy.tb_club_plan plan ON plan.id_plan = pv.fk_id_plan
+  WHERE s.fk_id_user = ${userColumn} AND s.status = 'active' AND s.end_date >= ${TODAY} AND NOT ${clubSuspended('s.fk_id_user')}
+    AND (plan.badge_url IS NOT NULL OR plan.badge_icon IS NOT NULL) ORDER BY s.end_date DESC LIMIT 1)`;
 
 const balance = (limit: number, used: number, reserved: number): QuotaBalance => ({ limit, used, reserved, available: Math.max(0, limit - used - reserved) });
 
@@ -96,7 +104,7 @@ class ClubRightsService {
       subscriptionId: paid?.subscriptionId ?? null, expiresAt: paid?.expiresAt ?? null, isSuspended: false,
       planId: row.planId, planName: 'Super Admin (todos os planos)', planVersionId: row.planVersionId, cycleStart: row.starts, renewsAt: row.renews,
       benefits: { ...Object.fromEntries(BENEFIT_KEYS.map((key) => [key, true])), [GIVEAWAYS]: paid?.benefits[GIVEAWAYS] ?? false } as Benefits,
-      group: quota('group', row.groupLimit), channel: quota('channel', row.channelLimit), cardQuota: Math.max(row.cardLimit, paid?.cardQuota ?? 0),
+      group: quota('group', row.groupLimit), channel: quota('channel', row.channelLimit), cardQuota: Math.max(row.cardLimit, paid?.cardQuota ?? 0), schedule: paid?.schedule ?? [],
     };
   }
 
@@ -104,20 +112,22 @@ class ClubRightsService {
   async paid(userId: string, db: Queryable = pool): Promise<ClubRights | null> {
     const result = await db.query(
       `WITH current AS (
-         SELECT s.id_subscription, s.end_date, pv.*, '${ALL_BENEFITS}'::jsonb || pv.benefits || COALESCE(vp.benefits, '{}'::jsonb) AS effective,
+         SELECT s.id_subscription, s.end_date, s.plan_schedule, pv.*, '${ALL_BENEFITS}'::jsonb || pv.benefits || COALESCE(vp.benefits, '{}'::jsonb) AS effective,
                 s.start_date + GREATEST(0, ${TODAY} - s.start_date) / pv.cycle_days * pv.cycle_days AS cycle_start
          FROM economy.tb_subscription s ${VERSION}
          LEFT JOIN economy.tb_vip_profile vp ON vp.fk_id_user = s.fk_id_user
          WHERE s.fk_id_user = $1 AND s.status = 'active' AND s.end_date >= ${TODAY}
        )
-       SELECT c.*, ${clubSuspended('$1')} AS suspended, c.end_date::text AS ends, c.cycle_start::text AS starts, (c.cycle_start + c.cycle_days)::text AS renews,
+       SELECT c.*, ${clubSuspended('$1')} AS suspended, c.end_date::text AS ends, c.cycle_start::text AS starts,
+              (SELECT COALESCE(JSON_AGG(JSON_BUILD_OBJECT('planName', np.name, 'until', item->>'until') ORDER BY place), '[]') FROM JSONB_ARRAY_ELEMENTS(c.plan_schedule) WITH ORDINALITY list(item, place)
+                 JOIN economy.tb_club_plan_version nv ON nv.id_plan_version = (item->>'versionId')::int JOIN economy.tb_club_plan np ON np.id_plan = nv.fk_id_plan WHERE (item->>'until')::date >= ${TODAY}) AS schedule, (c.cycle_start + c.cycle_days)::text AS renews,
               COUNT(*) FILTER (WHERE p.kind = 'group' AND p.status = 'consumed')::int AS group_used,
               COUNT(*) FILTER (WHERE p.kind = 'group' AND p.status IN ${HELD})::int AS group_held,
               COUNT(*) FILTER (WHERE p.kind = 'channel' AND p.status = 'consumed')::int AS channel_used,
               COUNT(*) FILTER (WHERE p.kind = 'channel' AND p.status IN ${HELD})::int AS channel_held
        FROM current c LEFT JOIN economy.tb_promotion p ON p.fk_id_subscription = c.id_subscription
          AND (p.created_at AT TIME ZONE 'America/Sao_Paulo')::date >= c.cycle_start
-       GROUP BY c.id_subscription, c.end_date, c.id_plan_version, c.fk_id_plan, c.version, c.monthly_price, c.group_quota, c.channel_quota, c.card_quota, c.cycle_days,
+       GROUP BY c.id_subscription, c.end_date, c.plan_schedule, c.id_plan_version, c.fk_id_plan, c.version, c.monthly_price, c.group_quota, c.channel_quota, c.card_quota, c.cycle_days,
                 c.benefits, c.fk_id_created_by, c.created_at, c.plan_name, c.effective, c.cycle_start`, [userId]);
     const row = result.rows[0];
     if (!row) return null;
@@ -129,7 +139,7 @@ class ClubRightsService {
       cycleStart: row.starts, renewsAt: row.renews,
       benefits: suspended ? Object.fromEntries(Object.keys(row.effective).map((key) => [key, false])) as unknown as Benefits : row.effective,
       group: quota(row.group_quota, row.group_used, row.group_held), channel: quota(row.channel_quota, row.channel_used, row.channel_held),
-      cardQuota: suspended || !row.effective.receberCards ? 0 : row.card_quota,
+      cardQuota: suspended || !row.effective.receberCards ? 0 : row.card_quota, schedule: row.schedule,
     };
   }
 

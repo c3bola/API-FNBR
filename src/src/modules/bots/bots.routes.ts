@@ -5,6 +5,7 @@ import { PanelGrants } from '../../shared/middlewares/panel-access';
 import { botCopyService } from './bot-copy.service';
 import { botEventsService } from './bot-events.service';
 import { botGroupsService } from './bot-groups.service';
+import { topicsService } from './topics.service';
 import { botsService } from './bots.service';
 
 const botsRoutes = Router();
@@ -32,6 +33,8 @@ botsRoutes.get('/bots/:botId/channels', route((request) => botsService.channels(
 botsRoutes.put('/bots/:botId/channels/:purpose', route((request) => botsService.saveChannel(
   request.params.botId, request.params.purpose, request.body,
 )));
+botsRoutes.get('/bots/:botId/topics', route((request) => topicsService.list(Number(request.query.chatId))));
+botsRoutes.post('/bots/:botId/topics', route((request) => topicsService.create(request.params.botId, request.body.chatId, request.body.name), 201));
 botsRoutes.delete('/bots/:botId/channels/:purpose', route((request) => botsService.deleteChannel(
   request.params.botId, request.params.purpose,
 )));
