@@ -22,6 +22,9 @@ export const MOSAIC_PROPERTIES: Record<keyof MosaicTheme, ThemeProperty> = {
   maxColumns: { value: 12, step: 1, min: 1, max: 24, label: 'Colunas', description: 'Máximo de cartas por fileira.' },
 };
 
+/** Borda em volta do conteúdo quando o fundo do modelo o acompanha (`fitBackground`). Só existe no modelo. */
+export const MOSAIC_BORDER = { min: 0, max: 500, label: 'Borda' };
+
 export const MOSAIC_KEYS = Object.keys(MOSAIC_PROPERTIES) as (keyof MosaicTheme)[];
 
 /** Completa o que falta e prende cada valor aos seus limites. */

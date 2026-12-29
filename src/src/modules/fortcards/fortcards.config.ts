@@ -106,8 +106,8 @@ export async function saveSettings(changes: Partial<FortcardsSettings>, db: Quer
 }
 
 /** O Brasil não tem horário de verão desde 2019. */
-const BRASILIA_OFFSET_MS = 3 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
+export const BRASILIA_OFFSET_MS = 3 * 60 * 60 * 1000;
+export const DAY_MS = 24 * 60 * 60 * 1000;
 /** Cupons que a pessoa não veio buscar continuam valendo por este tempo. */
 export const FREE_LOOKBACK_MS = 2 * DAY_MS;
 

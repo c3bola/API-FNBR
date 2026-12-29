@@ -6,6 +6,7 @@ import { personJson } from '../../shared/person';
 
 const TICKETS = `
   SELECT t.id_ticket AS id, t.fk_type AS type, tt.name AS "typeName", t.status, ${personJson('p')} AS user, a.name AS attendant, t.invite_link AS "inviteLink",
+         ARRAY(SELECT i.link FROM community.tb_ticket_invite i WHERE i.fk_id_ticket = t.id_ticket AND i.revoked_at IS NULL ORDER BY i.id_invite) AS "activeLinks",
          t.service_chat_id::float8 AS "serviceChatId", t.service_thread_id::float8 AS "serviceThreadId", t.service_message_id::float8 AS "serviceMessageId",
          t.created_at AS "createdAt", t.closed_at AS "closedAt", t.fk_id_bot AS "botId"
   FROM community.tb_ticket t JOIN community.tb_ticket_type tt ON tt.code = t.fk_type
@@ -21,6 +22,10 @@ export interface ExtraInput { text?: string | null; mediaType?: string | null; t
 export interface TicketChanges {
   status?: 'in_progress' | 'closed'; attendantUserId?: string; inviteLink?: string | null; serviceChatId?: number; serviceThreadId?: number | null; serviceMessageId?: number;
 }
+
+/** Quantos links vão ao Telegram de uma vez, e quanto esperar por eles. */
+const REVOKE_BATCH = 200;
+const REVOKE_TIMEOUT_MS = 90_000;
 
 class SupportService {
   async tickets(status?: string) {
@@ -118,7 +123,42 @@ class SupportService {
       [id.toLowerCase(), input.status ?? null, input.attendantUserId ?? null, input.inviteLink ?? null, input.serviceChatId ?? null,
         input.serviceThreadId ?? null, input.serviceMessageId ?? null]);
     if (!result.rowCount) throw new HttpError(409, 'Este atendimento já foi encerrado.');
+    if (input.inviteLink) {
+      await pool.query(
+        `INSERT INTO community.tb_ticket_invite (fk_id_ticket, chat_id, link)
+         SELECT id_ticket, service_chat_id, $2 FROM community.tb_ticket WHERE id_ticket = $1 AND service_chat_id IS NOT NULL
+         ON CONFLICT (fk_id_ticket, link) DO UPDATE SET revoked_at = NULL, created_at = NOW()`, [id.toLowerCase(), input.inviteLink]);
+    }
     return this.ticket(id);
+  }
+
+  /** Links que o Telegram confirmou como revogados. */
+  async markRevoked(links: string[]): Promise<void> {
+    await pool.query('UPDATE community.tb_ticket_invite SET revoked_at = NOW() WHERE link = ANY($1::text[]) AND revoked_at IS NULL', [links]);
+  }
+
+  async activeInvites() {
+    return (await pool.query('SELECT COUNT(*)::int AS active FROM community.tb_ticket_invite WHERE revoked_at IS NULL')).rows[0];
+  }
+
+  /** Revoga todos os links do grupo de atendimento, dos mais novos para os mais antigos. Só quem criou o link pode revogá-lo: cada bot cuida dos seus. */
+  async revokeInvites() {
+    const invites = (await pool.query(
+      `SELECT t.fk_id_bot AS "botId", i.chat_id::float8 AS "chatId", i.link FROM community.tb_ticket_invite i JOIN community.tb_ticket t ON t.id_ticket = i.fk_id_ticket
+       WHERE i.revoked_at IS NULL ORDER BY i.id_invite DESC LIMIT ${REVOKE_BATCH}`)).rows as { botId: string; chatId: number; link: string }[];
+    let [revoked, error]: [number, string | null] = [0, null];
+    for (const botId of new Set(invites.map((invite) => invite.botId))) {
+      const mine = invites.filter((invite) => invite.botId === botId).map(({ chatId, link }) => ({ chatId, link }));
+      try {
+        const result = await callGateway<{ revoked: string[]; error: string | null }>('/internal/tickets/revoke-invites', { botId, invites: mine }, REVOKE_TIMEOUT_MS);
+        await this.markRevoked(result.revoked);
+        revoked += result.revoked.length;
+        error ??= result.error;
+      } catch (failure) {
+        error ??= failure instanceof Error ? failure.message : 'O gateway dos bots não respondeu.';
+      }
+    }
+    return { revoked, remaining: (await this.activeInvites()).active as number, error };
   }
 
   async addTicketMessage(id: string, authorId: string, input: { fromStaff: boolean; text?: string | null; serviceMessageId?: number | null }): Promise<void> {

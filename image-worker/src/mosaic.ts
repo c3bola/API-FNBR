@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { createCanvas, loadImage, type Canvas, type CanvasRenderingContext2D, type Image } from 'canvas';
-import { renderFabricSurface, type FabricNode } from './card.js';
+import { renderFabricSurface, type CardPayload, type FabricNode } from './card.js';
 import { ROOT } from './env.js';
 import { PermanentError } from './errors.js';
 import { DEFAULT_FONT } from './fonts.js';
@@ -8,7 +8,7 @@ import { fortnitePainter } from './fortnite-cards.js';
 import { loadPicture, loadThumbnail } from './images.js';
 import { encode } from './output.js';
 import type { Template } from './queue.js';
-import { drawShopGrid, rocketPainter, type ShopPainter, type ShopSectionBand } from './shop-grid.js';
+import { drawShopGrid, rocketPainter, shopGridLayout, type ShopPainter, type ShopSectionBand } from './shop-grid.js';
 
 interface Item { imageUrl: string | null; isOwned: boolean; isDominated: boolean }
 interface Band {
@@ -20,7 +20,12 @@ interface Theme {
   margin: number; itemGap: number; categoryGap: number; rowGap: number; paddingLeft: number; paddingRight: number; maxColumns: number;
 }
 /** Ajustes guardados na área da grade do modelo. Valem sobre os da temporada e do bot. */
-type GridTheme = Partial<Theme> & { autoColumns?: boolean };
+type GridTheme = Partial<Theme> & {
+  autoColumns?: boolean;
+  /** A imagem acompanha o conteúdo: o que sobra (ou falta) em volta das cartas sai (ou entra), menos a borda. */
+  fitBackground?: boolean; border?: number;
+};
+interface Box { x: number; y: number; width: number; height: number }
 /** Preenchido durante o desenho, para a prévia avisar quando as cartas ficam pequenas. */
 export interface MosaicReport { cellSize: number | null }
 export interface MosaicPayload {
@@ -47,6 +52,12 @@ const MAX_SIDE = 2560;
 const MAX_RATIO = 19;
 /** Aparece apagado no lugar da arte dos itens da loja que não têm imagem. */
 const SHOP_EMPTY_ART = '/uploads/lojarl/logo.webp';
+/** Borda em volta do conteúdo quando o fundo o acompanha e o modelo não diz outra. */
+const DEFAULT_BORDER = 40;
+/** Quanto uma imagem que acompanha o conteúdo pode crescer, em relação à largura do modelo. */
+const MAX_GROWTH = 3;
+/** Ali, poucas cartas não crescem mais que isto: a imagem é que fica menor. */
+const MAX_CARD_SCALE = 1.2;
 const VBUCK_ART = '/uploads/lojafortnite/vbuck.png';
 /** As artes da loja do Fortnite têm 2048 px, e o maior card usa menos que isto. */
 const THUMBNAIL = 480;
@@ -86,7 +97,7 @@ export async function renderMosaic(payload: MosaicPayload, template?: Template |
 
 const isGridPlaceholder = (node: FabricNode) => node.bindField === 'mosaic.grid' || node.customType === 'mosaic_grid';
 
-function nodeBox(node: FabricNode): { x: number; y: number; width: number; height: number } {
+function nodeBox(node: FabricNode): Box {
   const width = Math.max(1, (node.width ?? 0) * (node.scaleX ?? 1));
   const height = Math.max(1, (node.height ?? 0) * (node.scaleY ?? 1));
   const left = node.left ?? 0;
@@ -109,6 +120,10 @@ async function fabricMosaicLayout(payload: MosaicPayload, template: Template, pi
     images: payload.images ?? {},
   };
 
+  const { autoColumns, fitBackground, border, ...overrides } = (gridNode?.mosaicTheme ?? {}) as GridTheme;
+  const theme = { ...payload.theme, ...overrides };
+  if (gridNode && fitBackground) return fittedMosaic({ payload: { ...payload, theme }, template, pictures, report, painter, autoColumns, border, area: nodeBox(gridNode), belowNodes, aboveNodes, cardPayload });
+
   const base = await renderFabricSurface(template, belowNodes, cardPayload, true);
   const context = base.getContext('2d');
 
@@ -121,8 +136,6 @@ async function fabricMosaicLayout(payload: MosaicPayload, template: Template, pi
       height: Math.round(template.height * 0.77),
     };
 
-  const { autoColumns, ...overrides } = (gridNode?.mosaicTheme ?? {}) as GridTheme;
-  const theme = { ...payload.theme, ...overrides };
   if (payload.layout === 'shop') {
     const cellSize = drawShopGrid(context, box, payload.shopSections ?? [], pictures, theme, painter);
     if (report) report.cellSize = Math.round(cellSize);
@@ -148,6 +161,85 @@ async function fabricMosaicLayout(payload: MosaicPayload, template: Template, pi
   return base;
 }
 
+interface FittedMosaic {
+  payload: MosaicPayload; template: Template; pictures: Map<string, Image>; report?: MosaicReport; painter: ShopPainter;
+  autoColumns?: boolean; border?: number; area: Box; belowNodes: FabricNode[]; aboveNodes: FabricNode[]; cardPayload: CardPayload;
+}
+
+/**
+ * O mesmo modelo, com a imagem do tamanho do conteúdo. As cartas usam a largura toda menos a borda, e a altura vem delas.
+ * O que está acima da grade fica onde está, o que está abaixo a acompanha, e o que a envolve (fundo, moldura) estica junto.
+ */
+async function fittedMosaic({ payload, template, pictures, report, painter, autoColumns, border: requested, area, belowNodes, aboveNodes, cardPayload }: FittedMosaic): Promise<Canvas> {
+  const { width, height } = template;
+  const border = Math.min(requested ?? DEFAULT_BORDER, Math.min(width, height) / 4);
+  const surrounds = (node: FabricNode) => {
+    const box = nodeBox(node);
+    return node.customType === 'background_layer' || (box.x <= area.x && box.y <= area.y && box.x + box.width >= area.x + area.width && box.y + box.height >= area.y + area.height);
+  };
+  const loose = [...belowNodes, ...aboveNodes].filter((node) => node.visible !== false && !surrounds(node));
+  const isHeader = (node: FabricNode) => nodeBox(node).y < area.y;
+  const isFooter = (node: FabricNode) => !isHeader(node) && nodeBox(node).y >= area.y + area.height * 0.9;
+  const footers = loose.filter(isFooter);
+  const footerHeight = footers.length ? Math.max(...footers.map((node) => { const box = nodeBox(node); return box.y + box.height; })) - (area.y + area.height) : 0;
+  const top = loose.some(isHeader) ? area.y : border;
+  const room = { x: border, y: top, width: width - border * 2, height: Math.max(height / 4, height - top - border - Math.max(0, footerHeight)) };
+
+  const { theme, layout } = payload;
+  let content: { width: number; height: number };
+  let grid: Canvas | null = null;
+  let cell = 0;
+  if (layout === 'shop') {
+    content = { width: room.width, height: Math.min(room.height, shopGridLayout(room, payload.shopSections ?? [], theme, painter).used) };
+  } else {
+    if (autoColumns) theme.maxColumns = bestColumns(payload.bands, theme, room, MAX_CARD_SCALE);
+    grid = layout === 'sprite' ? await spriteContentCanvas(payload, pictures) : await categoryContentCanvas(payload, pictures);
+    // Só colunas fixas fazem a imagem passar da altura do modelo; nas automáticas, elas já foram escolhidas para caber.
+    const tallest = autoColumns || layout === 'sprite' ? room.height : Math.max(room.height, width * MAX_GROWTH);
+    const scale = Math.min(MAX_CARD_SCALE, room.width / grid.width, tallest / grid.height);
+    content = { width: grid.width * scale, height: grid.height * scale };
+    cell = (layout === 'sprite' ? SPRITE_CARD : CARD) * scale;
+  }
+
+  const shift = top + content.height - (area.y + area.height);
+  const newWidth = Math.round(loose.length ? width : content.width + border * 2);
+  const newHeight = Math.round(top + content.height + Math.max(0, footerHeight) + border);
+  const adapt = (node: FabricNode): FabricNode => surrounds(node) ? grow(node, newWidth - width, newHeight - height)
+    : footers.includes(node) ? { ...node, top: (node.top ?? 0) + shift } : node;
+  const resized = { ...template, width: newWidth, height: newHeight };
+
+  const base = await renderFabricSurface(resized, belowNodes.map(adapt), cardPayload, true);
+  const context = base.getContext('2d');
+  const left = (newWidth - content.width) / 2;
+  if (grid) context.drawImage(grid, left, top, content.width, content.height);
+  else cell = drawShopGrid(context, { ...room, x: left }, payload.shopSections ?? [], pictures, theme, painter);
+  if (aboveNodes.length) context.drawImage(await renderFabricSurface(resized, aboveNodes.map(adapt), cardPayload, false), 0, 0);
+
+  const scale = Math.min(1, Math.max(MAX_SIDE, width, height) / Math.max(newWidth, newHeight));
+  if (report) report.cellSize = Math.round(cell * scale);
+  if (scale === 1) return base;
+  const reduced = createCanvas(Math.round(newWidth * scale), Math.round(newHeight * scale));
+  reduced.getContext('2d').drawImage(base, 0, 0, reduced.width, reduced.height);
+  return reduced;
+}
+
+/** Aumenta (ou diminui) uma camada mantendo a distância dela até cada borda da imagem. */
+function grow(node: FabricNode, extraWidth: number, extraHeight: number): FabricNode {
+  const box = nodeBox(node);
+  const width = Math.max(1, box.width + extraWidth);
+  const height = Math.max(1, box.height + extraHeight);
+  const place = { originX: 'center', originY: 'center', left: box.x + width / 2, top: box.y + height / 2 };
+  const [scaleX, scaleY] = [node.scaleX ?? 1, node.scaleY ?? 1];
+  // Uma imagem enviada cobre a área nova sem deformar; a de um campo é encaixada na caixa por quem desenha.
+  if (String(node.type).toLowerCase() === 'image' && !node.bindField) {
+    const scale = Math.max(width / box.width, height / box.height);
+    return { ...node, ...place, scaleX: scaleX * scale, scaleY: scaleY * scale };
+  }
+  // Retângulo de cor sólida muda de medida, para a moldura e os cantos não deformarem. Um degradê estica com ele.
+  if (String(node.type).toLowerCase() === 'rect' && typeof node.fill !== 'object') return { ...node, ...place, width: width / scaleX, height: height / scaleY };
+  return { ...node, ...place, scaleX: (scaleX * width) / box.width, scaleY: (scaleY * height) / box.height };
+}
+
 function categoryGrid(bands: Band[], theme: Theme) {
   const columns = Math.min(theme.maxColumns, Math.max(...bands.map((band) => band.items.length)));
   const rowWidth = INFO_WIDTH + theme.paddingLeft + columns * CARD + (columns - 1) * theme.itemGap + theme.paddingRight;
@@ -162,13 +254,15 @@ function categoryGrid(bands: Band[], theme: Theme) {
   return { columns, rowWidth, height, rows };
 }
 
-/** Quantidade de colunas que deixa as cartas maiores dentro da área. */
-function bestColumns(bands: Band[], theme: Theme, box: { width: number; height: number }): number {
+/** Quantidade de colunas que deixa as cartas maiores dentro da área. Com um tamanho máximo, entre as que chegam nele, a mais larga. */
+function bestColumns(bands: Band[], theme: Theme, box: { width: number; height: number }, limit = Infinity): number {
   const scaleOf = (maxColumns: number) => {
     const { rowWidth, height } = categoryGrid(bands, { ...theme, maxColumns });
-    return Math.min(box.width / rowWidth, box.height / height);
+    return Math.min(limit, box.width / rowWidth, box.height / height);
   };
-  return Array.from({ length: 24 }, (_, index) => index + 1).reduce((best, columns) => scaleOf(columns) > scaleOf(best) ? columns : best);
+  const most = Math.max(...bands.map((band) => band.items.length));
+  return Array.from({ length: 24 }, (_, index) => index + 1)
+    .reduce((best, columns) => scaleOf(columns) > scaleOf(best) || (scaleOf(columns) === limit && columns <= most) ? columns : best);
 }
 
 /** Faixas por categoria sem fundo/cabeçalho fixo: usado dentro da área `mosaic.grid` do modelo Fabric. */

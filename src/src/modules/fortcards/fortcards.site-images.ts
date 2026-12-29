@@ -10,7 +10,7 @@ import { Card, CARD_COLUMNS, CARD_FROM, cardPayload } from './fortcards.cards';
 import { FORTCARDS_BOT, readSettings } from './fortcards.config';
 
 /** Aumente ao mudar o desenho do image-worker, para refazer as imagens do site. */
-const REVISION = 1;
+const REVISION = 2;
 const POLL_MS = 60_000;
 /** Um card que o image-worker recusou só é tentado de novo depois disto, para não travar a fila. */
 const RETRY_MS = 60 * 60_000;

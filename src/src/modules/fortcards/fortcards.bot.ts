@@ -15,10 +15,12 @@ import { art, note, say, Art, FORTCARDS_RESPONSES, TUTORIAL } from './fortcards.
 import { brasiliaDay, COINS, readSettings, TRADE_CHANNEL } from './fortcards.config';
 import { evolutionOf, evolutions, evolve } from './fortcards.evolution';
 import { LockedCard, lockedCards, QuestStatus, reviewQuests } from './fortcards.membership';
+import { repeatText } from './fortcards.quests';
 import { quotaText, tradeQuota } from './fortcards.quota';
+import { fortcardsShop } from './fortcards.shop';
 import { acceptTrade, cancelTrade, openTrade, parseTrade, publishOffer, Trade, tradeChannel, Trader } from './fortcards.trades';
 import { cardsForTrade, clearForTrade, markRepeated, toggleForTrade, tradeChoices } from './fortcards.wanted';
-import { chooseCover, claimCrewCard, findPlayer, openAccount, openPack, Quest } from './fortcards.wallet';
+import { chooseCover, claimCrewCard, findPlayer, openAccount, openPack, PackCard, Quest } from './fortcards.wallet';
 
 /** Com a capa do álbum, a lista é a legenda de uma foto, que tem limite de 1024 caracteres. */
 const ALBUM_PAGE = 12;
@@ -28,6 +30,9 @@ const LOCKED_SHOWN = 5;
 const MARKED_SHOWN = 25;
 const CHOICES_PAGE = 10;
 const MAX_MARKS = 50;
+/** Skins em cada página do /loja. */
+const SHOP_PAGE = 10;
+const SITE = 'https://fortcards.me';
 /** Início do /start que abre a escolha de um pedido em aberto. */
 const CHOOSE_LINK = 't_';
 const SILENT: Reply = { status: 'ok', response: { type: 'none' } };
@@ -48,6 +53,7 @@ class FortcardsBot {
       card: (session) => this.pack(session, 'coupon'),
       estrela: (session) => this.pack(session, 'star'),
       clube: (session) => this.crew(session),
+      loja: (session) => /^#?\d{1,9}$/.test(session.argument) ? this.shopCard(session, Number(session.argument.replace('#', ''))) : this.shop(session, 0),
       capa: (session) => this.covers(session, 0),
       tarefas: (session) => this.quests(session),
       saldo: (session) => this.balance(session),
@@ -63,6 +69,9 @@ class FortcardsBot {
       callbackRoute(`fc_alb_${ID}${OWNER}`, (session, [page]) => this.album(session, Number(page)), 'owner'),
       callbackRoute(`fc_cov_${ID}${OWNER}`, (session, [index]) => this.covers(session, Number(index)), 'owner'),
       callbackRoute(`fc_set_${ID}${OWNER}`, (session, [cover]) => this.setCover(session, Number(cover)), 'owner'),
+      callbackRoute(`fc_ls_${ID}${OWNER}`, (session, [page]) => this.shop(session, Number(page)), 'owner'),
+      callbackRoute(`fc_lc_${ID}${OWNER}`, (session, [card]) => this.shopCard(session, Number(card)), 'owner'),
+      callbackRoute(`fc_lb_${ID}${OWNER}`, (session, [card]) => this.buy(session, Number(card)), 'owner'),
       callbackRoute(`fc_quest${OWNER}`, async (session) => withAnswer(await this.quests(session), 'Missões conferidas.'), 'owner'),
       callbackRoute(`fc_pub_${UUID}`, (session, [id]) => this.publish(session, id)),
       callbackRoute(`fc_ok_${UUID}`, (session, [id]) => this.accept(session, id)),
@@ -71,7 +80,7 @@ class FortcardsBot {
       callbackRoute(`fc_pc_${UUID}_${ID}`, (session, [id, card]) => this.confirmChoice(session, id, Number(card))),
       callbackRoute(`fc_py_${UUID}_${ID}`, (session, [id, card]) => this.accept(session, id, Number(card))),
     ],
-    commandsOf: (data) => /^fc_(pub|ok|no|pk|pc|py)_/.test(data) ? ['trocar'] : data.startsWith('fc_alb_') ? ['album'] : /^fc_(cov|set)_/.test(data) ? ['capa']
+    commandsOf: (data) => /^fc_(pub|ok|no|pk|pc|py)_/.test(data) ? ['trocar'] : data.startsWith('fc_alb_') ? ['album'] : /^fc_(cov|set)_/.test(data) ? ['capa'] : /^fc_l[scb]_/.test(data) ? ['loja']
       : data.startsWith('fc_quest_') ? ['tarefas'] : data.startsWith('fc_tut_') ? ['ajuda', 'start'] : [],
     responses: FORTCARDS_RESPONSES,
   });
@@ -120,15 +129,66 @@ class FortcardsBot {
 
   // Pacotinhos --------------------------------------------------------------------------------------------------
   private async pack(session: Session, coin: 'coupon' | 'star'): Promise<Reply> {
-    const { card, amount, gainedStar, quests, player } = await openPack(session.userId, coin);
+    const { card, amount, extras, gainedStar, quests, player } = await openPack(session.userId, coin);
     const { column, icon } = COINS[coin];
     const command = coin === 'star' ? 'estrela' : 'card';
-    const caption = say(session, command, { ...cardValues(card, amount), coin: icon, remaining: player[column] });
+    const caption = say(session, command, { ...cardValues(card, amount), coin: icon, remaining: player[column] })
+      + (extras.length ? `\n\n${note(session, `${command}/extras`, { extra: extras.length, total: extras.length + 1, cards: extras.map(packLine).join('\n') })}` : '');
     const messages = [
+      ...extras.map((extra) => this.extraCard(session, extra)),
       ...(gainedStar ? [this.message(session, 'estrela', note(session, 'card/star'))] : []),
-      ...await this.readyNotice(session, card, amount), ...this.announce(session, quests),
+      ...(await Promise.all([{ card, amount }, ...extras].map((item) => this.readyNotice(session, item.card, item.amount)))).flat(), ...this.announce(session, quests),
     ];
     return this.withMessages(await this.showCard(session, card, command, caption), messages);
+  }
+
+  /** A resposta leva a imagem do primeiro card; a dos outros do mesmo pacotinho chega no privado. */
+  private extraCard(session: Session, { card, amount }: PackCard): FortmeDirectMessage {
+    return { chatId: session.context.telegramUserId, ...pictured(null, card.siteImageUrl ?? card.imageUrl ?? art('card'), packLine({ card, amount })) };
+  }
+
+  // Loja --------------------------------------------------------------------------------------------------------
+  /** As skins da Loja de hoje que existem como card, com o preço em V-Bucks da coleção. */
+  private async shop(session: Session, page: number): Promise<Reply> {
+    const { player } = await openAccount(session.userId);
+    const [{ items }, owned] = await Promise.all([fortcardsShop.list(), fortcardsShop.owned(session.userId)]);
+    if (!items.length) return picture(art('saldo'), say(session, 'loja/empty'));
+    const pages = Math.ceil(items.length / SHOP_PAGE);
+    const current = Math.min(page, pages - 1);
+    const shown = items.slice(current * SHOP_PAGE, (current + 1) * SHOP_PAGE);
+    const mine = new Set(owned.map(({ id }) => id));
+    const lines = shown.map((card) => `${cardLine(card)} · ${card.shopPrice ? `${card.shopPrice.toLocaleString('pt-BR')} 💰` : 'só em pacote'}${mine.has(card.id) ? ' ✅' : ''}`);
+    const move = (label: string, to: number) => button(label, `fc_ls_${to}_${owner(session)}`);
+    const keyboard: Keyboard = [
+      ...columns(shown.filter((card) => card.shopPrice).map((card) => button(`${cardIcon(card)} ${card.name}`, `fc_lc_${card.id}_${owner(session)}`))),
+      ...(pages > 1 ? [[move('⬅️', (current + pages - 1) % pages), button(`${current + 1}/${pages}`, 'noop'), move('➡️', (current + 1) % pages)]] : []),
+    ];
+    return picture(art('saldo'), say(session, 'loja', {
+      cards: lines.join('\n'), total: items.length, vbucks: player.vbucks.toLocaleString('pt-BR'), page: current + 1, pages, link: `${SITE}/loja`,
+    }), keyboard);
+  }
+
+  private async shopCard(session: Session, cardId: number): Promise<Reply> {
+    const { player } = await openAccount(session.userId);
+    const card = (await fortcardsShop.list()).items.find((item) => item.id === cardId);
+    if (!card) throw new Notice('🛒 Esta skin não está na loja de hoje. Envie /loja para ver as atuais.');
+    if (!card.shopPrice) throw new Notice('🛒 No jogo, esta skin só é vendida em pacote, então o card não tem preço.');
+    const own = (await fortcardsShop.owned(session.userId)).find(({ id }) => id === cardId);
+    const caption = say(session, 'loja/card', {
+      ...cardValues(card, own?.amount ?? 0), price: card.shopPrice.toLocaleString('pt-BR'), vbucks: player.vbucks.toLocaleString('pt-BR'),
+      missing: player.vbucks < card.shopPrice ? `Faltam ${(card.shopPrice - player.vbucks).toLocaleString('pt-BR')} V-Bucks. Conclua missões em /tarefas para ganhar mais.` : '',
+    });
+    const back = button('⬅️ Loja', `fc_ls_0_${owner(session)}`);
+    return picture(card.siteImageUrl ?? card.imageUrl ?? art('saldo'), caption, [player.vbucks < card.shopPrice ? [back] : [button('✅ Comprar', `fc_lb_${cardId}_${owner(session)}`), back]]);
+  }
+
+  private async buy(session: Session, cardId: number): Promise<Reply> {
+    await this.withAlbum(session);
+    // A loja responde ao site com erros HTTP; aqui eles viram o aviso do botão.
+    const { card, amount, player, quests } = await fortcardsShop.buy(session.userId, cardId).catch((error) => { throw error instanceof HttpError ? new Notice(`🛒 ${error.message}`) : error; });
+    const caption = say(session, 'loja/bought', { ...cardValues(card, amount), vbucks: player.vbucks.toLocaleString('pt-BR') });
+    return this.withMessages(picture(card.siteImageUrl ?? card.imageUrl ?? art('saldo'), caption, [[button('⬅️ Loja', `fc_ls_0_${owner(session)}`)]]),
+      [...await this.readyNotice(session, card, amount), ...this.announce(session, quests)]);
   }
 
   /** Só para quem assina o Clubinho agora: administrar o bot não basta. */
@@ -149,14 +209,14 @@ class FortcardsBot {
       return picture(art('evoluir'), total ? say(session, 'evoluir/list', { total, copies: evolutionCopies, cards: items.map(({ card }) => cardLine(card)).join('\n') })
         : say(session, 'evoluir/empty', { copies: evolutionCopies }));
     }
-    const { card, stage, evolution } = await evolve(session.userId, Number(wanted));
+    const { card, stage, evolution, quests } = await evolve(session.userId, Number(wanted));
     const missing = evolution.copies - stage.amount;
     const isLast = stage.stage === evolution.stages.length;
     const caption = say(session, 'evoluir', {
       card: cardLine(card), card_id: card.id, card_name: html(card.name), style: html(stage.name), stage: stage.stage, spent: evolution.copies,
       next: isLast ? '🏁 Este é o último estilo desta skin!' : missing > 0 ? `Falta${missing > 1 ? 'm' : ''} ${missing} ${missing > 1 ? 'cópias' : 'cópia'} deste estilo para o próximo.` : '✨ Ele já pode evoluir de novo!',
     });
-    return picture(stage.imageUrl ?? card.imageUrl, caption);
+    return this.withMessages(picture(stage.imageUrl ?? card.imageUrl, caption), this.announce(session, quests));
   }
 
   /** Avisa quando o card recebido chega às cópias que faltavam, e de novo a cada lote completo. */
@@ -194,12 +254,14 @@ class FortcardsBot {
     ]);
     const { cards, total } = totals.rows[0];
     if (!cards) return picture(art('criaralbum'), `${say(session, 'album/empty')}${locked}`);
+    const link = await albumLink(session.userId);
     const pages = Math.ceil(cards / ALBUM_PAGE);
     const current = Math.min(page, pages - 1);
     const rows = (await pool.query<Card & { amount: number }>(
       `SELECT ${CARD_COLUMNS}, a.amount ${CARD_FROM} JOIN gamification.tb_fortcards_album a ON a.fk_id_card = k.id_card
        WHERE a.fk_id_user = $1 ORDER BY k.id_card LIMIT $2 OFFSET $3`, [session.userId, ALBUM_PAGE, current * ALBUM_PAGE])).rows;
     const content = say(session, 'album', {
+      link,
       different: cards, total, page: current + 1, pages, cards: rows.map((card) => `${cardLine(card)}${card.amount > 1 ? ` (x${card.amount})` : ''}`).join('\n'),
     });
     const move = (label: string, to: number) => button(label, `fc_alb_${to}_${owner(session)}`);
@@ -262,8 +324,12 @@ class FortcardsBot {
   private async quests(session: Session): Promise<Reply> {
     const { quests, completed } = await reviewQuests(session.context.botId, owner(session), session.userId);
     if (!quests.length) return picture(art('tarefas'), say(session, 'tarefas/empty'));
-    const detail = (quest: QuestStatus) => quest.hasLeft ? 'Você saiu e a recompensa foi bloqueada. Volte para liberar tudo de novo.' : quest.isDone ? '' : quest.description;
-    const lines = quests.map((quest) => `${quest.isDone ? '✅' : quest.hasLeft ? '🔒' : '🔄'} <b>${html(quest.title)}</b> · ${reward(quest)}${detail(quest) && `\n<i>${html(detail(quest))}</i>`}${
+    const detail = (quest: QuestStatus) => quest.hasLeft ? 'Você saiu e a recompensa foi bloqueada. Volte para liberar tudo de novo.'
+      : quest.isDone ? (quest.renewsAt ? `Volta a valer em ${moment(quest.renewsAt)}.` : '') : quest.description;
+    /** `2/5 · todo dia · até 31/12, 21:00` */
+    const extra = (quest: QuestStatus) => [
+      !quest.isDone && !quest.hasLeft && quest.target > 1 ? `${quest.progress}/${quest.target}` : '', repeatText(quest), !quest.isDone && quest.endsAt ? `até ${moment(quest.endsAt)}` : ''].filter(Boolean).join(' · ');
+    const lines = quests.map((quest) => `${quest.isDone ? '✅' : quest.hasLeft ? '🔒' : '🔄'} <b>${html(quest.title)}</b> · ${reward(quest)}${extra(quest) && ` · ${extra(quest)}`}${detail(quest) && `\n<i>${html(detail(quest))}</i>`}${
       quest.isDone || !quest.chatUrl ? '' : `\n👉 <a href="${html(quest.chatUrl)}">${html(quest.chatName!)}</a>`}`);
     const done = quests.filter((quest) => quest.isDone).length;
     return picture(art('tarefas'), say(session, 'tarefas', { done, total: quests.length, quests: lines.join('\n\n') }),
@@ -378,6 +444,18 @@ class FortcardsBot {
   private withMessages(reply: Reply, directMessages: FortmeDirectMessage[]): Reply {
     return directMessages.length ? { ...reply, response: { ...reply.response!, directMessages } } : reply;
   }
+}
+
+/** `🟣 12 | Ninja (nova!)`, para os cards que vieram a mais no pacotinho. */
+const packLine = ({ card, amount }: PackCard) => `${cardLine(card)} ${amount > 1 ? `(x${amount})` : '<i>(nova!)</i>'}`;
+
+const MOMENT = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const moment = (date: Date) => MOMENT.format(date);
+
+/** O endereço do álbum no site. Só o de um perfil público abre para outras pessoas. */
+async function albumLink(userId: string): Promise<string> {
+  const handle = (await pool.query('SELECT handle FROM gamification.tb_elemental_user_config WHERE fk_id_user = $1 AND is_public', [userId])).rows[0]?.handle;
+  return handle ? `🌐 Compartilhe o seu álbum: ${SITE}/colecionador/${handle}` : `🌐 Veja o seu álbum em ${SITE}/conta/album\n🔗 Para compartilhar, deixe o perfil público nas configurações do site.`;
 }
 
 /** Para onde voltar, sem repetir o canal que segura vários cards. */

@@ -41,8 +41,16 @@ export async function mergeFortcards(client: PoolClient, from: string, into: str
      ON CONFLICT (fk_id_user, fk_id_card, stage) DO UPDATE SET amount = e.amount + EXCLUDED.amount`, values);
   await client.query('UPDATE gamification.tb_fortcards_evolution SET fk_id_user = $2 WHERE fk_id_user = $1', values);
   await client.query(
-    `INSERT INTO gamification.tb_fortcards_quest_done (fk_id_user, fk_id_quest, created_at)
-     SELECT $2, fk_id_quest, created_at FROM gamification.tb_fortcards_quest_done WHERE fk_id_user = $1 ON CONFLICT DO NOTHING`, values);
+    `INSERT INTO gamification.tb_fortcards_quest_done AS d (fk_id_user, fk_id_quest, created_at, period_at, times)
+     SELECT $2, fk_id_quest, created_at, period_at, times FROM gamification.tb_fortcards_quest_done WHERE fk_id_user = $1
+     ON CONFLICT (fk_id_user, fk_id_quest) DO UPDATE SET period_at = GREATEST(d.period_at, EXCLUDED.period_at), times = GREATEST(d.times, EXCLUDED.times)`, values);
+  // Quem se curtiu com as duas contas não fica curtindo o próprio álbum.
+  await client.query(
+    `INSERT INTO gamification.tb_fortcards_album_like (fk_id_user, fk_id_owner, created_at)
+     SELECT mine.liker, mine.owner, MIN(mine.created_at) FROM (
+       SELECT CASE WHEN fk_id_user = $1 THEN $2 ELSE fk_id_user END AS liker, CASE WHEN fk_id_owner = $1 THEN $2 ELSE fk_id_owner END AS owner, created_at
+       FROM gamification.tb_fortcards_album_like WHERE $1 IN (fk_id_user, fk_id_owner)) mine
+     WHERE mine.liker <> mine.owner GROUP BY 1, 2 ON CONFLICT DO NOTHING`, values);
   await client.query('UPDATE gamification.tb_fortcards_crew_claim SET fk_id_user = $2 WHERE fk_id_user = $1', values);
   await client.query('UPDATE gamification.tb_fortcards_delivery SET fk_id_user = $2 WHERE fk_id_user = $1', values);
   await client.query('UPDATE gamification.tb_fortcards_trade SET fk_id_user = $2 WHERE fk_id_user = $1', values);

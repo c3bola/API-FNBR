@@ -139,7 +139,7 @@ function drawArt(context: CanvasRenderingContext2D, picture: Image, { x, y, widt
   const scale = isScene ? Math.max(width / art.width, height / art.height) : art.height > art.width * 1.25 ? Math.min((width * 0.74) / art.width, whole * 1.75) : whole;
   const [drawnWidth, drawnHeight] = [art.width * scale, art.height * scale];
   const top = isScene ? y : drawnHeight > area.height ? y + height * 0.06 : y + height * 0.05 + (area.height - drawnHeight) / 2;
-  context.drawImage(picture, art.x, art.y, art.width, art.height, x + (width - drawnWidth) / 2, top, drawnWidth, drawnHeight);
+  context.drawImage(picture, art.x, art.y, art.width, art.height, isScene ? x + (width - drawnWidth) / 2 : x + width / 2 - (art.centerX - art.x) * scale, top, drawnWidth, drawnHeight);
 }
 
 function drawBadge(context: CanvasRenderingContext2D, label: string, x: number, y: number, unit: number, isHit: boolean): void {

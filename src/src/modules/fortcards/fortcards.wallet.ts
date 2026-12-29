@@ -7,12 +7,15 @@ import { CLUB_ONLY, receiverOf } from './fortcards.audiences';
 import { Card, drawCrewCard } from './fortcards.cards';
 import { brasiliaDay, brasiliaMonth, Coin, COINS, FortcardsSettings, freeCouponSlots, readSettings, Source } from './fortcards.config';
 import { drawCard } from './fortcards.draw';
+import { packSize } from './fortcards.pack-cards';
+import { notify } from './fortcards.notices';
+import { LIVE_QUEST, PROGRESS, Quest, QUEST_DONE, QuestWindow, questWindows, windowJoin, windowValues } from './fortcards.quests';
 
 export interface Player { userId: string; coverId: number | null; coupons: number; stars: number; vbucks: number; hasAlbum: boolean; freeUntil: Date }
-export interface Quest {
-  id: number; kind: 'start' | 'album' | 'cards' | 'star' | 'join'; title: string; description: string; target: number; chat: string | null; chatName: string | null; chatUrl: string | null; rewardCoin: Coin; rewardAmount: number;
-}
-export interface OpenedPack { card: Card; amount: number; player: Player; gainedStar: boolean; quests: Quest[] }
+export type { Quest } from './fortcards.quests';
+export interface PackCard { card: Card; /** Quantas cópias a pessoa passa a ter. */ amount: number }
+/** `extras`: os outros cards do mesmo pacotinho, quando o plano da pessoa dá mais de um. */
+export interface OpenedPack extends PackCard { extras: PackCard[]; player: Player; gainedStar: boolean; quests: Quest[] }
 
 const PLAYER = `SELECT fk_id_user AS "userId", fk_id_cover AS "coverId", coupons, stars, vbucks, album_at IS NOT NULL AS "hasAlbum", free_until AS "freeUntil"
   FROM gamification.tb_fortcards_player WHERE fk_id_user = $1`;
@@ -23,6 +26,7 @@ export const chatName = (chat: string) => `COALESCE((SELECT c.name ${chatFrom(ch
 export const chatUrl = (chat: string) => `COALESCE((SELECT COALESCE('https://t.me/' || c.username, CASE WHEN NOT c.is_vip THEN c.invite_link END) ${chatFrom(chat)}),
            CASE WHEN ${chat} LIKE '@%' THEN 'https://t.me/' || SUBSTRING(${chat} FROM 2) END)`;
 export const questColumns = (chat = 'q.chat') => `q.id_quest AS id, q.kind, q.title, q.description, q.target, ${chat} AS chat, q.reward_coin AS "rewardCoin", q.reward_amount AS "rewardAmount",
+  q.repeat_unit AS "repeatUnit", q.repeat_every AS "repeatEvery", q.starts_at AS "startsAt", q.ends_at AS "endsAt",
   ${chatName(chat)} AS "chatName", ${chatUrl(chat)} AS "chatUrl"`;
 const NO_ALBUM = '📔 Você ainda não tem um álbum. Envie /capa no privado para escolher a capa e criar o seu!';
 
@@ -86,24 +90,36 @@ export async function openAccount(userId: string): Promise<{ player: Player; isN
   return transaction((client) => enter(client, userId, settings));
 }
 
+/** Cada período de uma missão que se repete é pago uma vez; as outras, uma vez só. */
+const questReference = (quest: Quest, windows: Map<number, QuestWindow>) => quest.repeatUnit ? `${quest.id}@${windows.get(quest.id)!.since!.toISOString()}` : String(quest.id);
+
 /** Credita as missões que a pessoa já cumpriu. As de participar de um canal só entram com a conferência feita no Telegram. */
 export async function completeQuests(client: PoolClient, userId: string, joinedChats: string[] = []): Promise<Quest[]> {
+  const windows = await questWindows(client);
   const ready = await client.query<Quest>(
-    `SELECT ${questColumns()} FROM gamification.tb_fortcards_quest q JOIN gamification.tb_fortcards_player p ON p.fk_id_user = $1
-     WHERE q.is_active AND NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_quest_done d WHERE d.fk_id_quest = q.id_quest AND d.fk_id_user = $1)
-       AND CASE q.kind
-         WHEN 'start' THEN TRUE
-         WHEN 'album' THEN p.album_at IS NOT NULL
-         WHEN 'cards' THEN (SELECT COUNT(*) FROM gamification.tb_fortcards_album a WHERE a.fk_id_user = $1) >= q.target
-         WHEN 'star' THEN EXISTS (SELECT 1 FROM gamification.tb_fortcards_statement s WHERE s.fk_id_user = $1 AND s.origin = 'card' AND s.coin = 'star')
-         ELSE q.chat = ANY($2::text[]) END
-     ORDER BY q.display_order, q.id_quest`, [userId, joinedChats]);
+    `SELECT ${questColumns()} FROM gamification.tb_fortcards_quest q JOIN gamification.tb_fortcards_player p ON p.fk_id_user = $1 ${windowJoin('$3', '$4')}
+     LEFT JOIN gamification.tb_fortcards_quest_done d ON d.fk_id_quest = q.id_quest AND d.fk_id_user = $1
+     WHERE ${LIVE_QUEST} AND NOT ${QUEST_DONE} AND ${PROGRESS} >= q.target ORDER BY q.display_order, q.id_quest`, [userId, joinedChats, ...windowValues(windows)]);
   const done: Quest[] = [];
   for (const quest of ready.rows) {
-    const inserted = await client.query('INSERT INTO gamification.tb_fortcards_quest_done (fk_id_user, fk_id_quest, chat) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [userId, quest.id, quest.kind === 'join' ? quest.chat : null]);
-    if (inserted.rowCount && await credit(client, userId, quest.rewardCoin, quest.rewardAmount, 'quest', { reference: String(quest.id), note: quest.title })) done.push(quest);
+    const since = quest.repeatUnit ? windows.get(quest.id)!.since : null;
+    const inserted = await client.query(
+      `INSERT INTO gamification.tb_fortcards_quest_done AS d (fk_id_user, fk_id_quest, chat, period_at) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (fk_id_user, fk_id_quest) DO UPDATE SET period_at = EXCLUDED.period_at, times = d.times + 1 WHERE COALESCE(d.period_at, d.created_at) < EXCLUDED.period_at`,
+      [userId, quest.id, quest.kind === 'join' ? quest.chat : null, since]);
+    if (inserted.rowCount && await credit(client, userId, quest.rewardCoin, quest.rewardAmount, 'quest', { reference: questReference(quest, windows), note: quest.title })) done.push(quest);
   }
   return done;
+}
+
+/** Para o que não tem uma resposta em que caiba "missão concluída", como uma troca aceita por outra pessoa: avisa pela central de notificações. */
+export async function completeAndNotify(client: PoolClient, userId: string): Promise<void> {
+  const quests = await completeQuests(client, userId);
+  if (!quests.length) return;
+  await notify(client, 'quest', {
+    title: quests.length === 1 ? 'Missão concluída!' : `${quests.length} missões concluídas!`, link: '/conta/missoes',
+    body: quests.map(({ title, rewardCoin, rewardAmount }) => `${COINS[rewardCoin].icon} ${title}: +${rewardAmount.toLocaleString('pt-BR')} ${COINS[rewardCoin].label}`).join('\n'),
+  }, { userId });
 }
 
 /** Pacotinhos de cupom abertos hoje, em Brasília, e se a estrela do dia já saiu. */
@@ -128,9 +144,19 @@ export async function openPack(userId: string, coin: 'coupon' | 'star'): Promise
         ? `⭐️ Você não possui Estrela de batalha. Abra ${settings.couponsPerStar} pacotinhos no mesmo dia para ganhar uma.`
         : `🎟 Você não possui Cupom de skin. ${settings.freeCouponTimes.length ? `Novos cupons chegam às ${settings.freeCouponTimes.join(', ')} (horário de Brasília).` : 'Volte mais tarde!'}`);
     }
-    const card = await drawCard(source, await receiverOf(userId, client), client);
-    await credit(client, userId, coin, -1, 'card', { reference: String(card.id) });
-    const amount = await addCard(client, userId, card.id);
+    const receiver = await receiverOf(userId, client);
+    const drawn: Card[] = [];
+    // Cada card é um sorteio à parte: as chances são as mesmas de um pacotinho com um só.
+    for (let left = await packSize(receiver.plans, coin, client); left > 0; left -= 1) drawn.push(await drawCard(source, receiver, client));
+    const [first, ...others] = drawn;
+    await credit(client, userId, coin, -1, 'card', { reference: String(first.id) });
+    if (others.length) {
+      await client.query(
+        `UPDATE gamification.tb_fortcards_statement SET extra_cards = $2 WHERE id_statement = (SELECT MAX(id_statement) FROM gamification.tb_fortcards_statement WHERE fk_id_user = $1 AND origin = 'card')`,
+        [userId, others.map((card) => card.id)]);
+    }
+    const cards: PackCard[] = [];
+    for (const card of drawn) cards.push({ card, amount: await addCard(client, userId, card.id) });
     let gainedStar = false;
     if (coin === 'coupon' && player.stars < settings.starLimit) {
       const day = brasiliaDay(new Date());
@@ -138,7 +164,7 @@ export async function openPack(userId: string, coin: 'coupon' | 'star'): Promise
       gainedStar = packsToday >= settings.couponsPerStar && await credit(client, userId, 'star', 1, 'daily', { reference: day });
     }
     const quests = await completeQuests(client, userId);
-    return { card, amount, gainedStar, quests: [...entry.quests, ...quests], player: (await findPlayer(userId, client))! };
+    return { ...cards[0], extras: cards.slice(1), gainedStar, quests: [...entry.quests, ...quests], player: (await findPlayer(userId, client))! };
   });
 }
 

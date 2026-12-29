@@ -63,8 +63,8 @@ export const FORTCARDS_RESPONSES: Responses = {
     nativeResponse('trades', '7. Trocas',
       '🔁 <b>Trocas</b>\n\nNum grupo, responda à mensagem da pessoa com os seus cards, o sinal <b>&gt;</b> e os dela:\n<code>/trocar 123,321 &gt; 32,15</code>\n\nAqui no privado, <code>/trocar 12 &gt; 34</code> publica uma oferta na vitrine.\n\n🙋 <b>Só sabe o que quer?</b> Marque com /paratroca os cards que aceita entregar e peça só o que falta: <code>/trocar &gt; 34</code>. Quem aceitar escolhe um dos seus marcados.', {}, art('trocas')),
     nativeResponse('balance', '8. Saldo',
-      '💰 <b>Saldo</b>\n\n/saldo mostra os seus cupons, estrelas e V-Bucks.\n\nCom os V-Bucks da coleção você compra cards das skins que estão na Loja de hoje em https://fortcards.me/loja', {}, art('saldo')),
-    nativeResponse('quests', '9. Missões', '📋 <b>Missões</b>\n\n/tarefas lista as missões que dão V-Bucks.', {}, art('tarefas')),
+      '💰 <b>Saldo</b>\n\n/saldo mostra os seus cupons, estrelas e V-Bucks.\n\nCom os V-Bucks da coleção você compra cards das skins que estão na Loja de hoje: envie /loja ou abra https://fortcards.me/loja', {}, art('saldo')),
+    nativeResponse('quests', '9. Missões', '📋 <b>Missões</b>\n\n/tarefas lista as missões e mostra o que falta em cada uma. Algumas voltam todo dia ou toda semana.', {}, art('tarefas')),
     nativeResponse('support', '10. Apoie',
       '💜 <b>Apoie a comunidade</b>\n\n/apoie mostra os códigos de criador da comunidade. Use um deles na Loja de Itens do Fortnite: você não paga nada a mais.\n\nBoa sorte e boa coleção! 🏆', {}, art('apoie')),
   ],
@@ -78,8 +78,27 @@ export const FORTCARDS_RESPONSES: Responses = {
   card: [
     nativeResponse('main', 'Pacotinho aberto', PACK, REMAINING, true),
     nativeResponse('star', 'Ganhou uma estrela', 'Ai sim, {{user}}!!! 🎉👏\n\nVocê ganhou uma <b>estrela de batalha</b>. Use o comando /estrela!', {}, art('estrela')),
+    nativeResponse('extras', 'Mais cards no pacotinho', '🎁 Este pacotinho veio com <b>{{total}}</b> cards! Os outros:\n{{cards}}', {
+      extra: ['Quantos vieram além do primeiro', '2'], total: ['Quantos vieram no pacotinho', '3'], cards: ['Lista dos outros cards', '🟣 <code>12</code> | <b>Ninja</b> (nova!)\n🔵 <code>34</code> | <b>Penny</b> (x2)'],
+    }),
   ],
-  estrela: [nativeResponse('main', 'Pacotinho aberto', PACK, { ...REMAINING, coin: ['Símbolo da moeda usada', '⭐️'], remaining: ['Estrelas que restam', '0'] }, true)],
+  estrela: [
+    nativeResponse('main', 'Pacotinho aberto', PACK, { ...REMAINING, coin: ['Símbolo da moeda usada', '⭐️'], remaining: ['Estrelas que restam', '0'] }, true),
+    nativeResponse('extras', 'Mais cards no pacotinho', '🎁 Este pacotinho veio com <b>{{total}}</b> cards! Os outros:\n{{cards}}', {
+      extra: ['Quantos vieram além do primeiro', '2'], total: ['Quantos vieram no pacotinho', '3'], cards: ['Lista dos outros cards', '🟣 <code>12</code> | <b>Ninja</b> (nova!)\n🔵 <code>34</code> | <b>Penny</b> (x2)'],
+    }),
+  ],
+  loja: [
+    nativeResponse('main', 'Lista', '🛒 <b>Loja de hoje</b> ({{total}} skins)\n\n{{cards}}\n\n💰 Seu saldo: <b>{{vbucks}}</b> V-Bucks da coleção\nToque em uma skin para comprar o card.\n🌐 {{link}}', {
+      cards: ['Skins da página, com o preço', '🟣 <code>12</code> | <b>Ninja</b> · 1.200 💰\n🔵 <code>34</code> | <b>Penny</b> · 800 💰 ✅'], total: ['Skins na loja', '24'], vbucks: ['Saldo da pessoa', '1.600'],
+      page: ['Página', '1'], pages: ['Total de páginas', '3'], link: ['Endereço da loja no site', 'https://fortcards.me/loja'],
+    }, art('saldo')),
+    nativeResponse('card', 'Uma skin da loja', '🛒 <b>Comprar este card?</b>\n\n{{card}}\n{{description}}\n\n<b>Preço:</b> {{price}} 💰\n<b>Seu saldo:</b> {{vbucks}} 💰\n<b>Você tem:</b> {{total}}\n\n{{missing}}', {
+      ...CARD, price: ['Preço em V-Bucks da coleção', '1.200'], vbucks: ['Saldo da pessoa', '1.600'], missing: ['O que falta para comprar (vazio quando o saldo basta)', ''],
+    }, true),
+    nativeResponse('bought', 'Compra feita', '🎉 {{user}}, o card é seu!\n\n{{card}}\n\n<b>Total:</b> {{total}}\n<b>Saldo:</b> {{vbucks}} 💰', { ...CARD, vbucks: ['Saldo depois da compra', '400'] }, true),
+    nativeResponse('empty', 'Loja vazia', '🛒 A loja de hoje ainda não chegou. Tente de novo daqui a pouco!', {}, art('saldo')),
+  ],
   clube: [nativeResponse('main', 'Skin recebida',
     `💎 {{user}}, esta é a sua skin do Clube:\n\n${SHEET}\n<i>{{next}} Ela só pode ser trocada com outros assinantes do Clubinho.</i>`,
     { ...CARD, next: ['Quantas ainda pode receber no mês', 'A próxima chega no dia 1º.'] }, true)],
@@ -104,7 +123,8 @@ export const FORTCARDS_RESPONSES: Responses = {
     coupons: ['Cupons', '2'], stars: ['Estrelas', '1'], vbucks: ['V-Bucks', '300'],
   }, art('saldo'))],
   album: [
-    nativeResponse('main', 'Lista', '📔 <b>Álbum de {{user}}</b>\n{{different}} cards diferentes · {{total}} no total\n\n{{cards}}', {
+    nativeResponse('main', 'Lista', '📔 <b>Álbum de {{user}}</b>\n{{different}} cards diferentes · {{total}} no total\n\n{{cards}}\n\n{{link}}', {
+      link: ['Endereço do álbum no site', '🌐 Compartilhe o seu álbum: https://fortcards.me/colecionador/ana'],
       different: ['Cards diferentes', '2'], total: ['Cards no total', '3'], cards: ['Cards da página', '🟣 <code>12</code> | <b>Ninja</b> (x2)\n🔵 <code>34</code> | <b>Penny</b>'],
       page: ['Página', '1'], pages: ['Total de páginas', '1'],
     }, true),

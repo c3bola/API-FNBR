@@ -8,16 +8,18 @@ import { Card, CARD_COLUMNS, CARD_FROM, CARD_TEMPLATE, cardFilter, CardFilter, c
 import { Coin, COINS, CREW, CREW_SERIES, FORTCARDS_BOT, saveSettings, Source } from './fortcards.config';
 import { Filter, Page } from './fortcards.filter';
 import { messagePlayer, notify } from './fortcards.notices';
+import { ONCE_KINDS, QuestKind, RepeatUnit, SINGLE_KINDS } from './fortcards.quests';
 import { checkRarity } from './fortcards.rarities';
 import { fortcardsSiteImages } from './fortcards.site-images';
 import { cancelTrade } from './fortcards.trades';
-import { addCard, completeQuests, credit, lockPlayer, openAccount } from './fortcards.wallet';
+import { addCard, completeAndNotify, credit, lockPlayer, openAccount } from './fortcards.wallet';
 
 interface CardInput { source: Source; status: string; price?: number | null; imageUrl?: string | null; templateCode?: string | null; rarity?: string | null }
 interface DeliveryInput { userId: string; cardId: number; amount?: number; note?: string | null; notify?: boolean }
 interface CoverInput { name: string; imageUrl: string; isActive?: boolean; displayOrder?: number }
 interface QuestInput {
-  kind: string; title: string; description?: string; target?: number; chat?: string | null; rewardCoin: Coin; rewardAmount: number; isActive?: boolean; displayOrder?: number;
+  kind: QuestKind; title: string; description?: string; target?: number; chat?: string | null; rewardCoin: Coin; rewardAmount: number; isActive?: boolean; displayOrder?: number;
+  repeatUnit?: RepeatUnit | null; repeatEvery?: number; startsAt?: string | null; endsAt?: string | null;
 }
 
 const PANEL_CARD = `${CARD_COLUMNS}, c.id_cosmetic AS "cosmeticId", c.game_id AS "gameId", k.image_url AS "customImageUrl",
@@ -32,7 +34,9 @@ const panelCard = ({ catalogCode, catalogSeries, ...card }: PanelCard) => ({ ...
 const COVER = `id_cover AS id, name, image_url AS "imageUrl", is_active AS "isActive", display_order AS "displayOrder",
   (SELECT COUNT(*)::int FROM gamification.tb_fortcards_player p WHERE p.fk_id_cover = id_cover) AS "usedBy"`;
 const QUEST = `id_quest AS id, kind, title, description, target, chat, reward_coin AS "rewardCoin", reward_amount AS "rewardAmount", is_active AS "isActive",
-  display_order AS "displayOrder", (SELECT COUNT(*)::int FROM gamification.tb_fortcards_quest_done d WHERE d.fk_id_quest = id_quest) AS "completedBy"`;
+  display_order AS "displayOrder", repeat_unit AS "repeatUnit", repeat_every AS "repeatEvery", starts_at AS "startsAt", ends_at AS "endsAt",
+  (SELECT COUNT(*)::int FROM gamification.tb_fortcards_quest_done d WHERE d.fk_id_quest = id_quest) AS "completedBy",
+  (SELECT COALESCE(SUM(d.times), 0)::int FROM gamification.tb_fortcards_quest_done d WHERE d.fk_id_quest = id_quest) AS "completions"`;
 const PLAYER = `${personJson('u')} AS "user", p.coupons, p.stars, p.vbucks, p.album_at AS "albumAt", p.created_at AS "createdAt",
   (SELECT COUNT(*)::int FROM gamification.tb_fortcards_album a WHERE a.fk_id_user = p.fk_id_user) AS "cards",
   (SELECT COALESCE(SUM(a.amount), 0)::int FROM gamification.tb_fortcards_album a WHERE a.fk_id_user = p.fk_id_user) AS "totalCards"`;
@@ -203,15 +207,21 @@ class FortcardsPanel {
     if (input.kind === 'join' && !/^(@[A-Za-z]\w{3,31}|-\d{5,20})$/.test(chat ?? '')) throw new HttpError(400, 'Informe o canal ou grupo como @usuario ou pelo ID, que começa com "-".');
     const title = input.title.trim();
     if (!title) throw new HttpError(400, 'Informe o título da missão.');
-    const values = [input.kind, title, input.description?.trim() ?? '', input.kind === 'cards' ? input.target ?? 1 : 1, chat, input.rewardCoin, input.rewardAmount,
-      input.isActive ?? true, input.displayOrder ?? 0];
+    if (input.repeatUnit && ONCE_KINDS.includes(input.kind)) throw new HttpError(400, 'Este tipo de missão só pode valer uma vez: repetida, ela pagaria de novo sem a pessoa fazer nada.');
+    const [startsAt, endsAt] = [input.startsAt, input.endsAt].map((date) => date ? new Date(date) : null);
+    if (endsAt && endsAt <= (startsAt ?? new Date(0))) throw new HttpError(400, 'O fim da missão precisa ser depois do início.');
+    // Um painel anterior não envia a repetição nem as datas: o que estava salvo continua.
+    const values = [input.kind, title, input.description?.trim() ?? '', SINGLE_KINDS.includes(input.kind) ? 1 : input.target ?? 1, chat, input.rewardCoin, input.rewardAmount,
+      input.isActive ?? true, input.displayOrder ?? 0, input.repeatUnit ?? null, input.repeatUnit ? input.repeatEvery ?? 1 : 1, startsAt, endsAt];
     const result = questId === null
       ? await pool.query(
-        `INSERT INTO gamification.tb_fortcards_quest (kind, title, description, target, chat, reward_coin, reward_amount, is_active, display_order)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${QUEST}`, values)
+        `INSERT INTO gamification.tb_fortcards_quest (kind, title, description, target, chat, reward_coin, reward_amount, is_active, display_order, repeat_unit, repeat_every, starts_at, ends_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING ${QUEST}`, values)
       : await pool.query(
         `UPDATE gamification.tb_fortcards_quest SET kind = $1, title = $2, description = $3, target = $4, chat = $5, reward_coin = $6, reward_amount = $7, is_active = $8,
-           display_order = $9 WHERE id_quest = $10 RETURNING ${QUEST}`, [...values, questId]);
+           display_order = $9, repeat_unit = CASE WHEN $15 THEN $10 ELSE repeat_unit END, repeat_every = CASE WHEN $15 THEN $11 ELSE repeat_every END,
+           starts_at = CASE WHEN $15 THEN $12::timestamptz ELSE starts_at END, ends_at = CASE WHEN $15 THEN $13::timestamptz ELSE ends_at END
+         WHERE id_quest = $14 RETURNING ${QUEST}`, [...values, questId, input.repeatUnit !== undefined]);
     if (!result.rows[0]) throw new HttpError(404, 'Missão não encontrada.');
     return result.rows[0];
   }
@@ -283,7 +293,7 @@ class FortcardsPanel {
       await client.query('UPDATE gamification.tb_fortcards_player SET album_at = COALESCE(album_at, NOW()) WHERE fk_id_user = $1', [userId]);
       await client.query('INSERT INTO gamification.tb_fortcards_delivery (fk_id_user, fk_id_card, amount, note, fk_id_author) VALUES ($1, $2, $3, $4, $5)', [userId, cardId, amount, reason, authorId]);
       const owned = await addCard(client, userId, cardId, amount);
-      await completeQuests(client, userId);
+      await completeAndNotify(client, userId);
       // O aviso do bot sai abaixo, na hora, para o painel saber se chegou.
       if (notifyPerson) {
         await notify(client, 'bonus', { title: 'Você recebeu um card!', body: `#${card.id} ${card.name}${amount > 1 ? ` (x${amount})` : ''}${reason ? `\n${reason}` : ''}`, link: `/cards/${card.id}` }, { userId, skipBot: true });

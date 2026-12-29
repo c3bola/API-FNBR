@@ -7,7 +7,7 @@ import { Card, findCards } from './fortcards.cards';
 import { readSettings } from './fortcards.config';
 import { notify } from './fortcards.notices';
 import { requireQuota, TradeMode } from './fortcards.quota';
-import { addCard, completeQuests, removeCard } from './fortcards.wallet';
+import { addCard, completeAndNotify, removeCard } from './fortcards.wallet';
 
 const MAX_OPEN_OFFERS = 5;
 
@@ -94,6 +94,7 @@ export async function openTrade({ userId, partner, communityId, give, take }: Ne
     await client.query(
       `INSERT INTO gamification.tb_fortcards_trade_item (fk_id_trade, fk_id_card, side)
        SELECT $1::uuid, UNNEST($2::int[]), 'give' UNION ALL SELECT $1::uuid, UNNEST($3::int[]), 'take'`, [id, give, take]);
+    if (partner) await completeAndNotify(client, userId);
     return loadTrade(id, client);
   });
 }
@@ -131,6 +132,7 @@ export async function publishOffer(id: string, userId: string): Promise<Trade> {
     await requireQuota(client, userId, modeOf(trade.isWanted));
     // A vez conta no período em que a oferta foi ao ar, e não no da prévia.
     await client.query(`UPDATE gamification.tb_fortcards_trade SET status = 'open', created_at = NOW(), expires_at = NOW() + MAKE_INTERVAL(days => $2) WHERE id_trade = $1`, [id, offerDays]);
+    await completeAndNotify(client, userId);
     return trade;
   });
 }
@@ -170,7 +172,7 @@ export async function acceptTrade(id: string, userId: string, cardId?: number): 
       }
     }
     await client.query(`UPDATE gamification.tb_fortcards_trade SET status = 'done', fk_id_partner = $2, finished_at = NOW() WHERE id_trade = $1`, [id, userId]);
-    for (const person of [owner.userId, userId]) await completeQuests(client, person);
+    for (const person of [owner.userId, userId]) await completeAndNotify(client, person);
     const done = await loadTrade(id, client);
     // Quem ofereceu na vitrine pode não estar no site nem no canal, e quem fez um pedido não sabe qual card foi escolhido.
     if (done.kind === 'offer' || done.isWanted) {

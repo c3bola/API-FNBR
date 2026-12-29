@@ -4,7 +4,7 @@ import { Notice } from '../fortme/fortme.session';
 import { Card, CARD_COLUMNS, CARD_FROM, cardFilter, CardFilter, findCards } from './fortcards.cards';
 import { readSettings } from './fortcards.config';
 import { Page } from './fortcards.filter';
-import { lockPlayer } from './fortcards.wallet';
+import { completeQuests, lockPlayer, Quest } from './fortcards.wallet';
 
 /** `amount`: cópias que a pessoa tem agora. `isUnlocked`: já teve este estágio, mesmo que tenha gasto as cópias dele. */
 export interface Stage { stage: number; name: string; imageUrl: string | null; amount: number; isUnlocked: boolean }
@@ -49,7 +49,7 @@ export async function cardStyles(cardId: number): Promise<Pick<Stage, 'stage' | 
 }
 
 /** Junta as cópias de um estágio e entrega uma do seguinte. Sem `stage`, o mais alto que já dá. */
-export async function evolve(userId: string, cardId: number, stage?: number): Promise<{ card: Card; stage: Stage; evolution: Evolution }> {
+export async function evolve(userId: string, cardId: number, stage?: number): Promise<{ card: Card; stage: Stage; evolution: Evolution; quests: Quest[] }> {
   return transaction(async (client) => {
     await lockPlayer(client, userId);
     const card = (await findCards([cardId], client)).get(cardId);
@@ -70,7 +70,7 @@ export async function evolve(userId: string, cardId: number, stage?: number): Pr
        ON CONFLICT (fk_id_user, fk_id_card, stage) DO UPDATE SET amount = e.amount + 1`, [userId, cardId, target]);
     await client.query('INSERT INTO gamification.tb_fortcards_evolution (fk_id_user, fk_id_card, stage, spent) VALUES ($1, $2, $3, $4)', [userId, cardId, target, current.copies]);
     const evolution = (await evolutionOf(userId, cardId, client))!;
-    return { card, stage: evolution.stages.find((item) => item.stage === target)!, evolution };
+    return { card, stage: evolution.stages.find((item) => item.stage === target)!, evolution, quests: await completeQuests(client, userId) };
   });
 }
 

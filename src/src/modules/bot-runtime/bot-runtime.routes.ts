@@ -126,6 +126,7 @@ botRuntimeRoutes.patch(`${base}/tickets/:ticketId`, bot(async (_botId, { params,
   params.ticketId, { ...changes, attendantUserId: attendantId ? await runtime.userId(attendantId) : undefined })));
 botRuntimeRoutes.post(`${base}/tickets/:ticketId/messages`, bot(async (_botId, { params, body }) => supportService.addTicketMessage(
   params.ticketId, await runtime.userId(body.authorId), body)));
+botRuntimeRoutes.post(`${base}/tickets/invites/revoked`, bot((_botId, { body }) => supportService.markRevoked(body.links)));
 botRuntimeRoutes.post(`${base}/tickets/:ticketId/joined`, bot((_botId, { params, body }) => supportService.markJoined(params.ticketId, body.chatId, body.messageId)));
 botRuntimeRoutes.post(`${base}/support-chat/left`, bot(async (_botId, { body }) => supportService.markLeft(body.chatId, await runtime.userId(body.userId))));
 botRuntimeRoutes.post(`${base}/support-chat/messages`, bot(async (_botId, { body }) => supportService.recordChatMessage({

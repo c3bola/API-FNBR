@@ -9,6 +9,7 @@ Como a API escolhe o card de cada pacotinho. O código está em `src/src/modules
 | Loja (`/card`) | 1 cupom | Liberados, de origem Loja de Itens |
 | Passe (`/estrela`) | 1 estrela | Liberados, de origem Passe de Batalha |
 
+- O pacotinho traz um card. O painel pode dar mais para quem assina o Clubinho, em quantidade fixa ou sorteada entre um mínimo e um máximo (**Coleção de Cards > Cards por pacotinho**). Cada card é sorteado com as mesmas chances.
 - Um card com público definido só sai para quem está nesse público.
 - Uma skin do Clube liberada para todos, ou para um grupo de pessoas criado no painel, também entra no pacotinho da Loja para essas pessoas.
 - Um card que a pessoa já tem pode sair de novo. Não há garantia de card novo nem de raridade depois de muitas tentativas: cada pacotinho é independente.

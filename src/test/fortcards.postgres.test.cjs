@@ -1343,6 +1343,7 @@ test('accepted offers and bonuses reach the person on the site and in the bot, o
   await deliverNotices();
   told = [];
   const [ana, beto] = [await collector('Ana <Avisos>', [cards[0]]), await collector('Beto', [cards[1]])];
+  for (const user of [ana, beto]) await send('tarefas', user);
   const [anaToken, betoToken] = [signSession(await idOf(ana)), signSession(await idOf(beto))];
   const { id } = await call(201, 'POST', '/fortcards-site/me/offers', { give: [cards[0]], take: [cards[1]] }, anaToken);
   await call(204, 'POST', `/fortcards-site/me/trades/${id}/accept`, undefined, betoToken);
@@ -1552,4 +1553,156 @@ test('the totals of the home page start hidden and saving the other settings kee
   await call(200, 'PUT', '/fortcards/settings', settings);
   assert.equal(await shown(), true);
   await call(200, 'PUT', '/fortcards/settings', { ...settings, homeStatsEnabled: false });
+});
+
+const newQuest = (input) => call(201, 'POST', '/fortcards/quests', { rewardCoin: 'vbuck', rewardAmount: 100, target: 1, ...input, title: `${input.title} ${tag}` });
+const paid = async (user, quest) => (await player(user)).statement.filter((entry) => entry.origin === 'quest' && entry.note === quest.title).length;
+const statusOf = async (user, quest) => (await call(200, 'POST', '/fortcards-site/me/quests/review', undefined, signSession(await idOf(user)))).quests.find((item) => item.id === quest.id);
+
+test('a quest that repeats is paid once in each period, and shows how much is missing', options, async () => {
+  const rita = await collector('Rita');
+  await call(400, 'POST', '/fortcards/quests', { kind: 'cards', title: 'x', rewardCoin: 'vbuck', rewardAmount: 1, repeatUnit: 'day' });
+  const quest = await newQuest({ kind: 'pack', title: 'Dois pacotinhos', target: 2, repeatUnit: 'day' });
+  await send('card', rita);
+  const half = await statusOf(rita, quest);
+  assert.deepEqual([half.isDone, half.progress, half.target, half.repeatUnit], [false, 1, 2, 'day']);
+  assert.match((await send('tarefas', rita)).text, /1\/2 · todo dia/);
+  await send('card', rita);
+  await send('card', rita);
+  assert.equal(await paid(rita, quest), 1);
+  const done = await statusOf(rita, quest);
+  assert.deepEqual([done.isDone, new Date(done.renewsAt) > new Date()], [true, true]);
+  // No dia seguinte ela volta do zero: os pacotinhos de ontem não contam.
+  const id = await idOf(rita);
+  await pool.query(`UPDATE gamification.tb_fortcards_statement SET created_at = created_at - INTERVAL '1 day', reference = REPLACE(reference, '@', '@antes-') WHERE fk_id_user = $1`, [id]);
+  await pool.query(`UPDATE gamification.tb_fortcards_quest_done SET period_at = period_at - INTERVAL '1 day', created_at = created_at - INTERVAL '1 day' WHERE fk_id_user = $1`, [id]);
+  assert.equal((await statusOf(rita, quest)).progress, 0);
+  await pool.query('UPDATE gamification.tb_fortcards_player SET coupons = 2 WHERE fk_id_user = $1', [id]);
+  await send('card', rita);
+  await send('card', rita);
+  assert.equal(await paid(rita, quest), 2);
+  assert.deepEqual((({ completedBy, completions }) => [completedBy, completions])((await call(200, 'GET', '/fortcards/quests')).find((item) => item.id === quest.id)), [1, 2]);
+  // Um painel anterior não conhece a repetição e não a apaga.
+  const kept = await call(200, 'PUT', `/fortcards/quests/${quest.id}`, { kind: 'pack', title: quest.title, target: 2, rewardCoin: 'vbuck', rewardAmount: 100, isActive: false });
+  assert.equal(kept.repeatUnit, 'day');
+});
+
+test('a scheduled quest starts and ends on its own, and what was done before does not count', options, async () => {
+  const beto = await collector('Beto');
+  const inHours = (hours) => new Date(Date.now() + hours * 3600_000).toISOString();
+  await call(400, 'POST', '/fortcards/quests', { kind: 'pack', title: 'x', rewardCoin: 'vbuck', rewardAmount: 1, startsAt: inHours(3), endsAt: inHours(2) });
+  const quest = await newQuest({ kind: 'pack', title: 'Agendada', startsAt: inHours(1), endsAt: inHours(5) });
+  await send('card', beto);
+  assert.equal(await statusOf(beto, quest), undefined, 'ainda não aparece');
+  await pool.query('UPDATE gamification.tb_fortcards_quest SET starts_at = NOW() WHERE id_quest = $1', [quest.id]);
+  assert.deepEqual((({ isDone, progress }) => [isDone, progress])(await statusOf(beto, quest)), [false, 0]);
+  await send('card', beto);
+  assert.equal(await paid(beto, quest), 1);
+  await pool.query('UPDATE gamification.tb_fortcards_quest SET ends_at = NOW() WHERE id_quest = $1', [quest.id]);
+  assert.equal(await statusOf(beto, quest), undefined);
+});
+
+test('each thing the bot does can be a quest', options, async () => {
+  const [ana, leo] = [await collector('Ana', [cards[0], cards[2]]), await collector('Léo', [cards[1]])];
+  const kinds = ['receive', 'shop', 'evolve', 'trade', 'offer', 'wanted', 'mark', 'favorite', 'like', 'liked', 'crew', 'star'];
+  const quests = Object.fromEntries(await Promise.all(kinds.map(async (kind) => [kind, await newQuest({ kind, title: `Tipo ${kind}` })])));
+  const token = signSession(await idOf(ana));
+  const me = (status, method, path, body) => call(status, method, `/fortcards-site/me${path}`, body, token);
+  const done = async (user) => { const ids = []; for (const kind of kinds) if (await paid(user, quests[kind])) ids.push(kind); return ids; };
+  assert.deepEqual(await done(ana), []);
+  await me(200, 'PUT', `/cards/${cards[0]}/favorite`, { isFavorite: true });
+  await send('paratroca', ana, { arguments: String(cards[2]) });
+  assert.deepEqual(await done(ana), ['mark', 'favorite']);
+  await pool.query(`INSERT INTO bot_engine.tb_bot_channel (fk_id_bot, purpose, chat_id) VALUES ('fortcards', 'trocas', -100123) ON CONFLICT DO NOTHING`);
+  const offer = await propose(ana, { arguments: `${cards[0]} > ${cards[1]}` });
+  assert.ok(!(await done(ana)).includes('offer'), 'o rascunho não conta');
+  await press(button(offer, 'fc_pub_'), ana);
+  await press(button(offer, 'fc_ok_') ?? button(offer, 'fc_pub_').replace('pub', 'ok'), leo);
+  assert.deepEqual([(await done(ana)).filter((kind) => ['offer', 'trade', 'receive'].includes(kind)), (await done(leo)).filter((kind) => ['offer', 'trade', 'receive'].includes(kind))], [['receive', 'trade', 'offer'], ['receive', 'trade']]);
+  await pool.query(`DELETE FROM bot_engine.tb_bot_channel WHERE fk_id_bot = 'fortcards'`);
+  const notices = (await me(200, 'GET', '/notices')).items ?? [];
+  assert.ok(Array.isArray(notices));
+  for (const quest of Object.values(quests)) await call(200, 'PUT', `/fortcards/quests/${quest.id}`, { kind: quest.kind, title: quest.title, rewardCoin: 'vbuck', rewardAmount: 100, isActive: false });
+});
+
+test('albums of public profiles can be liked once, by somebody else', options, async () => {
+  const [fan, idol] = [await collector('Fã'), await collector('Ídolo', [cards[0]])];
+  const [fanToken, idolToken] = [signSession(await idOf(fan)), signSession(await idOf(idol))];
+  const { handle } = await call(200, 'GET', '/fortcards-site/me', undefined, idolToken);
+  const like = (status, isLiked, token = fanToken) => call(status, 'PUT', `/fortcards-site/me/likes/${handle}`, { isLiked }, token);
+  await like(404, true);
+  assert.match((await send('album', idol)).text, /fortcards\.me\/conta\/album/);
+  await call(200, 'PATCH', '/fortcards-site/me', { isPublic: true }, idolToken);
+  assert.match((await send('album', idol)).text, new RegExp(`fortcards\\.me/colecionador/${handle}`));
+  const [given, received] = [await newQuest({ kind: 'like', title: 'Curtir' }), await newQuest({ kind: 'liked', title: 'Ser curtido' })];
+  await like(409, true, idolToken);
+  assert.deepEqual(await like(200, true), { isMine: false, isLiked: true, likes: 1 });
+  assert.equal((await like(200, true)).likes, 1);
+  assert.deepEqual([await paid(fan, given), await paid(idol, received)], [1, 1]);
+  assert.equal((await call(200, 'GET', `/fortcards-site/collectors/${handle}`)).likes, 1);
+  assert.equal((await call(200, 'GET', '/fortcards-site/me', undefined, idolToken)).likes, 1);
+  assert.deepEqual(await like(200, false), { isMine: false, isLiked: false, likes: 0 });
+  for (const { id, kind, title } of [given, received]) await call(200, 'PUT', `/fortcards/quests/${id}`, { kind, title, rewardCoin: 'vbuck', rewardAmount: 100, isActive: false });
+});
+
+test('the plan decides how many cards come in a pack, and leaving a chat takes all of them', options, async () => {
+  const before = await call(200, 'GET', '/fortcards/pack-cards');
+  const input = (groups) => ({ groups: groups.map(({ name: _name, ...group }) => group) });
+  const member = await collector('Assinante');
+  await subscribe(member);
+  try {
+    const three = { min: 3, max: 3 };
+    await call(400, 'PUT', '/fortcards/pack-cards', { groups: [{ planId: null, coupon: { min: 3, max: 2 }, star: three }] });
+    await call(200, 'PUT', '/fortcards/pack-cards', input(before.groups.map((group) => group.planId === null ? group : { ...group, coupon: three })));
+    const outsider = await collector('Sem plano');
+    const total = async (user) => (await player(user)).totalCards;
+    await send('card', outsider);
+    assert.equal(await total(outsider), 1);
+    const reply = await raw('/commands/card', member);
+    const { rows: [job] } = await pool.query('SELECT caption FROM gamification.tb_fortme_async_job WHERE id_job = $1', [reply.jobId ?? null]);
+    assert.match(job?.caption ?? reply.response.caption ?? reply.response.text, /veio com <b>3<\/b> cards/);
+    const received = await call(201, 'POST', '/fortcards-site/me/packs', { coin: 'coupon' }, signSession(await idOf(member)));
+    assert.equal(received.extras.length, 2);
+    assert.deepEqual([await total(member), (await player(member)).coupons], [6, 2]);
+    assert.equal((await call(200, 'GET', '/fortcards-site/me', undefined, signSession(await idOf(member)))).packsToday, 2);
+
+    // O pacotinho pago com a recompensa de um canal sai inteiro quando a pessoa deixa o canal, e volta inteiro.
+    const it = await joinedPlayer('Três cards', 1);
+    await subscribe(it.user);
+    await pool.query('UPDATE gamification.tb_fortcards_player SET vbucks = 0, coupons = 1 WHERE fk_id_user = $1', [it.id]);
+    await pool.query(`UPDATE gamification.tb_fortcards_statement SET coin = 'coupon' WHERE fk_id_user = $1 AND origin = 'quest' AND reference = $2`, [it.id, String(it.quest.id)]);
+    await call(201, 'POST', '/fortcards-site/me/packs', { coin: 'coupon' }, signSession(it.id));
+    [joined, left] = [[], [it.chat]];
+    await send('tarefas', it.user);
+    assert.equal(await total(it.user), 0);
+    const locked = await call(200, 'GET', '/fortcards-site/me/locked-cards', undefined, signSession(it.id));
+    assert.equal(locked.reduce((sum, item) => sum + item.amount, 0), 3);
+    [joined, left] = [[it.chat], []];
+    await send('tarefas', it.user);
+    assert.equal(await total(it.user), 3);
+    await closeQuest(it);
+  } finally {
+    await call(200, 'PUT', '/fortcards/pack-cards', input(before.groups));
+  }
+});
+
+test('/loja lists the outfits of today and buys one after asking', options, async () => {
+  const user = await collector('Cliente');
+  await pool.query('DELETE FROM gamification.tb_fortcards_shop');
+  assert.match((await send('loja', user)).text, /ainda não chegou/);
+  await pool.query(`INSERT INTO gamification.tb_fortcards_shop (fk_id_cosmetic, price, section, position, in_at)
+    SELECT fk_id_cosmetic, 700, 'Destaques', id_card, NOW() - INTERVAL '1 hour' FROM gamification.tb_fortcards_card WHERE id_card = ANY($1::int[])`, [cards.slice(0, 2)]);
+  await pool.query('UPDATE gamification.tb_fortcards_player SET vbucks = 1000 WHERE fk_id_user = $1', [await idOf(user)]);
+  const list = await send('loja', user);
+  assert.match(list.text, new RegExp(`<code>${cards[0]}</code>.*700`));
+  const ask = await press(button(list, `fc_lc_${cards[0]}_`), user);
+  assert.match(ask.text, /Comprar este card/);
+  const bought = await press(button(ask, 'fc_lb_'), user);
+  assert.match(bought.text, /o card é seu/);
+  assert.deepEqual([(await player(user)).vbucks, await albumOf(user)], [300, { [cards[0]]: 1 }]);
+  const poor = await send('loja', user, { arguments: String(cards[1]) });
+  assert.match(poor.text, /Faltam 400 V-Bucks/);
+  assert.equal(button(poor, 'fc_lb_'), undefined);
+  assert.match((await send('loja', user, { arguments: String(cards[2]) })).text, /não está na loja de hoje/);
+  await pool.query('DELETE FROM gamification.tb_fortcards_shop');
 });

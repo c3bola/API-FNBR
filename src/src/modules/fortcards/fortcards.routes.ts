@@ -8,6 +8,7 @@ import { CardFilter } from './fortcards.cards';
 import { fortcardsCatalog } from './fortcards.catalog';
 import { fortcardsDraw } from './fortcards.draw';
 import { fortcardsEffects } from './fortcards.effects';
+import { fortcardsPackCards } from './fortcards.pack-cards';
 import { fortcardsPacks } from './fortcards.packs';
 import { fortcardsGroups } from './fortcards.groups';
 import { membershipChanged } from './fortcards.membership';
@@ -41,6 +42,9 @@ fortcardsRoutes.get('/fortcards/draw-chances', route(() => fortcardsDraw.get()))
 fortcardsRoutes.put('/fortcards/draw-chances', route((request) => fortcardsDraw.save(request.body)));
 fortcardsRoutes.get('/fortcards/trade-limits', route(() => fortcardsTradeLimits.get()));
 fortcardsRoutes.put('/fortcards/trade-limits', route((request) => fortcardsTradeLimits.save(request.body)));
+
+fortcardsRoutes.get('/fortcards/pack-cards', route(() => fortcardsPackCards.get()));
+fortcardsRoutes.put('/fortcards/pack-cards', route((request) => fortcardsPackCards.save(request.body)));
 
 fortcardsRoutes.get('/fortcards/cards', route((request) => fortcardsPanel.cards({ ...filter(request), ...page(request) })));
 fortcardsRoutes.post('/fortcards/cards', route((request) => fortcardsPanel.createCard(request.body, currentUserId(request)), 201));

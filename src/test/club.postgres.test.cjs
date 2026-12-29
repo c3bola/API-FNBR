@@ -467,3 +467,34 @@ test('a Super Admin has every benefit without subscribing, except the giveaways'
   await pool.query('UPDATE iam.tb_user SET fk_id_role = (SELECT id_role FROM iam.tb_role WHERE is_default LIMIT 1) WHERE id_user = $1', [id]);
   assert.equal(await rights(), null);
 });
+
+test('every link to the staff group is known, and only the ones Telegram revoked leave the list', options, async () => {
+  await pool.query('UPDATE community.tb_ticket_invite SET revoked_at = NOW()');
+  const person = { id: unique(), firstName: 'Ana' };
+  const { ticket } = await bot(200, 'POST', '/tickets', { user: person, type: 'duvida' });
+  await bot(200, 'PATCH', `/tickets/${ticket.id}`, { serviceChatId: -100777, serviceMessageId: 5 });
+  const links = ['um', 'dois', 'tres'].map((name) => `https://t.me/+${name}${person.id}`);
+  for (const inviteLink of links) await bot(200, 'PATCH', `/tickets/${ticket.id}`, { status: 'in_progress', inviteLink });
+  assert.deepEqual((await bot(200, 'GET', `/tickets/open?ticketId=${ticket.id}`)).activeLinks, links);
+  await bot(204, 'POST', '/tickets/invites/revoked', { links: [links[0]] });
+  assert.deepEqual(await panel(200, 'GET', '/tickets/invites/active'), { active: 2 });
+
+  const asked = [];
+  const gateway = require('node:http').createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => { body += chunk; }).on('end', () => {
+      asked.push({ url: request.url, ...JSON.parse(body) });
+      response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ revoked: [links[1]], error: 'sem permissão' }));
+    });
+  }).listen(0, '127.0.0.1');
+  await once(gateway, 'listening');
+  const { GATEWAY_URL, GATEWAY_SECRET } = process.env;
+  Object.assign(process.env, { GATEWAY_URL: `http://127.0.0.1:${gateway.address().port}`, GATEWAY_SECRET: 'segredo' });
+  try {
+    assert.deepEqual(await panel(200, 'POST', '/tickets/invites/revoke'), { revoked: 1, remaining: 1, error: 'sem permissão' });
+    assert.deepEqual(asked, [{ url: '/internal/tickets/revoke-invites', botId: 'guardaoi', invites: [links[2], links[1]].map((link) => ({ chatId: -100777, link })) }]);
+  } finally {
+    for (const [key, value] of Object.entries({ GATEWAY_URL, GATEWAY_SECRET })) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    gateway.close();
+  }
+});

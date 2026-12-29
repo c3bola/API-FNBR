@@ -4,6 +4,7 @@ import { html } from '../fortme/fortme.session';
 import { inClub } from '../vips/club-rights.service';
 import { Coin, COINS } from './fortcards.config';
 import { BotDelivery, BY_BOT, messagePlayer, NOTICE_PLAYERS, notify, noticeUrl } from './fortcards.notices';
+import { LIVE_QUEST } from './fortcards.quests';
 import { STORY_READY } from './fortcards.site-story';
 
 const POLL_MS = 5_000;
@@ -17,9 +18,9 @@ const QUEST_WAIT = `INTERVAL '5 minutes'`;
 export async function announceNews(): Promise<void> {
   await transaction(async (client) => {
     const quests = (await client.query<{ title: string; coin: Coin; amount: number }>(
-      `UPDATE gamification.tb_fortcards_quest SET announced_at = NOW()
-       WHERE is_active AND announced_at IS NULL AND NOT EXISTS (
-         SELECT 1 FROM gamification.tb_fortcards_quest q WHERE q.is_active AND q.announced_at IS NULL AND q.created_at > NOW() - ${QUEST_WAIT})
+      `UPDATE gamification.tb_fortcards_quest q SET announced_at = NOW()
+       WHERE ${LIVE_QUEST} AND q.announced_at IS NULL AND NOT EXISTS (
+         SELECT 1 FROM gamification.tb_fortcards_quest q WHERE ${LIVE_QUEST} AND q.announced_at IS NULL AND q.created_at > NOW() - ${QUEST_WAIT})
        RETURNING title, reward_coin AS coin, reward_amount AS amount`)).rows;
     if (quests.length) {
       await notify(client, 'quest', {

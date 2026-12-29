@@ -72,8 +72,8 @@ function rowsOf(sections: ShopSectionBand[], maxColumns: number): Row[] {
   return rows;
 }
 
-/** Desenha as seções na área da grade e devolve a largura do menor card. */
-export function drawShopGrid(context: CanvasRenderingContext2D, box: Box, sections: ShopSectionBand[], pictures: Map<string, Image>, theme: ShopGridTheme, painter: ShopPainter): number {
+/** Medidas da grade dentro da área: `used` é a altura que as fileiras ocupam de verdade, na escala da área. */
+export function shopGridLayout(box: Box, sections: ShopSectionBand[], theme: ShopGridTheme, painter: ShopPainter) {
   const unit = box.width / DESIGN_WIDTH;
   const height = box.height / unit;
   const [gap, lineGap, sectionGap] = [clamp(theme.itemGap, 6, 40), clamp(theme.rowGap, 6, 60), clamp(theme.categoryGap, 10, 80)];
@@ -85,6 +85,12 @@ export function drawShopGrid(context: CanvasRenderingContext2D, box: Box, sectio
   const stretch = Math.min(MAX_STRETCH, Math.max(0.4, (height - fixed) / flexible));
   // Com fileiras demais, tudo encolhe para nada passar da área.
   const shrink = Math.min(1, height / (fixed + flexible * stretch));
+  return { unit, gap, lineGap, sectionGap, rows, header, stretch, shrink, used: (fixed + flexible * stretch) * unit * shrink };
+}
+
+/** Desenha as seções na área da grade e devolve a largura do menor card. */
+export function drawShopGrid(context: CanvasRenderingContext2D, box: Box, sections: ShopSectionBand[], pictures: Map<string, Image>, theme: ShopGridTheme, painter: ShopPainter): number {
+  const { unit, gap, lineGap, sectionGap, rows, header, stretch, shrink } = shopGridLayout(box, sections, theme, painter);
   let smallest = DESIGN_WIDTH;
 
   context.save();
@@ -338,7 +344,7 @@ function contain(context: CanvasRenderingContext2D, picture: Image, area: Box): 
   const art = visibleArea(picture);
   const scale = Math.min(area.width / art.width, area.height / art.height);
   const [width, height] = [art.width * scale, art.height * scale];
-  context.drawImage(picture, art.x, art.y, art.width, art.height, area.x + (area.width - width) / 2, area.y + (area.height - height) / 2, width, height);
+  context.drawImage(picture, art.x, art.y, art.width, art.height, area.x + area.width / 2 - (art.centerX - art.x) * scale, area.y + (area.height - height) / 2, width, height);
 }
 
 /** Maior letra com que o texto cabe na largura. A fonte escolhida fica no contexto. */

@@ -4,7 +4,7 @@ import { HttpError } from '../../shared/http';
 import { defaultTemplateByCode, DefaultRenderTemplate, DEFAULT_TEMPLATES } from './default-templates';
 import { FORTCARDS_BOT } from '../fortcards/fortcards.config';
 import { isRarityKey } from '../cosmetics/rarity-art';
-import { MOSAIC_PROPERTIES } from './mosaic-theme';
+import { MOSAIC_BORDER, MOSAIC_PROPERTIES } from './mosaic-theme';
 import { siteTemplatesService } from './site-templates';
 
 /** O Fabric escreve cada traçado ponto a ponto: um modelo só de formas passa de 1 MB com facilidade. */
@@ -224,8 +224,8 @@ function checkMosaicTheme(theme: unknown): void {
   if (theme === undefined || theme === null) return;
   const limits = new Map(Object.entries(MOSAIC_PROPERTIES));
   for (const [key, value] of Object.entries(theme)) {
-    if (key === 'autoColumns' && typeof value === 'boolean') continue;
-    const property = limits.get(key);
+    if ((key === 'autoColumns' || key === 'fitBackground') && typeof value === 'boolean') continue;
+    const property = key === 'border' ? MOSAIC_BORDER : limits.get(key);
     if (!property) throw new HttpError(400, 'O modelo tem um ajuste de mosaico desconhecido.');
     const { min, max, label } = property;
     if (typeof value !== 'number' || !(value >= min && value <= max)) throw new HttpError(400, `Mosaico, ${label}: use de ${min} a ${max}.`);

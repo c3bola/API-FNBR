@@ -15,6 +15,8 @@ const { templateParts } = require('../dist/modules/fortcards/fortcards.site-guid
 const { parseTrade } = require('../dist/modules/fortcards/fortcards.trades');
 const { limitFor, normalizeRules } = require('../dist/modules/fortcards/fortcards.quota');
 const { defaultTemplateByCode, DEFAULT_TEMPLATES } = require('../dist/modules/render/default-templates');
+const { normalizePackCards, packRange } = require('../dist/modules/fortcards/fortcards.pack-cards');
+const { questPeriod, repeatText } = require('../dist/modules/fortcards/fortcards.quests');
 const { movePath } = require('../dist/modules/render/template-parts');
 
 const card = { id: 12, name: 'A <b> & C', description: 'Traje', rarity: 'epic', series: null, chapter: 1, season: '6', source: 'itemshop', status: 'available', price: 1500, imageUrl: 'https://x/y.png' };
@@ -199,4 +201,26 @@ test('packs are equal for every card until the chances of the rarities are turne
   assert.equal(pickCard([cards[8]], rules), undefined);
   assert.equal(pickCard([], equal), undefined);
   assert.equal(normalizeDraw({ mode: 'x', chances: { Rare: -1, Epic: 40 } }).chances.Rare, DEFAULT_DRAW.chances.Rare);
+});
+
+test('a quest that repeats is counted in Brasília, from the day it started', () => {
+  const period = (unit, every, anchor, now) => Object.values(questPeriod(unit, every, at(anchor), at(now))).map((date) => brasilia(date));
+  const brasilia = (date) => new Date(date.getTime() - 3 * 3600_000).toISOString().slice(0, 16);
+  assert.deepEqual(period('hour', 1, '2026-01-10T08:20:00', '2026-01-10T23:59:59'), ['2026-01-10T23:00', '2026-01-11T00:00']);
+  assert.deepEqual(period('day', 1, '2026-01-10T08:20:00', '2026-01-12T00:00:00'), ['2026-01-12T00:00', '2026-01-13T00:00']);
+  assert.deepEqual(period('day', 3, '2026-01-10T08:20:00', '2026-01-15T22:00:00'), ['2026-01-13T00:00', '2026-01-16T00:00']);
+  // 2026-01-12 é uma segunda-feira.
+  assert.deepEqual(period('week', 1, '2026-01-01T10:00:00', '2026-01-18T23:00:00'), ['2026-01-12T00:00', '2026-01-19T00:00']);
+  assert.deepEqual(period('month', 1, '2025-11-20T10:00:00', '2026-01-31T23:30:00'), ['2026-01-01T00:00', '2026-02-01T00:00']);
+  assert.deepEqual(period('month', 2, '2025-11-20T10:00:00', '2026-02-10T00:00:00'), ['2026-01-01T00:00', '2026-03-01T00:00']);
+  assert.deepEqual([repeatText({ repeatUnit: null, repeatEvery: 1 }), repeatText({ repeatUnit: 'day', repeatEvery: 1 }), repeatText({ repeatUnit: 'week', repeatEvery: 2 })], ['', 'todo dia', 'a cada 2 semanas']);
+});
+
+test('a pack has one card until the panel says otherwise, and the best plan of the person counts', () => {
+  const none = normalizePackCards(null);
+  assert.deepEqual(packRange(none, [1], 'coupon'), { min: 1, max: 1 });
+  const range = (min, max = min) => ({ min, max });
+  const rules = normalizePackCards({ members: { coupon: range(1), star: range(1) }, plans: { 1: { coupon: range(1, 3), star: range(1) }, 2: { coupon: range(3), star: range(2) }, 3: { coupon: range(5, 2), star: range(99) } } });
+  assert.deepEqual([packRange(rules, [], 'coupon'), packRange(rules, [1], 'coupon'), packRange(rules, [1, 2], 'coupon'), packRange(rules, [9], 'star')], [range(1), range(1, 3), range(3), range(1)]);
+  assert.deepEqual(packRange(rules, [3], 'coupon'), range(1), 'um valor ruim volta a um card');
 });

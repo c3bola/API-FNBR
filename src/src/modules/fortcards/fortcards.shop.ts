@@ -122,7 +122,7 @@ class FortcardsShop {
       await credit(client, userId, 'vbuck', -shopPrice, 'shop', { reference: String(card.id), note: card.name });
       const amount = await addCard(client, userId, card.id);
       const quests = await completeQuests(client, userId);
-      return { card, amount, gainedStar: false, quests: [...entry.quests, ...quests], player: (await findPlayer(userId, client))! };
+      return { card, amount, extras: [], gainedStar: false, quests: [...entry.quests, ...quests], player: (await findPlayer(userId, client))! };
     });
   }
 }

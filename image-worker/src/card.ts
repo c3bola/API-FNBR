@@ -99,32 +99,41 @@ async function prepare(nodes: Node[], payload: CardPayload, width: number, heigh
 }
 
 export interface Area { x: number; y: number; width: number; height: number }
+/** `centerX` é o meio do corpo da arte, sem as partes quase transparentes, como a sombra no chão. */
+export interface ArtArea extends Area { centerX: number }
 
 /**
  * Onde a arte entra na caixa, com a mesma conta do editor (`fitArt` em card-canvas.ts do painel).
  * `art` é a parte visível da imagem; o que passa da caixa (preencher, tamanho original) é recortado da arte, e o desenho fica
- * centrado na caixa. `livre` e `contain` cabem inteiros.
+ * centrado na caixa pelo corpo da arte. `livre` e `contain` cabem inteiros; neles a sombra pode passar da caixa (`shiftX`).
  */
-export function fitArt(fit: string, box: { width: number; height: number }, art: Area) {
+export function fitArt(fit: string, box: { width: number; height: number }, art: Area & { centerX?: number }) {
   const [ratioX, ratioY] = [box.width / art.width, box.height / art.height];
   const scale = fit === 'cover' ? Math.max(ratioX, ratioY) : fit === 'original' ? 1 : Math.min(ratioX, ratioY);
   const [scaleX, scaleY] = fit === 'stretch' ? [ratioX, ratioY] : [scale, scale];
   const width = Math.min(art.width, box.width / scaleX);
   const height = Math.min(art.height, box.height / scaleY);
+  const center = art.centerX ?? art.x + art.width / 2;
+  const cropX = Math.min(art.x + art.width - width, Math.max(art.x, center - width / 2));
   return {
-    cropX: art.x + (art.width - width) / 2, cropY: art.y + (art.height - height) / 2, width, height, scaleX, scaleY,
+    cropX, cropY: art.y + (art.height - height) / 2, width, height, scaleX, scaleY,
     drawnWidth: width * scaleX, drawnHeight: height * scaleY,
+    shiftX: fit === 'cover' || fit === 'stretch' ? 0 : (cropX + width / 2 - center) * scaleX,
   };
 }
 
 const ALPHA_VISIBLE = 8;
-const visibleAreas = new WeakMap<Image, Area>();
+/** A partir daqui o pixel é do corpo da arte. A sombra das skins fica bem abaixo. */
+const ALPHA_BODY = 200;
+/** Com menos que isto de pixels firmes, a arte é toda translúcida e vale o centro dela inteira. */
+const MIN_BODY = 0.2;
+const visibleAreas = new WeakMap<Image, ArtArea>();
 
 /**
  * Retângulo com pixels visíveis. As artes dos itens vêm com margens transparentes; encaixar a imagem inteira deixaria o item
  * pequeno dentro da caixa. Uma imagem toda transparente fica com a área inteira.
  */
-export function visibleArea(picture: Image): Area {
+export function visibleArea(picture: Image): ArtArea {
   const known = visibleAreas.get(picture);
   if (known) return known;
   const { width, height } = picture;
@@ -133,9 +142,17 @@ export function visibleArea(picture: Image): Area {
   context.drawImage(picture, 0, 0);
   const { data } = context.getImageData(0, 0, width, height);
   let [left, top, right, bottom] = [width, height, -1, -1];
+  let [bodyLeft, bodyRight, visible, body] = [width, -1, 0, 0];
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      if (data[(y * width + x) * 4 + 3] <= ALPHA_VISIBLE) continue;
+      const alpha = data[(y * width + x) * 4 + 3];
+      if (alpha <= ALPHA_VISIBLE) continue;
+      visible++;
+      if (alpha >= ALPHA_BODY) {
+        body++;
+        if (x < bodyLeft) bodyLeft = x;
+        if (x > bodyRight) bodyRight = x;
+      }
       if (x < left) left = x;
       if (x > right) right = x;
       if (y < top) top = y;
@@ -143,8 +160,10 @@ export function visibleArea(picture: Image): Area {
     }
   }
   const area = right < 0 ? { x: 0, y: 0, width, height } : { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
-  visibleAreas.set(picture, area);
-  return area;
+  const centerX = visible && body >= visible * MIN_BODY ? (bodyLeft + bodyRight + 1) / 2 : area.x + area.width / 2;
+  const art = { ...area, centerX };
+  visibleAreas.set(picture, art);
+  return art;
 }
 
 /**
@@ -169,7 +188,7 @@ async function place(node: Node, reference: string, canvasWidth: number, canvasH
   if (!isBackground) {
     // O desenho pode sobrar de um lado da caixa: fica no centro dela.
     const offset = (origin: unknown, size: number, used: number) => origin === 'center' ? 0 : origin === 'right' || origin === 'bottom' ? (used - size) / 2 : (size - used) / 2;
-    placed.left = (node.left ?? 0) + offset(node.originX, box.width, fitted.drawnWidth);
+    placed.left = (node.left ?? 0) + offset(node.originX, box.width, fitted.drawnWidth) + fitted.shiftX;
     placed.top = (node.top ?? 0) + offset(node.originY, box.height, fitted.drawnHeight);
   }
   return placed;

@@ -5,6 +5,7 @@ import { callGateway } from '../../shared/gateway-client';
 import { Card, CARD_COLUMNS, CARD_FROM } from './fortcards.cards';
 import { Coin, COINS, FORTCARDS_BOT } from './fortcards.config';
 import { notify } from './fortcards.notices';
+import { LIVE_QUEST, PROGRESS, QUEST_DONE, questWindows, windowJoin, windowValues } from './fortcards.quests';
 import { addCard, chatName, chatUrl, completeQuests, credit, lockPlayer, openAccount, Quest, questColumns, removeCard } from './fortcards.wallet';
 
 /**
@@ -22,7 +23,7 @@ const DONE_FROM = 'FROM gamification.tb_fortcards_quest_done d JOIN gamification
 /** O que o bot não conseguiu ver não está em nenhuma das listas. */
 interface Answer { joined: string[]; left?: string[] }
 interface Joined { questId: number; title: string; chat: string; chatName: string; hasLeft: boolean; taken: number; coin: Coin }
-export interface QuestStatus extends Quest { isDone: boolean; hasLeft: boolean; owed: number }
+export interface QuestStatus extends Quest { isDone: boolean; hasLeft: boolean; owed: number; /** Quanto já foi feito, até `target`. */ progress: number; /** Quando uma missão que se repete volta a valer. */ renewsAt: Date | null }
 export interface LockedChat { title: string; chatName: string; chatUrl: string | null }
 export interface LockedCard extends Card { amount: number; chats: LockedChat[] }
 
@@ -47,19 +48,22 @@ async function revoke(client: PoolClient, userId: string, { questId, title, chat
     if (taken) await credit(client, userId, reward.coin, -taken, 'left', { reference: String(questId), note: title });
     missing = reward.amount - taken;
     // Uma compra pode ter sido paga por mais de uma missão: conta só o pedaço do preço que ainda não tem dona.
-    const purchases = (await client.query<{ id: string; cardId: number; free: number; isLocked: boolean }>(
-      `SELECT s.id_statement AS id, s.reference::int AS "cardId", (-s.amount - COALESCE(SUM(l.covered), 0))::int AS free, COUNT(l.fk_id_statement) > 0 AS "isLocked"
+    const purchases = (await client.query<{ id: string; cardId: number; extras: number[]; free: number; isLocked: boolean }>(
+      `SELECT s.id_statement AS id, s.reference::int AS "cardId", s.extra_cards AS extras, (-s.amount - COALESCE(SUM(l.covered), 0))::int AS free, COUNT(l.fk_id_statement) > 0 AS "isLocked"
        FROM gamification.tb_fortcards_statement s LEFT JOIN gamification.tb_fortcards_locked_card l ON l.fk_id_statement = s.id_statement
        WHERE s.fk_id_user = $1 AND s.coin = $2 AND s.amount < 0 AND s.origin IN ('card', 'shop') AND s.reference ~ '^[0-9]+$' AND s.id_statement > $3
        GROUP BY s.id_statement HAVING -s.amount > COALESCE(SUM(l.covered), 0) ORDER BY s.id_statement`, [userId, reward.coin, reward.id])).rows;
-    for (const { id, cardId, free, isLocked } of purchases) {
+    for (const { id, cardId, extras, free, isLocked } of purchases) {
       if (!missing) break;
       // Trocado ou gasto numa evolução, o card não está mais aqui: a próxima compra ou a dívida cobre.
       if (!isLocked && !await removeCard(client, userId, cardId)) continue;
       const covered = Math.min(free, missing);
-      await client.query('INSERT INTO gamification.tb_fortcards_locked_card (fk_id_user, fk_id_quest, fk_id_statement, fk_id_card, covered) VALUES ($1, $2, $3, $4, $5)', [userId, questId, id, cardId, covered]);
+      // Os outros cards do mesmo pacotinho saem juntos. Com o pacotinho já bloqueado por outra missão, eles estão na linha dela.
+      const taken: number[] = [];
+      if (!isLocked) for (const extra of extras) if (await removeCard(client, userId, extra)) taken.push(extra);
+      await client.query('INSERT INTO gamification.tb_fortcards_locked_card (fk_id_user, fk_id_quest, fk_id_statement, fk_id_card, covered, extra_cards) VALUES ($1, $2, $3, $4, $5, $6)', [userId, questId, id, cardId, covered, taken]);
       missing -= covered;
-      locked += 1;
+      locked += 1 + taken.length;
     }
   }
   await client.query('UPDATE gamification.tb_fortcards_quest_done SET left_at = NOW(), taken = $3, owed = $4 WHERE fk_id_user = $1 AND fk_id_quest = $2', [userId, questId, taken, missing]);
@@ -79,10 +83,14 @@ async function restore(client: PoolClient, userId: string, { questId, title, cha
   const paid = (await client.query<{ coin: Coin }>(
     `SELECT coin FROM gamification.tb_fortcards_statement WHERE fk_id_user = $1 AND origin = 'quest' AND reference = $2`, [userId, String(questId)])).rows[0];
   if (taken) await credit(client, userId, paid?.coin ?? current, taken, 'back', { reference: String(questId), note: title });
-  const released = (await client.query<{ id: string; cardId: number }>(
-    'DELETE FROM gamification.tb_fortcards_locked_card WHERE fk_id_user = $1 AND fk_id_quest = $2 RETURNING fk_id_statement AS id, fk_id_card AS "cardId"', [userId, questId])).rows;
-  for (const { id, cardId } of released) {
-    if (!(await client.query('SELECT 1 FROM gamification.tb_fortcards_locked_card WHERE fk_id_statement = $1', [id])).rowCount) await addCard(client, userId, cardId);
+  const released = (await client.query<{ id: string; cardId: number; extras: number[] }>(
+    'DELETE FROM gamification.tb_fortcards_locked_card WHERE fk_id_user = $1 AND fk_id_quest = $2 RETURNING fk_id_statement AS id, fk_id_card AS "cardId", extra_cards AS extras', [userId, questId])).rows;
+  for (const { id, cardId, extras } of released) {
+    // Outra missão ainda segura o pacotinho: os outros cards dele passam para uma linha dela.
+    const held = await client.query(
+      `UPDATE gamification.tb_fortcards_locked_card SET extra_cards = extra_cards || $2::int[]
+       WHERE (fk_id_statement, fk_id_quest) = (SELECT fk_id_statement, fk_id_quest FROM gamification.tb_fortcards_locked_card WHERE fk_id_statement = $1 ORDER BY fk_id_quest LIMIT 1)`, [id, extras]);
+    if (!held.rowCount) for (const back of [cardId, ...extras]) await addCard(client, userId, back);
   }
   await client.query('UPDATE gamification.tb_fortcards_quest_done SET left_at = NULL, taken = 0, owed = 0 WHERE fk_id_user = $1 AND fk_id_quest = $2', [userId, questId]);
   if (taken || released.length) await notify(client, 'quest', { title: 'Recompensa liberada', link: '/conta/album', body: `Você voltou para ${chat}, e a recompensa da missão "${title}" está de volta.` }, { userId });
@@ -102,7 +110,7 @@ async function apply(client: PoolClient, userId: string, { joined, left = [] }: 
 export async function reviewQuests(botId: string, telegramUserId: number | null, userId: string): Promise<{ completed: Quest[]; quests: QuestStatus[] }> {
   await openAccount(userId);
   const chats = (await pool.query<{ chat: string }>(
-    `SELECT q.chat FROM gamification.tb_fortcards_quest q WHERE q.is_active AND q.kind = 'join'
+    `SELECT q.chat FROM gamification.tb_fortcards_quest q WHERE ${LIVE_QUEST} AND q.kind = 'join'
        AND NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_quest_done d WHERE d.fk_id_quest = q.id_quest AND d.fk_id_user = $1)
      UNION SELECT ${DONE_CHAT} ${DONE_FROM} WHERE d.fk_id_user = $1 AND ${DONE_CHAT} IS NOT NULL`, [userId])).rows.map((row) => row.chat);
   // Sem o gateway, tudo fica como está até a próxima conferência.
@@ -111,21 +119,25 @@ export async function reviewQuests(botId: string, telegramUserId: number | null,
     await apply(client, userId, answer);
     return completeQuests(client, userId, answer.joined);
   }) : [];
+  const windows = await questWindows();
   // Uma missão desativada continua na lista de quem saiu, para a pessoa saber como liberar o que perdeu.
-  const quests = await pool.query<QuestStatus>(
-    `SELECT ${questColumns(`COALESCE(d.chat, q.chat)`)}, d.fk_id_user IS NOT NULL AND d.left_at IS NULL AS "isDone", d.left_at IS NOT NULL AS "hasLeft", COALESCE(d.owed, 0) AS owed
-     FROM gamification.tb_fortcards_quest q LEFT JOIN gamification.tb_fortcards_quest_done d ON d.fk_id_quest = q.id_quest AND d.fk_id_user = $1
-     WHERE q.is_active OR d.left_at IS NOT NULL ORDER BY q.display_order, q.id_quest`, [userId]);
-  return { completed, quests: quests.rows };
+  const { rows } = await pool.query<QuestStatus>(
+    `SELECT ${questColumns(`COALESCE(d.chat, q.chat)`)}, ${QUEST_DONE} AND d.left_at IS NULL AS "isDone", d.left_at IS NOT NULL AS "hasLeft", COALESCE(d.owed, 0) AS owed,
+            LEAST(${PROGRESS}, q.target)::int AS progress
+     FROM gamification.tb_fortcards_quest q JOIN gamification.tb_fortcards_player p ON p.fk_id_user = $1 ${windowJoin('$3', '$4')}
+     LEFT JOIN gamification.tb_fortcards_quest_done d ON d.fk_id_quest = q.id_quest AND d.fk_id_user = $1
+     WHERE ${LIVE_QUEST} OR d.left_at IS NOT NULL ORDER BY q.display_order, q.id_quest`, [userId, answer?.joined ?? [], ...windowValues(windows)]);
+  return { completed, quests: rows.map((quest) => ({ ...quest, progress: quest.isDone ? quest.target : quest.progress, renewsAt: windows.get(quest.id)?.renewsAt ?? null })) };
 }
 
 /** Cards fora do álbum e para onde a pessoa precisa voltar. */
 export async function lockedCards(userId: string): Promise<LockedCard[]> {
   return (await pool.query<LockedCard>(
     `SELECT ${CARD_COLUMNS}, locked.amount, locked.chats ${CARD_FROM} JOIN (
-       SELECT l.fk_id_card, COUNT(DISTINCT l.fk_id_statement)::int AS amount,
+       SELECT held.id AS fk_id_card, COUNT(DISTINCT (l.fk_id_statement, held.position))::int AS amount,
               JSONB_AGG(DISTINCT JSONB_BUILD_OBJECT('title', q.title, 'chatName', ${chatName(DONE_CHAT)}, 'chatUrl', ${chatUrl(DONE_CHAT)})) AS chats
-       ${DONE_FROM} JOIN gamification.tb_fortcards_locked_card l ON l.fk_id_user = d.fk_id_user AND l.fk_id_quest = d.fk_id_quest WHERE d.fk_id_user = $1 GROUP BY l.fk_id_card
+       ${DONE_FROM} JOIN gamification.tb_fortcards_locked_card l ON l.fk_id_user = d.fk_id_user AND l.fk_id_quest = d.fk_id_quest
+       CROSS JOIN LATERAL UNNEST(l.fk_id_card || l.extra_cards) WITH ORDINALITY held(id, position) WHERE d.fk_id_user = $1 GROUP BY held.id
      ) locked ON locked.fk_id_card = k.id_card ORDER BY k.id_card`, [userId])).rows;
 }
 

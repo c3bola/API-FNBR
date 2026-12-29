@@ -258,3 +258,57 @@ test('the Fortnite shop uses its own cards, with the colors of the offer, and le
   assert.ok(isGreen(titled.at(200, 125)));
   save('loja-fortnite.png', await draw('MARVEL', 17));
 });
+
+test('a skin stays centered by its body, whatever the shadow on the floor', async () => {
+  const art = canvasLibrary.createCanvas(1000, 1000);
+  const context = art.getContext('2d');
+  context.fillStyle = '#ff0000';
+  context.fillRect(300, 0, 200, 1000);
+  context.fillStyle = 'rgba(0, 0, 0, 0.3)';
+  context.fillRect(500, 900, 300, 100);
+  files.set(url(5), art.toBuffer('image/png'));
+  const box = { type: 'Image', src: '', width: 400, height: 500, left: 300, top: 300, originX: 'center', originY: 'center', bindField: 'skin' };
+  for (const [imageFit, half] of [['livre', 50], ['contain', 50]]) {
+    const image = await pixels(await renderCard({ width: 600, height: 600, canvas: { version: '7.4.0', background: '#ffffff', objects: [{ ...box, imageFit }] } }, { fields: {}, images: { skin: url(5) } }));
+    let [left, right] = [600, 0];
+    for (let x = 0; x < 600; x++) { const [red, green] = image.at(x, 300); if (red > 200 && green < 60) { left = Math.min(left, x); right = Math.max(right, x); } }
+    assert.ok(Math.abs((left + right) / 2 - 300) <= 2, `${imageFit}: ${left}-${right}`);
+    assert.ok(Math.abs((right - left) / 2 - half) <= 2, `${imageFit}: ${left}-${right}`);
+  }
+});
+
+test('the background follows the content when the template asks for it, with the chosen border', async () => {
+  const nodes = (mosaicTheme, extra = []) => ({ width: 1200, height: 1600, canvas: { version: '7.4.0', objects: [
+    { type: 'Rect', left: 600, top: 800, originX: 'center', originY: 'center', width: 1200, height: 1600, fill: '#0000ff', strokeWidth: 0 },
+    { type: 'Rect', left: 50, top: 200, originX: 'left', originY: 'top', width: 1100, height: 1300, fill: '#ff0000', customType: 'mosaic_grid', bindField: 'mosaic.grid', mosaicTheme }, ...extra] } });
+  let drawn = 0;
+  const draw = async (template, bands, layout = 'categories', extra = {}) => {
+    const data = await renderMosaic({ layout, title: null, theme, backgroundUrl: null, bands, ...extra }, template);
+    save(`fit-${drawn++}.png`, data);
+    return pixels(data);
+  };
+  const few = [band('Básico', '#1E90FF', 4)];
+  const isBlue = ([red, green, blue]) => red < 8 && green < 8 && blue > 247;
+  // Sem nada além do fundo, a imagem é o conteúdo mais a borda dos quatro lados.
+  for (const border of [0, 30, 100]) {
+    const image = await draw(nodes({ fitBackground: true, autoColumns: true, border }), few);
+    assert.ok(image.height < 700, `${image.width}x${image.height}`);
+    if (!border) continue;
+    for (const [x, y] of [[border - 3, image.height / 2], [image.width - border + 2, image.height / 2], [image.width / 2, border - 3], [image.width / 2, image.height - border + 2]]) assert.ok(isBlue(image.at(x, y)), `borda ${border} em ${x},${y}`);
+    for (const [x, y] of [[border + 4, border + 4], [image.width / 2, border + 4]]) assert.ok(!isBlue(image.at(x, y)), `conteúdo ${border}`);
+  }
+  // O título fica no alto, o rodapé acompanha a grade e a moldura encolhe junto.
+  const [header, footer] = [{ type: 'Rect', left: 0, top: 0, width: 1200, height: 120, originX: 'left', originY: 'top', fill: '#00ff00', strokeWidth: 0 }, { type: 'Rect', left: 0, top: 1540, width: 1200, height: 40, originX: 'left', originY: 'top', fill: '#ffff00', strokeWidth: 0 }];
+  const framed = await draw(nodes({ fitBackground: true, autoColumns: true, border: 30 }, [header, footer]), few);
+  assert.equal(framed.width, 1200);
+  near(framed.at(600, 60), [0, 255, 0, 255]);
+  near(framed.at(600, framed.height - 50), [255, 255, 0, 255]);
+  assert.ok(isBlue(framed.at(600, framed.height - 10)));
+  // Muitas cartas com colunas fixas: a imagem cresce, dentro do que o Telegram aceita.
+  const long = await draw(nodes({ fitBackground: true, maxColumns: 4, border: 20 }), [band('A', '#1E90FF', 60), band('B', '#FFD700', 60)]);
+  assert.ok(long.height > long.width && long.height <= 2560, `${long.width}x${long.height}`);
+  assert.ok((await draw(nodes({ fitBackground: true }), few, 'sprite')).height <= 1600);
+  const shopSections = [{ title: 'HOJE', subtitle: null, upcoming: false, items: Array.from({ length: 3 }, (_, index) => ({ name: 'Item ' + index, subtitle: null, priceLabel: '300', imageUrl: null, rarityColor: null, paintName: null, paintColor: null, badge: null })) }];
+  const shop = await draw(nodes({ fitBackground: true, border: 20 }), [], 'shop', { shopSections });
+  assert.ok(shop.width === 1200 && shop.height < 1000, `${shop.width}x${shop.height}`);
+});

@@ -1,6 +1,6 @@
 {
   "name": "fnbr-image-worker",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "Desenha os cards e mosaicos do FortMe a partir da fila no PostgreSQL",

@@ -76,6 +76,9 @@ test('the grid settings saved in a template stay inside their limits', options, 
   const save = (status, theme) => call(status, 'POST', `/render-templates/${id}/versions`, { width: 800, height: 600, fabricVersion: '7.4.0', canvas: grid(theme) });
   const saved = await save(201, { autoColumns: true, itemGap: 10, spriteScale: 1.1 });
   assert.deepEqual(saved.canvas.objects[0].mosaicTheme, { autoColumns: true, itemGap: 10, spriteScale: 1.1 });
+  await save(201, { fitBackground: true, border: 0 });
+  await save(400, { fitBackground: 1 });
+  await save(400, { fitBackground: true, border: 900 });
   await save(400, { maxColumns: 500 });
   await save(400, { itemGap: 'muito' });
   await save(400, { constructor: 1 });

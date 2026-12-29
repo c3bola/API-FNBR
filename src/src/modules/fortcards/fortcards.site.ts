@@ -12,12 +12,13 @@ import { evolveMoments, fortcardsEffects, receiveMoments } from './fortcards.eff
 import { fortcardsPacks } from './fortcards.packs';
 import { cardStyles, evolutionOf, evolutions, evolutionView, evolve, Stage, STAGES } from './fortcards.evolution';
 import { Filter, Page } from './fortcards.filter';
+import { likesOf, likeState, setLike } from './fortcards.likes';
 import { cardGuide } from './fortcards.site-guide';
 import { lockedCards, reviewQuests } from './fortcards.membership';
 import { fortcardsShop } from './fortcards.shop';
 import { acceptTrade, cancelTrade, openTrade, publishOffer } from './fortcards.trades';
 import { FOR_TRADE, markFavorite, markForTrade, tradeChoices } from './fortcards.wanted';
-import { chooseCover, claimCrewCard, credit, crewClaims, findPlayer, lockPlayer, openAccount, openPack, Quest, todayOf } from './fortcards.wallet';
+import { chooseCover, claimCrewCard, credit, crewClaims, findPlayer, lockPlayer, openAccount, openPack, PackCard, Quest, todayOf } from './fortcards.wallet';
 
 export interface CardQuery extends Page, CardFilter { order?: string; repeated?: boolean; favorite?: boolean; forTrade?: boolean }
 
@@ -139,10 +140,17 @@ class FortcardsSite {
 
   async collector(handle: string, filter: CardQuery) {
     const { userId, ...profile } = await this.publicPlayer(handle);
-    const [totals, album] = await Promise.all([this.totals(userId), this.album(userId, { ...filter, favorite: false, forTrade: false })]);
+    const [totals, likes, album] = await Promise.all([this.totals(userId), likesOf(userId), this.album(userId, { ...filter, favorite: false, forTrade: false })]);
     // O que falta para evoluir e as marcas são assunto de quem tem o álbum.
     const items = album.items.map(({ canEvolve: _canEvolve, isForTrade: _isForTrade, forTradeAmount: _forTrade, isFavorite: _isFavorite, ...card }) => card);
-    return { ...profile, ...totals, album: { ...album, items } };
+    return { ...profile, ...totals, likes, album: { ...album, items } };
+  }
+
+  /** A curtida de quem entrou no site no álbum de um perfil público. */
+  async like(userId: string, handle: string, isLiked?: boolean) {
+    const { userId: ownerId } = await this.publicPlayer(handle);
+    if (isLiked !== undefined) await setLike(userId, ownerId, isLiked);
+    return likeState(userId, ownerId);
   }
 
   /** Ofertas abertas, feitas no bot ou no site. */
@@ -160,14 +168,14 @@ class FortcardsSite {
     const { unreadNotifications: _unread, canPublishCombos: _combos, defaultSeasonId: _season, helpEnabled: _help, ...profile } =
       await elementarioMembers.profile(userId);
     const { player } = await openAccount(userId);
-    const [totals, today, claimed, rights, cover, config] = await Promise.all([
-      this.totals(userId), todayOf(userId), crewClaims(userId), clubRightsService.of(userId),
+    const [totals, today, likes, claimed, rights, cover, config] = await Promise.all([
+      this.totals(userId), todayOf(userId), likesOf(userId), crewClaims(userId), clubRightsService.of(userId),
       pool.query('SELECT image_url AS url FROM gamification.tb_fortcards_cover WHERE id_cover = $1', [player.coverId]),
       pool.query('SELECT bot_notices FROM gamification.tb_fortcards_player WHERE fk_id_user = $1', [userId])]);
     const isClubMember = Boolean(rights && !rights.isSuspended);
     const crewQuota = isClubMember ? rights!.cardQuota : 0;
     return {
-      ...profile, ...totals, ...today, isClubMember, wallet: { coupons: player.coupons, stars: player.stars, vbucks: player.vbucks }, coverId: player.coverId,
+      ...profile, ...totals, ...today, likes, isClubMember, wallet: { coupons: player.coupons, stars: player.stars, vbucks: player.vbucks }, coverId: player.coverId,
       coverUrl: cover.rows[0]?.url ?? null, hasAlbum: player.hasAlbum, crewQuota, crewAvailable: Math.max(0, crewQuota - claimed),
       botNotices: config.rows[0].bot_notices as boolean,
     };
@@ -225,9 +233,9 @@ class FortcardsSite {
   }
 
   async evolve(userId: string, cardId: number, stage?: number) {
-    const { card, stage: gained, evolution } = await told(() => evolve(userId, cardId, stage));
+    const { card, stage: gained, evolution, quests } = await told(() => evolve(userId, cardId, stage));
     const [effect, readyEffect] = await Promise.all([fortcardsEffects.pick(evolveMoments(gained.stage)), evolution.nextStage ? fortcardsEffects.pick(['ready']) : undefined]);
-    return { card: siteCard(card), style: { stage: gained.stage, name: gained.name, imageUrl: gained.imageUrl }, evolution, effect, readyEffect };
+    return { card: siteCard(card), style: { stage: gained.stage, name: gained.name, imageUrl: gained.imageUrl }, evolution, effect, readyEffect, quests: quests.map(questView) };
   }
 
   async chooseCover(userId: string, coverId: number | null) {
@@ -237,9 +245,10 @@ class FortcardsSite {
 
   async openPack(userId: string, coin: 'coupon' | 'star') {
     await this.ensureAlbum(userId);
-    const { card, amount, gainedStar, quests } = await told(() => openPack(userId, coin));
-    const [received, pack] = await Promise.all([this.received(userId, card, amount, quests, gainedStar), fortcardsPacks.play(coin)]);
-    return { ...received, pack };
+    const { card, amount, extras, gainedStar, quests } = await told(() => openPack(userId, coin));
+    const [received, more, pack] = await Promise.all([
+      this.received(userId, card, amount, quests, gainedStar), Promise.all(extras.map((extra) => this.arrival(userId, extra))), fortcardsPacks.play(coin)]);
+    return { ...received, extras: more, pack };
   }
 
   async buy(userId: string, cardId: number) {
@@ -258,7 +267,7 @@ class FortcardsSite {
   async quests(userId: string) {
     const telegramId = await this.telegramId(userId);
     const { completed, quests } = await reviewQuests(FORTCARDS_BOT, telegramId, userId);
-    return { completed: completed.map((quest) => quest.id), quests: quests.map((quest) => ({ ...questView(quest), isDone: quest.isDone, hasLeft: quest.hasLeft, owed: quest.owed })) };
+    return { completed: completed.map((quest) => quest.id), quests: quests.map((quest) => ({ ...questView(quest), isDone: quest.isDone, hasLeft: quest.hasLeft, owed: quest.owed, progress: quest.progress, renewsAt: quest.renewsAt })) };
   }
 
   /** Cards que saíram do álbum porque a pessoa deixou o canal ou grupo de uma missão. */
@@ -329,10 +338,15 @@ class FortcardsSite {
   }
 
   private async received(userId: string, card: Card, amount: number, quests: Quest[], gainedStar: boolean) {
+    return { ...await this.arrival(userId, { card, amount }), gainedStar, quests: quests.map(questView) };
+  }
+
+  /** Um card que chegou, com o efeito dele e o que falta para evoluir. */
+  private async arrival(userId: string, { card, amount }: PackCard) {
     const evolution = await evolutionOf(userId, card.id);
     const isReady = evolution !== undefined && amount >= evolution.copies;
     const [effect, readyEffect] = await Promise.all([fortcardsEffects.pick(receiveMoments(card, amount)), isReady ? fortcardsEffects.pick(['ready']) : undefined]);
-    return { card: siteCard(card), amount, gainedStar, quests: quests.map(questView), evolution, effect, readyEffect };
+    return { card: siteCard(card), amount, evolution, effect, readyEffect };
   }
 
   /** No site ninguém precisa enviar /capa antes: o álbum nasce na primeira ação. */
@@ -351,7 +365,7 @@ class FortcardsSite {
   }
 }
 
-const questView = ({ id, kind, title, description, chat, chatName, chatUrl, rewardCoin, rewardAmount }: Quest) => (
-  { id, kind, title, description, chat, chatName, chatUrl, rewardCoin, rewardAmount });
+const questView = ({ id, kind, title, description, target, chat, chatName, chatUrl, rewardCoin, rewardAmount, repeatUnit, repeatEvery, endsAt }: Quest) => (
+  { id, kind, title, description, target, chat, chatName, chatUrl, rewardCoin, rewardAmount, repeatUnit, repeatEvery, endsAt });
 
 export const fortcardsSite = new FortcardsSite();
