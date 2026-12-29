@@ -1,8 +1,10 @@
 import { pool } from '../../infra/database/postgres.config';
+import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { resolveImageField } from '../../shared/storage/image-store';
 import { RARITY_KEYS, RarityKey } from '../cosmetics/rarity-art';
 import { CARD_FROM, cardRarity, cardScope, CardScope, RARITY_CODE, SERIES_CODE } from './fortcards.cards';
+import { describeScope, recordChange } from './fortcards.changes';
 import { checkRarity, COLOR_FIELDS, isCustomized, loadRarities, RARITY_DEFAULTS, rarityStyle, RarityStyle } from './fortcards.rarities';
 import { fortcardsSiteImages } from './fortcards.site-images';
 
@@ -59,14 +61,16 @@ class FortcardsRarities {
   }
 
   /** Só a raridade muda: um card que ainda segue o catálogo continua sendo liberado por ele. */
-  async setCards({ rarity, ...scope }: CardScope & { rarity: string | null }) {
+  async setCards({ rarity, ...scope }: CardScope & { rarity: string | null }, userId: string | null) {
     const key = checkRarity(rarity);
     const { ids, values } = cardScope(scope);
+    const cards = { ids, values: [...values] };
     const chosen = `$${values.push(key)}::text`;
-    const result = await pool.query(
-      `UPDATE gamification.tb_fortcards_card SET rarity_key = ${chosen}, updated_at = NOW() WHERE id_card IN (${ids}) AND rarity_key IS DISTINCT FROM ${chosen}`, values);
+    const summary = `${key ? `Raridade para “${rarityStyle(key).name}”` : 'Raridade do catálogo'}: ${describeScope(scope)}`;
+    const { result, changeId } = await transaction((client) => recordChange(client, { action: 'rarity', summary, userId }, cards, () => client.query(
+      `UPDATE gamification.tb_fortcards_card SET rarity_key = ${chosen}, updated_at = NOW() WHERE id_card IN (${ids}) AND rarity_key IS DISTINCT FROM ${chosen}`, values)));
     if (result.rowCount) fortcardsSiteImages.wake();
-    return { updated: result.rowCount ?? 0 };
+    return { updated: result.rowCount ?? 0, changeId };
   }
 
   /** O que o site precisa para os nomes, os filtros e o desenho dos cards. */

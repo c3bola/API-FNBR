@@ -5,6 +5,7 @@ import { personJson } from '../../shared/person';
 import { Notice } from '../fortme/fortme.session';
 import { clubRightsService } from '../vips/club-rights.service';
 import { Card, cardScope, CardScope } from './fortcards.cards';
+import { describeScope, recordChange } from './fortcards.changes';
 import { CREW } from './fortcards.config';
 
 /** Quem pede um card. A assinatura é conferida antes, uma vez só, para não repetir a conta em cada card. */
@@ -135,23 +136,26 @@ class FortcardsAudiences {
   }
 
   /** Troca o público dos cards. Uma lista vazia volta à regra automática. */
-  async setCards({ audienceIds, ...scope }: CardScope & { audienceIds: number[] }) {
+  async setCards({ audienceIds, ...scope }: CardScope & { audienceIds: number[] }, userId: string | null) {
     const { ids, values } = cardScope(scope);
     return transaction(async (client) => {
       // A mesma trava do painel: duas escolhas ao mesmo tempo não se misturam.
       await client.query(`SELECT pg_advisory_xact_lock(hashtext('fortcards_card'))`);
-      const known = (await client.query('SELECT id_audience AS id, code FROM gamification.tb_fortcards_audience WHERE id_audience = ANY($1::int[])', [audienceIds])).rows;
+      const known = (await client.query('SELECT id_audience AS id, code, name, fk_id_plan AS plan FROM gamification.tb_fortcards_audience WHERE id_audience = ANY($1::int[])', [audienceIds])).rows;
       if (known.length !== new Set(audienceIds).size) throw new HttpError(404, 'Grupo não encontrado.');
       // "Todos" já inclui os outros.
       const everyone = known.find((audience) => audience.code === 'all');
       const chosen = (everyone ? [everyone] : known).map((audience) => audience.id as number);
       const cards = (await client.query(ids, values)).rows.map((row) => row.id_card as number);
-      await client.query('DELETE FROM gamification.tb_fortcards_card_audience WHERE fk_id_card = ANY($1::int[])', [cards]);
-      if (chosen.length) {
-        await client.query(
-          'INSERT INTO gamification.tb_fortcards_card_audience (fk_id_card, fk_id_audience) SELECT card, audience FROM UNNEST($1::int[]) card CROSS JOIN UNNEST($2::int[]) audience', [cards, chosen]);
-      }
-      return { updated: cards.length };
+      const names = known.map((audience) => audience.plan ? 'plano do Clubinho' : audience.name).join(', ') || 'regra automática';
+      const { changeId } = await recordChange(client, { action: 'audience', summary: `Quem recebe, “${names}”: ${describeScope(scope)}`, userId }, { ids, values }, async () => {
+        await client.query('DELETE FROM gamification.tb_fortcards_card_audience WHERE fk_id_card = ANY($1::int[])', [cards]);
+        if (chosen.length) {
+          await client.query(
+            'INSERT INTO gamification.tb_fortcards_card_audience (fk_id_card, fk_id_audience) SELECT card, audience FROM UNNEST($1::int[]) card CROSS JOIN UNNEST($2::int[]) audience', [cards, chosen]);
+        }
+      });
+      return { updated: cards.length, changeId };
     });
   }
 

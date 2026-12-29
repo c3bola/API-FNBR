@@ -1,7 +1,7 @@
 import { pool } from '../../infra/database/postgres.config';
 import { HttpError } from '../../shared/http';
 import { ensureTelegramCommunity, ensureTelegramUser, TelegramChat, TelegramProfile } from '../../shared/telegram/telegram-identity';
-import { BotRole, botsService, TODAY } from '../bots/bots.service';
+import { BotRole, botsService, statusMessages, StoppedStatus, TODAY } from '../bots/bots.service';
 import { GROUP_RULE_COLUMNS, GroupDecision, groupDecision, groupRuleJoins, strictest } from '../bots/group-policy';
 import { vipsService } from '../vips/vips.service';
 
@@ -51,6 +51,8 @@ export interface BotContext {
   isEnabled: boolean;
   role: BotRole | null;
   isSubscriber: boolean;
+  /** O que dizer a quem o status do bot (manutenção ou desligado) impede de usá-lo. Num grupo em que o bot não atua, nada. */
+  unavailableMessage?: string | null;
   command: CommandAccess | null;
 }
 
@@ -60,7 +62,7 @@ class BotContextService {
    * Bots de moderação só passam a valer num grupo depois do /registergroup ou da ativação no painel.
    */
   async resolve(botId: string, user: TelegramProfile, chat?: TelegramChat | null, command?: string, count: UsageCount = 'all', isAddressed?: boolean): Promise<BotContext> {
-    const bot = await pool.query('SELECT category, status FROM bot_engine.tb_bot WHERE id_bot = $1 AND is_active', [botId]);
+    const bot = await pool.query('SELECT category, status, config_data AS config FROM bot_engine.tb_bot WHERE id_bot = $1 AND is_active', [botId]);
     if (!bot.rows[0]) throw new HttpError(404, 'Bot não encontrado ou inativo.');
     const botStatus = bot.rows[0].status as string;
     const account = await ensureTelegramUser(pool, user);
@@ -73,6 +75,7 @@ class BotContextService {
       communityStatus: community?.status ?? null, isVipCommunity: community?.isVip ?? false,
       isEnabled: (community?.isEnabled ?? true) && botAllowsExecution,
       role, isSubscriber, command: null,
+      unavailableMessage: botAllowsExecution || community?.isEnabled === false ? null : statusMessages(bot.rows[0].config)[botStatus as StoppedStatus] ?? null,
     };
     if (command) context.command = await this.evaluate(botId, command, context, count, isAddressed);
     return context;

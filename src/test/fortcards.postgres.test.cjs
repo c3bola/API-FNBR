@@ -485,7 +485,7 @@ test('the panel manages cards, bonuses and trades', options, async () => {
   assert.deepEqual(await call(200, 'POST', '/fortcards/cards/sync'), { created: 0, released: 0 });
   const pending = await call(200, 'GET', `/fortcards/cards?search=${tag}6`);
   assert.deepEqual(pending.items.map((card) => card.status), ['available'], 'uma skin lançada já sai liberada');
-  assert.deepEqual(await call(200, 'POST', '/fortcards/cards/status', { cardIds: [pending.items[0].id], status: 'hidden' }), { updated: 1 });
+  assert.equal((await call(200, 'POST', '/fortcards/cards/status', { cardIds: [pending.items[0].id], status: 'hidden' })).updated, 1);
   assert.equal((await call(200, 'PUT', `/fortcards/cards/${pending.items[0].id}`, { source: 'crew', status: 'hidden', price: null, imageUrl: null })).source, 'crew');
   const lia = await collector('Lia', [cards[0]]);
   const url = `/fortcards/players/${await idOf(lia)}/bonus`;
@@ -667,7 +667,7 @@ test('cards are filtered and released in batch by season, rarity, event or own g
   await call(200, 'POST', '/fortcards/cards/status', { filter: { search: mark }, status: 'hidden' });
 
   // Em lote pelo filtro: só os que ele alcança mudam.
-  assert.deepEqual(await call(200, 'POST', '/fortcards/cards/status', { filter: { chapter: 9, season: '3', search: mark }, status: 'available' }), { updated: 2 });
+  assert.equal((await call(200, 'POST', '/fortcards/cards/status', { filter: { chapter: 9, season: '3', search: mark }, status: 'available' })).updated, 2);
   assert.deepEqual((await found('&status=available')).map((card) => card.id).sort(), [easter.id, santa.id].sort());
   await call(400, 'POST', '/fortcards/cards/status', { status: 'hidden' });
   await call(400, 'POST', '/fortcards/cards/status', { cardIds: [easter.id], filter: {}, status: 'hidden' });
@@ -679,9 +679,9 @@ test('cards are filtered and released in batch by season, rarity, event or own g
   const own = await call(201, 'POST', '/fortcards/groups', { name: ` Grupo ${mark} `, kind: 'custom' });
   assert.deepEqual([own.name, own.isAutomatic, own.cards], [`Grupo ${mark}`, false, 0]);
   await call(409, 'POST', '/fortcards/groups', { name: `grupo ${mark}`, kind: 'custom' });
-  assert.deepEqual(await call(200, 'POST', `/fortcards/groups/${own.id}/cards`, { filter: { search: mark }, isMember: true }), { updated: 3 });
-  assert.deepEqual(await call(200, 'POST', `/fortcards/groups/${own.id}/cards`, { cardIds: [plain.id], isMember: false }), { updated: 1 });
-  assert.deepEqual(await call(200, 'POST', '/fortcards/cards/status', { filter: { groupId: own.id }, status: 'hidden' }), { updated: 2 });
+  assert.equal((await call(200, 'POST', `/fortcards/groups/${own.id}/cards`, { filter: { search: mark }, isMember: true })).updated, 3);
+  assert.equal((await call(200, 'POST', `/fortcards/groups/${own.id}/cards`, { cardIds: [plain.id], isMember: false })).updated, 1);
+  assert.equal((await call(200, 'POST', '/fortcards/cards/status', { filter: { groupId: own.id }, status: 'hidden' })).updated, 2);
   assert.equal((await call(200, 'PUT', `/fortcards/groups/${own.id}`, { name: `Outro ${mark}`, kind: 'custom' })).cards, 2);
   assert.ok(!(await call(200, 'GET', '/fortcards-site/events')).some((event) => event.id === own.id));
 
@@ -782,8 +782,8 @@ test('the sync finds the origin, releases what was launched and never undoes a p
   // Origem em lote, também para confirmar a que já estava.
   const review = (await call(200, 'GET', `/fortcards/cards?search=${mark}&needsReview=true`)).items;
   assert.equal(review.length, 5);
-  assert.deepEqual(await call(200, 'POST', '/fortcards/cards/status', { cardIds: [review[0].id, review[1].id], source: 'battlepass' }), { updated: 2 });
-  assert.deepEqual(await call(200, 'POST', '/fortcards/cards/status', { filter: { search: mark, needsReview: true }, source: 'itemshop' }), { updated: 3 });
+  assert.equal((await call(200, 'POST', '/fortcards/cards/status', { cardIds: [review[0].id, review[1].id], source: 'battlepass' })).updated, 2);
+  assert.equal((await call(200, 'POST', '/fortcards/cards/status', { filter: { search: mark, needsReview: true }, source: 'itemshop' })).updated, 3);
   await call(400, 'POST', '/fortcards/cards/status', { cardIds: [review[0].id] });
   await call(200, 'POST', '/fortcards/cards/status', { cardIds: [review[2].id], status: 'pending' });
   assert.deepEqual(await call(200, 'POST', '/fortcards/cards/sync'), { created: 0, released: 0 });
@@ -794,7 +794,7 @@ test('the sync finds the origin, releases what was launched and never undoes a p
 
   // Uma skin do Clube nunca muda de origem.
   const [crew] = await crewCards(1);
-  assert.deepEqual(await call(200, 'POST', '/fortcards/cards/status', { cardIds: [crew.id], source: 'itemshop' }), { updated: 0 });
+  assert.equal((await call(200, 'POST', '/fortcards/cards/status', { cardIds: [crew.id], source: 'itemshop' })).updated, 0);
 });
 
 test('a schedule releases and takes back its cards on time, once', options, async () => {
@@ -1013,7 +1013,7 @@ test('the panel chooses who receives each skin: everyone, the Clubinho or a grou
     const setAudience = (cardIds, audienceIds) => call(200, 'POST', '/fortcards/cards/audience', { cardIds, audienceIds });
 
     // Skin comum só para o Clubinho.
-    assert.deepEqual(await setAudience([cards[0]], [club.id]), { updated: 1 });
+    assert.equal((await setAudience([cards[0]], [club.id])).updated, 1);
     assert.match((await send('card', outsider)).text, /não há cards liberados/);
     assert.equal((await player(outsider)).coupons, 4, 'nada foi gasto');
     assert.equal((await raw('/commands/card', member)).status, 'processing');
@@ -1245,12 +1245,12 @@ test('the rarity of a card can be changed, survives the catalogue and goes back 
   await call(400, 'PUT', `/fortcards/cards/${first}`, { ...input, rarity: 'Mythic' });
 
   const batch = (body, status = 200) => call(status, 'POST', '/fortcards/cards/rarity', body);
-  assert.deepEqual(await batch({ cardIds: [first, second], rarity: 'Rare' }), { updated: 2 });
-  assert.deepEqual(await batch({ cardIds: [first, second], rarity: 'Rare' }), { updated: 0 });
+  assert.equal((await batch({ cardIds: [first, second], rarity: 'Rare' })).updated, 2);
+  assert.equal((await batch({ cardIds: [first, second], rarity: 'Rare' })).updated, 0);
   assert.equal((await pool.query('SELECT is_auto FROM gamification.tb_fortcards_card WHERE id_card = $1', [second])).rows[0].is_auto, true, 'a liberação automática continua');
   await batch({ cardIds: [first], rarity: 'Outra' }, 400);
   await batch({ rarity: 'Rare' }, 400);
-  assert.deepEqual(await batch({ filter: { rarity: 'Rare', search: tag }, rarity: null }), { updated: 2 });
+  assert.equal((await batch({ filter: { rarity: 'Rare', search: tag }, rarity: null })).updated, 2);
   assert.ok((await listed('LavaSeries')).includes(first));
   await pool.query('UPDATE cosmetics.tb_cosmetic SET fk_id_rarity = NULL, fk_id_series = NULL WHERE id_cosmetic = ANY($1)', [[await cosmetic(first), await cosmetic(second)]]);
   await pool.query('UPDATE gamification.tb_fortcards_card SET is_auto = FALSE WHERE id_card = $1', [second]);
@@ -1705,4 +1705,110 @@ test('/loja lists the outfits of today and buys one after asking', options, asyn
   assert.equal(button(poor, 'fc_lb_'), undefined);
   assert.match((await send('loja', user, { arguments: String(cards[2]) })).text, /não está na loja de hoje/);
   await pool.query('DELETE FROM gamification.tb_fortcards_shop');
+});
+
+test('a change made by mistake is undone, without touching what was changed later', options, async () => {
+  const { fortcardsCatalog } = require('../dist/modules/fortcards/fortcards.catalog.js');
+  const states = async () => (await pool.query(
+    `SELECT id_card AS id, fk_id_cosmetic AS cosmetic, source, status, price, is_auto, needs_review, updated_at::text FROM gamification.tb_fortcards_card WHERE id_card = ANY($1::int[]) ORDER BY 1`, [cards])).rows;
+  await pool.query(`UPDATE gamification.tb_fortcards_card SET is_auto = TRUE, needs_review = TRUE WHERE id_card = $1`, [cards[1]]);
+  const before = await states();
+  const wrong = await call(200, 'POST', '/fortcards/cards/status', { filter: { search: tag }, source: 'intel' });
+  assert.ok(wrong.updated >= 5 && wrong.changeId);
+  const entry = (await call(200, 'GET', '/fortcards/changes'))[0];
+  assert.deepEqual([entry.id, entry.action, entry.undoneAt], [wrong.changeId, 'source', null]);
+  assert.match(entry.summary, /Origem para “Intel”: busca/);
+  // Alguém corrige um card depois: desfazer não apaga esse trabalho.
+  await call(200, 'POST', '/fortcards/cards/status', { cardIds: [cards[0]], source: 'startpack' });
+  // E muda a situação de outro: a origem volta, mas ele não volta a seguir o catálogo.
+  await call(200, 'POST', '/fortcards/cards/status', { cardIds: [cards[1]], status: 'hidden' });
+  const undone = await call(200, 'POST', `/fortcards/changes/${wrong.changeId}/undo`);
+  assert.deepEqual([undone.updated, undone.skipped], [wrong.updated - 1, 1]);
+  const after = await states();
+  const first = after.find((card) => card.id === cards[0]);
+  assert.equal(first.source, 'startpack');
+  const second = after.find((card) => card.id === cards[1]);
+  assert.deepEqual([second.source, second.status, second.is_auto], ['itemshop', 'hidden', false]);
+  const rest = (list) => list.filter((card) => !cards.slice(0, 2).includes(card.id));
+  assert.deepEqual(rest(after), rest(before));
+  await call(409, 'POST', `/fortcards/changes/${wrong.changeId}/undo`);
+  await call(404, 'POST', '/fortcards/changes/2147483647/undo');
+  // Desfazer o desfazer refaz.
+  await call(200, 'POST', `/fortcards/changes/${undone.changeId}/undo`);
+  assert.equal((await states()).find((card) => card.id === cards[2]).source, 'intel');
+  await pool.query(`UPDATE gamification.tb_fortcards_card k SET source = b.source, status = b.status, is_auto = b.is_auto, needs_review = b.needs_review
+    FROM jsonb_to_recordset($1::jsonb) AS b(id int, source text, status text, is_auto boolean, needs_review boolean) WHERE k.id_card = b.id`, [JSON.stringify(before)]);
+  assert.ok(fortcardsCatalog);
+});
+
+test('groups, audiences, rarities and the chapter kept alone are undone too', options, async () => {
+  const group = await call(201, 'POST', '/fortcards/groups', { name: `Desfazer ${tag}`, kind: 'custom' });
+  const audience = await call(201, 'POST', '/fortcards/audiences', { name: `Desfazer ${tag}` });
+  const state = async () => { const { audienceIds, groupIds, rarityKey, hasCustomRarity } = (await call(200, 'GET', `/fortcards/cards?search=${cards[2]}`)).items.find((card) => card.id === cards[2]); return { audienceIds, groupIds, rarityKey, hasCustomRarity }; };
+  const before = await state();
+  const scope = { cardIds: [cards[2], cards[3]] };
+  const changes = [
+    await call(200, 'POST', `/fortcards/groups/${group.id}/cards`, { ...scope, isMember: true }),
+    await call(200, 'POST', '/fortcards/cards/audience', { ...scope, audienceIds: [audience.id] }),
+    await call(200, 'POST', '/fortcards/cards/rarity', { ...scope, rarity: 'Legendary' })];
+  assert.deepEqual(await state(), { audienceIds: [audience.id], groupIds: [...before.groupIds, group.id], rarityKey: 'Legendary', hasCustomRarity: true });
+  for (const { changeId } of changes) assert.equal((await call(200, 'POST', `/fortcards/changes/${changeId}/undo`)).updated, 2);
+  assert.deepEqual(await state(), before);
+  const all = async () => (await pool.query('SELECT id_card, status, is_auto FROM gamification.tb_fortcards_card ORDER BY 1')).rows;
+  const [cardsBefore, { autoRelease }] = [await all(), await call(200, 'GET', '/fortcards/settings')];
+  await pool.query(`UPDATE cosmetics.tb_cosmetic c SET intro_chapter = 2 FROM gamification.tb_fortcards_card k WHERE k.fk_id_cosmetic = c.id_cosmetic AND k.id_card = $1`, [cards[2]]);
+  const only = await call(200, 'POST', '/fortcards/cards/only', { chapter: 2 });
+  assert.equal((await call(200, 'GET', '/fortcards/settings')).autoRelease, 'none');
+  await call(200, 'POST', `/fortcards/changes/${only.changeId}/undo`);
+  assert.deepEqual(await all(), cardsBefore);
+  assert.equal((await call(200, 'GET', '/fortcards/settings')).autoRelease, autoRelease);
+  // Um card editado sozinho também volta.
+  const { price } = (await pool.query('SELECT price FROM gamification.tb_fortcards_card WHERE id_card = $1', [cards[3]])).rows[0];
+  await call(200, 'PUT', `/fortcards/cards/${cards[3]}`, { source: 'cash', status: 'hidden', price: 1 });
+  await call(200, 'POST', `/fortcards/changes/${(await call(200, 'GET', '/fortcards/changes'))[0].id}/undo`);
+  assert.deepEqual((await pool.query('SELECT source, status, price FROM gamification.tb_fortcards_card WHERE id_card = $1', [cards[3]])).rows[0], { source: 'itemshop', status: 'available', price });
+});
+
+test('the origins changed by mistake are recovered with the same numbers and albums', options, async () => {
+  const { planRecovery, recoverSources } = require('../dist/modules/fortcards/fortcards.recover.js');
+  const { ORIGINS } = require('../dist/modules/fortcards/fortcards.origins.js');
+  const known = ORIGINS.find((item) => item.source === 'battlepass').gameId;
+  const { rows } = await pool.query(
+    `INSERT INTO cosmetics.tb_cosmetic (fk_id_family, fk_id_type, game_id, name, featured_url, intro_chapter, intro_season)
+     SELECT f.id_family, t.id_type, item.game_id, item.name, 'https://fortnite-api.com/r.png', 7, '1' FROM UNNEST($1::text[], $2::text[]) AS item(game_id, name), cosmetics.tb_cosmetic_family f
+     JOIN cosmetics.tb_cosmetic_type t ON t.fk_id_family = f.id_family AND t.code = 'outfit' WHERE f.code = 'br' RETURNING id_cosmetic AS id`,
+    [[known, `${tag}sold`, `${tag}drawn`, `${tag}unknown`, ORIGINS.find((item) => item.source === 'intel').gameId], ['Passe', 'Vendida', 'Desenhada', 'Sem prova', 'Intel de verdade'].map((name) => `${name} ${tag}`)]);
+  const made = [];
+  for (const { id } of rows) made.push((await call(201, 'POST', '/fortcards/cards', { cosmeticId: id, source: 'intel', status: 'available' })).id);
+  await pool.query(`INSERT INTO cosmetics.tb_cosmetic_shop_appearance (in_at, fk_id_cosmetic) VALUES (NOW() - INTERVAL '9 days', $1)`, [rows[1].id]);
+  await pool.query(
+    `INSERT INTO gamification.tb_fortme_async_job (bot_id, command, telegram_chat_id, telegram_user_id, payload, created_at) VALUES ('fortcards', 'card', 1, 1, $1, NOW() - INTERVAL '1 day')`,
+    [JSON.stringify({ fields: { 'card.number': `#${made[2]}`, 'card.name': `Desenhada ${tag}` }, images: { 'card.type': '/uploads/fortcards/types/startpack.webp' } })]);
+  const owner = await collector('Dona', [made[0], made[3]]);
+  const plan = (await planRecovery('intel')).filter((card) => made.includes(card.id));
+  assert.deepEqual(plan.map((card) => [card.id, card.source, card.evidence, card.needsReview, card.isAuto]), [
+    [made[0], 'battlepass', 'catalog', false, true], [made[1], 'itemshop', 'catalog', false, true],
+    [made[2], 'startpack', 'drawing', false, false], [made[3], 'itemshop', 'unproven', true, false]]);
+  const backup = new Map([[rows[3].id, { source: 'twitch', isAuto: false, needsReview: false }]]);
+  const withBackup = (await planRecovery('intel', backup)).filter((card) => made.includes(card.id));
+  assert.deepEqual([withBackup[3].source, withBackup[3].evidence], ['twitch', 'backup']);
+  assert.equal(await recoverSources('intel', withBackup), 4);
+  const saved = (await pool.query('SELECT id_card AS id, fk_id_cosmetic AS cosmetic, source, status FROM gamification.tb_fortcards_card WHERE id_card = ANY($1::int[]) ORDER BY 1', [made])).rows;
+  assert.deepEqual(saved.map((card) => [card.id, card.cosmetic, card.source, card.status]), made.map((id, index) => [id, rows[index].id, ['battlepass', 'itemshop', 'startpack', 'twitch', 'intel'][index], 'available']));
+  assert.deepEqual(await albumOf(owner), { [made[0]]: 1, [made[3]]: 1 });
+  assert.equal((await call(200, 'GET', '/fortcards/changes'))[0].action, 'recover');
+});
+
+test('the status of the bot decides who can use it and what the others read', options, async () => {
+  const { botContextService } = require('../dist/modules/bot-runtime/bot-context.service.js');
+  const visitor = { id: unique(), firstName: 'Visita' };
+  const read = async () => { const { isEnabled, unavailableMessage } = await botContextService.resolve('fortcards', visitor); return [isEnabled, unavailableMessage]; };
+  assert.deepEqual(await read(), [true, null]);
+  const { statusMessages } = await call(200, 'PATCH', '/bots/fortcards', { status: 'maintenance', statusMessages: { maintenance: ' <b>Já volto</b> ' } });
+  assert.equal(statusMessages.maintenance, '<b>Já volto</b>');
+  assert.match(statusMessages.offline, /desligado/);
+  assert.deepEqual(await read(), [false, '<b>Já volto</b>']);
+  await call(200, 'PATCH', '/bots/fortcards', { status: 'offline' });
+  assert.deepEqual(await read(), [false, statusMessages.offline]);
+  assert.match((await call(200, 'PATCH', '/bots/fortcards', { status: 'online', statusMessages: { maintenance: '' } })).statusMessages.maintenance, /manutenção/);
 });

@@ -22,6 +22,18 @@ const ADMIN_SELECT = `
   JOIN iam.vw_user_profile p ON p.id_user = a.fk_id_user
   LEFT JOIN community.tb_comunidade c ON c.id_comunidade = a.fk_id_comunidade`;
 
+export type StoppedStatus = 'maintenance' | 'offline';
+/** O que o bot responde enquanto não está no ar, até alguém escrever outro texto no painel. */
+const STATUS_MESSAGES: Record<StoppedStatus, string> = {
+  maintenance: '🛠 Estou em manutenção e volto em breve. Tente novamente mais tarde!',
+  offline: '😴 Estou desligado no momento. Assim que eu voltar, é só chamar de novo!',
+};
+export function statusMessages(config: unknown): Record<StoppedStatus, string> {
+  const saved = ((config as Record<string, unknown> | null)?.statusMessages ?? {}) as Record<string, unknown>;
+  const text = (status: StoppedStatus) => typeof saved[status] === 'string' && saved[status].trim() ? saved[status] : STATUS_MESSAGES[status];
+  return { maintenance: text('maintenance'), offline: text('offline') };
+}
+
 class BotsService {
   async list(category?: string) {
     const result = await pool.query(
@@ -34,20 +46,24 @@ class BotsService {
   async get(botId: string) {
     const result = await pool.query(`SELECT ${BOT_COLUMNS}, b.config_data AS config FROM bot_engine.tb_bot b WHERE b.id_bot = $1`, [botId]);
     if (!result.rows[0]) throw new HttpError(404, 'Bot não encontrado.');
-    return result.rows[0];
+    return { ...result.rows[0], statusMessages: statusMessages(result.rows[0].config) };
   }
 
-  async update(botId: string, input: { name?: string; status?: string; config?: object }, isStarted = false) {
+  async update(botId: string, input: { name?: string; status?: string; config?: object; statusMessages?: Partial<Record<StoppedStatus, string>> }, isStarted = false) {
     if (input.status === 'online' && !isStarted) {
       const current = await this.get(botId);
       if (current.sourceBotId && current.status === 'offline') throw new HttpError(409, 'Este bot é uma cópia desligada. Use "Ativar bot" para conferir o Telegram antes de ligá-lo.');
     }
+    // Um texto igual ao padrão não é guardado: se o padrão mudar, o bot acompanha.
+    const messages = input.statusMessages && Object.fromEntries(Object.entries({ ...statusMessages((await this.get(botId)).config), ...input.statusMessages })
+      .map(([status, text]) => [status, text.trim()]).filter(([status, text]) => text && text !== STATUS_MESSAGES[status as StoppedStatus]));
+    const config = input.config || messages ? { ...input.config, ...(messages ? { statusMessages: messages } : {}) } : null;
     await pool.query(
       `UPDATE bot_engine.tb_bot
        SET name = COALESCE($2, name), status = COALESCE($3, status), config_data = config_data || COALESCE($4::jsonb, '{}'::jsonb),
            updated_at = CURRENT_TIMESTAMP
        WHERE id_bot = $1`,
-      [botId, input.name ?? null, input.status ?? null, input.config ? JSON.stringify(input.config) : null],
+      [botId, input.name ?? null, input.status ?? null, config ? JSON.stringify(config) : null],
     );
     const updated = await this.get(botId);
     const botStatus = input.status === 'online' || input.status === 'maintenance' || input.status === 'offline' ? input.status : undefined;

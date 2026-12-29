@@ -6,6 +6,7 @@ import { fortcardsBot } from './fortcards.bot';
 import { readSettings, saveSettings } from './fortcards.config';
 import { CardFilter } from './fortcards.cards';
 import { fortcardsCatalog } from './fortcards.catalog';
+import { fortcardsChanges } from './fortcards.changes';
 import { fortcardsDraw } from './fortcards.draw';
 import { fortcardsEffects } from './fortcards.effects';
 import { fortcardsPackCards } from './fortcards.pack-cards';
@@ -48,12 +49,15 @@ fortcardsRoutes.put('/fortcards/pack-cards', route((request) => fortcardsPackCar
 
 fortcardsRoutes.get('/fortcards/cards', route((request) => fortcardsPanel.cards({ ...filter(request), ...page(request) })));
 fortcardsRoutes.post('/fortcards/cards', route((request) => fortcardsPanel.createCard(request.body, currentUserId(request)), 201));
-fortcardsRoutes.post('/fortcards/cards/status', route((request) => fortcardsPanel.change(request.body)));
-fortcardsRoutes.post('/fortcards/cards/audience', route((request) => fortcardsAudiences.setCards(request.body)));
-fortcardsRoutes.post('/fortcards/cards/rarity', route((request) => fortcardsRarities.setCards(request.body)));
-fortcardsRoutes.post('/fortcards/cards/only', route((request) => fortcardsPanel.only(request.body)));
+fortcardsRoutes.post('/fortcards/cards/status', route((request) => fortcardsPanel.change(request.body, currentUserId(request))));
+fortcardsRoutes.post('/fortcards/cards/audience', route((request) => fortcardsAudiences.setCards(request.body, currentUserId(request))));
+fortcardsRoutes.post('/fortcards/cards/rarity', route((request) => fortcardsRarities.setCards(request.body, currentUserId(request))));
+fortcardsRoutes.post('/fortcards/cards/only', route((request) => fortcardsPanel.only(request.body, currentUserId(request))));
 fortcardsRoutes.post('/fortcards/cards/sync', route(() => fortcardsCatalog.sync()));
 fortcardsRoutes.put('/fortcards/cards/:cardId', route((request) => fortcardsPanel.updateCard(Number(request.params.cardId), request.body, currentUserId(request))));
+
+fortcardsRoutes.get('/fortcards/changes', route(() => fortcardsChanges.list()));
+fortcardsRoutes.post('/fortcards/changes/:changeId/undo', route((request) => fortcardsChanges.undo(Number(request.params.changeId), currentUserId(request))));
 
 fortcardsRoutes.get('/fortcards/schedules', route(() => fortcardsSchedules.list()));
 fortcardsRoutes.post('/fortcards/schedules', route((request) => fortcardsSchedules.create(request.body, currentUserId(request)), 201));
@@ -64,7 +68,7 @@ fortcardsRoutes.get('/fortcards/groups', route(() => fortcardsGroups.list()));
 fortcardsRoutes.post('/fortcards/groups', route((request) => fortcardsGroups.save(null, request.body), 201));
 fortcardsRoutes.put('/fortcards/groups/:groupId', route((request) => fortcardsGroups.save(Number(request.params.groupId), request.body)));
 fortcardsRoutes.delete('/fortcards/groups/:groupId', route((request) => fortcardsGroups.remove(Number(request.params.groupId))));
-fortcardsRoutes.post('/fortcards/groups/:groupId/cards', route((request) => fortcardsGroups.setCards(Number(request.params.groupId), request.body)));
+fortcardsRoutes.post('/fortcards/groups/:groupId/cards', route((request) => fortcardsGroups.setCards(Number(request.params.groupId), request.body, currentUserId(request))));
 
 fortcardsRoutes.get('/fortcards/audiences', route(() => fortcardsAudiences.list()));
 fortcardsRoutes.post('/fortcards/audiences', route((request) => fortcardsAudiences.save(null, request.body), 201));

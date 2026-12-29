@@ -2,6 +2,7 @@ import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { cardScope, CardScope } from './fortcards.cards';
+import { describeScope, recordChange } from './fortcards.changes';
 import { eventsOf } from './fortcards.events';
 
 interface GroupInput { name: string; kind: 'event' | 'custom' }
@@ -46,16 +47,19 @@ class FortcardsGroups {
   }
 
   /** Põe ou tira cards. A escolha de uma pessoa fica marcada e a classificação automática não a desfaz. */
-  async setCards(groupId: number, { isMember, ...scope }: CardScope & { isMember: boolean }) {
-    if (!(await pool.query('SELECT 1 FROM gamification.tb_fortcards_group WHERE id_group = $1', [groupId])).rowCount) throw new HttpError(404, 'Grupo não encontrado.');
+  async setCards(groupId: number, { isMember, ...scope }: CardScope & { isMember: boolean }, userId: string | null) {
+    const found = (await pool.query('SELECT name FROM gamification.tb_fortcards_group WHERE id_group = $1', [groupId])).rows[0];
+    if (!found) throw new HttpError(404, 'Grupo não encontrado.');
     const { ids, values } = cardScope(scope);
+    const cards = { ids, values: [...values] };
     const [group, member] = [values.push(groupId), values.push(isMember)];
-    const result = await pool.query(
+    const summary = `${isMember ? 'Pôr em' : 'Tirar de'} “${found.name}”: ${describeScope(scope)}`;
+    const { result, changeId } = await transaction((client) => recordChange(client, { action: 'group', summary, userId }, cards, () => client.query(
       `INSERT INTO gamification.tb_fortcards_group_card AS m (fk_id_group, fk_id_card, is_member, is_manual)
        SELECT $${group}, chosen.id_card, $${member}, TRUE FROM (${ids}) chosen
        WHERE $${member} OR EXISTS (SELECT 1 FROM gamification.tb_fortcards_group_card old WHERE old.fk_id_group = $${group} AND old.fk_id_card = chosen.id_card)
-       ON CONFLICT (fk_id_group, fk_id_card) DO UPDATE SET is_member = EXCLUDED.is_member, is_manual = TRUE WHERE m.is_member <> EXCLUDED.is_member`, values);
-    return { updated: result.rowCount ?? 0 };
+       ON CONFLICT (fk_id_group, fk_id_card) DO UPDATE SET is_member = EXCLUDED.is_member, is_manual = TRUE WHERE m.is_member <> EXCLUDED.is_member`, values)));
+    return { updated: result.rowCount ?? 0, changeId };
   }
 
   /**

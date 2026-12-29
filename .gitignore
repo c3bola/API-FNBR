@@ -139,3 +139,5 @@ src/src/reference/*
 /src/public/uploads
 /src/contract
 /docs/album-artes
+# Relatórios de db:recover-origins
+/src/origens-*.csv

@@ -5,7 +5,8 @@ import { personJson } from '../../shared/person';
 import { resolveImageField } from '../../shared/storage/image-store';
 import { html, Notice } from '../fortme/fortme.session';
 import { Card, CARD_COLUMNS, CARD_FROM, CARD_TEMPLATE, cardFilter, CardFilter, cardLine, cardRarity, cardScope, CardScope, findCards } from './fortcards.cards';
-import { Coin, COINS, CREW, CREW_SERIES, FORTCARDS_BOT, saveSettings, Source } from './fortcards.config';
+import { describeScope, recordChange, statusName } from './fortcards.changes';
+import { Coin, COINS, CREW, CREW_SERIES, FORTCARDS_BOT, saveSettings, Source, SOURCES } from './fortcards.config';
 import { Filter, Page } from './fortcards.filter';
 import { messagePlayer, notify } from './fortcards.notices';
 import { ONCE_KINDS, QuestKind, RepeatUnit, SINGLE_KINDS } from './fortcards.quests';
@@ -119,34 +120,36 @@ class FortcardsPanel {
     await this.requireSource(pool, 'k.id_card', cardId, input.source);
     await this.requireTemplate(input.templateCode);
     const image = await resolveImageField(input.imageUrl, userId) ?? null;
-    await pool.query(
+    await transaction((client) => recordChange(client, { action: 'card', summary: `Edição do card #${cardId}`, userId }, cardScope({ cardIds: [cardId] }), () => client.query(
       `UPDATE gamification.tb_fortcards_card SET source = $2, status = $3, price = $4, image_url = $5, is_auto = FALSE, needs_review = FALSE, updated_at = NOW(),
          template_code = CASE WHEN $6 THEN $7 ELSE template_code END, rarity_key = CASE WHEN $8 THEN $9 ELSE rarity_key END
        WHERE id_card = $1`,
-      [cardId, input.source, input.status, input.price ?? null, image, input.templateCode !== undefined, input.templateCode ?? null, input.rarity !== undefined, rarity]);
+      [cardId, input.source, input.status, input.price ?? null, image, input.templateCode !== undefined, input.templateCode ?? null, input.rarity !== undefined, rarity])));
     fortcardsSiteImages.wake();
     return this.card(cardId);
   }
 
   /** Muda a situação, a origem ou as duas nos cards marcados ou em todos os de um filtro. As skins da Série do Clube não mudam de origem. */
-  async change({ status, source, ...scope }: CardScope & { status?: string; source?: Source }) {
+  async change({ status, source, ...scope }: CardScope & { status?: string; source?: Source }, userId: string | null) {
     if (!status && !source) throw new HttpError(400, 'Escolha a situação ou a origem.');
     const { ids, values } = cardScope(scope);
+    const chosen = { ids, values: [...values] };
     const [newStatus, newSource] = [`$${values.push(status ?? null)}::text`, `$${values.push(source ?? null)}::text`];
-    const result = await pool.query(
+    const summary = `${[status && `Situação para “${statusName(status)}”`, source && `Origem para “${SOURCES[source]}”`].filter(Boolean).join(' e ')}: ${describeScope(scope)}`;
+    const { result, changeId } = await transaction((client) => recordChange(client, { action: source ? 'source' : 'status', summary, userId }, chosen, () => client.query(
       `UPDATE gamification.tb_fortcards_card SET status = COALESCE(${newStatus}, status), source = COALESCE(${newSource}, source), is_auto = FALSE,
          needs_review = needs_review AND ${newSource} IS NULL, updated_at = NOW()
        WHERE id_card IN (${ids}) AND (status <> ${newStatus} OR source <> ${newSource} OR (${newSource} IS NOT NULL AND needs_review))
          AND (${newSource} IS NULL OR ${newSource} = '${CREW}' OR NOT EXISTS (SELECT 1 FROM cosmetics.tb_cosmetic c JOIN cosmetics.tb_cosmetic_series s ON s.id_series = c.fk_id_series
-           WHERE c.id_cosmetic = fk_id_cosmetic AND s.code = '${CREW_SERIES}'))`, values);
-    return { updated: result.rowCount ?? 0 };
+           WHERE c.id_cosmetic = fk_id_cosmetic AND s.code = '${CREW_SERIES}'))`, values)));
+    return { updated: result.rowCount ?? 0, changeId };
   }
 
   /**
    * Deixa disponíveis só os cards de um capítulo ou temporada. Os pendentes continuam pendentes, porque há personagens sem lançamento e
    * nomes provisórios entre eles, e a liberação automática é desligada: as skins novas trariam de volta os outros capítulos.
    */
-  async only({ chapter, season, keepCrew }: { chapter: number; season?: string; keepCrew?: boolean }) {
+  async only({ chapter, season, keepCrew }: { chapter: number; season?: string; keepCrew?: boolean }, userId: string | null) {
     return transaction(async (client) => {
       await client.query(`SELECT pg_advisory_xact_lock(hashtext('fortcards_card'))`);
       const { ids, values } = cardScope({ filter: { chapter, season } });
@@ -154,10 +157,14 @@ class FortcardsPanel {
       if (!chosen.rowCount) throw new HttpError(409, 'Nenhuma skin lançada neste capítulo ou temporada: todos os cards sairiam dos pacotinhos.');
       const change = (from: string, to: string, where: string) => client.query(
         `UPDATE gamification.tb_fortcards_card SET status = '${to}', is_auto = FALSE, updated_at = NOW() WHERE status = '${from}' AND ${where}`, values);
-      const released = await change('hidden', 'available', `id_card IN (${ids})`);
-      const hidden = await change('available', 'hidden', `id_card NOT IN (${ids})${keepCrew ? ` AND source <> '${CREW}'` : ''}`);
-      await saveSettings({ autoRelease: keepCrew ? 'crew' : 'none' }, client);
-      return { released: released.rowCount ?? 0, hidden: hidden.rowCount ?? 0 };
+      const { result, changeId } = await recordChange(
+        client, { action: 'only', summary: `Deixar só: ${describeScope({ filter: { chapter, season } })}`, userId }, { ids: 'SELECT id_card FROM gamification.tb_fortcards_card', values: [] }, async () => {
+          const released = await change('hidden', 'available', `id_card IN (${ids})`);
+          const hidden = await change('available', 'hidden', `id_card NOT IN (${ids})${keepCrew ? ` AND source <> '${CREW}'` : ''}`);
+          await saveSettings({ autoRelease: keepCrew ? 'crew' : 'none' }, client);
+          return { released: released.rowCount ?? 0, hidden: hidden.rowCount ?? 0 };
+        });
+      return { ...result, changeId };
     });
   }
 

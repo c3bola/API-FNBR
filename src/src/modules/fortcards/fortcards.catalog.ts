@@ -14,7 +14,7 @@ export const IS_RELEASED = `c.intro_chapter IS NOT NULL AND c.name !~* '^(tbd|nu
  * O que o catálogo diz de cada skin: a origem conhecida, se já foi lançada (personagens do mapa e modelos provisórios não têm temporada
  * ou têm nomes como "TBD") e se a origem precisa ser conferida.
  */
-const FACTS = `
+export const FACTS = `
   WITH outfit AS (
     SELECT c.*, COALESCE(s.code = '${CREW_SERIES}', FALSE) AS is_crew FROM cosmetics.tb_cosmetic c
     JOIN cosmetics.tb_cosmetic_type t ON t.id_type = c.fk_id_type AND t.code = 'outfit' JOIN cosmetics.tb_cosmetic_family f ON f.id_family = c.fk_id_family AND f.code = 'br'
@@ -24,13 +24,13 @@ const FACTS = `
       SELECT intro_chapter, intro_season, added_at::date AS day FROM outfit WHERE intro_chapter IS NOT NULL GROUP BY 1, 2, 3 HAVING COUNT(*) >= ${OPENING_SIZE}) days GROUP BY 1, 2
   ), fact AS (
     SELECT c.id_cosmetic, c.added_at, COALESCE(c.featured_url, c.icon_url) IS NOT NULL AS has_art,
-           CASE WHEN c.is_crew THEN '${CREW}' ELSE COALESCE(known.source, 'itemshop') END AS source, known.price,
+           CASE WHEN c.is_crew THEN '${CREW}' ELSE COALESCE(known.source, 'itemshop') END AS source, known.price, c.is_crew OR known.source IS NOT NULL AS is_known,
            ${IS_RELEASED} AS is_released,
            NOT c.is_crew AND known.source IS NULL AND COALESCE(c.added_at::date = opening.day, FALSE) AS needs_review
     FROM outfit c LEFT JOIN UNNEST($1::text[], $2::text[], $3::int[]) AS known(game_id, source, price) ON known.game_id = LOWER(c.game_id)
     LEFT JOIN opening ON opening.intro_chapter = c.intro_chapter AND opening.intro_season = c.intro_season
   )`;
-const KNOWN = [ORIGINS.map((item) => item.gameId), ORIGINS.map((item) => item.source), ORIGINS.map((item) => item.price)];
+export const KNOWN = [ORIGINS.map((item) => item.gameId), ORIGINS.map((item) => item.source), ORIGINS.map((item) => item.price)];
 
 /** Traz as skins do catálogo para os cards. */
 class FortcardsCatalog {
