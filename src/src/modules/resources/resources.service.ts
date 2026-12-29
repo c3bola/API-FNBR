@@ -105,7 +105,7 @@ class ResourcesService {
   /** Com grupo, devolve só o que está liberado nele: é a lista que a ajuda mostra. */
   async botCommands(botId: string, communityId: string | null = null) {
     const result = await pool.query(
-      `SELECT ${COMMAND_COLUMNS}, m.status AS module_status, ${GROUP_RULE_COLUMNS}
+      `SELECT ${COMMAND_COLUMNS}, m.name AS "moduleName", m.status AS module_status, ${GROUP_RULE_COLUMNS}
        FROM bot_engine.tb_command c
        JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module AND m.status <> 'inactive' ${groupRuleJoins('$2')}
        WHERE m.fk_id_bot = $1 ORDER BY c.id_command`,

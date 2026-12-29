@@ -10,7 +10,7 @@ export interface MenuItem { label: string; path: string; icon: string }
 /** `top` e `side` são do computador: o cabeçalho e a barra lateral. `bottom` e `drawer`, do celular. */
 export interface SiteMenu { top: MenuItem[]; side: MenuItem[]; bottom: MenuItem[]; isDrawerEnabled: boolean; drawer: MenuItem[] }
 
-const LINK = /^(\/(?!\/)[A-Za-z0-9/_-]*|https:\/\/\S+)$/;
+export const LINK = /^(\/(?!\/)[A-Za-z0-9/_-]*|https:\/\/\S+)$/;
 const MAX_TOP = 12;
 const MAX_SIDE = 12;
 const MAX_BOTTOM = 5;

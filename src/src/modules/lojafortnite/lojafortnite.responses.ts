@@ -15,10 +15,9 @@ const SCORE: Record<string, [string, string]> = {
 /** Tudo o que o bot da Loja Fortnite escreve, por comando. */
 export const LOJAFORTNITE_RESPONSES: Responses = {
   help: [nativeResponse('main', 'Menu inicial',
-    '🛒 <b>Loja do Fortnite</b>\n\nVeja a loja sem abrir o jogo e saiba quando uma skin voltar:\n\n'
-    + '🖼️ <code>/loja</code> — Loja de hoje em imagem\n📂 <code>/secoes</code> — Itens por seção\n🔍 <code>/item hulk</code> — Preço, última vez e aparições\n'
-    + '🔔 <code>/avisos hulk</code> — Aviso no privado quando voltar\n✅ <code>/tenho hulk</code> — Marca as skins que você tem\n'
-    + '🔮 <code>/previsao</code> — Palpites da próxima loja\n🎯 <code>/placar</code> — Quanto a previsão acerta')],
+    '🛒 <b>Loja do Fortnite</b>\n\nVeja a loja sem abrir o jogo e saiba quando uma skin voltar.\n\n{{commands}}\n\n'
+    + '💡 <b>Exemplos</b>\n<code>/item hulk</code> · <code>/avisos hulk</code>\n<code>/tenho hulk, rubi</code>',
+    { commands: ['Comandos que a pessoa pode usar, por módulo', '<b>Loja do Dia</b>\n/loja - Loja de hoje em imagem\n/item - Preço, última vez e aparições de um item'] })],
   loja: [
     nativeResponse('main', 'Legenda da imagem', '🛒 <b>Loja do Fortnite — {{date}}</b>\n📦 {{total}} ofertas · Página {{page}}/{{pages}}\n⏰ Vale até {{until}}\n{{owned}}\n\n{{sections}}', {
       date: DATE, total: ['Ofertas na imagem', '344'], ...PAGE, until: UNTIL, sections: ['Seções desta página', '• <b>Marvel</b> (21)'],

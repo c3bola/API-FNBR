@@ -453,3 +453,10 @@ describe('Pix copia e cola e ID do comprovante', () => {
     for (const text of ['', 'E123', `${id}9`, id.slice(1), '198050944290']) assert.equal(parsePixId(text), null, text);
   });
 });
+
+test('the perks of a plan follow what the subscriber can really use', () => {
+  const { planPerks } = require('../dist/modules/mercado-pago/mercado-pago.utils.js');
+  const plan = { groupQuota: 2, channelQuota: 1, cardQuota: 0, cycleDays: 15, benefits: { divulgacao: false } };
+  assert.deepEqual(planPerks(plan), [], 'cota sem o benefício não vale');
+  assert.deepEqual(planPerks({ ...plan, benefits: { divulgacao: true } }), ['2 divulgações nos grupos a cada 15 dias', '1 divulgação no canal de notícias a cada 15 dias']);
+});

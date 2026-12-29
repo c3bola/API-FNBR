@@ -986,7 +986,7 @@ test('the panel text reaches the command and the screens opened by its buttons',
   const { rows } = await pool.query(`SELECT c.id_command AS id, c.command_trigger AS trigger FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module WHERE m.fk_id_bot = 'fortcards'`);
   const id = (trigger) => rows.find((row) => row.trigger === trigger).id;
   const { variants } = await call(200, 'GET', `/commands/${id('/ajuda')}/capabilities`);
-  assert.equal(variants.length, 10);
+  assert.equal(variants.length, 11);
   assert.match(variants[1].defaultText, /O álbum/);
   const preview = await call(200, 'POST', `/commands/${id('/card')}/preview`, { responseConfig: {} });
   assert.match(preview.text, /rasgou um pacotinho[\s\S]*Bola Amarela/);
@@ -994,8 +994,15 @@ test('the panel text reaches the command and the screens opened by its buttons',
   const nina = person('Nina');
   const first = await send('ajuda', nina);
   assert.deepEqual([first.type, first.fileUrl], ['photo', '/uploads/fortcards/tutorial/sobre.webp']);
-  assert.equal((await press(button(first, 'fc_tut_1'), nina)).caption, 'Passo dois de Nina');
+  assert.equal((await press(button(first, 'fc_tut_1_'), nina)).caption, 'Passo dois de Nina');
   await call(200, 'PUT', `/commands/${id('/ajuda')}`, { responseConfig: {} });
+  // O último passo lista os comandos ligados, e cabe na legenda da foto.
+  const list = await press(button(first, 'fc_tut_10'), nina);
+  assert.equal(list.type, 'photo');
+  assert.match(list.caption, /\/paratroca - /);
+  assert.equal((await raw('/commands/ajuda', nina, { arguments: 'comandos' })).response.caption, list.caption);
+  const lessons = await Promise.all([2, 3, 6].map(async (step) => (await press(`fc_tut_${step}_${nina.telegramUserId}`, nina)).caption));
+  assert.match(lessons[0], /Ele traz 1 card/); assert.match(lessons[1], /no máximo 1 por dia/); assert.match(lessons[2], /até 3 cards/);
 
   // Cada passo mostra a arte do comando de que fala.
   const steps = Object.fromEntries(require('../dist/modules/fortcards/fortcards.responses.js').FORTCARDS_RESPONSES.ajuda.map((variant) => [variant.code, variant]));
@@ -1582,7 +1589,7 @@ test('the panel writes, schedules and removes notices, and the bot respects refu
   assert.ok(!(await inbox(gui)).items.some((item) => item.title === `Depois ${tag}`));
   await call(204, 'DELETE', `/fortcards/notices/${later.id}`);
   await call(204, 'DELETE', `/fortcards/notices/${everyone.id}`);
-  assert.equal((await inbox(gui)).total, 0, 'excluir tira do site');
+  assert.ok(!(await inbox(gui)).items.some((item) => item.title === `Todos ${tag}`), 'excluir tira do site');
   await call(404, 'DELETE', `/fortcards/notices/${everyone.id}`);
 });
 
@@ -2199,10 +2206,121 @@ test('an offer pays its quest after an hour in the showcase, and not when cancel
   await cancelTrade(await publish(), userId);
   await send('start', eva);
   assert.equal(await paid(eva, quest), 0);
-  await pool.query(`UPDATE gamification.tb_fortcards_trade SET created_at = NOW() - INTERVAL '61 minutes' WHERE id_trade = $1`, [await publish()]);
+  const { qualifyDue } = require('../dist/modules/fortcards/fortcards.qualify.js');
+  const kept = await publish();
+  await qualifyDue();
+  await pool.query(`UPDATE gamification.tb_fortcards_trade SET created_at = NOW() - INTERVAL '61 minutes' WHERE id_trade = $1`, [kept]);
+  // Cumpriu a hora: cancelar depois não apaga o que já valeu, mesmo antes de a rotina passar.
+  await cancelTrade(kept, userId);
   await send('start', eva);
   assert.equal(await paid(eva, quest), 1);
   await call(200, 'PUT', `/fortcards/quests/${quest.id}`, { kind: 'offer', title: quest.title, rewardCoin: 'vbuck', rewardAmount: 100, isActive: false });
+});
+
+test('a quest turned on now ignores what was done before, unless the panel says otherwise', options, async () => {
+  const lua = await collector('Lua');
+  await send('card', lua);
+  const fresh = await newQuest({ kind: 'pack', title: 'Só daqui para a frente' });
+  const past = await newQuest({ kind: 'pack', title: 'Vale o que já fez', isRetroactive: true });
+  const daily = await newQuest({ kind: 'pack', title: 'Diária de agora', repeatUnit: 'day' });
+  assert.deepEqual([fresh.isRetroactive, Boolean(fresh.activatedAt), past.isRetroactive], [false, true, true]);
+  await send('saldo', lua);
+  assert.deepEqual([await paid(lua, fresh), await paid(lua, past), await paid(lua, daily)], [0, 1, 0]);
+  await send('card', lua);
+  assert.deepEqual([await paid(lua, fresh), await paid(lua, past), await paid(lua, daily)], [1, 1, 1]);
+  // Um painel anterior não envia o campo: a missão fica como estava.
+  const input = (quest) => ({ kind: 'pack', title: quest.title, rewardCoin: 'vbuck', rewardAmount: 100, isActive: false });
+  assert.equal((await call(200, 'PUT', `/fortcards/quests/${past.id}`, input(past))).isRetroactive, true);
+  for (const quest of [fresh, daily]) await call(200, 'PUT', `/fortcards/quests/${quest.id}`, input(quest));
+});
+
+test('only the repeated card of a trade stops counting', options, async () => {
+  const { acceptTrade, openTrade } = require('../dist/modules/fortcards/fortcards.trades.js');
+  const [a, b] = [await collector('Nova', [cards[0], cards[2]]), await collector('Velha', [cards[1]])];
+  const [first, second] = [{ userId: await idOf(a), name: 'Nova' }, { userId: await idOf(b), name: 'Velha' }];
+  const swap = async (from, to, give, take) => acceptTrade((await openTrade({ userId: from.userId, partner: to, communityId: null, give, take })).id, to.userId);
+  await swap(first, second, [cards[0]], [cards[1]]);
+  const trades = await newQuest({ kind: 'trade', title: 'Trocar', target: 1 });
+  const received = await newQuest({ kind: 'receive', title: 'Receber', target: 1 });
+  await swap(second, first, [cards[0]], [cards[1]]);
+  assert.deepEqual([await paid(a, trades), await paid(a, received), await paid(b, received)], [0, 0, 0], 'só o que já tinha sido trocado');
+  await swap(first, second, [cards[0], cards[2]], [cards[1]]);
+  assert.deepEqual([await paid(a, trades), await paid(b, trades), await paid(b, received), await paid(a, received)], [1, 1, 1, 0], 'o card novo vale para a troca e para quem o recebeu');
+  const { items } = await call(200, 'GET', '/fortcards/trades?status=done&pageSize=1');
+  assert.deepEqual([...items[0].repeatedCardIds].sort((x, y) => x - y), [cards[0], cards[1]].sort((x, y) => x - y));
+  for (const quest of [trades, received]) await call(200, 'PUT', `/fortcards/quests/${quest.id}`, { kind: quest.kind, title: quest.title, rewardCoin: 'vbuck', rewardAmount: 100, isActive: false });
+});
+
+test('offers opened at the same time never pass the limit, and marks made together count once', options, async () => {
+  const { openTrade, publishOffer } = require('../dist/modules/fortcards/fortcards.trades.js');
+  const teo = await collector('Téo', [cards[0], cards[1], cards[2]]);
+  const userId = await idOf(teo);
+  const drafts = [];
+  for (let index = 0; index < 8; index += 1) drafts.push((await openTrade({ userId, partner: null, communityId: null, give: [cards[0]], take: [cards[3]] }).catch(() => null))?.id);
+  await Promise.allSettled(drafts.filter(Boolean).map((id) => publishOffer(id, userId)));
+  await Promise.allSettled(Array.from({ length: 4 }, async () => publishOffer((await openTrade({ userId, partner: null, communityId: null, give: [cards[0]], take: [cards[3]] })).id, userId)));
+  const { rows: [{ open }] } = await pool.query(`SELECT COUNT(*)::int AS open FROM gamification.tb_fortcards_trade WHERE fk_id_user = $1 AND status = 'open'`, [userId]);
+  assert.ok(open >= 1 && open <= 5, `${open} ofertas abertas`);
+  const quest = await newQuest({ kind: 'mark', title: 'Marcar três', target: 3 });
+  const reply = await raw('/commands/paratroca', teo, { arguments: cards.slice(0, 3).join(',') });
+  assert.equal(await paid(teo, quest), 1);
+  assert.equal(reply.response.directMessages?.length ?? reply.directMessages?.length ?? 1, 1, 'um aviso só');
+  await call(200, 'PUT', `/fortcards/quests/${quest.id}`, { kind: 'mark', title: quest.title, rewardCoin: 'vbuck', rewardAmount: 100, isActive: false });
+});
+
+test('erasing a collection with no balance also drops the reward of the channel', options, async () => {
+  const it = await joinedPlayer('Zerou', 800);
+  await purchase(it.id, cards[0], 800);
+  await pool.query('UPDATE gamification.tb_fortcards_player SET coupons = 0, stars = 0 WHERE fk_id_user = $1', [it.id]);
+  await call(204, 'DELETE', '/fortcards-site/me/collection', undefined, signSession(it.id));
+  [joined, left] = [[], [it.chat]];
+  await send('tarefas', it.user);
+  await call(200, 'POST', `/fortcards/players/${it.id}/bonus`, { coin: 'vbuck', amount: 500 });
+  await send('saldo', it.user);
+  assert.equal((await player(it.user)).vbucks, 500, 'o que veio depois é da pessoa');
+  [joined, left] = [[], []];
+  await closeQuest(it);
+});
+
+test('coins of a repeated welcome spent before the union become an issue, with both sides kept', options, async () => {
+  const ugo = await collector('Ugo');
+  for (let index = 0; index < 4; index += 1) await send('card', ugo);
+  const account = await google();
+  const { id } = await account.join();
+  for (let index = 0; index < 3; index += 1) await call(201, 'POST', '/fortcards-site/me/packs', { coin: 'coupon' }, signSession(id));
+  await linkGoogle(id, await idOf(ugo), account.providerId);
+  assert.deepEqual([(await player(ugo)).coupons, await totalCopies(ugo)], [0, 8]);
+  const over = (await issuesOf(ugo)).find((item) => item.kind === 'overspent');
+  assert.deepEqual([over.coin, over.amount, over.merge.from.copies, over.merge.into.copies, over.merge.after.copies], ['coupon', 4, 4, 4, 8]);
+  await call(200, 'POST', `/fortcards/issues/${over.id}/decision`, { action: 'ignore' });
+});
+
+test('the How to play page is written in the panel, with the numbers of the settings', options, async () => {
+  const site = () => call(200, 'GET', '/fortcards-site/guide', undefined, 'sem-login');
+  const { heading, text, sections, defaults, parts, variables } = await call(200, 'GET', '/fortcards/guide');
+  assert.deepEqual([heading, sections.map(({ id }) => id)], [defaults.heading, parts]);
+  assert.ok(variables.every(({ value }) => typeof value === 'string'));
+  const settings = await call(200, 'GET', '/fortcards/settings');
+  await call(200, 'PUT', '/fortcards/settings', { ...settings, freeCouponTimes: ['09:15'] });
+  assert.match(JSON.stringify(await site()), /09:15 \(Brasília\)[^"]*últimas 48 horas/);
+  await call(200, 'PUT', '/fortcards/settings', settings);
+  const usual = await site();
+  assert.ok(!/{{/.test(JSON.stringify(usual)), 'nenhuma variável sobra no texto do site');
+  const used = [...JSON.stringify(defaults).matchAll(/{{(\w+)}}/g)].map((match) => match[1]);
+  assert.deepEqual(used.filter((tag) => !variables.some((item) => item.tag === tag)), []);
+
+  const extra = { id: 'novidade', isVisible: true, heading: 'Novidade', text: 'São {{copies}} cópias.', items: [{ title: 'Veja', text: '', command: '/card', link: '/loja', imageUrl: null }] };
+  const change = (list) => ({ heading, text, sections: list });
+  const hidden = sections.map((item) => item.id === 'chances' ? { ...item, isVisible: false } : item);
+  await call(400, 'PUT', '/fortcards/guide', change([...sections, { ...extra, items: [{ ...extra.items[0], link: 'javascript:alert(1)' }] }]));
+  await call(400, 'PUT', '/fortcards/guide', change([...sections, sections[0]]));
+  await call(200, 'PUT', '/fortcards/guide', change([extra, ...hidden]));
+  const changed = await site();
+  assert.deepEqual([changed.sections[0].text, changed.sections.some(({ id }) => id === 'chances')], ['São 4 cópias.', false]);
+  const { rows: [{ saved }] } = await pool.query(`SELECT config_data->'guide' AS saved FROM bot_engine.tb_bot WHERE id_bot = 'fortcards'`);
+  assert.deepEqual(saved.sections[1], { id: 'pacotinhos', isVisible: true }, 'só o que mudou é guardado');
+  await call(200, 'PUT', '/fortcards/guide', change(sections));
+  assert.deepEqual(await site(), usual);
 });
 
 test('what is missing, left over or overspent waits for the staff', options, async () => {

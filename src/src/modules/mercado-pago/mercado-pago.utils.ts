@@ -435,8 +435,12 @@ export function selectMonthChoices(maxMonths: number): number[] {
 /** O que o plano dá, em frases curtas. Também é a lista da página do Clubinho nos sites. */
 export function planPerks(plan: ClubPlan): string[] {
   const perks: string[] = [];
-  if (plan.groupQuota > 0) perks.push(`${plan.groupQuota} ${plan.groupQuota === 1 ? 'divulgação' : 'divulgações'} nos grupos por mês`);
-  if (plan.channelQuota > 0) perks.push(`${plan.channelQuota} ${plan.channelQuota === 1 ? 'divulgação' : 'divulgações'} no canal de notícias por mês`);
+  // Como em `club-rights.service.ts`: a cota só vale com o benefício ligado, e o ciclo dela é contado em dias desde o início da assinatura.
+  const posts = (quota: number, place: string) => {
+    if (plan.benefits?.divulgacao && quota > 0) perks.push(`${quota} ${quota === 1 ? 'divulgação' : 'divulgações'} ${place} a cada ${plan.cycleDays} dias`);
+  };
+  posts(plan.groupQuota, 'nos grupos');
+  posts(plan.channelQuota, 'no canal de notícias');
   for (const [key, label] of Object.entries(BENEFIT_DESCRIPTIONS) as [BenefitKey, string][]) {
     if (key === 'divulgacao') continue;
     if (key === 'receberCards') {

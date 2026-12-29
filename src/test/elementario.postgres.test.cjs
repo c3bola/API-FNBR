@@ -195,6 +195,25 @@ test('deleting the profile removes the site data and keeps the Telegram account'
   assert.equal((await pool.query(`SELECT COUNT(*)::int AS total FROM iam.tb_user_identity WHERE provider_user_id = $1`, [sub])).rows[0].total, 0);
 });
 
+test('deleting the Elementario data keeps the FortCards of the same account, unless the whole account goes', options, async () => {
+  const sub = String(unique());
+  const token = await enterGoogle(sub);
+  await mark(token, elemental.variants[0]);
+  assert.equal((await expect(200, 'GET', '/elementario/me', undefined, token)).hasFortcards, false);
+  const { rows: [{ id }] } = await pool.query('SELECT fk_id_user AS id FROM iam.tb_user_identity WHERE provider_user_id = $1', [sub]);
+  await pool.query('INSERT INTO gamification.tb_fortcards_player (fk_id_user, coupons) VALUES ($1, 7)', [id]);
+  await expect(200, 'PATCH', '/elementario/me', { name: 'Fica', handle: `f_${sub}`.slice(0, 30), helpEnabled: false }, token);
+  await expect(204, 'DELETE', '/elementario/me', undefined, token);
+  const kept = await expect(200, 'GET', '/elementario/me', undefined, token);
+  assert.deepEqual([kept.name, kept.providers, kept.hasFortcards, kept.helpEnabled], ['Fica', ['google'], true, true]);
+  assert.deepEqual(await expect(200, 'GET', `/elementario/me/collection?seasonId=${season.id}`, undefined, token), []);
+  const coupons = async () => (await pool.query('SELECT coupons FROM gamification.tb_fortcards_player WHERE fk_id_user = $1', [id])).rows[0]?.coupons;
+  assert.equal(await coupons(), 7);
+  await expect(204, 'DELETE', '/elementario/me?account=true', undefined, token);
+  await expect(403, 'GET', '/elementario/me', undefined, token);
+  assert.equal(await coupons(), undefined);
+});
+
 test('news and events written in the panel reach the site and the notifications', options, async () => {
   const title = `Novidade ${unique()}`;
   const draft = await expect(201, 'POST', '/elemental-news', { title, summary: 'Resumo', body: 'Texto', category: 'temporada' }, admin);

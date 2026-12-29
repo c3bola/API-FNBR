@@ -4,6 +4,24 @@ import { COINS } from './fortcards.config';
 import { notify } from './fortcards.notices';
 import { FOR_TRADE } from './fortcards.wanted';
 
+/** O que uma conta tinha: `balance` é o saldo e `statement`, o que o extrato soma. Diferentes, houve gasto de um crédito que não valeu. */
+interface AccountSnapshot {
+  balance: Record<string, number>; statement: Record<string, number>; cards: { cardId: number; amount: number }[]; styles: { cardId: number; stage: number; amount: number }[];
+  quests: { questId: number; times: number }[]; hasAlbum: boolean;
+}
+
+/** Retrato de uma conta, guardado na união para a equipe comparar o antes e o depois. Nulo para quem não joga. */
+async function snapshotOf(client: PoolClient, userId: string): Promise<AccountSnapshot | null> {
+  const list = (fields: string, table: string) => `(SELECT COALESCE(JSONB_AGG(JSONB_BUILD_OBJECT(${fields})), '[]') FROM gamification.${table} WHERE fk_id_user = $1)`;
+  return (await client.query<AccountSnapshot>(
+    `SELECT JSONB_BUILD_OBJECT(${Object.entries(COINS).map(([coin, { column }]) => `'${coin}', p.${column}`).join(', ')}) AS balance, p.album_at IS NOT NULL AS "hasAlbum",
+       (SELECT COALESCE(JSONB_OBJECT_AGG(coin, total), '{}') FROM (SELECT coin, SUM(amount)::int AS total FROM gamification.tb_fortcards_statement WHERE fk_id_user = $1 GROUP BY coin) sums) AS statement,
+       ${list(`'cardId', fk_id_card, 'amount', amount`, 'tb_fortcards_album')} AS cards,
+       ${list(`'cardId', fk_id_card, 'stage', stage, 'amount', amount`, 'tb_fortcards_evolved')} AS styles,
+       ${list(`'questId', fk_id_quest, 'times', times`, 'tb_fortcards_quest_done')} AS quests
+     FROM gamification.tb_fortcards_player p WHERE p.fk_id_user = $1`, [userId])).rows[0] ?? null;
+}
+
 /**
  * Leva o FortCards da conta criada só pelo Google para a do Telegram, dentro da transação de quem chama.
  * O que se ganha uma vez só (boas-vindas, estrela do dia, missão) e já foi pago à outra conta não conta em dobro.
@@ -25,20 +43,14 @@ export async function mergeFortcards(client: PoolClient, from: string, into: str
     `DELETE FROM gamification.tb_fortcards_statement s USING gamification.tb_fortcards_statement kept
      WHERE s.fk_id_user = $1 AND kept.fk_id_user = $2 AND s.origin IN ('start', 'daily', 'quest')
        AND (kept.origin, kept.coin, kept.reference) = (s.origin, s.coin, s.reference)`, values);
-  // Quem já gastou o crédito repetido ficaria devendo: o saldo para em zero.
+  // Quem já gastou o crédito repetido ficaria devendo: o saldo para em zero, e o extrato continua mostrando a falta. A conferência das coleções
+  // a transforma num item de Inconsistências, com os últimos cards pagos com a moeda, para a equipe decidir. Não é prova de má-fé.
   const sum = (coin: string) => `COALESCE(SUM(amount) FILTER (WHERE coin = '${coin}'), 0)::int`;
   await client.query(
     `UPDATE gamification.tb_fortcards_player p SET ${Object.entries(COINS).map(([coin, { column }]) => `${column} = GREATEST(0, p.${column} + extra.${coin})`).join(', ')}
      FROM (SELECT ${Object.keys(COINS).map((coin) => `${sum(coin)} AS ${coin}`).join(', ')} FROM gamification.tb_fortcards_statement WHERE fk_id_user = $1) extra
      WHERE p.fk_id_user = $2`, values);
   await client.query('UPDATE gamification.tb_fortcards_statement SET fk_id_user = $2 WHERE fk_id_user = $1', values);
-  // Quando o saldo parou em zero, o extrato recebe a diferença, para continuar batendo com ele.
-  await client.query(
-    `INSERT INTO gamification.tb_fortcards_statement (fk_id_user, coin, amount, origin, note)
-     SELECT $1, kept.coin, kept.balance - spent.total, 'fix', 'Contas ligadas'
-     FROM gamification.tb_fortcards_player p CROSS JOIN LATERAL (VALUES ${Object.entries(COINS).map(([coin, { column }]) => `('${coin}', p.${column})`).join(', ')}) kept(coin, balance)
-     CROSS JOIN LATERAL (SELECT COALESCE(SUM(amount), 0)::int AS total FROM gamification.tb_fortcards_statement s WHERE s.fk_id_user = $1 AND s.coin = kept.coin) spent
-     WHERE p.fk_id_user = $1 AND kept.balance > spent.total`, [into]);
   await client.query(
     `INSERT INTO gamification.tb_fortcards_album AS a (fk_id_user, fk_id_card, amount, is_for_trade, trade_amount, is_favorite, created_at)
      SELECT $2, fk_id_card, amount, is_for_trade, trade_amount, is_favorite, created_at FROM gamification.tb_fortcards_album WHERE fk_id_user = $1
@@ -53,8 +65,8 @@ export async function mergeFortcards(client: PoolClient, from: string, into: str
   await client.query('UPDATE gamification.tb_fortcards_removal SET fk_id_user = $2 WHERE fk_id_user = $1', values);
   await client.query('UPDATE gamification.tb_fortcards_evolution SET fk_id_user = $2 WHERE fk_id_user = $1', values);
   await client.query(
-    `INSERT INTO gamification.tb_fortcards_quest_done AS d (fk_id_user, fk_id_quest, created_at, period_at, times)
-     SELECT $2, fk_id_quest, created_at, period_at, times FROM gamification.tb_fortcards_quest_done WHERE fk_id_user = $1
+    `INSERT INTO gamification.tb_fortcards_quest_done AS d (fk_id_user, fk_id_quest, created_at, period_at, times, discarded_at)
+     SELECT $2, fk_id_quest, created_at, period_at, times, discarded_at FROM gamification.tb_fortcards_quest_done WHERE fk_id_user = $1
      ON CONFLICT (fk_id_user, fk_id_quest) DO UPDATE SET period_at = GREATEST(d.period_at, EXCLUDED.period_at), times = GREATEST(d.times, EXCLUDED.times)`, values);
   // Quem se curtiu com as duas contas não fica curtindo o próprio álbum.
   await client.query(
@@ -97,21 +109,21 @@ export async function joinCollections(client: PoolClient, from: string, into: st
   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`fortcards-merge:${hash}`]);
   const isRepeated = Boolean((await client.query(
     `SELECT 1 FROM gamification.tb_fortcards_merge WHERE google_hash = $1 OR (fk_id_user = $2 AND status <> 'linked') LIMIT 1`, [hash, into])).rowCount);
+  const before = { from: await snapshotOf(client, from), into: await snapshotOf(client, into) };
   if (!isRepeated) {
-    const played = await client.query('SELECT 1 FROM gamification.tb_fortcards_player WHERE fk_id_user = $1', [from]);
     await mergeFortcards(client, from, into);
-    await client.query('INSERT INTO gamification.tb_fortcards_merge (google_hash, fk_id_user, status) VALUES ($1, $2, $3)', [hash, into, played.rowCount ? 'carried' : 'linked']);
+    const snapshot = before.from && JSON.stringify({ ...before, after: await snapshotOf(client, into) });
+    await client.query('INSERT INTO gamification.tb_fortcards_merge (google_hash, fk_id_user, status, snapshot) VALUES ($1, $2, $3, $4)', [hash, into, before.from ? 'carried' : 'linked', snapshot]);
     return;
   }
-  const { rows } = await client.query<{ cards: { cardId: number; amount: number }[] }>(
-    `SELECT COALESCE(JSONB_AGG(JSONB_BUILD_OBJECT('cardId', fk_id_card, 'amount', amount) ORDER BY fk_id_card), '[]') AS cards FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND amount > 0`, [from]);
-  // O jogador some com a conta que é apagada em seguida. Só há o que decidir se ele tinha cards.
-  if (rows[0].cards.length) {
-    await client.query(`INSERT INTO gamification.tb_fortcards_merge (google_hash, fk_id_user, status, cards) VALUES ($1, $2, 'held', $3)`, [hash, into, JSON.stringify(rows[0].cards)]);
+  const cards = (before.from?.cards ?? []).filter(({ amount }) => amount > 0).sort((a, b) => a.cardId - b.cardId);
+  // O jogador some com a conta que é apagada em seguida. Só há o que decidir se ele tinha cards; saldo, estilos e missões ficam no retrato.
+  if (cards.length) {
+    await client.query(`INSERT INTO gamification.tb_fortcards_merge (google_hash, fk_id_user, status, cards, snapshot) VALUES ($1, $2, 'held', $3, $4)`, [hash, into, JSON.stringify(cards), JSON.stringify({ ...before, after: null })]);
     if ((await client.query('SELECT 1 FROM gamification.tb_fortcards_player WHERE fk_id_user = $1', [into])).rowCount) {
       await notify(client, 'bonus', {
         title: 'Coleção em análise', link: '/conta/album',
-        body: 'Você já tinha juntado uma conta do Google à sua coleção. Os cards desta outra conta não foram somados: a equipe vai conferir.',
+        body: 'Você já tinha juntado uma conta do Google à sua coleção. Os cards, as moedas e as evoluções desta outra conta não foram somados: a equipe vai conferir.',
       }, { userId: into });
     }
   }

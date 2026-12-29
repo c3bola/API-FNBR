@@ -6,6 +6,7 @@ import { requireTradable } from './fortcards.audiences';
 import { Card, findCards } from './fortcards.cards';
 import { readSettings } from './fortcards.config';
 import { notify } from './fortcards.notices';
+import { qualify } from './fortcards.qualify';
 import { requireQuota, TradeMode } from './fortcards.quota';
 import { addCard, completeAndNotify, removeCard } from './fortcards.wallet';
 import { alertWishes } from './fortcards.wishes';
@@ -155,13 +156,14 @@ export async function publishOffer(id: string, userId: string): Promise<Trade> {
     requireOpen(trade);
     if (trade.status !== 'draft') throw new Notice('📣 Esta oferta já está na vitrine.');
     await requireTradable(client, [...trade.give, ...trade.take], [trade.owner], userId);
+    // A cota trava a pessoa: os dois limites são contados depois da trava, e duas publicações ao mesmo tempo não passam de nenhum.
+    await requireQuota(client, userId, modeOf(trade.isWanted));
     const open = await client.query(
       `SELECT COUNT(*)::int AS total FROM gamification.tb_fortcards_trade WHERE fk_id_user = $1 AND kind = 'offer' AND status = 'open' AND expires_at > NOW()`, [userId]);
     if (open.rows[0].total >= MAX_OPEN_OFFERS) throw new Notice(`📣 Você já tem ${MAX_OPEN_OFFERS} ofertas na vitrine. Cancele uma antes de publicar outra.`);
     const gone = await missing(client, userId, trade.give.map((card) => card.id));
     if (gone.length) throw new Notice(`🔎 Você não tem mais: ${codes(gone)}.`);
     if (trade.isWanted) await requireMarked(client, userId, trade.take.map((card) => card.id));
-    await requireQuota(client, userId, modeOf(trade.isWanted));
     // A vez conta no período em que a oferta foi ao ar, e não no da prévia.
     await client.query(`UPDATE gamification.tb_fortcards_trade SET status = 'open', created_at = NOW(), expires_at = NOW() + MAKE_INTERVAL(days => $2) WHERE id_trade = $1`, [id, offerDays]);
     await completeAndNotify(client, userId);
@@ -186,6 +188,7 @@ async function choose(client: PoolClient, { id, owner, take, giveLimit }: Trade,
 
 /** Uma troca feita encerra a negociação: saem a oferta que a originou e as outras propostas, e quem as enviou é avisado. */
 async function closeNegotiation(client: PoolClient, { id, counterOf }: Trade, userId?: string): Promise<void> {
+  if (counterOf) await qualify(client, counterOf);
   const closed = await client.query(
     `UPDATE gamification.tb_fortcards_trade SET status = 'cancelled', finished_at = NOW()
      WHERE status = 'open' AND id_trade <> $1 AND (id_trade = $2 OR fk_id_counter_of = $2)
@@ -218,7 +221,7 @@ export async function acceptTrade(id: string, userId: string, cardIds: number[] 
         await addCard(client, to, card.id);
       }
     }
-    await client.query(`UPDATE gamification.tb_fortcards_trade SET status = 'done', fk_id_partner = $2, finished_at = NOW() WHERE id_trade = $1`, [id, userId]);
+    await client.query(`UPDATE gamification.tb_fortcards_trade SET status = 'done', fk_id_partner = $2, finished_at = NOW(), qualified_at = COALESCE(qualified_at, NOW()) WHERE id_trade = $1`, [id, userId]);
     await client.query('DELETE FROM gamification.tb_fortcards_trade_pick WHERE fk_id_trade = $1', [id]);
     for (const person of [owner.userId, userId]) await completeAndNotify(client, person);
     const done = await loadTrade(id, client);
@@ -240,6 +243,7 @@ export async function cancelTrade(id: string, userId: string | null): Promise<Tr
     if (userId && trade.owner.userId !== userId && (trade.kind === 'offer' || trade.partner?.userId !== userId)) throw new Notice('⚠️ Só quem participa da troca pode cancelar.');
     if (trade.status === 'done') throw new Notice('🏆 Esta troca já foi feita.');
     if (trade.status === 'cancelled') return trade;
+    await qualify(client, id);
     await client.query(`UPDATE gamification.tb_fortcards_trade SET status = 'cancelled', finished_at = NOW() WHERE id_trade = $1`, [id]);
     // Desistir de uma proposta não mexe na oferta; cancelar a oferta encerra as propostas que esperavam por ela.
     if (!trade.counterOf) await closeNegotiation(client, trade);

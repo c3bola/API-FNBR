@@ -17,11 +17,12 @@ const QUEST_WAIT = `INTERVAL '5 minutes'`;
 /** Avisa das missões e dos álbuns que entraram no ar. Com o aviso desligado eles também são marcados, para não saírem todos quando alguém ligar. */
 export async function announceNews(): Promise<void> {
   await transaction(async (client) => {
-    const quests = (await client.query<{ title: string; coin: Coin; amount: number }>(
+    const quests = (await client.query<{ id: string; title: string; coin: Coin; amount: number; position: number }>(
       `UPDATE gamification.tb_fortcards_quest q SET announced_at = NOW()
        WHERE ${LIVE_QUEST} AND q.announced_at IS NULL AND NOT EXISTS (
          SELECT 1 FROM gamification.tb_fortcards_quest q WHERE ${LIVE_QUEST} AND q.announced_at IS NULL AND q.created_at > NOW() - ${QUEST_WAIT})
-       RETURNING title, reward_coin AS coin, reward_amount AS amount`)).rows;
+       RETURNING id_quest::text AS id, title, reward_coin AS coin, reward_amount AS amount, display_order AS position`)).rows
+      .sort((a, b) => a.position - b.position || Number(a.id) - Number(b.id));
     if (quests.length) {
       await notify(client, 'quest', {
         title: quests.length === 1 ? 'Nova missão disponível' : `${quests.length} novas missões disponíveis`, link: '/conta/missoes',

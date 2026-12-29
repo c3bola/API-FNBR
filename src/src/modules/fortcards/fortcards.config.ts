@@ -16,6 +16,13 @@ export const SOURCES = {
   savetheworld: 'Salve o Mundo', playstation: 'PlayStation', xbox: 'Xbox', switch: 'Nintendo Switch', mobile: 'Celular', twitch: 'Twitch', nvidia: 'NVIDIA', intel: 'Intel',
 } as const;
 export type Source = keyof typeof SOURCES;
+/** Com o artigo, para as frases. O site repete em `core/config/labels.ts`. */
+const FROM: Record<Source, string> = {
+  itemshop: 'da Loja de Itens', battlepass: 'do Passe de Batalha', smallpass: 'do Minipasse', crew: 'do Clube do Fortnite', startpack: 'dos pacotes iniciais', cash: 'dos pacotes pagos',
+  savetheworld: 'do Salve o Mundo', playstation: 'do PlayStation', xbox: 'do Xbox', switch: 'do Nintendo Switch', mobile: 'do celular', twitch: 'da Twitch', nvidia: 'da NVIDIA', intel: 'da Intel',
+};
+/** `da Loja de Itens e do Passe de Batalha` */
+export const originOf = (sources: Source[]): string => new Intl.ListFormat('pt-BR').format(sources.map((source) => FROM[source]));
 
 /** `label` é o nome no singular. `sources`: de onde vêm os cards do pacotinho que a moeda abre. */
 export interface CoinStyle { label: string; plural: string; icon: string; description: string; imageUrl: string | null; sources: Source[] }

@@ -7,7 +7,7 @@ import { Coin, COINS } from './fortcards.config';
 import { Filter, Page } from './fortcards.filter';
 import { CARD_MOVES } from './fortcards.ledger';
 import { notify } from './fortcards.notices';
-import { REPEATED_TRADE } from './fortcards.quests';
+import { REPEATED_CARDS } from './fortcards.quests';
 import { addCard, lockPlayer } from './fortcards.wallet';
 
 /**
@@ -54,7 +54,7 @@ const BALANCES = `SELECT CASE WHEN kept.balance > spent.total THEN 'overspent' E
   WHERE kept.balance <> spent.total`;
 
 const TRADES = `SELECT 'trades' AS kind, LEAST(t.fk_id_user, t.fk_id_partner) AS "userId", GREATEST(t.fk_id_user, t.fk_id_partner) AS "otherId", COUNT(*)::int AS amount
-  FROM ${S}_trade t WHERE t.status = 'done' AND t.finished_at > NOW() - INTERVAL '30 days' AND ${REPEATED_TRADE} GROUP BY 2, 3 HAVING COUNT(*) >= ${REPEATS}`;
+  FROM ${S}_trade t WHERE t.status = 'done' AND t.finished_at > NOW() - INTERVAL '30 days' AND EXISTS ${REPEATED_CARDS} GROUP BY 2, 3 HAVING COUNT(*) >= ${REPEATS}`;
 
 async function find(): Promise<Found[]> {
   const [merges, balances, cards, trades] = await Promise.all([
@@ -66,8 +66,14 @@ async function find(): Promise<Found[]> {
     ...trades.rows.map((row) => ({ ...row, key: `trades:${row.userId}:${row.otherId}`, cards: [] }))];
 }
 
+/** A união de contas por trás do item: a que ficou de fora ou, num gasto maior que o recebido, a que juntou as coleções. Só números, para a equipe comparar. */
+const side = (name: string) => `CASE WHEN JSONB_TYPEOF(m.snapshot->'${name}') = 'object' THEN JSONB_BUILD_OBJECT('coupons', m.snapshot->'${name}'->'balance'->'coupon', 'stars', m.snapshot->'${name}'->'balance'->'star', 'vbucks', m.snapshot->'${name}'->'balance'->'vbuck',
+  'cards', JSONB_ARRAY_LENGTH(m.snapshot->'${name}'->'cards'), 'copies', (SELECT COALESCE(SUM((c->>'amount')::int), 0) FROM JSONB_ARRAY_ELEMENTS(m.snapshot->'${name}'->'cards') c),
+  'styles', JSONB_ARRAY_LENGTH(m.snapshot->'${name}'->'styles'), 'quests', JSONB_ARRAY_LENGTH(m.snapshot->'${name}'->'quests')) END`;
+const MERGE = `(SELECT JSONB_BUILD_OBJECT('at', m.created_at, 'from', ${side('from')}, 'into', ${side('into')}, 'after', ${side('after')}) FROM ${S}_merge m
+  WHERE m.snapshot IS NOT NULL AND ((i.kind = 'merge' AND i.fingerprint = 'merge:' || m.id_merge) OR (i.kind = 'overspent' AND m.fk_id_user = i.fk_id_user AND m.status = 'carried')) ORDER BY m.id_merge DESC LIMIT 1)`;
 const ISSUE = `i.id_issue::float8 AS id, i.kind, i.status, i.coin, i.amount, i.note, i.created_at AS "createdAt", i.decided_at AS "decidedAt", ${personJson('u')} AS "user",
-  CASE WHEN o.id_user IS NULL THEN NULL ELSE ${personJson('o')} END AS other, author.name AS author,
+  CASE WHEN o.id_user IS NULL THEN NULL ELSE ${personJson('o')} END AS other, author.name AS author, ${MERGE} AS merge,
   (SELECT COALESCE(JSON_AGG(JSON_BUILD_OBJECT('cardId', k.id_card, 'name', c.name, 'imageUrl', COALESCE(k.image_url, c.icon_url), 'amount', (item->>'amount')::int) ORDER BY k.id_card), '[]')
    FROM JSONB_ARRAY_ELEMENTS(i.cards) item JOIN ${S}_card k ON k.id_card = (item->>'cardId')::int JOIN cosmetics.tb_cosmetic c ON c.id_cosmetic = k.fk_id_cosmetic) AS cards`;
 const ISSUE_FROM = `FROM ${S}_issue i JOIN iam.vw_user_profile u ON u.id_user = i.fk_id_user LEFT JOIN iam.vw_user_profile o ON o.id_user = i.fk_id_other LEFT JOIN iam.vw_user_profile author ON author.id_user = i.fk_id_author`;
@@ -129,7 +135,7 @@ class FortcardsIssues {
   /** `chosen`: os cards em que a equipe quer mexer. Só valem os que estão no item, até a quantidade dele. */
   private async apply(client: PoolClient, issue: Issue, chosen: CardAmount[] | undefined, note: string | null, tell: boolean, authorId: string | null): Promise<void> {
     const { kind, userId, coin } = issue;
-    if (kind === 'trades') throw new HttpError(409, 'Aqui não há o que corrigir: as trocas repetidas já não pagam missão. Ignore o item ou retire a recompensa na página do jogador.');
+    if (kind === 'trades') throw new HttpError(409, 'Aqui não há o que corrigir: cards que voltam entre as mesmas pessoas já não contam nas missões de concluir trocas e de receber cards. As de abrir trocas e pedidos contam. Ignore o item ou retire a recompensa na página do jogador.');
     if (kind === 'balance') {
       // Refeito agora: a pessoa pode ter jogado depois da conferência.
       await lockPlayer(client, userId);

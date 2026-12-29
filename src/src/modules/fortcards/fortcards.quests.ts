@@ -47,12 +47,13 @@ export function questPeriod(unit: RepeatUnit, every: number, anchor: Date, now: 
 export interface QuestWindow { id: number; /** O que a pessoa fez antes disto não conta. */ since: Date | null; /** Quando ela volta a valer. */ renewsAt: Date | null }
 
 export async function questWindows(db: Queryable = pool, now = new Date()): Promise<Map<number, QuestWindow>> {
-  const { rows } = await db.query<QuestSchedule & { id: number; createdAt: Date }>(
-    `SELECT id_quest AS id, repeat_unit AS "repeatUnit", repeat_every AS "repeatEvery", starts_at AS "startsAt", ends_at AS "endsAt", created_at AS "createdAt" FROM gamification.tb_fortcards_quest`);
-  return new Map(rows.map(({ id, repeatUnit, repeatEvery, startsAt, endsAt, createdAt }): [number, QuestWindow] => {
-    if (!repeatUnit) return [id, { id, since: startsAt, renewsAt: null }];
+  const { rows } = await db.query<QuestSchedule & { id: number; createdAt: Date; activatedAt: Date | null; isRetroactive: boolean }>(
+    `SELECT id_quest AS id, activated_at AS "activatedAt", is_retroactive AS "isRetroactive", repeat_unit AS "repeatUnit", repeat_every AS "repeatEvery", starts_at AS "startsAt", ends_at AS "endsAt", created_at AS "createdAt" FROM gamification.tb_fortcards_quest`);
+  return new Map(rows.map(({ id, repeatUnit, repeatEvery, startsAt, endsAt, createdAt, activatedAt, isRetroactive }): [number, QuestWindow] => {
+    const start = startsAt ?? (isRetroactive ? null : activatedAt);
+    if (!repeatUnit) return [id, { id, since: start, renewsAt: null }];
     const { from, until } = questPeriod(repeatUnit, repeatEvery, startsAt ?? createdAt, now);
-    return [id, { id, since: startsAt && startsAt > from ? startsAt : from, renewsAt: endsAt && endsAt <= until ? null : until }];
+    return [id, { id, since: start && start > from ? start : from, renewsAt: endsAt && endsAt <= until ? null : until }];
   }));
 }
 
@@ -69,14 +70,17 @@ export const QUEST_DONE = '(d.fk_id_user IS NOT NULL AND (q.repeat_unit IS NULL 
 
 const S = 'gamification.tb_fortcards';
 /**
- * Uma troca `t` só conta quando leva algo novo: os mesmos cards indo e voltando entre as mesmas duas pessoas valem uma vez a cada 30 dias.
+ * O card do item `i` já passou entre as mesmas duas pessoas da troca `t` nos 30 dias anteriores, em qualquer direção. Vale por card: a parte
+ * nova de uma troca continua contando. Cada passagem recomeça o prazo, então um card que vai e volta toda semana conta uma vez só.
  */
-export const REPEATED_TRADE = `EXISTS (SELECT 1 FROM ${S}_trade before JOIN ${S}_trade_item old ON old.fk_id_trade = before.id_trade JOIN ${S}_trade_item item ON item.fk_id_card = old.fk_id_card AND item.fk_id_trade = t.id_trade
+const REPEATED_CARD = `EXISTS (SELECT 1 FROM ${S}_trade before JOIN ${S}_trade_item old ON old.fk_id_trade = before.id_trade AND old.fk_id_card = i.fk_id_card
   WHERE before.status = 'done' AND before.id_trade <> t.id_trade AND ((before.fk_id_user, before.fk_id_partner) IN ((t.fk_id_user, t.fk_id_partner), (t.fk_id_partner, t.fk_id_user)))
     AND before.finished_at < t.finished_at AND before.finished_at > t.finished_at - INTERVAL '30 days')`;
-/** Uma troca aberta conta quando alguém a aceita ou, na vitrine, depois de uma hora no ar: abrir e cancelar em seguida não paga missão. */
-const OPENED_TRADE = `(t.status = 'done' OR (t.status = 'open' AND t.kind = 'offer' AND t.created_at < NOW() - INTERVAL '1 hour'))`;
-/** Quanto a pessoa `$1` já fez de cada missão `q`. As de canal dependem da conferência no Telegram, que chega em `$2`. */
+/** Os cards repetidos da troca `t`. */
+export const REPEATED_CARDS = `(SELECT i.fk_id_card FROM ${S}_trade_item i WHERE i.fk_id_trade = t.id_trade AND ${REPEATED_CARD})`;
+/** Pelo menos um card da troca `t` ainda não tinha passado entre as duas pessoas. */
+const HAS_NEW_CARD = `EXISTS (SELECT 1 FROM ${S}_trade_item i WHERE i.fk_id_trade = t.id_trade AND NOT ${REPEATED_CARD})`;
+/** Quanto a pessoa `$1` já fez de cada missão `q`. As de abrir trocas usam `qualified_at` (`fortcards.qualify.ts`): contam no período em que a oferta completou uma hora ou foi aceita. As de canal dependem da conferência no Telegram, que chega em `$2`. */
 export const PROGRESS = `(CASE q.kind
   WHEN 'start' THEN 1
   WHEN 'album' THEN (p.album_at IS NOT NULL)::int
@@ -88,16 +92,16 @@ export const PROGRESS = `(CASE q.kind
   WHEN 'shop' THEN (SELECT COUNT(*) FROM ${S}_statement s WHERE s.fk_id_user = $1 AND s.origin = 'shop' AND s.created_at >= win.since)
   WHEN 'crew' THEN (SELECT COUNT(*) FROM ${S}_crew_claim c WHERE c.fk_id_user = $1 AND c.created_at >= win.since)
   WHEN 'evolve' THEN (SELECT COUNT(*) FROM ${S}_evolution e WHERE e.fk_id_user = $1 AND e.created_at >= win.since)
-  WHEN 'trade' THEN (SELECT COUNT(*) FROM ${S}_trade t WHERE t.status = 'done' AND (t.fk_id_user = $1 OR t.fk_id_partner = $1) AND t.finished_at >= win.since AND NOT ${REPEATED_TRADE})
-  WHEN 'offer' THEN (SELECT COUNT(*) FROM ${S}_trade t WHERE ${OPENED_TRADE} AND NOT t.is_wanted AND t.fk_id_user = $1 AND t.created_at >= win.since)
-  WHEN 'wanted' THEN (SELECT COUNT(*) FROM ${S}_trade t WHERE ${OPENED_TRADE} AND t.is_wanted AND t.fk_id_user = $1 AND t.created_at >= win.since)
+  WHEN 'trade' THEN (SELECT COUNT(*) FROM ${S}_trade t WHERE t.status = 'done' AND (t.fk_id_user = $1 OR t.fk_id_partner = $1) AND t.finished_at >= win.since AND ${HAS_NEW_CARD})
+  WHEN 'offer' THEN (SELECT COUNT(*) FROM ${S}_trade t WHERE NOT t.is_wanted AND t.fk_id_user = $1 AND t.qualified_at >= win.since)
+  WHEN 'wanted' THEN (SELECT COUNT(*) FROM ${S}_trade t WHERE t.is_wanted AND t.fk_id_user = $1 AND t.qualified_at >= win.since)
   WHEN 'like' THEN (SELECT COUNT(*) FROM ${S}_album_like l WHERE l.fk_id_user = $1 AND l.removed_at IS NULL AND l.created_at >= win.since)
-  WHEN 'liked' THEN (SELECT COUNT(*) FROM ${S}_album_like l WHERE l.fk_id_owner = $1 AND l.removed_at IS NULL AND l.created_at >= win.since)
+  WHEN 'liked' THEN (SELECT COUNT(*) FROM ${S}_album_like l JOIN iam.tb_user liker ON liker.id_user = l.fk_id_user AND liker.status = 'active' WHERE l.fk_id_owner = $1 AND l.removed_at IS NULL AND l.created_at >= win.since)
   WHEN 'receive' THEN
     (SELECT COALESCE(SUM(1 + CARDINALITY(s.extra_cards)), 0) FROM ${S}_statement s WHERE s.fk_id_user = $1 AND s.origin IN ('card', 'shop') AND s.created_at >= win.since)
     + (SELECT COUNT(*) FROM ${S}_crew_claim c WHERE c.fk_id_user = $1 AND c.created_at >= win.since)
     + (SELECT COALESCE(SUM(v.amount), 0) FROM ${S}_delivery v WHERE v.fk_id_user = $1 AND v.created_at >= win.since)
-    + (SELECT COUNT(*) FROM ${S}_trade t JOIN ${S}_trade_item i ON i.fk_id_trade = t.id_trade WHERE t.status = 'done' AND t.finished_at >= win.since AND NOT ${REPEATED_TRADE}
+    + (SELECT COUNT(*) FROM ${S}_trade t JOIN ${S}_trade_item i ON i.fk_id_trade = t.id_trade WHERE t.status = 'done' AND t.finished_at >= win.since AND NOT ${REPEATED_CARD}
          AND ((t.fk_id_user = $1 AND i.side = 'take') OR (t.fk_id_partner = $1 AND i.side = 'give')))
   ELSE COALESCE(q.chat = ANY($2::text[]), FALSE)::int END)`;
 

@@ -144,8 +144,12 @@ export class ElementalCatalog {
     await pool.query('DELETE FROM gamification.tb_fortme_thanks_session WHERE fk_requester = $1 AND fk_id_comunidade = $2', [requesterId, communityId]);
   }
 
-  /** Registra as ajudas e completa a coleção de quem agradeceu. Apagar a sessão primeiro impede registro em dobro. */
-  async finishThanks(requesterId: string, communityId: string | null): Promise<{ helperId: string; total: number; added: number }> {
+  /**
+   * Completa a coleção de quem agradeceu e registra as ajudas. Apagar a sessão primeiro impede registro em dobro. Todas ficam no histórico, mas só vale
+   * pontos (`is_scored`) o elemental que era novo na coleção e que ainda não rendeu pontos por esta mesma pessoa na temporada: desmarcar e agradecer
+   * de novo não soma nada.
+   */
+  async finishThanks(requesterId: string, communityId: string | null): Promise<{ helperId: string; total: number; added: number; scored: number }> {
     const { id } = await this.season();
     return transaction(async (client) => {
       const session = await client.query(
@@ -154,13 +158,15 @@ export class ElementalCatalog {
       if (!session.rows[0]) throw new Notice('❌ Este agradecimento expirou. Use /agradecer de novo.');
       const { fk_helper: helperId, selected_variant_ids: variants } = session.rows[0];
       if (!variants.length) throw new Notice('⚠️ Selecione pelo menos um elemental antes de encerrar!');
-      await client.query(
-        `INSERT INTO gamification.tb_elemental_help_log (fk_id_sender, fk_id_receiver, fk_id_comunidade, fk_id_variant, fk_id_season, action)
-         SELECT $1, $2, $3, UNNEST($4::int[]), $5, 'thank'`, [helperId, requesterId, communityId, variants, id]);
-      const added = await client.query(
+      const added = await client.query<{ id: number }>(
         `INSERT INTO gamification.tb_elemental_collection (fk_id_user, fk_id_season, fk_id_variant, fk_id_comunidade, origin)
-         SELECT $1, $2, UNNEST($3::int[]), $4, 'help' ON CONFLICT DO NOTHING`, [requesterId, id, variants, communityId]);
-      return { helperId, total: variants.length, added: added.rowCount ?? 0 };
+         SELECT $1, $2, UNNEST($3::int[]), $4, 'help' ON CONFLICT DO NOTHING RETURNING fk_id_variant AS id`, [requesterId, id, variants, communityId]);
+      const helps = await client.query<{ isScored: boolean }>(
+        `INSERT INTO gamification.tb_elemental_help_log (fk_id_sender, fk_id_receiver, fk_id_comunidade, fk_id_variant, fk_id_season, action, is_scored)
+         SELECT $1, $2, $3, picked.id, $5, 'thank', picked.id = ANY($6::int[]) AND NOT EXISTS (
+           SELECT 1 FROM gamification.tb_elemental_help_log h WHERE h.fk_id_receiver = $2 AND h.fk_id_season = $5 AND h.fk_id_variant = picked.id AND h.action = 'thank' AND h.is_scored)
+         FROM UNNEST($4::int[]) picked(id) RETURNING is_scored AS "isScored"`, [helperId, requesterId, communityId, variants, id, added.rows.map((row) => row.id)]);
+      return { helperId, total: variants.length, added: added.rowCount ?? 0, scored: helps.rows.filter((row) => row.isScored).length };
     });
   }
 

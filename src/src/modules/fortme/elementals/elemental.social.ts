@@ -113,10 +113,11 @@ export class ElementalSocial {
   /** O menu é pessoal, mas o agradecimento é público: quem ajudou precisa ver. */
   async finishThanks(session: Session): Promise<Reply> {
     const { helperName } = await this.catalog.thanks(session.userId, session.communityId);
-    const { total, added } = await this.catalog.finishThanks(session.userId, session.communityId);
-    const result = added
+    const { total, added, scored } = await this.catalog.finishThanks(session.userId, session.communityId);
+    const result = (added
       ? `🌟 <b>${added} novo(s) elemental(is)</b> entraram na coleção de ${session.name}!`
-      : `ℹ️ <i>Todos os elementais marcados já estavam na coleção de ${session.name}.</i>`;
+      : `ℹ️ <i>Todos os elementais marcados já estavam na coleção de ${session.name}.</i>`)
+      + (scored < total ? `\n<i>${scored ? `${scored} de ${total} ajuda(s) valem` : 'Esta ajuda fica no histórico, mas não vale'} pontos no ranking: só conta o elemental novo para quem agradece.</i>` : '');
     return withAnswer(text(
       say(session, 'agradecer/done', { total, helper: html(helperName), result }), undefined, { action: 'replace' }), 'Agradecimento registrado!');
   }

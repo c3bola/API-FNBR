@@ -38,19 +38,19 @@ export function packRange({ members, plans }: PackCardRules, planIds: number[], 
   return ranges.reduce((best, range) => range.min + range.max > best.min + best.max ? range : best, ranges[0] ?? members[coin]);
 }
 
-async function readRules(db: Queryable = pool): Promise<PackCardRules> {
+export async function readPackCards(db: Queryable = pool): Promise<PackCardRules> {
   return normalizePackCards((await db.query(`SELECT config_data->'packCards' AS rules FROM bot_engine.tb_bot WHERE id_bot = $1`, [FORTCARDS_BOT])).rows[0]?.rules);
 }
 
 /** Quantos cards saem neste pacotinho, e entre quais números foi o sorteio. */
 export async function packSize(planIds: number[], coin: PackCoin, db: Queryable = pool): Promise<{ size: number; range: PackRange }> {
-  const range = packRange(await readRules(db), planIds, coin);
+  const range = packRange(await readPackCards(db), planIds, coin);
   return { size: randomInt(range.min, range.max + 1), range };
 }
 
 class FortcardsPackCards {
   async get() {
-    const [rules, plans] = await Promise.all([readRules(), clubPlansService.list()]);
+    const [rules, plans] = await Promise.all([readPackCards(), clubPlansService.list()]);
     return { groups: [{ planId: null, name: 'Membros sem Clubinho', ...rules.members }, ...plans.map(({ id, name }) => ({ planId: id, name, ...(rules.plans[id] ?? rules.members) }))] };
   }
 

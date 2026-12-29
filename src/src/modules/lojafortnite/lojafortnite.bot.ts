@@ -2,6 +2,7 @@ import { FortmeApiResponse, FortmeButton, FortmeTelegramContext } from '../../ge
 import { callGateway } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { callbackRoute, CommandDispatcher, ID, OWNER } from '../fortme/command-dispatcher';
+import { commandList } from '../fortme/command-list';
 import { ElementalImages } from '../fortme/elementals/elemental.images';
 import { FortmeError } from '../fortme/fortme.errors';
 import { FortmeJobs } from '../fortme/fortme.jobs';
@@ -70,9 +71,9 @@ class LojafortniteBot {
     return translated(() => this.dispatcher.callback(context));
   }
 
-  private help(session: Session): Reply {
+  private async help(session: Session): Promise<Reply> {
     const uid = owner(session);
-    return text(say(session, 'help'), [
+    return text(say(session, 'help', { commands: await commandList(session) }), [
       [button('🖼️ Loja de hoje', `lf_p_0_${uid}`), button('📂 Seções', `lf_sec_${uid}`)],
       [button('🔔 Meus avisos', `lf_l_a_0_${uid}`), button('✅ Minhas skins', `lf_l_o_0_${uid}`)],
       [button('🔮 Previsão', `lf_pr_${uid}`), button('✖️ Fechar', `lf_x_${uid}`)],

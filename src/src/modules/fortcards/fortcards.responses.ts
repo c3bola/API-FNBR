@@ -25,6 +25,9 @@ const TRADE: Record<string, [string, string]> = {
 const PARTNER: Record<string, [string, string]> = { ...TRADE, partner: ['A outra pessoa', LEO] };
 const OFFER = '🔁 <b>Oferta de troca</b>\n\n{{owner}} oferece:\n{{give}}\n\nE quer receber:\n{{take}}';
 
+const LIMIT: Record<string, [string, string]> = {
+  limit: ['Limite de cards de cada lado', 'até 3 cards'], more: ['Como entregar mais de um num pedido (vazio se o limite é 1)', 'Para deixar escolher até 3: <code>/trocar x3 &gt; 34</code>.'],
+};
 const QUOTA = '📊 <b>Você abriu neste mês:</b>\nTrocas com os cards definidos: 2 de 10\nPedidos em aberto: 1 de 5';
 
 export type Art = 'sobre' | 'criaralbum' | 'card' | 'estrela' | 'clube' | 'evoluir' | 'trocas' | 'oferecer' | 'saldo' | 'tarefas' | 'apoie';
@@ -33,7 +36,7 @@ export const art = (name: Art) => `/uploads/fortcards/tutorial/${name}.webp`;
 /** Passos do /ajuda, na ordem dos botões, e a arte de cada um. */
 export const TUTORIAL = [
   ['main', 'sobre'], ['album', 'criaralbum'], ['coupons', 'card'], ['stars', 'estrela'], ['crew', 'clube'], ['evolution', 'evoluir'], ['trades', 'trocas'],
-  ['balance', 'saldo'], ['quests', 'tarefas'], ['support', 'apoie'],
+  ['balance', 'saldo'], ['quests', 'tarefas'], ['support', 'apoie'], ['commands', 'sobre'],
 ] as const satisfies readonly (readonly [string, Art])[];
 
 /** Tudo o que o FortCards escreve, por comando. O painel abre estes textos no editor. */
@@ -50,23 +53,32 @@ export const FORTCARDS_RESPONSES: Responses = {
       '🃏 <b>Bem-vindo ao FortCards!</b>\n\nAqui você coleciona cards das skins do Fortnite, monta o seu álbum e troca as repetidas com a comunidade.', {}, art('sobre')),
     nativeResponse('album', '2. Álbum',
       '📔 <b>O álbum</b>\n\nEnvie /capa para escolher a capa e criar o seu álbum. Depois, /album mostra todos os seus cards.\n\nPara rever um card, envie o número dele: <code>/album 123</code>.', {}, art('criaralbum')),
-    nativeResponse('coupons', '3. Cupons', '🎟 <b>Cupons de skin</b>\n\nCada cupom abre um pacotinho com uma skin da Loja: é só enviar /card.\n\n{{coupons}}',
-      { coupons: ['Horários dos cupons grátis (vazio sem horários)', 'Você ganha um cupom grátis em cada horário: 09:00, 15:00, 21:00 (Brasília), até juntar 10.'] }, art('card')),
+    nativeResponse('coupons', '3. Cupons', '🎟 <b>Cupons de skin</b>\n\nCada cupom abre um pacotinho com skins {{origin}}: é só enviar /card. {{cards}}\n\n{{coupons}}', {
+      coupons: ['Horários, limite e prazo dos cupons grátis (vazio sem horários)', 'De graça, chega 1 Cupom de skin em cada horário: 09:00, 15:00, 21:00 (Brasília), até você juntar 10. Ficou sem aparecer? Você recebe os das últimas 48 horas; os mais antigos se perdem.'],
+      origin: ['De onde vêm as skins do cupom', 'da Loja de Itens'], cards: ['Quantos cards vêm no pacotinho', 'Ele traz 1 card; quem assina o Clubinho pode receber mais, conforme o plano.'],
+    }, art('card')),
     nativeResponse('stars', '4. Estrelas',
-      '⭐️ <b>Estrelas de batalha</b>\n\nAbra {{per_star}} pacotinhos no mesmo dia para ganhar uma estrela e use /estrela para receber uma skin do Passe de Batalha.',
-      { per_star: ['Pacotinhos para ganhar uma estrela', '3'] }, art('estrela')),
+      '⭐️ <b>Estrelas de batalha</b>\n\nAbra {{per_star}} pacotinhos de cupom no mesmo dia para ganhar uma estrela. {{rules}}\n\nUse /estrela para abrir um pacotinho com skins {{origin}}. {{cards}}', {
+        per_star: ['Pacotinhos para ganhar uma estrela', '3'], rules: ['As outras condições da estrela', 'É no máximo 1 por dia (o dia vira à meia-noite, em Brasília), e só ganha quem não tem nenhuma guardada.'],
+        origin: ['De onde vêm as skins da estrela', 'do Passe de Batalha'], cards: ['Quantos cards vêm no pacotinho', 'Ele traz 1 card.'],
+      }, art('estrela')),
     nativeResponse('crew', '5. Clube',
       '💎 <b>Skins do Clube</b>\n\nQuem assina o Clubinho recebe skins do Clube do Fortnite com /clube. A quantidade por mês depende do plano.\n\nElas são exclusivas: só podem ser trocadas entre assinantes.', {}, art('clube')),
     nativeResponse('evolution', '6. Evolução',
       '🧬 <b>Evolução</b>\n\nJunte {{copies}} cópias da mesma skin e envie /evoluir para liberar o próximo estilo dela. Com {{copies}} cópias desse estilo, vem o seguinte.\n\nO card original continua no seu álbum.',
       { copies: ['Cópias por evolução', '4'] }, art('evoluir')),
     nativeResponse('trades', '7. Trocas',
-      '🔁 <b>Trocas</b>\n\nNum grupo, responda à mensagem da pessoa com os seus cards, o sinal <b>&gt;</b> e os dela:\n<code>/trocar 123,321 &gt; 32,15</code>\n\nAqui no privado, <code>/trocar 12 &gt; 34</code> publica uma oferta na vitrine.\n\n🙋 <b>Só sabe o que quer?</b> Marque com /paratroca os cards que aceita entregar e peça só o que falta: <code>/trocar &gt; 34</code>. Quem aceitar escolhe um dos seus marcados, ou até três com <code>/trocar x3 &gt; 34</code>.\n\n💫 Guarde em /desejos os cards que você quer: eu aviso quando um deles entrar para troca.', {}, art('trocas')),
+      '🔁 <b>Trocas</b>\n\n<b>Com os cards definidos.</b> Num grupo, responda à mensagem da pessoa com os seus cards, o sinal <b>&gt;</b> e os dela, {{limit}} de cada lado:\n<code>/trocar 12 &gt; 34</code>\nAqui no privado, o mesmo comando publica na vitrine uma oferta de 1 card por 1 card. No site, também dá para usar {{limit}}.\n\n'
+        + '🙋 <b>Pedido aberto.</b> Marque com /paratroca os cards que aceita entregar e peça só o que falta: <code>/trocar &gt; 34</code>. Quem aceitar escolhe um dos seus marcados. {{more}}\n\n💫 Guarde em /desejos os cards que você quer: eu aviso quando um deles entrar para troca.', {
+        limit: ['Limite de cards de cada lado', 'até 3 cards'], more: ['Como entregar mais de um num pedido (vazio se o limite é 1)', 'Para deixar escolher até 3: <code>/trocar x3 &gt; 34</code>.'],
+      }, art('trocas')),
     nativeResponse('balance', '8. Saldo',
       '💰 <b>Saldo</b>\n\n/saldo mostra os seus cupons, estrelas e V-Bucks.\n\nCom os V-Bucks da coleção você compra cards das skins que estão na Loja de hoje: envie /loja ou abra https://fortcards.me/loja', {}, art('saldo')),
-    nativeResponse('quests', '9. Missões', '📋 <b>Missões</b>\n\n/tarefas lista as missões e mostra o que falta em cada uma. Algumas voltam todo dia ou toda semana.', {}, art('tarefas')),
+    nativeResponse('quests', '9. Missões', '📋 <b>Missões</b>\n\n/tarefas lista as missões e mostra o que falta em cada uma. Algumas voltam de tempos em tempos.\n\nNas missões de trocar, repetir os mesmos cards com a mesma pessoa em 30 dias não conta de novo. Uma troca ou um pedido publicado conta depois de 1 hora aberto, ou quando alguém aceita.', {}, art('tarefas')),
     nativeResponse('support', '10. Apoie',
       '💜 <b>Apoie a comunidade</b>\n\n/apoie mostra os códigos de criador da comunidade. Use um deles na Loja de Itens do Fortnite: você não paga nada a mais.\n\nBoa sorte e boa coleção! 🏆', {}, art('apoie')),
+    nativeResponse('commands', '11. Comandos', '📚 <b>Todos os comandos</b>\n\n{{commands}}\n\n🌐 Tudo isso também está em https://fortcards.me/como-jogar',
+      { commands: ['Comandos que a pessoa pode usar, por módulo', '<b>Coleção de Cards</b>\n/card - Abre um pacotinho com um cupom\n/album - Mostra os seus cards'] }, art('sobre')),
   ],
   apoie: [
     nativeResponse('main', 'Com códigos', '💜 <b>Apoie a comunidade</b>\n\nUse um destes códigos de criador na Loja de Itens:\n{{codes}}',
@@ -168,8 +180,8 @@ export const FORTCARDS_RESPONSES: Responses = {
     nativeResponse('offer', 'Prévia da oferta', `${OFFER}\n\n<i>Confira e publique a oferta na vitrine.</i>`, TRADE, true),
     nativeResponse('showcase', 'Oferta na vitrine', OFFER, TRADE, true),
     nativeResponse('published', 'Oferta publicada', `${OFFER}\n\n📣 <b>Oferta publicada na vitrine!</b>`, TRADE, true),
-    nativeResponse('usage', 'Como usar no grupo', '🔁 Responda à mensagem da pessoa com os seus cards, o sinal <b>&gt;</b> e os dela:\n<code>/trocar 123,321 &gt; 32,15</code>\n\n🙋 Para dizer só o que você quer e deixar a pessoa escolher entre os seus cards marcados em /paratroca:\n<code>/trocar &gt; 32</code>\nPara deixar escolher até três: <code>/trocar x3 &gt; 32</code>\n\n{{quota}}', { quota: ['Contador de trocas da pessoa (vazio sem limite)', QUOTA] }, art('trocas')),
-    nativeResponse('usage_private', 'Como usar no privado', '🔁 Para publicar uma oferta, envie o número do seu card, o sinal <b>&gt;</b> e o que você quer:\n<code>/trocar 12 &gt; 34</code>\n\n🙋 Para dizer só o que você quer e deixar quem aceitar escolher entre os seus cards marcados em /paratroca:\n<code>/trocar &gt; 34</code>\nPara deixar escolher até três: <code>/trocar x3 &gt; 34</code>\n\n{{quota}}', { quota: ['Contador de trocas da pessoa (vazio sem limite)', QUOTA] }, art('trocas')),
+    nativeResponse('usage', 'Como usar no grupo', '🔁 Responda à mensagem da pessoa com os seus cards, o sinal <b>&gt;</b> e os dela:\n<code>/trocar 12 &gt; 32</code>\nVale {{limit}} de cada lado, separados por vírgula.\n\n🙋 Para dizer só o que você quer e deixar a pessoa escolher entre os seus cards marcados em /paratroca:\n<code>/trocar &gt; 32</code>\n{{more}}\n\n{{quota}}', { ...LIMIT, quota: ['Contador de trocas da pessoa (vazio sem limite)', QUOTA] }, art('trocas')),
+    nativeResponse('usage_private', 'Como usar no privado', '🔁 Para publicar uma oferta, envie o número do seu card, o sinal <b>&gt;</b> e o que você quer:\n<code>/trocar 12 &gt; 34</code>\nAqui é 1 card de cada lado. Para usar {{limit}}, publique em https://fortcards.me/conta/trocas/nova\n\n🙋 Para dizer só o que você quer e deixar quem aceitar escolher entre os seus cards marcados em /paratroca:\n<code>/trocar &gt; 34</code>\n{{more}}\n\n{{quota}}', { ...LIMIT, quota: ['Contador de trocas da pessoa (vazio sem limite)', QUOTA] }, art('trocas')),
   ],
   paratroca: [
     nativeResponse('main', 'Cards marcados', '📌 <b>Seus cards para troca</b> ({{total}})\n\n{{cards}}\n\nQuem atender um pedido seu escolhe entre estes. Envie <code>/paratroca 12,34</code> para marcar ou desmarcar e <code>/paratroca limpar</code> para tirar todos.\n\n🙋 Para pedir um card: <code>/trocar &gt; 34</code>', {

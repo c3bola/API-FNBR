@@ -234,6 +234,19 @@ test('help requests and thanks connect two collectors', options, async () => {
   assert.match(finished.text, /1 novo\(s\) elemental/);
   assert.match((await press(find(selected, /agr_end/), ana, chat)).callbackAnswer.text, /expirou/);
   assert.match((await command('guardioes', ana, chat)).text, /Bia/);
+  // Agradecer de novo pelo mesmo elemental fica no histórico, mas não vale pontos, nem depois de desmarcá-lo.
+  const helps = async () => (await pool.query(
+    `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE h.is_scored)::int AS scored FROM gamification.tb_elemental_help_log h JOIN iam.tb_user_identity i ON i.fk_id_user = h.fk_id_sender
+     WHERE i.provider_user_id = $1 AND h.action = 'thank'`, [String(bia.telegramUserId)])).rows[0];
+  assert.deepEqual(await helps(), { total: 1, scored: 1 });
+  const again = async () => {
+    const open = await press(find(await command('agradecer', ana, chat, replyTo(bia)), /agr_cat/), ana, chat);
+    return press(find(await press(find(open, /agr_tog/), ana, chat), /agr_end/), ana, chat);
+  };
+  assert.match((await again()).text, /não vale pontos/);
+  await pool.query(`DELETE FROM gamification.tb_elemental_collection c USING iam.tb_user_identity i WHERE i.fk_id_user = c.fk_id_user AND i.provider_user_id = $1`, [String(ana.telegramUserId)]);
+  assert.match((await again()).text, /1 novo\(s\)[\s\S]*não vale pontos/);
+  assert.deepEqual(await helps(), { total: 3, scored: 1 });
   assert.match((await command('diario', ana, chat)).text, /Ana.*obteve/);
 });
 

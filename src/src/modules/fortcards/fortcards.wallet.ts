@@ -85,9 +85,20 @@ async function collectOwed(client: PoolClient, userId: string): Promise<void> {
   }
 }
 
+/** `quests` são as missões pagas agora: quem chama precisa mostrá-las. Sem onde mostrar, use `visit`. */
 export async function openAccount(userId: string): Promise<{ player: Player; isNew: boolean; quests: Quest[] }> {
   const settings = await readSettings();
   return transaction((client) => enter(client, userId, settings));
+}
+
+/** O mesmo, para as telas que não listam missões concluídas: o crédito vira uma notificação, em vez de aparecer no saldo sem explicação. */
+export async function visit(userId: string): Promise<Player> {
+  const settings = await readSettings();
+  return transaction(async (client) => {
+    const { player, quests } = await enter(client, userId, settings);
+    await notifyQuests(client, userId, quests);
+    return player;
+  });
 }
 
 /** Cada período de uma missão que se repete é pago uma vez; as outras, uma vez só. */
@@ -114,7 +125,10 @@ export async function completeQuests(client: PoolClient, userId: string, joinedC
 
 /** Para o que não tem uma resposta em que caiba "missão concluída", como uma troca aceita por outra pessoa: avisa pela central de notificações. */
 export async function completeAndNotify(client: PoolClient, userId: string): Promise<void> {
-  const quests = await completeQuests(client, userId);
+  await notifyQuests(client, userId, await completeQuests(client, userId));
+}
+
+export async function notifyQuests(client: PoolClient, userId: string, quests: Quest[]): Promise<void> {
   if (!quests.length) return;
   await notify(client, 'quest', {
     title: quests.length === 1 ? 'Missão concluída!' : `${quests.length} missões concluídas!`, link: '/conta/missoes',
@@ -218,13 +232,13 @@ export async function removeCard(client: PoolClient, userId: string, cardId: num
 
 /** Escolher a primeira capa cria o álbum. Sem nenhuma capa cadastrada, ele nasce sem capa. */
 export async function chooseCover(userId: string, coverId: number | null): Promise<{ isNewAlbum: boolean; quests: Quest[] }> {
-  await openAccount(userId);
+  const entry = await openAccount(userId);
   return transaction(async (client) => {
     const { hasAlbum } = await lockPlayer(client, userId);
     if (coverId !== null && !(await client.query('SELECT 1 FROM gamification.tb_fortcards_cover WHERE id_cover = $1 AND is_active', [coverId])).rowCount) {
       throw new Notice('🖼 Esta capa não está mais disponível. Envie /capa para ver as atuais.');
     }
     await client.query('UPDATE gamification.tb_fortcards_player SET fk_id_cover = $2, album_at = COALESCE(album_at, NOW()) WHERE fk_id_user = $1', [userId, coverId]);
-    return { isNewAlbum: !hasAlbum, quests: await completeQuests(client, userId) };
+    return { isNewAlbum: !hasAlbum, quests: [...entry.quests, ...await completeQuests(client, userId)] };
   });
 }

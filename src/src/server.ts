@@ -14,6 +14,7 @@ import { fortcardsCatalog } from './modules/fortcards/fortcards.catalog';
 import { startFortcardsIssues, stopFortcardsIssues } from './modules/fortcards/fortcards.issues';
 import { startFortcardsMemberships, stopFortcardsMemberships } from './modules/fortcards/fortcards.membership';
 import { startFortcardsNotices, stopFortcardsNotices } from './modules/fortcards/fortcards.notice-sender';
+import { startFortcardsQualify, stopFortcardsQualify } from './modules/fortcards/fortcards.qualify';
 import { startFortcardsSchedules, stopFortcardsSchedules } from './modules/fortcards/fortcards.schedules';
 import { startFortcardsShop, stopFortcardsShop } from './modules/fortcards/fortcards.shop';
 import { startLojafortnite, stopLojafortnite } from './modules/lojafortnite/lojafortnite.scheduler';
@@ -39,6 +40,7 @@ async function bootstrap() {
   startElementalScheduler();
   startFortcardsSchedules();
   startFortcardsMemberships();
+  startFortcardsQualify();
   startFortcardsNotices();
   startFortcardsShop();
   startFortcardsIssues();
@@ -67,6 +69,7 @@ async function bootstrap() {
         stopElementalScheduler();
         stopFortcardsSchedules();
         stopFortcardsMemberships();
+        stopFortcardsQualify();
         stopFortcardsNotices();
         stopFortcardsShop();
         stopFortcardsIssues();

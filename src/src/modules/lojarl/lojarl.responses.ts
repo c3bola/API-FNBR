@@ -17,15 +17,9 @@ const ITEMS: [string, string] = ['Lista de itens com o preço', '• <b>Fennec</
 /** Tudo o que o bot do Rocket League escreve, por comando. O link da itemshop.gg, exigido pelos termos, entra sempre depois do texto e não é editável. */
 export const LOJARL_RESPONSES: Responses = {
   help: [nativeResponse('main', 'Menu inicial',
-    '🏎️ <b>Loja Rocket League</b>\n\n'
-    + 'Veja a loja do Rocket League sem abrir o jogo:\n\n'
-    + '🛒 <code>/loja</code> — Loja atual em imagem\n'
-    + '📂 <code>/secoes</code> — Seções, pacotes e itens em breve\n'
-    + '🔍 <code>/buscar fennec</code> — Procura por nome, raridade ou cor\n'
-    + '⏰ <code>/reset</code> — Quando a loja troca\n'
-    + '📜 <code>/historico 25/12/2026</code> — Lojas de dias anteriores\n'
-    + '📊 <code>/aparicoes fennec</code> — Quando um item já apareceu\n'
-    + '🔔 <code>/alertas</code> — Avisos dos itens que você quer')],
+    '🏎️ <b>Loja Rocket League</b>\n\nVeja a loja do Rocket League sem abrir o jogo.\n\n{{commands}}\n\n'
+    + '💡 <b>Exemplos</b>\n<code>/buscar fennec</code> · <code>/historico 25/12/2026</code>\n<code>/aparicoes fennec</code> · <code>/alertas add fennec</code>',
+    { commands: ['Comandos que a pessoa pode usar, por módulo', '<b>Loja do Dia</b>\n/loja - Loja atual em imagem\n/reset - Quando a loja troca'] })],
   loja: [
     nativeResponse('main', 'Legenda da imagem',
       '🏎️ <b>Loja Rocket League — {{date}}</b>\n📦 {{items}} itens · Página {{page}}/{{pages}}\n{{until}}\n\n{{sections}}',

@@ -1,6 +1,7 @@
 import { FortmeApiResponse, FortmeDirectMessage, FortmeTelegramContext } from '../../generated/fortme/models';
 import { pool } from '../../infra/database/postgres.config';
 import { HttpError } from '../../shared/http';
+import { commandList } from '../fortme/command-list';
 import { callbackRoute, CommandDispatcher, ID, OWNER, panelTexts, repliedUser, UUID } from '../fortme/command-dispatcher';
 import { ElementalImages } from '../fortme/elementals/elemental.images';
 import { FortmeError } from '../fortme/fortme.errors';
@@ -14,6 +15,7 @@ import {
 import { art, note, say, Art, FORTCARDS_RESPONSES, TUTORIAL } from './fortcards.responses';
 import { brasiliaDay, coinName, COINS, readSettings, TRADE_CHANNEL } from './fortcards.config';
 import { evolutionOf, evolutions, evolve } from './fortcards.evolution';
+import { gameValues } from './fortcards.guide';
 import { LockedCard, lockedCards, QuestStatus, reviewQuests } from './fortcards.membership';
 import { repeatText } from './fortcards.quests';
 import { quotaText, tradeQuota } from './fortcards.quota';
@@ -21,7 +23,7 @@ import { fortcardsShop } from './fortcards.shop';
 import { acceptTrade, cancelTrade, openTrade, parseTrade, publishOffer, Trade, tradeChannel, Trader } from './fortcards.trades';
 import { cardsForTrade, clearForTrade, markRepeated, pickedCards, toggleForTrade, togglePick, tradeChoices } from './fortcards.wanted';
 import { clearWishes, MAX_WISHES, toggleWishes, wishes } from './fortcards.wishes';
-import { chooseCover, claimCrewCard, findPlayer, openAccount, openPack, PackCard, Quest } from './fortcards.wallet';
+import { chooseCover, claimCrewCard, findPlayer, openAccount, openPack, PackCard, Quest, visit } from './fortcards.wallet';
 
 /** Com a capa do álbum, a lista é a legenda de uma foto, que tem limite de 1024 caracteres. */
 const ALBUM_PAGE = 12;
@@ -48,7 +50,7 @@ class FortcardsBot {
   private readonly dispatcher = new CommandDispatcher({
     commands: {
       start: (session) => this.start(session),
-      ajuda: (session) => this.tutorial(session, 0),
+      ajuda: (session) => this.tutorial(session, /^comandos?$/i.test(session.argument) ? TUTORIAL.length - 1 : 0),
       apoie: (session) => this.support(session),
       sobre: (session) => picture(art('sobre'), say(session, 'sobre')),
       card: (session) => this.pack(session, 'coupon'),
@@ -105,7 +107,7 @@ class FortcardsBot {
       // A tela é do /trocar: a imagem e os botões do /start não entram nela.
       session.responseConfig = {};
       session.texts = await panelTexts(session.context.botId);
-      await openAccount(session.userId);
+      await visit(session.userId);
       return this.choices(session, request, 0);
     }
     const { isNew, player, quests } = await openAccount(session.userId);
@@ -114,16 +116,19 @@ class FortcardsBot {
   }
 
   private async tutorial(session: Session, step: number): Promise<Reply> {
-    const settings = await readSettings();
-    const index = Math.min(step, TUTORIAL.length - 1);
+    const [values, { tradeCards }] = await Promise.all([gameValues(), readSettings()]);
+    const last = TUTORIAL.length - 1;
+    const index = Math.min(step, last);
     const [code, image] = TUTORIAL[index];
+    // A lista de comandos precisa caber na legenda da foto; com muitos comandos criados no painel, ficam só os nomes.
+    const list = code === 'commands' ? await commandList(session) : '';
     const content = say(session, `ajuda/${code}`, {
-      coupons: settings.freeCouponTimes.length
-        ? `Você ganha 1 ${COINS.coupon.label} em cada horário: ${settings.freeCouponTimes.join(', ')} (Brasília), até juntar ${settings.couponLimit}.` : '',
-      per_star: settings.couponsPerStar, copies: settings.evolutionCopies,
+      coupons: values.free_coupons, per_star: values.per_star, rules: values.star_rules, copies: values.copies, ...tradeTips(tradeCards),
+      ...(code === 'stars' ? { origin: values.star_origin, cards: values.star_cards } : { origin: values.coupon_origin, cards: values.pack_cards }),
+      commands: visibleLength(list) > MAX_CAPTION - 150 ? await commandList(session, true) : list,
     });
     const move = (label: string, to: number) => button(label, `fc_tut_${to}_${owner(session)}`);
-    return picture(art(image), content, [[...(index ? [move('⬅️', index - 1)] : []), index < TUTORIAL.length - 1 ? move('➡️', index + 1) : button('✅ Entendi', `fc_x_${owner(session)}`)]]);
+    return picture(art(image), content, [...(index ? [] : [[move('📚 Ver só os comandos', last)]]), [...(index ? [move('⬅️', index - 1)] : []), index < TUTORIAL.length - 1 ? move('➡️', index + 1) : button('✅ Entendi', `fc_x_${owner(session)}`)]]);
   }
 
   private async support(session: Session): Promise<Reply> {
@@ -155,7 +160,7 @@ class FortcardsBot {
   // Loja --------------------------------------------------------------------------------------------------------
   /** As skins da Loja de hoje que existem como card, com o preço em V-Bucks da coleção. */
   private async shop(session: Session, page: number): Promise<Reply> {
-    const { player } = await openAccount(session.userId);
+    const player = await visit(session.userId);
     const [{ items }, owned] = await Promise.all([fortcardsShop.list(), fortcardsShop.owned(session.userId)]);
     if (!items.length) return picture(art('saldo'), say(session, 'loja/empty'));
     const pages = Math.ceil(items.length / SHOP_PAGE);
@@ -174,7 +179,7 @@ class FortcardsBot {
   }
 
   private async shopCard(session: Session, cardId: number): Promise<Reply> {
-    const { player } = await openAccount(session.userId);
+    const player = await visit(session.userId);
     const card = (await fortcardsShop.list()).items.find((item) => item.id === cardId);
     if (!card) throw new Notice('🛒 Esta skin não está na loja de hoje. Envie /loja para ver as atuais.');
     if (!card.shopPrice) throw new Notice('🛒 No jogo, esta skin só é vendida em pacote, então o card não tem preço.');
@@ -346,7 +351,7 @@ class FortcardsBot {
     const { tradeCards, tradeMinutes } = await readSettings();
     const { botId } = session.context;
     const wanted = parseTrade(session.argument, isPrivate(session) ? 1 : tradeCards, tradeCards);
-    if (!wanted) return picture(art('trocas'), say(session, isPrivate(session) ? 'trocar/usage_private' : 'trocar/usage', { quota: quotaText(await tradeQuota(session.userId)) }), undefined, { ephemeral: true });
+    if (!wanted) return picture(art('trocas'), say(session, isPrivate(session) ? 'trocar/usage_private' : 'trocar/usage', { ...tradeTips(tradeCards), quota: quotaText(await tradeQuota(session.userId)) }), undefined, { ephemeral: true });
     if (isPrivate(session)) return this.offer(session, wanted);
     const partner = await repliedUser(session);
     if (!partner) throw new Notice('🔁 Responda à mensagem de quem você quer trocar.');
@@ -452,7 +457,7 @@ class FortcardsBot {
 
   /** Os cards que a pessoa quer. Ela é avisada quando um deles entra para troca na vitrine. */
   private async wishList(session: Session): Promise<Reply> {
-    await openAccount(session.userId);
+    await visit(session.userId);
     const wanted = session.argument.toLowerCase();
     if (wanted === 'limpar') await clearWishes(session.userId);
     else if (wanted) {
@@ -514,6 +519,10 @@ async function acceptButton(botId: string, trade: Trade, label: string): Promise
 }
 
 /** Imagem com o texto na legenda. Um texto que não cabe nela sai como mensagem comum, inteiro, em vez de cortado. */
+/** O limite vigente e o exemplo do pedido que entrega mais de um card, que some quando só se pode entregar um. */
+const tradeTips = (max: number) => ({
+  limit: max === 1 ? '1 card' : `até ${max} cards`, more: max === 1 ? '' : `Para deixar escolher até ${max}: <code>/trocar x${max} &gt; 34</code>.` });
+
 function picture(url: string | null | undefined, caption: string, keyboard?: Keyboard, fields: Partial<NonNullable<Reply['response']>> = {}, fileId?: string | null): Reply {
   const media = mediaSource(fileId, url);
   if (!media || visibleLength(caption) > MAX_CAPTION) return text(caption, keyboard, fields);

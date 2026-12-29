@@ -11,6 +11,7 @@ import { fortcardsCoins } from './fortcards.coins';
 import { fortcardsDraw } from './fortcards.draw';
 import { fortcardsEffects } from './fortcards.effects';
 import { fortcardsIssues } from './fortcards.issues';
+import { fortcardsGuide } from './fortcards.guide';
 import { fortcardsPackCards } from './fortcards.pack-cards';
 import { fortcardsPacks } from './fortcards.packs';
 import { fortcardsGroups } from './fortcards.groups';
@@ -46,6 +47,8 @@ fortcardsRoutes.get('/fortcards/coins', route(async () => ({ coins: fortcardsCoi
 fortcardsRoutes.put('/fortcards/coins', route((request) => fortcardsCoins.save(request.body)));
 fortcardsRoutes.get('/fortcards/site-options', route(() => fortcardsSiteOptions.get()));
 fortcardsRoutes.put('/fortcards/site-options', route((request) => fortcardsSiteOptions.save(request.body)));
+fortcardsRoutes.get('/fortcards/guide', route(() => fortcardsGuide.get()));
+fortcardsRoutes.put('/fortcards/guide', route((request) => fortcardsGuide.save(request.body)));
 fortcardsRoutes.get('/fortcards/quest-order', route(() => fortcardsSiteOptions.questOrder()));
 fortcardsRoutes.put('/fortcards/quest-order', route((request) => fortcardsSiteOptions.saveQuestOrder(request.body)));
 fortcardsRoutes.get('/fortcards/draw-chances', route(() => fortcardsDraw.get()));

@@ -7,7 +7,7 @@ export interface RankingEntry {
   position: number; name: string; avatarUrl: string | null; handle: string | null; collected: number; helps: number; firsts: number; points: number;
 }
 
-/** Pontos do ranking: completar a própria coleção vale mais, mas ajudar também faz subir. */
+/** Pontos do ranking: completar a própria coleção vale mais, mas ajudar também faz subir. Só pontua a ajuda com um elemental novo (`is_scored`). */
 const POINTS = { collected: 20, help: 10 };
 
 /** Variação exibida no site: ativa e liberada na temporada `sv`. */
@@ -75,7 +75,7 @@ class ElementarioCatalog {
          GROUP BY fk_id_user
        ), helps AS (
          SELECT fk_id_sender AS fk_id_user, COUNT(*)::int AS helps FROM gamification.tb_elemental_help_log
-         WHERE action = 'thank' AND ($1::int IS NULL OR fk_id_season = $1) GROUP BY fk_id_sender
+         WHERE action = 'thank' AND is_scored AND ($1::int IS NULL OR fk_id_season = $1) GROUP BY fk_id_sender
        ), scores AS (
          SELECT fk_id_user, COALESCE(collected, 0) AS collected, COALESCE(helps, 0) AS helps, COALESCE(firsts, 0) AS firsts,
                 COALESCE(collected, 0) * ${POINTS.collected} + COALESCE(helps, 0) * ${POINTS.help} AS points

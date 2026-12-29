@@ -53,7 +53,7 @@ export const SORTEIO_RESPONSES: Record<string, ResponseVariant[]> = {
   meuplano: [
     nativeResponse('main', 'Com plano', '⭐ <b>Seu plano: {{plan}}</b>\n{{expires}}\n\n{{benefits}}\n\n💡 Use /assinatura para ver a sua situação e o que ainda pode divulgar.', {
       plan: ['Nome do plano', 'Elite'], expires: ['Validade (vazio para um Super Admin sem assinatura)', '📆 Válido até 31/12/2026'],
-      benefits: ['O que o plano dá', '📢 3 divulgações nos grupos por mês\n🎁 Sorteios especiais\n🏷 Tag personalizada nos grupos\n⚡️ Sem espera no modo lento\n🔓 Falar mesmo com o grupo fechado\n🗳 Opinar em decisões da comunidade\n🔨 Votar em banimentos\n🎨 Publicar combos no Elementário'],
+      benefits: ['O que o plano dá', '📢 3 divulgações nos grupos a cada 30 dias (renovam em 12/01/2027)\n🎁 Sorteios especiais\n🏷 Tag personalizada nos grupos\n⚡️ Sem espera no modo lento\n🔓 Falar mesmo com o grupo fechado\n🗳 Opinar em decisões da comunidade\n🔨 Votar em banimentos\n🎨 Publicar combos no Elementário'],
     }),
     nativeResponse('suspended', 'Benefícios suspensos', '⏸️ <b>Seu plano: {{plan}}</b>\n\nOs benefícios estão suspensos por uma punição em vigor. Use /atendimento no bot de moderação para pedir revisão.', { plan: ['Nome do plano', 'Elite'] }),
     nativeResponse('none', 'Sem assinatura', '❌ <b>Você ainda não tem um plano do Clubinho.</b>\n\n💡 Use /pix para ver os planos e como assinar.'),

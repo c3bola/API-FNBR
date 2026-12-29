@@ -2,6 +2,7 @@ import { FortmeApiResponse, FortmeButton, FortmeTelegramContext } from '../../ge
 import { callGateway } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { callbackRoute, CommandDispatcher, ID, OWNER } from '../fortme/command-dispatcher';
+import { commandList } from '../fortme/command-list';
 import { ElementalImages } from '../fortme/elementals/elemental.images';
 import { FortmeError } from '../fortme/fortme.errors';
 import { FortmeJobs } from '../fortme/fortme.jobs';
@@ -95,9 +96,9 @@ class LojarlBot {
     return translated(() => this.dispatcher.callback(context));
   }
 
-  private help(session: Session): Reply {
+  private async help(session: Session): Promise<Reply> {
     const uid = owner(session);
-    return text(withSource(say(session, 'help')), [
+    return text(withSource(say(session, 'help', { commands: await commandList(session) })), [
       [button('🛒 Loja de hoje', `rl_p_0_${uid}`), button('📂 Seções', `rl_sec_${uid}`)],
       [button('📜 Histórico', `rl_h_0_${uid}`), button('⏰ Próxima troca', `rl_rst_${uid}`)],
       [button('🔔 Meus alertas', `rl_al_${uid}`), button('✖️ Fechar', `rl_x_${uid}`)],

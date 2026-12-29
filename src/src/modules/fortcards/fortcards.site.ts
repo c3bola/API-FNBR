@@ -25,7 +25,7 @@ import { acceptTrade, cancelTrade, openTrade, publishOffer } from './fortcards.t
 import { missingCards, OPEN_OFFER, tradeFit, tradeGives } from './fortcards.trade-fit';
 import { FOR_TRADE, markFavorite, markForTrade, tradeChoices } from './fortcards.wanted';
 import { isWished, MAX_WISHES, setWishes, wishes } from './fortcards.wishes';
-import { chooseCover, claimCrewCard, credit, crewClaims, findPlayer, lockPlayer, openAccount, openPack, PackCard, Quest, todayOf } from './fortcards.wallet';
+import { chooseCover, claimCrewCard, credit, crewClaims, findPlayer, lockPlayer, notifyQuests, openPack, PackCard, Quest, todayOf, visit } from './fortcards.wallet';
 
 export interface CardQuery extends Page, CardFilter { order?: string; repeated?: boolean; favorite?: boolean; forTrade?: boolean }
 export interface CollectorQuery extends Page { search?: string; order?: string; notLiked?: boolean }
@@ -110,7 +110,7 @@ class FortcardsSite {
   }
 
   async markWish(userId: string, cardId: number, isWished: boolean) {
-    await openAccount(userId);
+    await visit(userId);
     await told(() => setWishes(userId, [cardId], isWished));
     return this.myCard(userId, cardId);
   }
@@ -224,7 +224,7 @@ class FortcardsSite {
   async me(userId: string) {
     const { unreadNotifications: _unread, canPublishCombos: _combos, defaultSeasonId: _season, helpEnabled: _help, ...profile } =
       await elementarioMembers.profile(userId);
-    const { player } = await openAccount(userId);
+    const player = await visit(userId);
     const [totals, today, likes, claimed, rights, cover, config] = await Promise.all([
       this.totals(userId), todayOf(userId), likesOf(userId), crewClaims(userId), clubRightsService.of(userId),
       pool.query('SELECT image_url AS url FROM gamification.tb_fortcards_cover WHERE id_cover = $1', [player.coverId]),
@@ -241,7 +241,7 @@ class FortcardsSite {
   async update(userId: string, { botNotices, ...input }: MemberUpdate & { botNotices?: boolean }) {
     await elementarioMembers.update(userId, input);
     if (botNotices !== undefined) {
-      await openAccount(userId);
+      await visit(userId);
       await pool.query('UPDATE gamification.tb_fortcards_player SET bot_notices = $2 WHERE fk_id_user = $1', [userId, botNotices]);
     }
     return this.me(userId);
@@ -267,6 +267,8 @@ class FortcardsSite {
       // O que estava retirado some junto com o resto: voltar ao canal não traz de volta uma coleção apagada. O que a pessoa ainda deve continua.
       await client.query('DELETE FROM gamification.tb_fortcards_locked_card WHERE fk_id_user = $1', [userId]);
       await client.query('UPDATE gamification.tb_fortcards_quest_done SET taken = 0 WHERE fk_id_user = $1 AND left_at IS NOT NULL', [userId]);
+      // As recompensas vão embora com a coleção, com ou sem saldo: sair de um canal depois disto não cobra o que a pessoa já não tem.
+      await client.query('UPDATE gamification.tb_fortcards_quest_done SET discarded_at = NOW() WHERE fk_id_user = $1 AND discarded_at IS NULL', [userId]);
       for (const [coin, { column }] of Object.entries(COINS) as [Coin, typeof COINS[Coin]][]) if (player[column]) await credit(client, userId, coin, -player[column], 'reset');
       await client.query('UPDATE gamification.tb_fortcards_player SET album_at = NULL, fk_id_cover = NULL, free_until = NOW() WHERE fk_id_user = $1', [userId]);
     });
@@ -301,7 +303,7 @@ class FortcardsSite {
   }
 
   async chooseCover(userId: string, coverId: number | null) {
-    await told(() => chooseCover(userId, coverId));
+    await this.applyCover(userId, coverId);
     return this.me(userId);
   }
 
@@ -439,7 +441,13 @@ class FortcardsSite {
 
   /** No site ninguém precisa enviar /capa antes: o álbum nasce na primeira ação. */
   private async ensureAlbum(userId: string): Promise<void> {
-    if (!(await findPlayer(userId))?.hasAlbum) await told(() => chooseCover(userId, null));
+    if (!(await findPlayer(userId))?.hasAlbum) await this.applyCover(userId, null);
+  }
+
+  /** A resposta do site não lista as missões que isto conclui: quem avisa é a central de notificações. */
+  private async applyCover(userId: string, coverId: number | null): Promise<void> {
+    const { quests } = await told(() => chooseCover(userId, coverId));
+    if (quests.length) await transaction((client) => notifyQuests(client, userId, quests));
   }
 
   private async telegramId(userId: string): Promise<number | null> {

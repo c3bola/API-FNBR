@@ -37,11 +37,11 @@ const joinedOf = async (client: PoolClient, userId: string): Promise<Joined[]> =
 
 /** Retira a recompensa. Quem chama já travou a pessoa. */
 async function revoke(client: PoolClient, userId: string, { questId, title, chatName: chat }: Joined): Promise<void> {
-  // Quem apagou a coleção depois da recompensa já a perdeu.
+  // Quem apagou a coleção depois da recompensa já a perdeu, mesmo que não tivesse mais saldo nenhum.
   const reward = (await client.query<{ id: string; coin: Coin; amount: number }>(
     `SELECT s.id_statement AS id, s.coin, s.amount FROM gamification.tb_fortcards_statement s WHERE s.fk_id_user = $1 AND s.origin = 'quest' AND s.reference = $2
-       AND NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_statement r WHERE r.fk_id_user = $1 AND r.origin = 'reset' AND r.id_statement > s.id_statement)`,
-    [userId, String(questId)])).rows[0];
+       AND NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_quest_done d WHERE d.fk_id_user = $1 AND d.fk_id_quest = $3 AND d.discarded_at IS NOT NULL)`,
+    [userId, String(questId), questId])).rows[0];
   let [taken, missing, locked] = [0, 0, 0];
   if (reward) {
     const player = await lockPlayer(client, userId);
@@ -109,17 +109,17 @@ async function apply(client: PoolClient, userId: string, { joined, left = [] }: 
 
 /** Confere os canais no Telegram, pelo gateway, e devolve todas as missões com a situação de cada uma. */
 export async function reviewQuests(botId: string, telegramUserId: number | null, userId: string): Promise<{ completed: Quest[]; quests: QuestStatus[] }> {
-  await openAccount(userId);
+  const entry = await openAccount(userId);
   const chats = (await pool.query<{ chat: string }>(
     `SELECT q.chat FROM gamification.tb_fortcards_quest q WHERE ${LIVE_QUEST} AND q.kind = 'join'
        AND NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_quest_done d WHERE d.fk_id_quest = q.id_quest AND d.fk_id_user = $1)
      UNION SELECT ${DONE_CHAT} ${DONE_FROM} WHERE d.fk_id_user = $1 AND ${DONE_CHAT} IS NOT NULL`, [userId])).rows.map((row) => row.chat);
   // Sem o gateway, tudo fica como está até a próxima conferência.
   const answer = chats.length && telegramUserId ? await ask(botId, telegramUserId, chats).catch(() => null) : null;
-  const completed = answer ? await transaction(async (client) => {
+  const completed = [...entry.quests, ...(answer ? await transaction(async (client) => {
     await apply(client, userId, answer);
     return completeQuests(client, userId, answer.joined);
-  }) : [];
+  }) : [])];
   const windows = await questWindows();
   // Uma missão desativada continua na lista de quem saiu, para a pessoa saber como liberar o que perdeu.
   const { rows } = await pool.query<QuestStatus>(

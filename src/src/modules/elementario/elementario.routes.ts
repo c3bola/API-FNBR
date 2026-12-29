@@ -42,7 +42,7 @@ elementarioRoutes.get('/elementario/combo-items', route((request) => combosServi
 // Quem entrou no site ------------------------------------------------------------------------------------------
 elementarioRoutes.get('/elementario/me', route((request) => members.profile(currentUserId(request))));
 elementarioRoutes.patch('/elementario/me', route((request) => members.update(currentUserId(request), request.body)));
-elementarioRoutes.delete('/elementario/me', route((request) => members.remove(currentUserId(request))));
+elementarioRoutes.delete('/elementario/me', route((request) => members.remove(currentUserId(request), String(request.query.account) === 'true')));
 elementarioRoutes.get('/elementario/me/collection', route((request) => members.collection(currentUserId(request), number(request, 'seasonId')!)));
 elementarioRoutes.get('/elementario/me/collection/image', route((request) => collectionImageService.draw(
   currentUserId(request), number(request, 'seasonId')!, clientAddress(request))));

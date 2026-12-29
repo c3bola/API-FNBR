@@ -10,18 +10,18 @@ import { Coin, coinName, COINS, CREW, CREW_SERIES, FORTCARDS_BOT, saveSettings, 
 import { questOrderSql, readQuestOrder } from './fortcards.site-options';
 import { Filter, Page } from './fortcards.filter';
 import { messagePlayer, notify } from './fortcards.notices';
-import { ONCE_KINDS, QuestKind, RepeatUnit, SINGLE_KINDS } from './fortcards.quests';
+import { ONCE_KINDS, QuestKind, RepeatUnit, REPEATED_CARDS, SINGLE_KINDS } from './fortcards.quests';
 import { checkRarity } from './fortcards.rarities';
 import { fortcardsSiteImages } from './fortcards.site-images';
 import { cancelTrade } from './fortcards.trades';
-import { addCard, completeAndNotify, credit, lockPlayer, openAccount } from './fortcards.wallet';
+import { addCard, completeAndNotify, credit, lockPlayer, visit } from './fortcards.wallet';
 
 interface CardInput { source: Source; status: string; price?: number | null; imageUrl?: string | null; templateCode?: string | null; rarity?: string | null }
 interface DeliveryInput { userId: string; cardId: number; amount?: number; note?: string | null; notify?: boolean }
 interface CoverInput { name: string; imageUrl: string; isActive?: boolean; displayOrder?: number }
 interface QuestInput {
   kind: QuestKind; title: string; description?: string; target?: number; chat?: string | null; rewardCoin: Coin; rewardAmount: number; isActive?: boolean; displayOrder?: number;
-  repeatUnit?: RepeatUnit | null; repeatEvery?: number; startsAt?: string | null; endsAt?: string | null;
+  repeatUnit?: RepeatUnit | null; repeatEvery?: number; startsAt?: string | null; endsAt?: string | null; isRetroactive?: boolean;
 }
 
 const PANEL_CARD = `${CARD_COLUMNS}, c.id_cosmetic AS "cosmeticId", c.game_id AS "gameId", k.image_url AS "customImageUrl",
@@ -37,6 +37,7 @@ const COVER = `id_cover AS id, name, image_url AS "imageUrl", is_active AS "isAc
   (SELECT COUNT(*)::int FROM gamification.tb_fortcards_player p WHERE p.fk_id_cover = id_cover) AS "usedBy"`;
 const QUEST = `id_quest AS id, kind, title, description, target, chat, reward_coin AS "rewardCoin", reward_amount AS "rewardAmount", is_active AS "isActive",
   display_order AS "displayOrder", repeat_unit AS "repeatUnit", repeat_every AS "repeatEvery", starts_at AS "startsAt", ends_at AS "endsAt",
+  activated_at AS "activatedAt", is_retroactive AS "isRetroactive",
   (SELECT COUNT(*)::int FROM gamification.tb_fortcards_quest_done d WHERE d.fk_id_quest = id_quest) AS "completedBy",
   (SELECT COALESCE(SUM(d.times), 0)::int FROM gamification.tb_fortcards_quest_done d WHERE d.fk_id_quest = id_quest) AS "completions"`;
 const PLAYER = `${personJson('u')} AS "user", p.coupons, p.stars, p.vbucks, p.album_at AS "albumAt", p.created_at AS "createdAt",
@@ -223,13 +224,14 @@ class FortcardsPanel {
       input.isActive ?? true, input.displayOrder ?? 0, input.repeatUnit ?? null, input.repeatUnit ? input.repeatEvery ?? 1 : 1, startsAt, endsAt];
     const result = questId === null
       ? await pool.query(
-        `INSERT INTO gamification.tb_fortcards_quest (kind, title, description, target, chat, reward_coin, reward_amount, is_active, display_order, repeat_unit, repeat_every, starts_at, ends_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING ${QUEST}`, values)
+        `INSERT INTO gamification.tb_fortcards_quest (kind, title, description, target, chat, reward_coin, reward_amount, is_active, display_order, repeat_unit, repeat_every, starts_at, ends_at, is_retroactive, activated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, CASE WHEN $8 THEN NOW() END) RETURNING ${QUEST}`, [...values, input.isRetroactive ?? false])
       : await pool.query(
         `UPDATE gamification.tb_fortcards_quest SET kind = $1, title = $2, description = $3, target = $4, chat = $5, reward_coin = $6, reward_amount = $7, is_active = $8,
            display_order = $9, repeat_unit = CASE WHEN $15 THEN $10 ELSE repeat_unit END, repeat_every = CASE WHEN $15 THEN $11 ELSE repeat_every END,
-           starts_at = CASE WHEN $15 THEN $12::timestamptz ELSE starts_at END, ends_at = CASE WHEN $15 THEN $13::timestamptz ELSE ends_at END
-         WHERE id_quest = $14 RETURNING ${QUEST}`, [...values, questId, input.repeatUnit !== undefined]);
+           starts_at = CASE WHEN $15 THEN $12::timestamptz ELSE starts_at END, ends_at = CASE WHEN $15 THEN $13::timestamptz ELSE ends_at END,
+           is_retroactive = COALESCE($16, is_retroactive), activated_at = COALESCE(activated_at, CASE WHEN $8 THEN NOW() END)
+         WHERE id_quest = $14 RETURNING ${QUEST}`, [...values, questId, input.repeatUnit !== undefined, input.isRetroactive ?? null]);
     if (!result.rows[0]) throw new HttpError(404, 'Missão não encontrada.');
     return result.rows[0];
   }
@@ -296,7 +298,7 @@ class FortcardsPanel {
     const card = (await findCards([cardId])).get(cardId);
     if (!card) throw new HttpError(404, 'Card não encontrado.');
     const reason = note?.trim() || null;
-    await openAccount(userId);
+    await visit(userId);
     const total = await transaction(async (client) => {
       await lockPlayer(client, userId);
       await client.query('UPDATE gamification.tb_fortcards_player SET album_at = COALESCE(album_at, NOW()) WHERE fk_id_user = $1', [userId]);
@@ -324,7 +326,8 @@ class FortcardsPanel {
     const current = `CASE WHEN t.status IN ('open', 'draft') AND t.expires_at < NOW() THEN 'expired' ELSE t.status END`;
     return new Filter().add(status, (value) => `${current} = ${value}`).page(
       `t.id_trade AS id, t.kind, ${current} AS status, t.created_at AS "createdAt", t.expires_at AS "expiresAt", t.finished_at AS "finishedAt",
-       ${personJson('o')} AS owner, CASE WHEN p.id_user IS NULL THEN NULL ELSE ${personJson('p')} END AS partner, g.name AS "groupName", ${items('give')} AS give, ${items('take')} AS take`,
+       ${personJson('o')} AS owner, CASE WHEN p.id_user IS NULL THEN NULL ELSE ${personJson('p')} END AS partner, g.name AS "groupName", ${items('give')} AS give, ${items('take')} AS take,
+       CASE WHEN t.status = 'done' THEN ARRAY${REPEATED_CARDS} ELSE '{}' END AS "repeatedCardIds"`,
       `FROM gamification.tb_fortcards_trade t JOIN iam.vw_user_profile o ON o.id_user = t.fk_id_user LEFT JOIN iam.vw_user_profile p ON p.id_user = t.fk_id_partner
        LEFT JOIN community.tb_comunidade g ON g.id_comunidade = t.fk_id_comunidade`, 't.created_at DESC', page);
   }

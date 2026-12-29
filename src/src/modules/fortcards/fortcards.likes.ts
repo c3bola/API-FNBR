@@ -1,7 +1,7 @@
 import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
-import { completeAndNotify, openAccount } from './fortcards.wallet';
+import { completeAndNotify, visit } from './fortcards.wallet';
 
 /** Curtidas que o álbum de uma pessoa recebeu. As de contas desativadas não contam. */
 export async function likesOf(ownerId: string): Promise<number> {
@@ -17,7 +17,7 @@ export async function likeState(userId: string, ownerId: string): Promise<{ isMi
 /** Repetir o pedido não muda nada. Quem descurte e curte de novo fica com a data da primeira vez: as missões não contam a mesma curtida duas vezes. */
 export async function setLike(userId: string, ownerId: string, isLiked: boolean): Promise<void> {
   if (userId === ownerId) throw new HttpError(409, 'Você não pode curtir o seu próprio álbum.');
-  await openAccount(userId);
+  await visit(userId);
   await (isLiked
     ? pool.query('INSERT INTO gamification.tb_fortcards_album_like (fk_id_user, fk_id_owner) VALUES ($1, $2) ON CONFLICT (fk_id_user, fk_id_owner) DO UPDATE SET removed_at = NULL', [userId, ownerId])
     : pool.query('UPDATE gamification.tb_fortcards_album_like SET removed_at = NOW() WHERE fk_id_user = $1 AND fk_id_owner = $2 AND removed_at IS NULL', [userId, ownerId]));

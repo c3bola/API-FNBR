@@ -1,3 +1,4 @@
+import { PoolClient } from 'pg';
 import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { Notice } from '../fortme/fortme.session';
@@ -11,38 +12,55 @@ import { alertMarked } from './fortcards.wishes';
 /** Cópias disponíveis para troca de um card do álbum `a`: as que a pessoa escolheu, ou todas, sem passar das que ela tem. */
 export const FOR_TRADE = '(CASE WHEN a.is_for_trade THEN LEAST(COALESCE(a.trade_amount, a.amount), a.amount) ELSE 0 END)';
 
-/** Marcar também pode ser uma missão. */
-const marked = (userId: string) => transaction((client) => completeAndNotify(client, userId));
+/** Trava a pessoa, muda as marcas e só então confere as missões: o que conta é o resultado, e não uma etapa do caminho. */
+function change(userId: string, apply: (client: PoolClient) => Promise<unknown>): Promise<void> {
+  return transaction(async (client) => {
+    await client.query('SELECT 1 FROM gamification.tb_fortcards_player WHERE fk_id_user = $1 FOR UPDATE', [userId]);
+    await apply(client);
+    await completeAndNotify(client, userId);
+  });
+}
+
+async function requireOwned(client: PoolClient, userId: string, cardIds: number[]): Promise<{ id: number; amount: number }[]> {
+  const owned = (await client.query<{ id: number; amount: number }>('SELECT fk_id_card AS id, amount FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND fk_id_card = ANY($2::int[])', [userId, cardIds])).rows;
+  const missing = cardIds.filter((id) => !owned.some((row) => row.id === id));
+  if (missing.length) throw new Notice(`🔎 Você não tem: ${missing.join(', ')}. Use /album para ver os seus números.`);
+  return owned;
+}
 
 /** Marca ou desmarca cards do álbum como disponíveis para quem atender um pedido. Sem `amount`, valem todas as cópias. */
 export async function markForTrade(userId: string, cardIds: number[], isForTrade: boolean, amount?: number): Promise<void> {
-  const owned = await pool.query('SELECT fk_id_card AS id, amount FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND fk_id_card = ANY($2::int[])', [userId, cardIds]);
-  const missing = cardIds.filter((id) => !owned.rows.some((row) => row.id === id));
-  if (missing.length) throw new Notice(`🔎 Você não tem: ${missing.join(', ')}. Use /album para ver os seus números.`);
-  if (isForTrade && amount && owned.rows.some((row) => row.amount < amount)) throw new Notice('🔎 Você não tem tantas cópias deste card.');
-  await pool.query('UPDATE gamification.tb_fortcards_album SET is_for_trade = $3, trade_amount = $4 WHERE fk_id_user = $1 AND fk_id_card = ANY($2::int[])',
-    [userId, cardIds, isForTrade, isForTrade ? amount ?? null : null]);
-  if (isForTrade && cardIds.length) await Promise.all([marked(userId), alertMarked(userId)]);
+  await change(userId, async (client) => {
+    const owned = await requireOwned(client, userId, cardIds);
+    if (isForTrade && amount && owned.some((row) => row.amount < amount)) throw new Notice('🔎 Você não tem tantas cópias deste card.');
+    await client.query('UPDATE gamification.tb_fortcards_album SET is_for_trade = $3, trade_amount = $4 WHERE fk_id_user = $1 AND fk_id_card = ANY($2::int[])',
+      [userId, cardIds, isForTrade, isForTrade ? amount ?? null : null]);
+  });
+  if (isForTrade && cardIds.length) await alertMarked(userId);
 }
 
 export async function markFavorite(userId: string, cardId: number, isFavorite: boolean): Promise<void> {
-  const changed = await pool.query('UPDATE gamification.tb_fortcards_album SET is_favorite = $3 WHERE fk_id_user = $1 AND fk_id_card = $2', [userId, cardId, isFavorite]);
-  if (!changed.rowCount) throw new Notice('🔎 Você não tem este card.');
-  if (isFavorite) await marked(userId);
+  await change(userId, async (client) => {
+    const changed = await client.query('UPDATE gamification.tb_fortcards_album SET is_favorite = $3 WHERE fk_id_user = $1 AND fk_id_card = $2', [userId, cardId, isFavorite]);
+    if (!changed.rowCount) throw new Notice('🔎 Você não tem este card.');
+  });
 }
 
 /** Cada card muda de lado: o marcado sai da lista e o que não estava entra. */
 export async function toggleForTrade(userId: string, cardIds: number[]): Promise<void> {
-  const current = await pool.query('SELECT fk_id_card AS id FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND is_for_trade AND fk_id_card = ANY($2::int[])', [userId, cardIds]);
-  const isMarked = (id: number) => current.rows.some((row) => row.id === id);
-  // Primeiro os novos: um número errado é recusado antes de qualquer mudança.
-  await markForTrade(userId, cardIds.filter((id) => !isMarked(id)), true);
-  await markForTrade(userId, cardIds.filter(isMarked), false);
+  let hasNew = false;
+  await change(userId, async (client) => {
+    await requireOwned(client, userId, cardIds);
+    const { rows } = await client.query<{ isNew: boolean }>(
+      `UPDATE gamification.tb_fortcards_album SET is_for_trade = NOT is_for_trade, trade_amount = NULL WHERE fk_id_user = $1 AND fk_id_card = ANY($2::int[]) RETURNING is_for_trade AS "isNew"`, [userId, cardIds]);
+    hasNew = rows.some((row) => row.isNew);
+  });
+  if (hasNew) await alertMarked(userId);
 }
 
 export async function markRepeated(userId: string): Promise<void> {
-  await pool.query('UPDATE gamification.tb_fortcards_album SET is_for_trade = TRUE, trade_amount = NULL WHERE fk_id_user = $1 AND amount > 1 AND NOT is_for_trade', [userId]);
-  await Promise.all([marked(userId), alertMarked(userId)]);
+  await change(userId, (client) => client.query('UPDATE gamification.tb_fortcards_album SET is_for_trade = TRUE, trade_amount = NULL WHERE fk_id_user = $1 AND amount > 1 AND NOT is_for_trade', [userId]));
+  await alertMarked(userId);
 }
 
 export async function clearForTrade(userId: string): Promise<void> {
