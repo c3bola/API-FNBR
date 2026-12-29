@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { pool } from '../../infra/database/postgres.config';
 import { HttpError } from '../http';
-import { authMiddleware } from './auth.middleware';
+import { authMiddleware, siteAuthMiddleware } from './auth.middleware';
 import { panelGrants } from './panel-access';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -34,4 +34,4 @@ const requireAccount = (adminOnly: boolean) => async (request: Request, _respons
 
 export const adminAuth = [authMiddleware, requireAccount(true)];
 /** Qualquer conta ativa, para o que a pessoa faz com os próprios dados. */
-export const memberAuth = [authMiddleware, requireAccount(false)];
+export const memberAuth = [siteAuthMiddleware, requireAccount(false)];

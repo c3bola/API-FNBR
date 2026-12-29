@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { HttpError } from '../../shared/http';
 import { getJwtSecret } from '../../shared/jwt-secret';
+import { SITE_SCOPE } from '../../shared/middlewares/auth.middleware';
 import { AuthRepository, AuthUser } from './auth.repository';
 import { verifyGoogleCredential } from './google-identity';
 import { VerifiedTelegramUser, verifyTelegramIdToken } from './telegram-identity';
@@ -107,6 +108,14 @@ export class AuthService {
   issueToken(user: Pick<AuthUser, 'id_user' | 'role_name' | 'status'>, provider: string): string {
     if (user.status !== 'active') throw new HttpError(403, 'Esta conta está suspensa.');
     return jwt.sign({ sub: user.id_user, provider, role: user.role_name }, this.jwtSecret, { expiresIn: '8h' });
+  }
+
+  /**
+   * Sessão dos sites: dura até a pessoa sair, porque o site a renova a cada dia de uso. Vale só para as rotas `/me` (`memberAuth`);
+   * o painel a recusa, então uma cópia dela não abre a administração. A conta continua sendo conferida no banco a cada pedido.
+   */
+  siteToken(userId: string, provider: string): string {
+    return jwt.sign({ sub: userId, provider, scope: SITE_SCOPE }, this.jwtSecret, { expiresIn: '365d' });
   }
 
   private toUser(user: AuthUser) {

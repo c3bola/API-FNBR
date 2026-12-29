@@ -6,7 +6,8 @@ import { resolveImageField } from '../../shared/storage/image-store';
 import { html, Notice } from '../fortme/fortme.session';
 import { Card, CARD_COLUMNS, CARD_FROM, CARD_TEMPLATE, cardFilter, CardFilter, cardLine, cardRarity, cardScope, CardScope, findCards } from './fortcards.cards';
 import { describeScope, recordChange, statusName } from './fortcards.changes';
-import { Coin, COINS, CREW, CREW_SERIES, FORTCARDS_BOT, saveSettings, Source, SOURCES } from './fortcards.config';
+import { Coin, coinName, COINS, CREW, CREW_SERIES, FORTCARDS_BOT, saveSettings, Source, SOURCES } from './fortcards.config';
+import { questOrderSql, readQuestOrder } from './fortcards.site-options';
 import { Filter, Page } from './fortcards.filter';
 import { messagePlayer, notify } from './fortcards.notices';
 import { ONCE_KINDS, QuestKind, RepeatUnit, SINGLE_KINDS } from './fortcards.quests';
@@ -194,7 +195,7 @@ class FortcardsPanel {
 
   // Missões -----------------------------------------------------------------------------------------------------
   async quests() {
-    return (await pool.query(`SELECT ${QUEST} FROM gamification.tb_fortcards_quest ORDER BY display_order, id_quest`)).rows;
+    return (await pool.query(`SELECT ${QUEST} FROM gamification.tb_fortcards_quest ORDER BY ${questOrderSql(await readQuestOrder())}`)).rows;
   }
 
   /** Canais e grupos da comunidade que uma missão pode pedir. Os da equipe (logs e atendimento) ficam de fora. */
@@ -271,7 +272,8 @@ class FortcardsPanel {
       const player = await lockPlayer(client, userId).catch((error) => {
         throw error instanceof Notice ? new HttpError(404, 'Esta pessoa ainda não joga o FortCards.') : error;
       });
-      const { column, label } = COINS[coin];
+      const { column } = COINS[coin];
+      const label = coinName(coin, amount);
       if (player[column] + amount < 0) throw new HttpError(409, `O saldo de ${label} é ${player[column]}: não dá para retirar ${-amount}.`);
       await credit(client, userId, coin, amount, 'bonus', { note: note?.trim() || null, authorId });
       // Uma retirada é correção da equipe, não bônus.

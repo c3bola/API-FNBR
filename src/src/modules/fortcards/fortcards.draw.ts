@@ -5,7 +5,7 @@ import { RARITY_KEYS, RarityKey } from '../cosmetics/rarity-art';
 import { Notice } from '../fortme/fortme.session';
 import { canReceive, isReleasedTo, Receiver } from './fortcards.audiences';
 import { Card, CARD_FROM, cardRarity, findCards, RARITY_CODE, SERIES_CODE } from './fortcards.cards';
-import { CREW, FORTCARDS_BOT, Source } from './fortcards.config';
+import { COINS, CREW, FORTCARDS_BOT, Source } from './fortcards.config';
 
 /** `equal`: todo card liberado tem a mesma chance. `rarity`: primeiro sai a raridade, pela chance dela, e depois um card qualquer dela. */
 const MODES = ['equal', 'rarity'] as const;
@@ -14,8 +14,9 @@ export type Chances = Record<RarityKey, number>;
 export interface DrawRules { mode: DrawMode; chances: Chances }
 type DrawCard = Pick<Card, 'id' | 'rarity' | 'series'>;
 
-/** Os pacotinhos do cupom e da estrela. A skin do Clube não entra: ela vai primeiro para quem ainda não a tem. */
-const PACKS: Source[] = ['itemshop', 'battlepass'];
+export type PackCoin = 'coupon' | 'star';
+/** Os pacotinhos do cupom e da estrela; de onde vêm os cards é escolhido na moeda. `source` é o nome antigo do pacotinho, para os sites e painéis já abertos. A skin do Clube não entra: ela vai primeiro para quem ainda não a tem. */
+const PACKS: { coin: PackCoin; source: Source }[] = [{ coin: 'coupon', source: 'itemshop' }, { coin: 'star', source: 'battlepass' }];
 /** Ponto de partida para quem ligar as chances. Somam 100. */
 const SUGGESTED: Partial<Chances> = { Common: 25, Uncommon: 28, Rare: 22, Epic: 12, Legendary: 5 };
 const SERIES_CHANCE = 0.8;
@@ -67,15 +68,15 @@ export function realChances(cards: DrawCard[], { mode, chances }: DrawRules): { 
 }
 
 /** Os cards de um pacotinho para a pessoa. Os do Clube só entram no cupom quando alguém os liberou para ela no painel. */
-async function packCards(source: Source, { userId, isClub, plans }: Omit<Receiver, 'userId'> & { userId: string | null }, db: Queryable): Promise<DrawCard[]> {
+async function packCards(coin: PackCoin, { userId, isClub, plans }: Omit<Receiver, 'userId'> & { userId: string | null }, db: Queryable): Promise<DrawCard[]> {
   return (await db.query<DrawCard>(
     `SELECT k.id_card AS id, ${RARITY_CODE} AS rarity, ${SERIES_CODE} AS series ${CARD_FROM}
-     WHERE k.status = 'available' AND ((k.source = $1 AND ${canReceive('$2::uuid', '$3::boolean', '$4::int[]')})${source === 'itemshop' ? ` OR (k.source = '${CREW}' AND ${isReleasedTo('$2::uuid')})` : ''})`,
-    [source, userId, isClub, plans])).rows;
+     WHERE k.status = 'available' AND ((k.source = ANY($1::text[]) AND ${canReceive('$2::uuid', '$3::boolean', '$4::int[]')})${coin === 'coupon' ? ` OR (k.source = '${CREW}' AND ${isReleasedTo('$2::uuid')})` : ''})`,
+    [COINS[coin].sources, userId, isClub, plans])).rows;
 }
 
-export async function drawCard(source: Source, receiver: Receiver, db: Queryable): Promise<Card> {
-  const chosen = pickCard(await packCards(source, receiver, db), await readDraw(db));
+export async function drawCard(coin: PackCoin, receiver: Receiver, db: Queryable): Promise<Card> {
+  const chosen = pickCard(await packCards(coin, receiver, db), await readDraw(db));
   if (!chosen) throw new Notice('😕 Ainda não há cards liberados neste pacotinho. Nada foi gasto; tente mais tarde!');
   return (await findCards([chosen.id], db)).get(chosen.id)!;
 }
@@ -83,9 +84,9 @@ export async function drawCard(source: Source, receiver: Receiver, db: Queryable
 class FortcardsDraw {
   /** As chances de quem não assina o Clubinho nem está em algum grupo: é o que vale para quase todos. */
   private async packs(rules: DrawRules) {
-    return Promise.all(PACKS.map(async (source) => {
-      const cards = await packCards(source, { userId: null, isClub: false, plans: [] }, pool);
-      return { source, cards: cards.length, rarities: realChances(cards, rules) };
+    return Promise.all(PACKS.map(async ({ coin, source }) => {
+      const cards = await packCards(coin, { userId: null, isClub: false, plans: [] }, pool);
+      return { source, coin, sources: [...COINS[coin].sources], cards: cards.length, rarities: realChances(cards, rules) };
     }));
   }
 
@@ -104,9 +105,9 @@ class FortcardsDraw {
     if (given.size !== chances.length) throw new HttpError(400, 'A mesma raridade apareceu duas vezes.');
     const rules: DrawRules = { mode, chances: Object.fromEntries(RARITY_KEYS.map((key) => [key, given.get(key) ?? 0])) as Chances };
     if (mode === 'rarity') {
-      for (const { cards, rarities, source } of await this.packs(rules)) {
+      for (const { cards, rarities, coin } of await this.packs(rules)) {
         if (cards && !rarities.some(({ chance }) => chance > 0)) {
-          throw new HttpError(400, `Nenhum card sairia no pacotinho ${source === 'itemshop' ? 'da Loja' : 'do Passe'}. Dê chance a pelo menos uma raridade que ele tem.`);
+          throw new HttpError(400, `Nenhum card sairia no pacotinho de ${COINS[coin].label}. Dê chance a pelo menos uma raridade que ele tem.`);
         }
       }
     }

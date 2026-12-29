@@ -2,7 +2,7 @@ import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { html } from '../fortme/fortme.session';
 import { inClub } from '../vips/club-rights.service';
-import { Coin, COINS } from './fortcards.config';
+import { Coin, coinName, COINS } from './fortcards.config';
 import { BotDelivery, BY_BOT, messagePlayer, NOTICE_PLAYERS, notify, noticeUrl } from './fortcards.notices';
 import { LIVE_QUEST } from './fortcards.quests';
 import { STORY_READY } from './fortcards.site-story';
@@ -25,7 +25,7 @@ export async function announceNews(): Promise<void> {
     if (quests.length) {
       await notify(client, 'quest', {
         title: quests.length === 1 ? 'Nova missão disponível' : `${quests.length} novas missões disponíveis`, link: '/conta/missoes',
-        body: quests.map(({ title, coin, amount }) => `${COINS[coin].icon} ${title}: +${amount.toLocaleString('pt-BR')} ${COINS[coin].label}`).join('\n'),
+        body: quests.map(({ title, coin, amount }) => `${COINS[coin].icon} ${title}: +${amount.toLocaleString('pt-BR')} ${coinName(coin, amount)}`).join('\n'),
       });
     }
     const stories = (await client.query<{ code: string; title: string; description: string }>(

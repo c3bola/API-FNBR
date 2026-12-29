@@ -5,17 +5,17 @@ import { Notice } from '../fortme/fortme.session';
 import { clubRightsService } from '../vips/club-rights.service';
 import { CLUB_ONLY, receiverOf } from './fortcards.audiences';
 import { Card, drawCrewCard } from './fortcards.cards';
-import { brasiliaDay, brasiliaMonth, Coin, COINS, FortcardsSettings, freeCouponSlots, readSettings, Source } from './fortcards.config';
+import { brasiliaDay, brasiliaMonth, Coin, coinName, COINS, FortcardsSettings, freeCouponSlots, readSettings } from './fortcards.config';
 import { drawCard } from './fortcards.draw';
-import { packSize } from './fortcards.pack-cards';
+import { PackRange, packSize } from './fortcards.pack-cards';
 import { notify } from './fortcards.notices';
 import { LIVE_QUEST, PROGRESS, Quest, QUEST_DONE, QuestWindow, questWindows, windowJoin, windowValues } from './fortcards.quests';
 
 export interface Player { userId: string; coverId: number | null; coupons: number; stars: number; vbucks: number; hasAlbum: boolean; freeUntil: Date }
 export type { Quest } from './fortcards.quests';
 export interface PackCard { card: Card; /** Quantas cópias a pessoa passa a ter. */ amount: number }
-/** `extras`: os outros cards do mesmo pacotinho, quando o plano da pessoa dá mais de um. */
-export interface OpenedPack extends PackCard { extras: PackCard[]; player: Player; gainedStar: boolean; quests: Quest[] }
+/** `extras`: os outros cards do mesmo pacotinho, quando o plano da pessoa dá mais de um. `range`: entre quantos o sorteio podia dar. */
+export interface OpenedPack extends PackCard { extras: PackCard[]; range: PackRange; player: Player; gainedStar: boolean; quests: Quest[] }
 
 const PLAYER = `SELECT fk_id_user AS "userId", fk_id_cover AS "coverId", coupons, stars, vbucks, album_at IS NOT NULL AS "hasAlbum", free_until AS "freeUntil"
   FROM gamification.tb_fortcards_player WHERE fk_id_user = $1`;
@@ -118,7 +118,7 @@ export async function completeAndNotify(client: PoolClient, userId: string): Pro
   if (!quests.length) return;
   await notify(client, 'quest', {
     title: quests.length === 1 ? 'Missão concluída!' : `${quests.length} missões concluídas!`, link: '/conta/missoes',
-    body: quests.map(({ title, rewardCoin, rewardAmount }) => `${COINS[rewardCoin].icon} ${title}: +${rewardAmount.toLocaleString('pt-BR')} ${COINS[rewardCoin].label}`).join('\n'),
+    body: quests.map(({ title, rewardCoin, rewardAmount }) => `${COINS[rewardCoin].icon} ${title}: +${rewardAmount.toLocaleString('pt-BR')} ${coinName(rewardCoin, rewardAmount)}`).join('\n'),
   }, { userId });
 }
 
@@ -133,21 +133,21 @@ export async function todayOf(userId: string, db: Queryable = pool): Promise<{ p
 /** Abre um pacotinho: gasta a moeda, sorteia e guarda no álbum. Qualquer recusa desfaz tudo. */
 export async function openPack(userId: string, coin: 'coupon' | 'star'): Promise<OpenedPack> {
   const settings = await readSettings();
-  const source: Source = coin === 'star' ? 'battlepass' : 'itemshop';
   // Os cupons grátis e a conta valem mesmo que a pessoa ainda não possa abrir o pacotinho.
   const entry = await openAccount(userId);
   return transaction(async (client) => {
     const player = await lockPlayer(client, userId);
     if (!player.hasAlbum) throw new Notice(NO_ALBUM);
     if (player[COINS[coin].column] < 1) {
-      throw new Notice(coin === 'star'
-        ? `⭐️ Você não possui Estrela de batalha. Abra ${settings.couponsPerStar} pacotinhos no mesmo dia para ganhar uma.`
-        : `🎟 Você não possui Cupom de skin. ${settings.freeCouponTimes.length ? `Novos cupons chegam às ${settings.freeCouponTimes.join(', ')} (horário de Brasília).` : 'Volte mais tarde!'}`);
+      const { icon, label } = COINS[coin];
+      throw new Notice(`${icon} Você não possui ${label}. ${coin === 'star' ? `Abra ${settings.couponsPerStar} pacotinhos de ${COINS.coupon.label} no mesmo dia para ganhar 1.`
+        : settings.freeCouponTimes.length ? `Você ganha mais às ${settings.freeCouponTimes.join(', ')} (horário de Brasília).` : 'Volte mais tarde!'}`);
     }
     const receiver = await receiverOf(userId, client);
     const drawn: Card[] = [];
     // Cada card é um sorteio à parte: as chances são as mesmas de um pacotinho com um só.
-    for (let left = await packSize(receiver.plans, coin, client); left > 0; left -= 1) drawn.push(await drawCard(source, receiver, client));
+    const { size, range } = await packSize(receiver.plans, coin, client);
+    for (let left = size; left > 0; left -= 1) drawn.push(await drawCard(coin, receiver, client));
     const [first, ...others] = drawn;
     await credit(client, userId, coin, -1, 'card', { reference: String(first.id) });
     if (others.length) {
@@ -164,7 +164,7 @@ export async function openPack(userId: string, coin: 'coupon' | 'star'): Promise
       gainedStar = packsToday >= settings.couponsPerStar && await credit(client, userId, 'star', 1, 'daily', { reference: day });
     }
     const quests = await completeQuests(client, userId);
-    return { ...cards[0], extras: cards.slice(1), gainedStar, quests: [...entry.quests, ...quests], player: (await findPlayer(userId, client))! };
+    return { ...cards[0], extras: cards.slice(1), range, gainedStar, quests: [...entry.quests, ...quests], player: (await findPlayer(userId, client))! };
   });
 }
 

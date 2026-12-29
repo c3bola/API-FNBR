@@ -7,6 +7,7 @@ import { readSettings, saveSettings } from './fortcards.config';
 import { CardFilter } from './fortcards.cards';
 import { fortcardsCatalog } from './fortcards.catalog';
 import { fortcardsChanges } from './fortcards.changes';
+import { fortcardsCoins } from './fortcards.coins';
 import { fortcardsDraw } from './fortcards.draw';
 import { fortcardsEffects } from './fortcards.effects';
 import { fortcardsPackCards } from './fortcards.pack-cards';
@@ -19,6 +20,7 @@ import { fortcardsTradeLimits } from './fortcards.quota';
 import { fortcardsRarities } from './fortcards.rarities-panel';
 import { audioUpload } from '../../shared/middlewares/image-upload.middleware';
 import { fortcardsSchedules } from './fortcards.schedules';
+import { fortcardsSiteOptions } from './fortcards.site-options';
 import { fortcardsStory, storeAudio } from './fortcards.story';
 
 const fortcardsRoutes = Router();
@@ -39,6 +41,12 @@ fortcardsRoutes.post('/fortcards-bot/membership-changes', route((request) => mem
 fortcardsRoutes.get('/fortcards/summary', route(() => fortcardsPanel.summary()));
 fortcardsRoutes.get('/fortcards/settings', route(() => readSettings()));
 fortcardsRoutes.put('/fortcards/settings', route((request) => saveSettings(request.body)));
+fortcardsRoutes.get('/fortcards/coins', route(async () => ({ coins: fortcardsCoins.list() })));
+fortcardsRoutes.put('/fortcards/coins', route((request) => fortcardsCoins.save(request.body)));
+fortcardsRoutes.get('/fortcards/site-options', route(() => fortcardsSiteOptions.get()));
+fortcardsRoutes.put('/fortcards/site-options', route((request) => fortcardsSiteOptions.save(request.body)));
+fortcardsRoutes.get('/fortcards/quest-order', route(() => fortcardsSiteOptions.questOrder()));
+fortcardsRoutes.put('/fortcards/quest-order', route((request) => fortcardsSiteOptions.saveQuestOrder(request.body)));
 fortcardsRoutes.get('/fortcards/draw-chances', route(() => fortcardsDraw.get()));
 fortcardsRoutes.put('/fortcards/draw-chances', route((request) => fortcardsDraw.save(request.body)));
 fortcardsRoutes.get('/fortcards/trade-limits', route(() => fortcardsTradeLimits.get()));

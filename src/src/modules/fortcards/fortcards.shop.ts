@@ -6,7 +6,7 @@ import { fetchFortniteApi, readEnvelope } from '../knowledge/fortnite-api.client
 import { schedulerEnabled } from '../knowledge/knowledge.service';
 import { requireReceiver } from './fortcards.audiences';
 import { Card, CARD_COLUMNS, CARD_FROM } from './fortcards.cards';
-import { CREW } from './fortcards.config';
+import { COINS, CREW } from './fortcards.config';
 import { addCard, completeQuests, credit, findPlayer, lockPlayer, OpenedPack, openAccount } from './fortcards.wallet';
 
 const PATH = '/v2/shop';
@@ -106,7 +106,7 @@ class FortcardsShop {
   }
 
   /** Mesma ordem de travas das outras compras: a pessoa primeiro. */
-  async buy(userId: string, cardId: number): Promise<OpenedPack> {
+  async buy(userId: string, cardId: number): Promise<Omit<OpenedPack, 'range'>> {
     const entry = await openAccount(userId);
     return transaction(async (client) => {
       const player = await lockPlayer(client, userId);
@@ -117,7 +117,7 @@ class FortcardsShop {
       await requireReceiver(client, card, userId);
       if (!shopPrice) throw new HttpError(409, 'No jogo, esta skin só é vendida em pacote, então o card não tem preço.');
       if (player.vbucks < shopPrice) {
-        throw new Notice(`💰 Faltam ${(shopPrice - player.vbucks).toLocaleString('pt-BR')} V-Bucks da coleção. Conclua missões para ganhar mais!`);
+        throw new Notice(`${COINS.vbuck.icon} Faltam ${(shopPrice - player.vbucks).toLocaleString('pt-BR')} ${COINS.vbuck.plural} da coleção. Conclua missões para ganhar mais!`);
       }
       await credit(client, userId, 'vbuck', -shopPrice, 'shop', { reference: String(card.id), note: card.name });
       const amount = await addCard(client, userId, card.id);

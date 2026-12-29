@@ -9,7 +9,9 @@ import { clubRightsService } from '../vips/club-rights.service';
 import { Card, CARD_COLUMNS, CARD_FROM, cardFilter, CardFilter, cardRarity, cardSeal } from './fortcards.cards';
 import { Coin, COINS, CREW, FORTCARDS_BOT, readSettings, SOURCES } from './fortcards.config';
 import { evolveMoments, fortcardsEffects, receiveMoments } from './fortcards.effects';
+import { fortcardsCoins } from './fortcards.coins';
 import { fortcardsPacks } from './fortcards.packs';
+import { fortcardsSiteOptions } from './fortcards.site-options';
 import { cardStyles, evolutionOf, evolutions, evolutionView, evolve, Stage, STAGES } from './fortcards.evolution';
 import { Filter, Page } from './fortcards.filter';
 import { likesOf, likeState, setLike } from './fortcards.likes';
@@ -58,8 +60,11 @@ class FortcardsSite {
     const bot = await pool.query('SELECT LTRIM(username, \'@\') AS username FROM bot_engine.tb_bot WHERE id_bot = $1', [FORTCARDS_BOT]);
     const crewPerMonth = Math.max(0, ...(await clubPlansService.list(true)).filter((plan) => plan.benefits.receberCards).map((plan) => plan.cardQuota));
     const { freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, evolutionEnabled, evolutionCopies, homeStatsEnabled } = await readSettings();
-    return { ...loginSettings(), botUsername: bot.rows[0]?.username ?? null, freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, crewPerMonth, evolutionEnabled, evolutionCopies, homeStatsEnabled };
+    return { ...loginSettings(), botUsername: bot.rows[0]?.username ?? null, freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, crewPerMonth, evolutionEnabled, evolutionCopies, homeStatsEnabled,
+      coins: fortcardsCoins.list(), menu: await fortcardsSiteOptions.menu() };
   }
+
+  async homeCards() { return (await fortcardsSiteOptions.homeCards()).map(siteCard); }
 
   async overview() {
     const totals = await pool.query(
@@ -276,10 +281,10 @@ class FortcardsSite {
 
   async openPack(userId: string, coin: 'coupon' | 'star') {
     await this.ensureAlbum(userId);
-    const { card, amount, extras, gainedStar, quests } = await told(() => openPack(userId, coin));
-    const [received, more, pack] = await Promise.all([
-      this.received(userId, card, amount, quests, gainedStar), Promise.all(extras.map((extra) => this.arrival(userId, extra))), fortcardsPacks.play(coin)]);
-    return { ...received, extras: more, pack };
+    const { card, amount, extras, range, gainedStar, quests } = await told(() => openPack(userId, coin));
+    const [received, more, opening] = await Promise.all([
+      this.received(userId, card, amount, quests, gainedStar), Promise.all(extras.map((extra) => this.arrival(userId, extra))), fortcardsPacks.opening(coin, extras.length + 1, range)]);
+    return { ...received, extras: more, ...opening };
   }
 
   async buy(userId: string, cardId: number) {

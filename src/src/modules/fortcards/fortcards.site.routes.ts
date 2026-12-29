@@ -2,6 +2,7 @@ import { Request, Router } from 'express';
 import { ApiRequest, route } from '../../shared/http';
 import { currentUserId } from '../../shared/middlewares/admin.middleware';
 import { linkGoogle, linkTelegram } from '../elementario/member-identity';
+import { authService } from '../auth/auth.routes';
 import { fortcardsDraw } from './fortcards.draw';
 import { fortcardsGroups } from './fortcards.groups';
 import { fortcardsNotices } from './fortcards.notices';
@@ -24,6 +25,7 @@ const albums = (request: Request): CollectorQuery => ({ search: text(request, 's
 const base = '/fortcards-site';
 
 fortcardsSiteRoutes.get(`${base}/settings`, route(() => site.settings()));
+fortcardsSiteRoutes.get(`${base}/home-cards`, route(() => site.homeCards()));
 fortcardsSiteRoutes.get(`${base}/overview`, route(() => site.overview()));
 fortcardsSiteRoutes.get(`${base}/cards`, route((request) => site.cards(filter(request))));
 fortcardsSiteRoutes.get(`${base}/cards/:cardId`, route((request) => site.card(Number(request.params.cardId))));
@@ -43,6 +45,7 @@ fortcardsSiteRoutes.get(`${base}/stories/:code`, route((request) => stories.get(
 
 const me = (run: (userId: string, request: ApiRequest) => Promise<unknown>, status = 200) => route((request) => run(currentUserId(request), request), status);
 fortcardsSiteRoutes.get(`${base}/me`, me((userId) => site.me(userId)));
+fortcardsSiteRoutes.post(`${base}/me/session`, route(async (request) => ({ token: authService.siteToken(currentUserId(request), Reflect.get(request, 'user').provider) })));
 fortcardsSiteRoutes.patch(`${base}/me`, me((userId, { body }) => site.update(userId, body)));
 fortcardsSiteRoutes.delete(`${base}/me/collection`, me((userId) => site.reset(userId)));
 fortcardsSiteRoutes.get(`${base}/me/album`, me((userId, request) => site.album(userId, filter(request))));

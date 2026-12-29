@@ -42,10 +42,10 @@ async function readRules(db: Queryable = pool): Promise<PackCardRules> {
   return normalizePackCards((await db.query(`SELECT config_data->'packCards' AS rules FROM bot_engine.tb_bot WHERE id_bot = $1`, [FORTCARDS_BOT])).rows[0]?.rules);
 }
 
-/** Quantos cards saem neste pacotinho. */
-export async function packSize(planIds: number[], coin: PackCoin, db: Queryable = pool): Promise<number> {
-  const { min, max } = packRange(await readRules(db), planIds, coin);
-  return randomInt(min, max + 1);
+/** Quantos cards saem neste pacotinho, e entre quais números foi o sorteio. */
+export async function packSize(planIds: number[], coin: PackCoin, db: Queryable = pool): Promise<{ size: number; range: PackRange }> {
+  const range = packRange(await readRules(db), planIds, coin);
+  return { size: randomInt(range.min, range.max + 1), range };
 }
 
 class FortcardsPackCards {

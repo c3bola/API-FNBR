@@ -145,6 +145,7 @@ const PANEL: AuditRule[] = [
   ...area('fortcards', [
     ['PUT', '/fortcards/settings', 'Alterou as configurações da coleção', FORTCARDS], ['PUT', '/fortcards/draw-chances', 'Alterou as chances do sorteio', FORTCARDS], ['PUT', '/fortcards/trade-limits', 'Alterou os limites de trocas', FORTCARDS],
     ['PUT', '/fortcards/pack-cards', 'Alterou os cards por pacotinho', FORTCARDS], ['PUT', '/fortcards/pack-animation', 'Alterou a animação do pacotinho', FORTCARDS],
+    ['PUT', '/fortcards/coins', 'Alterou as moedas da coleção', FORTCARDS], ['PUT', '/fortcards/site-options', 'Alterou a página inicial ou os menus do site', FORTCARDS], ['PUT', '/fortcards/quest-order', 'Mudou a ordem das missões', FORTCARDS],
     ['POST', '/fortcards/cards', 'Criou um card'], ['PUT', '/fortcards/cards/:cardId', 'Alterou um card', CARD], ['POST', '/fortcards/cards/status', 'Mudou a disponibilidade ou a origem de cards'], ['POST', '/fortcards/cards/audience', 'Mudou quem pode receber cards'],
     ['POST', '/fortcards/cards/rarity', 'Mudou a raridade de cards'], ['POST', '/fortcards/cards/only', 'Deixou só uma parte dos cards'], ['POST', '/fortcards/cards/sync', 'Sincronizou os cards com o catálogo'],
     ['POST', '/fortcards/changes/:changeId/undo', 'Desfez uma alteração de cards', FC('change', 'id_change', 't.summary', 'changeId')],

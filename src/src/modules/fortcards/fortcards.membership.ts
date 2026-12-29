@@ -3,7 +3,8 @@ import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { callGateway } from '../../shared/gateway-client';
 import { Card, CARD_COLUMNS, CARD_FROM } from './fortcards.cards';
-import { Coin, COINS, FORTCARDS_BOT } from './fortcards.config';
+import { Coin, coinName, COINS, FORTCARDS_BOT } from './fortcards.config';
+import { questOrderSql, readQuestOrder } from './fortcards.site-options';
 import { notify } from './fortcards.notices';
 import { LIVE_QUEST, PROGRESS, QUEST_DONE, questWindows, windowJoin, windowValues } from './fortcards.quests';
 import { addCard, chatName, chatUrl, completeQuests, credit, lockPlayer, openAccount, Quest, questColumns, removeCard } from './fortcards.wallet';
@@ -68,9 +69,9 @@ async function revoke(client: PoolClient, userId: string, { questId, title, chat
   }
   await client.query('UPDATE gamification.tb_fortcards_quest_done SET left_at = NOW(), taken = $3, owed = $4 WHERE fk_id_user = $1 AND fk_id_quest = $2', [userId, questId, taken, missing]);
   const lost = [
-    taken && `${COINS[reward.coin].icon} -${taken.toLocaleString('pt-BR')} ${COINS[reward.coin].label}`,
+    taken && `${COINS[reward.coin].icon} -${taken.toLocaleString('pt-BR')} ${coinName(reward.coin, taken)}`,
     locked && `🔒 ${locked === 1 ? '1 card comprado com ela saiu' : `${locked} cards comprados com ela saíram`} do seu álbum`,
-    missing && `O que falta (${missing.toLocaleString('pt-BR')} ${COINS[reward.coin].label}) sai dos seus próximos ganhos`].filter(Boolean);
+    missing && `O que falta (${missing.toLocaleString('pt-BR')} ${coinName(reward.coin, missing)}) sai dos seus próximos ganhos`].filter(Boolean);
   if (!lost.length) return;
   await notify(client, 'quest', {
     title: 'Recompensa bloqueada', link: '/conta/missoes', body: [`Você saiu de ${chat} e perdeu a recompensa da missão "${title}".`, ...lost, 'Volte para lá e tudo é liberado de novo.'].join('\n'),
@@ -126,7 +127,7 @@ export async function reviewQuests(botId: string, telegramUserId: number | null,
             LEAST(${PROGRESS}, q.target)::int AS progress
      FROM gamification.tb_fortcards_quest q JOIN gamification.tb_fortcards_player p ON p.fk_id_user = $1 ${windowJoin('$3', '$4')}
      LEFT JOIN gamification.tb_fortcards_quest_done d ON d.fk_id_quest = q.id_quest AND d.fk_id_user = $1
-     WHERE ${LIVE_QUEST} OR d.left_at IS NOT NULL ORDER BY q.display_order, q.id_quest`, [userId, answer?.joined ?? [], ...windowValues(windows)]);
+     WHERE ${LIVE_QUEST} OR d.left_at IS NOT NULL ORDER BY ${questOrderSql(await readQuestOrder(), 'q.')}`, [userId, answer?.joined ?? [], ...windowValues(windows)]);
   return { completed, quests: rows.map((quest) => ({ ...quest, progress: quest.isDone ? quest.target : quest.progress, renewsAt: windows.get(quest.id)?.renewsAt ?? null })) };
 }
 

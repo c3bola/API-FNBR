@@ -5,7 +5,9 @@ const { test } = require('node:test');
 const { brasiliaDay, DEFAULT_SETTINGS, freeCouponSlots, normalizeSettings } = require('../dist/modules/fortcards/fortcards.config');
 const { cardPayload, cardValues, tradePayload } = require('../dist/modules/fortcards/fortcards.cards');
 const { DEFAULT_DRAW, normalizeDraw, pickCard, realChances } = require('../dist/modules/fortcards/fortcards.draw');
-const { normalizePack, packPlay } = require('../dist/modules/fortcards/fortcards.packs');
+const { normalizeCoins } = require('../dist/modules/fortcards/fortcards.coins');
+const { DEFAULT_MENU, normalizeMenu, normalizeQuestOrder, questOrderSql } = require('../dist/modules/fortcards/fortcards.site-options');
+const { normalizePack, packBonus, packPlay } = require('../dist/modules/fortcards/fortcards.packs');
 const { DESIGNS, evolveMoments, MOMENTS, receiveMoments } = require('../dist/modules/fortcards/fortcards.effects');
 const { nextStage } = require('../dist/modules/fortcards/fortcards.evolution');
 const { evolutionStyles } = require('../dist/modules/fortcards/fortcards.styles');
@@ -178,9 +180,9 @@ test('an effect is looked for from the most specific moment to the most general'
 
 test('the pack opens with the default animation until the panel changes it', () => {
   const usual = normalizePack(undefined);
-  assert.deepEqual(usual, { isEnabled: true, couponDesign: 'random', starDesign: 'random', enterMs: 900, waitMs: 3000, shake: 60, sparks: 60, fallMs: 900 });
+  assert.deepEqual(usual, { isEnabled: true, couponDesign: 'random', starDesign: 'random', enterMs: 900, waitMs: 3000, shake: 60, sparks: 60, riseMs: 1200, fallMs: 900, layout: 'side', bonusText: 'Bônus de cards!', maxBonusText: 'MÁXIMO bônus!' });
   assert.deepEqual(normalizePack({ ...usual, starDesign: 'orbit', couponDesign: 'x', waitMs: 99_999, shake: 0 }), { ...usual, starDesign: 'orbit', shake: 0 });
-  assert.deepEqual(packPlay({ ...usual, starDesign: 'orbit' }, 'star'), { design: 'orbit', enterMs: 900, waitMs: 3000, shake: 60, sparks: 60, fallMs: 900 });
+  assert.deepEqual(packPlay({ ...usual, starDesign: 'orbit' }, 'star'), { design: 'orbit', enterMs: 900, waitMs: 3000, shake: 60, sparks: 60, riseMs: 1200, fallMs: 900 });
   assert.deepEqual([0, 0.999].map((value) => packPlay(usual, 'coupon', () => value).design), ['classic', 'orbit']);
   assert.equal(packPlay({ ...usual, isEnabled: false }, 'coupon'), undefined);
 });
@@ -223,4 +225,38 @@ test('a pack has one card until the panel says otherwise, and the best plan of t
   const rules = normalizePackCards({ members: { coupon: range(1), star: range(1) }, plans: { 1: { coupon: range(1, 3), star: range(1) }, 2: { coupon: range(3), star: range(2) }, 3: { coupon: range(5, 2), star: range(99) } } });
   assert.deepEqual([packRange(rules, [], 'coupon'), packRange(rules, [1], 'coupon'), packRange(rules, [1, 2], 'coupon'), packRange(rules, [9], 'star')], [range(1), range(1, 3), range(3), range(1)]);
   assert.deepEqual(packRange(rules, [3], 'coupon'), range(1), 'um valor ruim volta a um card');
+});
+
+test('the bonus text follows the amount: none with one card, the maximum only when it could have been less', () => {
+  const pack = normalizePack(undefined);
+  const range = { min: 1, max: 6 };
+  assert.equal(packBonus(pack, 1, range), undefined);
+  assert.deepEqual([2, 5].map((amount) => packBonus(pack, amount, range)), [{ text: 'Bônus de cards!', isMax: false }, { text: 'Bônus de cards!', isMax: false }]);
+  assert.deepEqual(packBonus(pack, 6, range), { text: 'MÁXIMO bônus!', isMax: true });
+  assert.equal(packBonus(pack, 3, { min: 3, max: 3 }).isMax, false, 'quantidade fixa não é sorte');
+  assert.equal(packBonus(normalizePack({ bonusText: '' }), 2, range), undefined, 'texto vazio não mostra nada');
+  assert.deepEqual([normalizePack({ layout: 'fan' }).layout, normalizePack({ layout: 'x' }).layout], ['fan', 'side']);
+});
+
+test('a coin keeps the original values where the saved ones do not fit, and never gives crew outfits', () => {
+  const usual = normalizeCoins(undefined);
+  assert.deepEqual([usual.coupon.label, usual.coupon.sources, usual.star.sources, usual.vbuck.sources], ['Cupom de skin', ['itemshop'], ['battlepass'], []]);
+  const coins = normalizeCoins({ coupon: { name: 'Ficha', plural: '<b>', sources: ['crew', 'xbox', 'constructor'], imageUrl: 'javascript:x' }, star: { sources: [] }, vbuck: { sources: ['xbox'] } });
+  assert.deepEqual([coins.coupon.label, coins.coupon.plural, coins.coupon.sources, coins.coupon.imageUrl], ['Ficha', 'Cupons de skin', ['xbox'], null]);
+  assert.deepEqual([coins.star.sources, coins.vbuck.sources], [['battlepass'], []]);
+});
+
+test('the phone never loses its menu, and the drawer takes the last place of the bar', () => {
+  assert.deepEqual(normalizeMenu(null), DEFAULT_MENU);
+  const item = (path) => ({ label: 'Link', path, icon: 'link' });
+  assert.deepEqual(normalizeMenu({ bottom: [item('/loja'), item('//outro.com'), item('javascript:x')] }).bottom, DEFAULT_MENU.bottom, 'sobrou um link só');
+  const menu = normalizeMenu({ bottom: Array(5).fill(item('/loja')), isDrawerEnabled: true, drawer: [item('https://t.me/x')] });
+  assert.deepEqual([menu.bottom.length, menu.isDrawerEnabled, menu.drawer.length], [4, true, 1]);
+  assert.equal(normalizeMenu({ isDrawerEnabled: true, drawer: [] }).isDrawerEnabled, false);
+});
+
+test('the quests are ordered by position or creation, both ways, and nothing else reaches the SQL', () => {
+  assert.equal(questOrderSql(normalizeQuestOrder(null), 'q.'), 'q.display_order ASC, q.id_quest ASC');
+  assert.equal(questOrderSql(normalizeQuestOrder({ by: 'created', direction: 'desc' })), 'id_quest DESC');
+  assert.equal(questOrderSql(normalizeQuestOrder({ by: '1; DROP', direction: 'x' })), 'display_order ASC, id_quest ASC');
 });

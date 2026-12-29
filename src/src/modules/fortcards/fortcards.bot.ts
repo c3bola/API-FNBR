@@ -12,7 +12,7 @@ import {
   Card, CARD_COLUMNS, CARD_FROM, CARD_TEMPLATE, cardIcon, cardLine, cardPayload, cardValues, findCards, TRADE_TEMPLATE, tradePayload,
 } from './fortcards.cards';
 import { art, note, say, Art, FORTCARDS_RESPONSES, TUTORIAL } from './fortcards.responses';
-import { brasiliaDay, COINS, readSettings, TRADE_CHANNEL } from './fortcards.config';
+import { brasiliaDay, coinName, COINS, readSettings, TRADE_CHANNEL } from './fortcards.config';
 import { evolutionOf, evolutions, evolve } from './fortcards.evolution';
 import { LockedCard, lockedCards, QuestStatus, reviewQuests } from './fortcards.membership';
 import { repeatText } from './fortcards.quests';
@@ -40,7 +40,7 @@ const SILENT: Reply = { status: 'ok', response: { type: 'none' } };
 const isPrivate = (session: Session) => session.context.chatType === 'private';
 const owner = (session: Session) => session.context.telegramUserId;
 const person = (trader: Trader) => mention(trader.telegramId, trader.name);
-const reward = (quest: Quest) => `${COINS[quest.rewardCoin].icon} ${quest.rewardAmount.toLocaleString('pt-BR')} ${COINS[quest.rewardCoin].label}`;
+const reward = (quest: Quest) => `${COINS[quest.rewardCoin].icon} ${quest.rewardAmount.toLocaleString('pt-BR')} ${coinName(quest.rewardCoin, quest.rewardAmount)}`;
 
 class FortcardsBot {
   private readonly images = new ElementalImages(new FortmeJobs());
@@ -114,7 +114,7 @@ class FortcardsBot {
     const [code, image] = TUTORIAL[index];
     const content = say(session, `ajuda/${code}`, {
       coupons: settings.freeCouponTimes.length
-        ? `Você ganha um cupom grátis em cada horário: ${settings.freeCouponTimes.join(', ')} (Brasília), até juntar ${settings.couponLimit}.` : '',
+        ? `Você ganha 1 ${COINS.coupon.label} em cada horário: ${settings.freeCouponTimes.join(', ')} (Brasília), até juntar ${settings.couponLimit}.` : '',
       per_star: settings.couponsPerStar, copies: settings.evolutionCopies,
     });
     const move = (label: string, to: number) => button(label, `fc_tut_${to}_${owner(session)}`);
@@ -157,7 +157,7 @@ class FortcardsBot {
     const current = Math.min(page, pages - 1);
     const shown = items.slice(current * SHOP_PAGE, (current + 1) * SHOP_PAGE);
     const mine = new Set(owned.map(({ id }) => id));
-    const lines = shown.map((card) => `${cardLine(card)} · ${card.shopPrice ? `${card.shopPrice.toLocaleString('pt-BR')} 💰` : 'só em pacote'}${mine.has(card.id) ? ' ✅' : ''}`);
+    const lines = shown.map((card) => `${cardLine(card)} · ${card.shopPrice ? `${card.shopPrice.toLocaleString('pt-BR')} ${COINS.vbuck.icon}` : 'só em pacote'}${mine.has(card.id) ? ' ✅' : ''}`);
     const move = (label: string, to: number) => button(label, `fc_ls_${to}_${owner(session)}`);
     const keyboard: Keyboard = [
       ...columns(shown.filter((card) => card.shopPrice).map((card) => button(`${cardIcon(card)} ${card.name}`, `fc_lc_${card.id}_${owner(session)}`))),
@@ -176,7 +176,7 @@ class FortcardsBot {
     const own = (await fortcardsShop.owned(session.userId)).find(({ id }) => id === cardId);
     const caption = say(session, 'loja/card', {
       ...cardValues(card, own?.amount ?? 0), price: card.shopPrice.toLocaleString('pt-BR'), vbucks: player.vbucks.toLocaleString('pt-BR'),
-      missing: player.vbucks < card.shopPrice ? `Faltam ${(card.shopPrice - player.vbucks).toLocaleString('pt-BR')} V-Bucks. Conclua missões em /tarefas para ganhar mais.` : '',
+      missing: player.vbucks < card.shopPrice ? `Faltam ${(card.shopPrice - player.vbucks).toLocaleString('pt-BR')} ${COINS.vbuck.plural}. Conclua missões em /tarefas para ganhar mais.` : '',
     });
     const back = button('⬅️ Loja', `fc_ls_0_${owner(session)}`);
     return picture(card.siteImageUrl ?? card.imageUrl ?? art('saldo'), caption, [player.vbucks < card.shopPrice ? [back] : [button('✅ Comprar', `fc_lb_${cardId}_${owner(session)}`), back]]);

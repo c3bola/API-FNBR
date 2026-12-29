@@ -9,18 +9,26 @@ export const FORTCARDS_CATEGORY = 'Coleção de Cards';
 export const TRADE_CHANNEL = 'trocas';
 
 export type Coin = 'coupon' | 'star' | 'vbuck';
-export const COINS: Record<Coin, { label: string; icon: string; column: 'coupons' | 'stars' | 'vbucks' }> = {
-  coupon: { label: 'Cupom de skin', icon: '🎟', column: 'coupons' },
-  star: { label: 'Estrela de batalha', icon: '⭐️', column: 'stars' },
-  vbuck: { label: 'V-Bucks', icon: '💰', column: 'vbucks' },
-};
 
-/** Como a skin foi lançada no jogo. O /card sorteia as da loja, o /estrela, as do Passe, e o /clube, as do Clube. */
+/** Como a skin foi lançada no jogo. O /card e o /estrela sorteiam as origens escolhidas para cada moeda, e o /clube, as do Clube. */
 export const SOURCES = {
   itemshop: 'Loja de Itens', battlepass: 'Passe de Batalha', smallpass: 'Minipasse', crew: 'Clube do Fortnite', startpack: 'Pacote inicial', cash: 'Pacote pago',
   savetheworld: 'Salve o Mundo', playstation: 'PlayStation', xbox: 'Xbox', switch: 'Nintendo Switch', mobile: 'Celular', twitch: 'Twitch', nvidia: 'NVIDIA', intel: 'Intel',
 } as const;
 export type Source = keyof typeof SOURCES;
+
+/** `label` é o nome no singular. `sources`: de onde vêm os cards do pacotinho que a moeda abre. */
+export interface CoinStyle { label: string; plural: string; icon: string; description: string; imageUrl: string | null; sources: Source[] }
+export const COIN_DEFAULTS: Record<Coin, CoinStyle> = {
+  coupon: { label: 'Cupom de skin', plural: 'Cupons de skin', icon: '🎟', description: '', imageUrl: null, sources: ['itemshop'] },
+  star: { label: 'Estrela de batalha', plural: 'Estrelas de batalha', icon: '⭐️', description: '', imageUrl: null, sources: ['battlepass'] },
+  vbuck: { label: 'V-Bucks', plural: 'V-Bucks', icon: '💰', description: '', imageUrl: null, sources: [] },
+};
+/** Os valores de agora, com o que o painel mudou (`fortcards.coins.ts`). */
+export const COINS: Record<Coin, CoinStyle & { column: 'coupons' | 'stars' | 'vbucks' }> = {
+  coupon: { ...COIN_DEFAULTS.coupon, column: 'coupons' }, star: { ...COIN_DEFAULTS.star, column: 'stars' }, vbuck: { ...COIN_DEFAULTS.vbuck, column: 'vbucks' } };
+/** `2 Cupons de skin`: o nome certo para a quantidade, sem ela. */
+export const coinName = (coin: Coin, amount: number): string => Math.abs(amount) === 1 ? COINS[coin].label : COINS[coin].plural;
 /** Só assinantes do Clubinho recebem, pelo /clube, e só trocam entre si. */
 export const CREW: Source = 'crew';
 /** Série que o catálogo dá às skins do Clube do Fortnite. */

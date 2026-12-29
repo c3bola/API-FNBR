@@ -1322,10 +1322,15 @@ test('the panel sets the pack animation, and only the coupon and the star bring 
   const saved = await call(200, 'PUT', '/fortcards/pack-animation', { ...usual, couponDesign: 'prism', shake: 0 });
   assert.deepEqual(saved, { ...usual, couponDesign: 'prism', shake: 0 });
   const { fortcardsPacks } = require('../dist/modules/fortcards/fortcards.packs.js');
-  const { enterMs, waitMs, sparks, fallMs } = usual;
-  assert.deepEqual(await fortcardsPacks.play('coupon'), { design: 'prism', enterMs, waitMs, shake: 0, sparks, fallMs });
+  const { enterMs, waitMs, sparks, riseMs, fallMs } = usual;
+  assert.deepEqual((await fortcardsPacks.opening('coupon', 1, { min: 1, max: 1 })).pack, { design: 'prism', enterMs, waitMs, shake: 0, sparks, riseMs, fallMs });
+  // Um painel anterior não manda os ajustes novos: eles ficam como estavam.
+  await call(200, 'PUT', '/fortcards/pack-animation', { ...usual, layout: 'fan', bonusText: 'Oba!' });
+  const { layout: _layout, bonusText: _text, maxBonusText: _max, riseMs: _rise, ...older } = usual;
+  const kept = await call(200, 'PUT', '/fortcards/pack-animation', older);
+  assert.deepEqual([kept.layout, kept.bonusText], ['fan', 'Oba!']);
   await call(200, 'PUT', '/fortcards/pack-animation', { ...usual, isEnabled: false });
-  assert.equal(await fortcardsPacks.play('star'), undefined);
+  assert.equal((await fortcardsPacks.opening('star', 1, { min: 1, max: 1 })).pack, undefined);
   await call(200, 'PUT', '/fortcards/pack-animation', usual);
 });
 
@@ -1363,7 +1368,7 @@ test('accepted offers and bonuses reach the person on the site and in the bot, o
   await deliverNotices();
   mine = await inbox(ana);
   assert.deepEqual(mine.items.map((item) => item.title), ['Você recebeu um card!', 'Você recebeu um bônus!', 'Sua troca foi aceita!']);
-  assert.match(mine.items[1].body, /\+2 Cupom de skin\nEvento <1>/);
+  assert.match(mine.items[1].body, /\+2 Cupons de skin\nEvento <1>/);
   assert.equal(toldTo(ana).length, 3, 'a entrega já manda a mensagem na hora');
   assert.match(toldTo(ana).at(-1).text, /Evento &lt;1&gt;/);
 
@@ -1684,6 +1689,7 @@ test('the plan decides how many cards come in a pack, and leaving a chat takes a
     assert.match(job?.caption ?? reply.response.caption ?? reply.response.text, /veio com <b>3<\/b> cards/);
     const received = await call(201, 'POST', '/fortcards-site/me/packs', { coin: 'coupon' }, signSession(await idOf(member)));
     assert.equal(received.extras.length, 2);
+    assert.deepEqual([received.layout, received.bonus], ['side', { text: 'Bônus de cards!', isMax: false }]);
     assert.deepEqual([await total(member), (await player(member)).coupons], [6, 2]);
     assert.equal((await call(200, 'GET', '/fortcards-site/me', undefined, signSession(await idOf(member)))).packsToday, 2);
 
@@ -1832,4 +1838,93 @@ test('the status of the bot decides who can use it and what the others read', op
   await call(200, 'PATCH', '/bots/fortcards', { status: 'offline' });
   assert.deepEqual(await read(), [false, statusMessages.offline]);
   assert.match((await call(200, 'PATCH', '/bots/fortcards', { status: 'online', statusMessages: { maintenance: '' } })).statusMessages.maintenance, /manutenção/);
+});
+
+test('the panel changes the coins, and the bot, the packs and the site follow', options, async () => {
+  const before = await call(200, 'GET', '/fortcards/coins');
+  const change = (coin, changes) => ({ coins: before.coins.map((item) => item.coin === coin ? { ...item, ...changes } : item) });
+  try {
+    await call(400, 'PUT', '/fortcards/coins', change('coupon', { sources: [] }));
+    await call(400, 'PUT', '/fortcards/coins', change('coupon', { sources: ['crew'] }));
+    await call(400, 'PUT', '/fortcards/coins', change('coupon', { name: '<b>x</b>' }));
+    // O cupom passa a dar a única origem em que só existe um card do teste.
+    await call(200, 'PUT', `/fortcards/cards/${cards[0]}`, { source: 'nvidia', status: 'available', price: 0 });
+    await call(200, 'PUT', '/fortcards/coins', change('coupon', { name: 'Ficha', plural: 'Fichas', icon: '🪙', sources: ['nvidia'] }));
+    const user = await collector('Fichas');
+    assert.match((await send('saldo', user)).text, /🪙 Ficha: <b>4<\/b>/);
+    const received = await call(201, 'POST', '/fortcards-site/me/packs', { coin: 'coupon' }, signSession(await idOf(user)));
+    assert.equal(received.card.source, 'nvidia');
+    const settings = await call(200, 'GET', '/fortcards-site/settings');
+    assert.equal(settings.coins.find(({ coin }) => coin === 'coupon').plural, 'Fichas');
+    const pack = (await call(200, 'GET', '/fortcards-site/draw-chances')).packs.find(({ coin }) => coin === 'coupon');
+    assert.deepEqual([pack.source, pack.sources], ['itemshop', ['nvidia']]);
+    await pool.query('UPDATE gamification.tb_fortcards_player SET coupons = 0 WHERE fk_id_user = $1', [await idOf(user)]);
+    assert.match((await call(409, 'POST', '/fortcards-site/me/packs', { coin: 'coupon' }, signSession(await idOf(user)))).message, /🪙 Você não possui Ficha/);
+  } finally {
+    await call(200, 'PUT', '/fortcards/coins', before);
+    await call(200, 'PUT', `/fortcards/cards/${cards[0]}`, { source: 'itemshop', status: 'available', price: 800 });
+  }
+});
+
+test('the panel chooses the cards of the home page and the menus of the phone', options, async () => {
+  const before = await call(200, 'GET', '/fortcards/site-options');
+  const link = (path) => ({ label: 'Link', path, icon: 'link' });
+  const menu = { bottom: [link('/loja'), link('/album')], isDrawerEnabled: true, drawer: [link('https://t.me/FortniteBrasil')] };
+  const save = (status, homeCards, value = menu) => call(status, 'PUT', '/fortcards/site-options', { homeCards, menu: value });
+  try {
+    await save(400, [2147483647]);
+    await save(400, [], { ...menu, bottom: Array(5).fill(link('/loja')) });
+    await save(400, [], { ...menu, drawer: [] });
+    await save(400, [], { ...menu, bottom: [link('/loja'), link('javascript:alert(1)')] });
+    const saved = await save(200, [cards[2], cards[1]]);
+    assert.deepEqual(saved.homeCards.map(({ id }) => id), [cards[2], cards[1]]);
+    await call(200, 'PUT', `/fortcards/cards/${cards[2]}`, { source: 'itemshop', status: 'hidden', price: 800 });
+    assert.deepEqual((await call(200, 'GET', '/fortcards-site/home-cards')).map(({ id }) => id), [cards[1]], 'um card escondido não aparece');
+    assert.deepEqual((await call(200, 'GET', '/fortcards-site/settings')).menu, menu);
+  } finally {
+    await call(200, 'PUT', `/fortcards/cards/${cards[2]}`, { source: 'itemshop', status: 'available', price: 800 });
+    await save(200, before.homeCards.map(({ id }) => id), before.menu);
+  }
+});
+
+test('the order of the quests is the same in the panel and on the site', options, async () => {
+  const user = await collector('Ordem');
+  const session = signSession(await idOf(user));
+  const quest = { kind: 'trade', description: '', target: 5, chat: null, rewardCoin: 'coupon', rewardAmount: 1, isActive: true };
+  const made = [];
+  for (const [title, displayOrder] of [['Ordem A', 900], ['Ordem B', 800]]) made.push((await call(201, 'POST', '/fortcards/quests', { ...quest, title, displayOrder })).id);
+  const [a, b] = made;
+  const listed = async () => [
+    (await call(200, 'GET', '/fortcards/quests')).map(({ id }) => id).filter((id) => made.includes(id)),
+    (await call(200, 'POST', '/fortcards-site/me/quests/review', undefined, session)).quests.map(({ id }) => id).filter((id) => made.includes(id))];
+  try {
+    for (const [by, direction, expected] of [['position', 'asc', [b, a]], ['position', 'desc', [a, b]], ['created', 'asc', [a, b]], ['created', 'desc', [b, a]]]) {
+      await call(200, 'PUT', '/fortcards/quest-order', { by, direction });
+      assert.deepEqual(await listed(), [expected, expected], `${by} ${direction}`);
+    }
+  } finally {
+    await call(200, 'PUT', '/fortcards/quest-order', { by: 'position', direction: 'asc' });
+    for (const id of made) await call(204, 'DELETE', `/fortcards/quests/${id}`);
+  }
+});
+
+test('the site session lasts, renews itself and never opens the panel', options, async () => {
+  const owner = jwt.decode(admin).sub;
+  const { token } = await call(200, 'POST', '/fortcards-site/me/session', undefined, jwt.sign({ sub: owner, provider: 'google', role: 'SuperAdmin' }, 'fortcards-test', { expiresIn: '8h' }));
+  const claims = jwt.decode(token);
+  assert.deepEqual([claims.sub, claims.scope, claims.provider, claims.exp - claims.iat], [owner, 'site', 'google', 365 * 86400]);
+  await call(200, 'GET', '/fortcards-site/me', undefined, token);
+  assert.equal(jwt.decode((await call(200, 'POST', '/fortcards-site/me/session', undefined, token)).token).scope, 'site');
+  await call(200, 'GET', '/fortcards/settings', undefined, admin);
+  await call(401, 'GET', '/fortcards/settings', undefined, token);
+  await call(401, 'GET', '/auth/me', undefined, token);
+});
+
+test('the suspense of an effect reaches the site, and an older panel does not erase it', options, async () => {
+  const { effects } = await call(200, 'GET', '/fortcards/effects');
+  const gold = effects.find((effect) => effect.isBuiltin && effect.name === 'Ouro lendário');
+  assert.ok(gold.suspenseMs > 0 && gold.designs.includes('supernova'), 'a migração reforçou o lendário');
+  const { id, isBuiltin: _builtin, suspenseMs, ...older } = gold;
+  assert.equal((await call(200, 'PUT', `/fortcards/effects/${id}`, older)).suspenseMs, suspenseMs);
+  await call(400, 'PUT', `/fortcards/effects/${id}`, { ...older, suspenseMs: 9000 });
 });
