@@ -23,6 +23,9 @@ import { analyticsRoutes } from './modules/analytics/analytics.routes';
 import { awardsRoutes } from './modules/awards/awards.routes';
 import { lojafortniteRoutes } from './modules/lojafortnite/lojafortnite.routes';
 import { lojarlRoutes } from './modules/lojarl/lojarl.routes';
+import { auditTrail } from './modules/audit/audit.middleware';
+import { auditRoutes } from './modules/audit/audit.routes';
+import { metricsRoutes } from './modules/metrics/metrics.routes';
 import { brandRoutes } from './modules/brand/brand.routes';
 import { knowledgeRoutes } from './modules/knowledge/knowledge.routes';
 import { adminAuth, memberAuth } from './shared/middlewares/admin.middleware';
@@ -46,7 +49,7 @@ app.set('query parser', 'extended');
 export const PANEL_PREFIXES = [
   '/dashboard', '/bots', '/modules', '/commands', '/dynamic-variables', '/groups', '/members', '/vips', '/club-plans', '/announcements', '/giveaways',
   '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/extras', '/cosmetics', '/awards', '/knowledge',
-  '/fortcards', '/app-logos', '/site-templates', '/lojarl', '/lojafortnite',
+  '/fortcards', '/app-logos', '/site-templates', '/lojarl', '/lojafortnite', '/audit', '/metrics',
 ];
 /** Operações do bot_gateway, com o token de serviço. */
 export const SERVICE_PREFIXES = ['/bot-runtime', '/bot-deliveries', '/fortcards-bot', '/lojarl-bot', '/lojafortnite-bot'];
@@ -128,8 +131,10 @@ app.use('/api/v1/admin/replays', replayDiagnosticsRoutes);
 app.use('/api/v1/matches', replayContainerRoutes);
 app.use(panelAccess(PANEL_PREFIXES));
 app.use(contractValidation([...PANEL_PREFIXES, ...SERVICE_PREFIXES, SITE_PREFIX, AWARDS_SITE_PREFIX, FORTCARDS_SITE_PREFIX]));
+// Depois do acesso e do contrato: só o que foi aceito entra na auditoria.
+app.use(auditTrail);
 app.use('/api/v1', botsRoutes, resourcesRoutes, cosmeticsRoutes, groupsRoutes, membersRoutes, vipsRoutes, announcementsRoutes, giveawaysRoutes,
-  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes, knowledgeRoutes, fortcardsRoutes, fortcardsSiteRoutes, brandRoutes, siteTemplatesRoutes, lojarlRoutes, lojafortniteRoutes);
+  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes, knowledgeRoutes, fortcardsRoutes, fortcardsSiteRoutes, brandRoutes, siteTemplatesRoutes, lojarlRoutes, lojafortniteRoutes, auditRoutes, metricsRoutes);
 
 app.use(contractErrors);
 app.use(async (err: Error, req: Request, res: Response, _next: NextFunction) => {

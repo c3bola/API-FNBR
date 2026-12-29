@@ -106,7 +106,8 @@ test('the preview waits for the worker, saves nothing and reports problems', opt
 
 test('the library lists uploads and only imports images of the catalogue', options, async () => {
   const form = new FormData();
-  form.append('file', new Blob([PNG], { type: 'image/png' }), 'Arte de teste.png');
+  // Bytes próprios: a biblioteca não duplica arquivos iguais, e outro teste pode já ter enviado o mesmo PNG com outro nome.
+  form.append('file', new Blob([PNG, String(Date.now())], { type: 'image/png' }), 'Arte de teste.png');
   const asset = await call(201, 'POST', '/render-assets', form);
   const page = await call(200, 'GET', '/render-assets?search=arte%20de%20TESTE&limit=5');
   assert.ok(page.data.some((item) => item.id === asset.id && item.reference === `asset://${asset.id}`));

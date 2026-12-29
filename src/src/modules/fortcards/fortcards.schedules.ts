@@ -1,3 +1,4 @@
+import { auditService } from '../audit/audit.service';
 import { PoolClient } from 'pg';
 import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
@@ -82,7 +83,9 @@ async function tick(): Promise<void> {
   isRunning = true;
   try {
     const done = await fortcardsSchedules.runDue();
-    if (done) console.log(`[FortCards] ${done} mudança(s) agendada(s) de cards executada(s).`);
+    if (!done) return;
+    console.log(`[FortCards] ${done} mudança(s) agendada(s) de cards executada(s).`);
+    await auditService.record({ origin: 'system', area: 'fortcards', action: 'fortcards.schedules', summary: `Executou ${done} mudança(s) agendada(s) de cards` });
   } catch (error) {
     console.error('[FortCards] Erro ao executar os agendamentos de cards:', error);
   } finally {

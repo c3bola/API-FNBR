@@ -3,6 +3,8 @@
 import 'reflect-metadata';
 import app from './apifnbr';
 import { testDatabaseConnection, pool } from './infra/database/postgres.config'; 
+import { auditSettled } from './modules/audit/audit.middleware';
+import { startRetention, stopRetention } from './modules/audit/retention';
 import { startAwardsSkins, stopAwardsSkins } from './modules/awards/awards.skins';
 import { startComboImages, stopComboImages } from './modules/combos/combos.service';
 import { startElementalScheduler, stopElementalScheduler } from './modules/contents/elemental-scheduler';
@@ -41,6 +43,7 @@ async function bootstrap() {
   startComboImages();
   startKnowledgeScheduler();
   startAwardsSkins();
+  startRetention();
 
   const server = app.listen(PORT, () => {
     console.log(`[Server] Aplicação rodando na porta ${PORT}`);
@@ -69,6 +72,8 @@ async function bootstrap() {
         stopComboImages();
         stopAwardsSkins();
         stopKnowledgeScheduler();
+        stopRetention();
+        await auditSettled();
         await stopReplayIngestion();
         await pool.end();
         console.log('[Database] Pool de conexões do PostgreSQL encerrado.');

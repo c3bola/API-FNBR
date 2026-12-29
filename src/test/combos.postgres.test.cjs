@@ -240,12 +240,15 @@ test('no site, só membros publicam o combo montado, e qualquer conta avalia os 
   const { combosService } = require('../dist/modules/combos/combos.service.js');
   await require('../dist/modules/render/render.service.js').renderService.ensureAllDefaults();
   const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
-  const worker = setInterval(() => pool.query(`UPDATE bot_engine.tb_render_preview SET status = 'done', image = $1 WHERE status = 'queued'`, [pixel]).catch(() => undefined), 20);
+  // Só começa a desenhar depois de conferir que a imagem anterior continua no ar.
+  let worker;
+  const startWorker = () => setInterval(() => pool.query(`UPDATE bot_engine.tb_render_preview SET status = 'done', image = $1 WHERE status = 'queued'`, [pixel]).catch(() => undefined), 20);
   try {
     const choose = async (templateCode) => (await call(200, 'PUT', '/site-templates/elementario_combo', { templateCode }, admin)).find((item) => item.place === 'elementario_combo');
     const place = await choose('skin_combo_divulgacao');
     assert.ok(place.templateCode === 'skin_combo_divulgacao' && place.pending >= 1);
     assert.equal((await shown()).imageUrl, '/uploads/assets/teste');
+    worker = startWorker();
     await combosService.drawPending(created.id);
     const { rows: [saved] } = await pool.query('SELECT image_url AS url, needs_redraw AS stale FROM cosmetics.tb_combo WHERE id_combo = $1', [created.id]);
     assert.deepEqual([saved.url === '/uploads/assets/teste', saved.stale], [false, false]);

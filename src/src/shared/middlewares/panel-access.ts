@@ -57,6 +57,9 @@ const RULES: [methods: string, path: RegExp, allowed: string[]][] = [
   // Imagens da base de conhecimento: qualquer tela com seletor de mídias, como o catálogo de cosméticos.
   ['GET', /^\/knowledge\/(images|seasons)$/, ['@any']],
   ['*', /^\/knowledge\/sync(\/|$)/, ['tools.knowledge']],
+  ['GET', /^\/audit\//, ['audit.view']],
+  ['*', /^\/audit(\/|$)/, ['@owner']],
+  ['GET', /^\/metrics(\/|$)/, ['metrics.view']],
   ['*', /^\/(lojarl|lojafortnite)(\/|$)/, ['@bot']],
 ];
 

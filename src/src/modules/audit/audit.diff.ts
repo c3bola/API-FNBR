@@ -1,0 +1,56 @@
+export interface AuditChange { field: string; before: string | null; after: string | null }
+
+const MAX_TEXT = 400;
+const MAX_FIELDS = 60;
+const SECRET = /token|secret|password|senha|credential|cpf|document|e_?mail|pix_?key|account_?key/i;
+/** Colunas que mudam sozinhas ou que só o código entende. */
+const NOISE = /^(updated_at|created_at|live|live_key|fabric_version|fabricVersion|site_image_\w+|needs_redraw|policy_revision|revision|fk_id_updated_by|fk_id_created_by|mpPaymentRecordId)$/;
+const BOT_TOKEN = /\b\d{6,12}:[\w-]{30,}\b/g;
+
+const LABELS: Record<string, string> = {
+  name: 'nome', title: 'título', description: 'descrição', status: 'estado', is_active: 'ativo', isActive: 'ativo', is_ephemeral: 'resposta efêmera', isEphemeral: 'resposta efêmera',
+  is_private_only: 'só no privado', isPrivateOnly: 'só no privado', access_level: 'nível de acesso', aliases: 'atalhos', response_config: 'resposta', custom_config: 'configuração do comando',
+  config_data: 'configuração', config: 'configuração', is_enabled: 'ligado', isEnabled: 'ligado', price: 'preço', source: 'origem', rarity_key: 'raridade', image_url: 'imagem', template_code: 'modelo',
+  fk_id_published_version: 'versão publicada', published_version: 'versão publicada', version: 'versão', is_published: 'publicado', reason: 'motivo', reward_amount: 'recompensa', reward_coin: 'moeda',
+  target: 'meta', starts_at: 'início', ends_at: 'fim', display_order: 'ordem', chat_id: 'chat', chatId: 'chat', thread_id: 'tópico', threadId: 'tópico', text: 'texto', type: 'tipo', actionType: 'tipo',
+  durationHours: 'duração em horas', cardIds: 'cards', cards: 'cards', amount: 'quantidade', coin: 'moeda', updated: 'itens alterados', filter: 'filtro',
+  user: 'pessoa', userId: 'id da pessoa', firstName: 'nome', lastName: 'sobrenome', username: 'usuário', moderatorId: 'id do moderador',
+};
+const label = (key: string): string => LABELS[key] ?? key;
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function text(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const plain = (typeof value === 'boolean' ? value ? 'sim' : 'não' : typeof value === 'string' ? value : JSON.stringify(withoutSecrets(value))).replace(BOT_TOKEN, '[token]');
+  return plain.length > MAX_TEXT ? `${plain.slice(0, MAX_TEXT)}… (${plain.length} caracteres)` : plain;
+}
+
+function withoutSecrets(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutSecrets);
+  if (!isObject(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, SECRET.test(key) ? '[oculto]' : withoutSecrets(item)]));
+}
+
+/** Compara objetos por dentro: `configuração > saudação` em vez do JSON inteiro. */
+function walk(before: unknown, after: unknown, path: string[], found: AuditChange[]): void {
+  if (JSON.stringify(before ?? null) === JSON.stringify(after ?? null) || found.length >= MAX_FIELDS) return;
+  const key = path.at(-1) ?? '';
+  if (NOISE.test(key)) return;
+  const field = path.map(label).join(' > ').slice(0, 200) || 'valor';
+  if (SECRET.test(key)) { found.push({ field, before: before ? '[oculto]' : null, after: after ? '[oculto]' : null }); return; }
+  if (key === 'canvas') { found.push({ field: 'desenho', before: null, after: 'novo desenho' }); return; }
+  if ((isObject(before) || isObject(after)) && (isObject(before) || before == null) && (isObject(after) || after == null)) {
+    const [old, now] = [before ?? {}, after ?? {}] as Record<string, unknown>[];
+    for (const name of new Set([...Object.keys(old), ...Object.keys(now)])) walk(old[name], now[name], [...path, name], found);
+    return;
+  }
+  found.push({ field, before: text(before), after: text(after) });
+}
+
+/** Campos que mudaram, sem segredos nem documentos pessoais. Um lado vazio mostra o que foi criado ou apagado. */
+export function differences(before: unknown, after: unknown): AuditChange[] {
+  const found: AuditChange[] = [];
+  walk(before, after, [], found);
+  return found;
+}

@@ -14,6 +14,8 @@ async function main() {
   await client.connect();
   try {
     await client.query('BEGIN');
+    // Criados pelas migrações, fora de SCHEMAS para que db:import-legacy os preserve.
+    await client.query('DROP SCHEMA IF EXISTS audit, metrics CASCADE');
     await recreateSchemas(client, SCHEMAS);
     await client.query('COMMIT');
   } catch (error) {
