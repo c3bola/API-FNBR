@@ -9,6 +9,7 @@ import { clubRightsService, planBadge } from '../vips/club-rights.service';
 import { Card, CARD_COLUMNS, CARD_FROM, cardFilter, CardFilter, cardRarity, cardSeal } from './fortcards.cards';
 import { Coin, COINS, CREW, FORTCARDS_BOT, readSettings, SOURCES } from './fortcards.config';
 import { receiverOf } from './fortcards.audiences';
+import { proposeTrade, requestableCards } from './fortcards.counter';
 import { evolveMoments, fortcardsEffects, receiveMoments } from './fortcards.effects';
 import { fortcardsCoins } from './fortcards.coins';
 import { fortcardsPacks } from './fortcards.packs';
@@ -173,7 +174,7 @@ class FortcardsSite {
          JOIN (SELECT fk_id_user, COUNT(*)::int AS cards FROM gamification.tb_fortcards_album GROUP BY fk_id_user) album ON album.fk_id_user = p.fk_id_user
          LEFT JOIN gamification.tb_fortcards_cover cover ON cover.id_cover = p.fk_id_cover
          CROSS JOIN LATERAL (SELECT COUNT(*)::int AS total FROM gamification.tb_fortcards_album_like l JOIN iam.vw_user_profile fan ON fan.id_user = l.fk_id_user AND fan.status = 'active'
-           WHERE l.fk_id_owner = p.fk_id_user AND l.removed_at IS NULL) likes`, COLLECTOR_ORDERS[order ?? ''] ?? COLLECTOR_ORDERS.likes, page);
+           WHERE l.fk_id_owner = p.fk_id_user AND l.removed_at IS NULL) likes`, COLLECTOR_ORDERS[order ?? ''] ?? COLLECTOR_ORDERS.newest, page);
   }
 
   /** Um perfil privado responde o mesmo que um inexistente. */
@@ -204,12 +205,13 @@ class FortcardsSite {
     return likeState(userId, ownerId);
   }
 
-  /** Ofertas abertas, feitas no bot ou no site. Com `viewerId`, as que a pessoa pode aceitar vêm antes, e `possible` deixa só elas. */
-  async offers(filter: { search?: string; gives?: number; possible?: boolean } & Page, viewerId?: string) {
+  /** Ofertas abertas, feitas no bot ou no site; com `id`, só a do link compartilhado. Com `viewerId`, as que a pessoa pode aceitar vêm antes, e `possible` deixa só elas. */
+  async offers(filter: { id?: string; search?: string; gives?: number; possible?: boolean } & Page, viewerId?: string) {
     const fit = viewerId ? await this.fitOf(viewerId) : null;
     // O primeiro parâmetro é sempre quem olha.
     return this.trades(new Filter()
       .add(viewerId, (value) => `${value}::uuid IS NOT NULL`).add(true, (value) => `${value}::boolean AND ${OPEN_OFFER}`)
+      .add(filter.id, (value) => `t.id_trade = ${value}::uuid`)
       .add(filter.gives, (value) => `${tradeGives(`${value}::int`)}${viewerId ? ' AND t.fk_id_user <> $1::uuid' : ''}`)
       .add((filter.possible && fit) || null, (value) => `${value}::text IS NOT NULL AND ${fit} = 'ready'`)
       .add(filter.search?.trim(), (value) => `EXISTS (SELECT 1 FROM gamification.tb_fortcards_trade_item i JOIN gamification.tb_fortcards_card k ON k.id_card = i.fk_id_card
@@ -336,8 +338,10 @@ class FortcardsSite {
     return (await lockedCards(userId)).map(({ amount, chats, ...card }) => ({ card: siteCard(card), amount, chats }));
   }
 
-  async myTrades(userId: string, page: Page) {
-    return this.trades(new Filter().add(userId, (value) => `(t.fk_id_user = ${value} OR t.fk_id_partner = ${value})`), page, userId, await this.fitOf(userId), false);
+  /** Com `open`, só as que ainda esperam uma resposta. */
+  async myTrades(userId: string, { open, ...page }: { open?: boolean } & Page) {
+    return this.trades(new Filter().add(userId, (value) => `(t.fk_id_user = ${value} OR t.fk_id_partner = ${value})`)
+      .add(open || null, (value) => `${value}::boolean AND t.status = 'open' AND t.expires_at > NOW()`), page, userId, await this.fitOf(userId), false);
   }
 
   async createOffer(userId: string, { give, take, giveLimit = 1 }: { give: number[]; take: number[]; giveLimit?: number }): Promise<{ id: string }> {
@@ -358,6 +362,21 @@ class FortcardsSite {
       }
       return { id };
     });
+  }
+
+  async requestable(userId: string, tradeId: string, query: { search?: string } & Page) {
+    const { items, total } = await told(() => requestableCards(tradeId, userId, query));
+    return { items: items.map(siteCard), total };
+  }
+
+  /** Quem viu uma oferta pede outros cards a quem publicou. */
+  async propose(userId: string, tradeId: string, { give, take }: { give: number[]; take: number[] }): Promise<{ id: string }> {
+    await this.requireTelegram(userId);
+    await this.ensureAlbum(userId);
+    const { tradeCards } = await readSettings();
+    if (Math.max(give.length, take.length) > tradeCards) throw new HttpError(400, `Cada lado da troca pode ter até ${tradeCards} cards.`);
+    if (new Set([...give, ...take]).size !== give.length + take.length) throw new HttpError(400, 'O mesmo card não pode aparecer duas vezes na troca.');
+    return told(async () => ({ id: (await proposeTrade(tradeId, userId, { give, take })).id }));
   }
 
   /** O que a pessoa pode escolher ao atender um pedido em aberto. */
@@ -389,7 +408,7 @@ class FortcardsSite {
     const personal = fit ? `, ${fit} AS fit, ${missingCards('$1::uuid')} AS missing,
        t.fk_id_user <> $1::uuid AND t.status = 'open' AND EXISTS (SELECT 1 FROM gamification.tb_fortcards_wish w WHERE w.fk_id_user = $1::uuid AND ${tradeGives('w.fk_id_card')}) AS "isWished"` : '';
     const { items, total } = await filter.page(
-      `t.id_trade AS id, t.kind, t.is_wanted AS "isWanted", t.give_limit AS "giveLimit", ${status} AS status, t.created_at AS "createdAt", t.expires_at AS "expiresAt", t.finished_at AS "finishedAt", ${viewer} AS "isMine",
+      `t.id_trade AS id, t.kind, t.is_wanted AS "isWanted", t.give_limit AS "giveLimit", t.fk_id_counter_of IS NOT NULL AS "isCounter", ${status} AS status, t.created_at AS "createdAt", t.expires_at AS "expiresAt", t.finished_at AS "finishedAt", ${viewer} AS "isMine",
        ${person('o', 'oc')} AS owner, CASE WHEN p.id_user IS NULL THEN NULL ELSE ${person('p', 'pc')} END AS partner,
        ARRAY(SELECT fk_id_card FROM gamification.tb_fortcards_trade_item WHERE fk_id_trade = t.id_trade AND side = 'give' ORDER BY fk_id_card) AS give,
        ARRAY(SELECT fk_id_card FROM gamification.tb_fortcards_trade_item WHERE fk_id_trade = t.id_trade AND side = 'take' ORDER BY fk_id_card) AS take${personal}`,

@@ -35,7 +35,7 @@ fortcardsSiteRoutes.get(`${base}/rarities`, route(async () => fortcardsRarities.
 fortcardsSiteRoutes.get(`${base}/events`, route(() => fortcardsGroups.publicEvents()));
 fortcardsSiteRoutes.get(`${base}/shop`, route(() => site.shop()));
 fortcardsSiteRoutes.get(`${base}/covers`, route(() => site.covers()));
-fortcardsSiteRoutes.get(`${base}/offers`, route((request) => site.offers({ search: text(request, 'search'), ...page(request) })));
+fortcardsSiteRoutes.get(`${base}/offers`, route((request) => site.offers({ id: text(request, 'id'), search: text(request, 'search'), ...page(request) })));
 fortcardsSiteRoutes.get(`${base}/ranking`, route((request) => site.ranking(Number(request.query.limit ?? 50))));
 fortcardsSiteRoutes.get(`${base}/collectors`, route((request) => site.collectors(albums(request))));
 fortcardsSiteRoutes.get(`${base}/collectors/:handle`, route((request) => site.collector(request.params.handle, filter(request))));
@@ -70,10 +70,12 @@ fortcardsSiteRoutes.post(`${base}/me/crew-card`, me((userId) => site.claimCrew(u
 fortcardsSiteRoutes.get(`${base}/me/evolutions`, me((userId, request) => site.evolutions(userId, { ...filter(request), ready: String(request.query.ready) === 'true' })));
 fortcardsSiteRoutes.post(`${base}/me/evolutions/:cardId`, me((userId, { params, body }) => site.evolve(userId, Number(params.cardId), body.stage), 201));
 fortcardsSiteRoutes.post(`${base}/me/quests/review`, me((userId) => site.quests(userId)));
-fortcardsSiteRoutes.get(`${base}/me/trades`, me((userId, request) => site.myTrades(userId, page(request))));
+fortcardsSiteRoutes.get(`${base}/me/trades`, me((userId, request) => site.myTrades(userId, { open: flag(request, 'open'), ...page(request) })));
 fortcardsSiteRoutes.get(`${base}/me/trades/:tradeId/choices`, me((userId, request) => site.choices(userId, request.params.tradeId, page(request))));
+fortcardsSiteRoutes.get(`${base}/me/trades/:tradeId/cards`, me((userId, request) => site.requestable(userId, request.params.tradeId, { search: text(request, 'search'), ...page(request) })));
+fortcardsSiteRoutes.post(`${base}/me/trades/:tradeId/proposals`, me((userId, { params, body }) => site.propose(userId, params.tradeId, body), 201));
 fortcardsSiteRoutes.get(`${base}/me/trade-quota`, me((userId) => tradeQuota(userId)));
-fortcardsSiteRoutes.get(`${base}/me/offers`, me((userId, request) => site.offers({ search: text(request, 'search'), gives: request.query.gives === undefined ? undefined : Number(request.query.gives), possible: flag(request, 'possible'), ...page(request) }, userId)));
+fortcardsSiteRoutes.get(`${base}/me/offers`, me((userId, request) => site.offers({ id: text(request, 'id'), search: text(request, 'search'), gives: request.query.gives === undefined ? undefined : Number(request.query.gives), possible: flag(request, 'possible'), ...page(request) }, userId)));
 fortcardsSiteRoutes.post(`${base}/me/offers`, me((userId, { body }) => site.createOffer(userId, body), 201));
 fortcardsSiteRoutes.post(`${base}/me/trades/:tradeId/accept`, me((userId, { params, body }) => site.accept(userId, params.tradeId, body?.cardIds ?? (body?.cardId ? [body.cardId] : undefined))));
 fortcardsSiteRoutes.post(`${base}/me/trades/:tradeId/cancel`, me((userId, { params }) => site.cancel(userId, params.tradeId)));

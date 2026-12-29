@@ -104,11 +104,12 @@ export interface CalculatedPlanOption {
   monthOptions: CalculatedMonthOption[];
 }
 
+/** Na ordem em que aparecem nos sites. As linhas do bot, com emoji, ficam em `clubNotice.ts` do gateway: mude os dois juntos. */
 const BENEFIT_DESCRIPTIONS: Record<BenefitKey, string> = {
-  acoesPromocionais: 'Ações promocionais',
+  acoesPromocionais: 'Sorteios especiais',
   tagCustomizada: 'Tag personalizada nos grupos',
   bypassSlowMode: 'Sem espera no modo lento',
-  falarGrupoFechado: 'Falar em grupo fechado',
+  falarGrupoFechado: 'Falar mesmo com o grupo fechado',
   opinarDecisoes: 'Opinar em decisões da comunidade',
   divulgacao: 'Divulgações',
   votarBan: 'Votar em banimentos',
@@ -434,8 +435,8 @@ export function selectMonthChoices(maxMonths: number): number[] {
 /** O que o plano dá, em frases curtas. Também é a lista da página do Clubinho nos sites. */
 export function planPerks(plan: ClubPlan): string[] {
   const perks: string[] = [];
-  if (plan.groupQuota > 0) perks.push(`${plan.groupQuota} divulgações nos grupos por ciclo`);
-  if (plan.channelQuota > 0) perks.push(`${plan.channelQuota} divulgação(ões) no canal de notícias por ciclo`);
+  if (plan.groupQuota > 0) perks.push(`${plan.groupQuota} ${plan.groupQuota === 1 ? 'divulgação' : 'divulgações'} nos grupos por mês`);
+  if (plan.channelQuota > 0) perks.push(`${plan.channelQuota} ${plan.channelQuota === 1 ? 'divulgação' : 'divulgações'} no canal de notícias por mês`);
   for (const [key, label] of Object.entries(BENEFIT_DESCRIPTIONS) as [BenefitKey, string][]) {
     if (key === 'divulgacao') continue;
     if (key === 'receberCards') {

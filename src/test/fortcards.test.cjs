@@ -264,6 +264,10 @@ test('the phone never loses its menu, and turning the drawer on takes nothing ou
   const menu = normalizeMenu({ bottom: Array(5).fill(item('/loja')), isDrawerEnabled: true, drawer: [item('https://t.me/x')] });
   assert.deepEqual([menu.bottom.length, menu.isDrawerEnabled, menu.drawer.length], [5, true, 1]);
   assert.equal(normalizeMenu({ isDrawerEnabled: true, drawer: [] }).isDrawerEnabled, false);
+  // Quem salvou os menus antes de os do computador existirem recebe o padrão deles; vazio de propósito continua vazio.
+  assert.deepEqual([menu.top, menu.side], [DEFAULT_MENU.top, DEFAULT_MENU.side]);
+  assert.deepEqual(normalizeMenu({ top: [], side: [item('/loja')] }).side, [item('/loja')]);
+  assert.deepEqual(normalizeMenu({ top: [] }).top, []);
 });
 
 test('the quests are ordered by position or creation, both ways, and nothing else reaches the SQL', () => {

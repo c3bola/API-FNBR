@@ -7,9 +7,12 @@ import { FORTCARDS_BOT } from './fortcards.config';
 /** Ícones que o site sabe mostrar (`fortcards-site`, `layout/navigation.ts`). Um novo precisa existir lá, aqui, no contrato e no painel. */
 const ICONS = ['home', 'cards', 'book', 'album', 'shop', 'trades', 'repeat', 'users', 'trophy', 'help', 'package', 'evolution', 'quests', 'bell', 'settings', 'heart', 'star', 'ticket', 'gem', 'gift', 'crown', 'info', 'send', 'link'];
 export interface MenuItem { label: string; path: string; icon: string }
-export interface SiteMenu { bottom: MenuItem[]; isDrawerEnabled: boolean; drawer: MenuItem[] }
+/** `top` e `side` são do computador: o cabeçalho e a barra lateral. `bottom` e `drawer`, do celular. */
+export interface SiteMenu { top: MenuItem[]; side: MenuItem[]; bottom: MenuItem[]; isDrawerEnabled: boolean; drawer: MenuItem[] }
 
 const LINK = /^(\/(?!\/)[A-Za-z0-9/_-]*|https:\/\/\S+)$/;
+const MAX_TOP = 12;
+const MAX_SIDE = 12;
 const MAX_BOTTOM = 5;
 const MAX_DRAWER = 30;
 const MAX_HOME_CARDS = 3;
@@ -17,7 +20,15 @@ const MAX_HOME_CARDS = 3;
 const DEFAULT_BOTTOM: MenuItem[] = [
   { label: 'Início', path: '/', icon: 'home' }, { label: 'Loja', path: '/loja', icon: 'shop' }, { label: 'Trocas', path: '/trocas', icon: 'trades' },
   { label: 'Como jogar', path: '/como-jogar', icon: 'help' }, { label: 'Álbum', path: '/conta/album', icon: 'album' }];
-export const DEFAULT_MENU: SiteMenu = { bottom: DEFAULT_BOTTOM, isDrawerEnabled: false, drawer: [] };
+const DEFAULT_TOP: MenuItem[] = [
+  { label: 'Início', path: '/', icon: 'home' }, { label: 'Cards', path: '/cards', icon: 'cards' }, { label: 'Álbuns', path: '/album', icon: 'book' }, { label: 'Loja', path: '/loja', icon: 'shop' },
+  { label: 'Trocas', path: '/trocas', icon: 'trades' }, { label: 'Colecionadores', path: '/colecionadores', icon: 'users' }, { label: 'Ranking', path: '/ranking', icon: 'trophy' },
+  { label: 'Como jogar', path: '/como-jogar', icon: 'help' }, { label: 'Clubinho', path: '/clubinho', icon: 'crown' }];
+const DEFAULT_SIDE: MenuItem[] = [
+  { label: 'Meu álbum', path: '/conta/album', icon: 'album' }, { label: 'Pacotinhos', path: '/conta/pacotinhos', icon: 'package' }, { label: 'Evoluções', path: '/conta/evolucoes', icon: 'evolution' },
+  { label: 'Missões', path: '/conta/missoes', icon: 'quests' }, { label: 'Minhas trocas', path: '/conta/trocas', icon: 'repeat' }, { label: 'Lista de desejos', path: '/conta/desejos', icon: 'star' },
+  { label: 'Notificações', path: '/conta/notificacoes', icon: 'bell' }, { label: 'Configurações', path: '/conta/configuracoes', icon: 'settings' }];
+export const DEFAULT_MENU: SiteMenu = { top: DEFAULT_TOP, side: DEFAULT_SIDE, bottom: DEFAULT_BOTTOM, isDrawerEnabled: false, drawer: [] };
 
 function itemsOf(value: unknown, max: number): MenuItem[] {
   return (Array.isArray(value) ? value : []).filter((item): item is MenuItem => typeof item?.label === 'string' && item.label.trim() && typeof item.path === 'string' && LINK.test(item.path) && ICONS.includes(item.icon))
@@ -30,7 +41,10 @@ export function normalizeMenu(value: unknown): SiteMenu {
   const drawer = itemsOf(input.drawer, MAX_DRAWER);
   const isDrawerEnabled = input.isDrawerEnabled === true && drawer.length > 0;
   const bottom = itemsOf(input.bottom, MAX_BOTTOM);
-  return { bottom: bottom.length >= 2 ? bottom : DEFAULT_BOTTOM, isDrawerEnabled, drawer };
+  // Os menus do computador podem ficar vazios de propósito; só quem nunca os salvou recebe o padrão.
+  const top = Array.isArray(input.top) ? itemsOf(input.top, MAX_TOP) : DEFAULT_TOP;
+  const side = Array.isArray(input.side) ? itemsOf(input.side, MAX_SIDE) : DEFAULT_SIDE;
+  return { top, side, bottom: bottom.length >= 2 ? bottom : DEFAULT_BOTTOM, isDrawerEnabled, drawer };
 }
 
 const ORDERS = ['position', 'created'] as const;
@@ -54,7 +68,7 @@ async function write(changes: object): Promise<void> {
 
 export const readQuestOrder = async (db: Queryable = pool): Promise<QuestOrder> => normalizeQuestOrder(await read('questOrder', db));
 
-/** O que o painel decide sobre o site: os cards da página inicial, os menus do celular e a ordem das missões. */
+/** O que o painel decide sobre o site: os cards da página inicial, os menus e a ordem das missões. */
 class FortcardsSiteOptions {
   readonly menu = async (): Promise<SiteMenu> => normalizeMenu(await read('siteMenu'));
 
@@ -76,7 +90,7 @@ class FortcardsSiteOptions {
 
   async save({ homeCards, menu }: { homeCards: number[]; menu: SiteMenu }) {
     if ((await findCards(homeCards)).size !== homeCards.length) throw new HttpError(400, 'Um dos cards não existe mais. Atualize a página.');
-    if ([...menu.bottom, ...menu.drawer].some(({ label, path }) => !label.trim() || !LINK.test(path))) throw new HttpError(400, 'Cada link precisa de um nome e de um endereço: /pagina ou https://...');
+    if ([...menu.top, ...menu.side, ...menu.bottom, ...menu.drawer].some(({ label, path }) => !label.trim() || !LINK.test(path))) throw new HttpError(400, 'Cada link precisa de um nome e de um endereço: /pagina ou https://...');
     if (menu.isDrawerEnabled && !menu.drawer.length) throw new HttpError(400, 'Escolha pelo menos um link para o menu lateral, ou desligue-o.');
     // Desligado, os links do menu lateral continuam guardados para quando ele voltar.
     await write({ homeCards, siteMenu: menu });

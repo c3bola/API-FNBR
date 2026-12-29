@@ -1449,10 +1449,10 @@ test('accepted offers and bonuses reach the person on the site and in the bot, o
   await call(204, 'POST', `/fortcards-site/me/trades/${id}/accept`, undefined, betoToken);
   await deliverNotices();
   let mine = await inbox(ana);
-  assert.deepEqual([mine.unread, mine.items[0].kind, mine.items[0].link, mine.items[0].isUnread], [1, 'trade', '/conta/trocas', true]);
+  assert.deepEqual([mine.unread, mine.items[0].kind, mine.items[0].link, mine.items[0].isUnread], [1, 'trade', '/conta/album', true]);
   assert.match(mine.items[0].body, /Beto aceitou/);
   assert.equal((await inbox(beto)).total, 0, 'quem aceitou já viu');
-  assert.deepEqual(toldTo(ana).map((item) => item.link), [{ text: 'Abrir', url: 'https://fortcards.me/conta/trocas' }]);
+  assert.deepEqual(toldTo(ana).map((item) => item.link), [{ text: 'Abrir', url: 'https://fortcards.me/conta/album' }]);
 
   const anaId = await idOf(ana);
   const bonus = (body) => call(200, 'POST', `/fortcards/players/${anaId}/bonus`, body);
@@ -1963,15 +1963,74 @@ test('the panel changes the coins, and the bot, the packs and the site follow', 
   }
 });
 
+test('who sees an offer can ask for other cards, and an accepted proposal closes the negotiation', options, async () => {
+  const site = async (status, method, url, user, body) => call(status, method, `/fortcards-site/me${url}`, body, signSession(await idOf(user)));
+  const notices = async (user) => (await pool.query(`SELECT title FROM gamification.tb_fortcards_notice WHERE fk_id_user = $1 AND kind = 'trade' ORDER BY id_notice`, [await idOf(user)])).rows.map((row) => row.title);
+  const [dono, ana, bia] = [await collector('Dono', [cards[0], cards[1], cards[3]]), await collector('Ana P', [cards[2], cards[4]]), await collector('Bia P', [cards[2]])];
+  const offer = (await site(201, 'POST', '/offers', dono, { give: [cards[0]], take: [cards[2]] })).id;
+  const ids = async (user) => (await site(200, 'GET', `/trades/${offer}/cards`, user)).items.map((card) => card.id);
+
+  // O link compartilhado abre só esta oferta, com ou sem conta.
+  assert.deepEqual((await call(200, 'GET', `/fortcards-site/offers?id=${offer}`)).items.map((trade) => trade.id), [offer]);
+  assert.deepEqual((await site(200, 'GET', `/offers?id=${offer}`, ana)).items.map((trade) => trade.id), [offer]);
+
+  // Álbum privado: só o oferecido e o marcado. Pedir outro não revela se a pessoa tem.
+  assert.deepEqual(await ids(ana), [cards[0]]);
+  await site(200, 'PUT', `/cards/${cards[1]}/trade`, dono, { isForTrade: true });
+  assert.deepEqual(await ids(ana), [cards[0], cards[1]]);
+  await site(409, 'POST', `/trades/${offer}/proposals`, ana, { give: [cards[4]], take: [cards[3]] });
+  await site(200, 'PATCH', '', dono, { isPublic: true });
+  assert.deepEqual(await ids(ana), [cards[0], cards[1], cards[3]]);
+  await site(409, 'GET', `/trades/${offer}/cards`, dono);
+  await site(409, 'POST', `/trades/${offer}/proposals`, dono, { give: [cards[3]], take: [cards[0]] });
+  await site(409, 'POST', `/trades/${offer}/proposals`, bia, { give: [cards[4]], take: [cards[1]] });
+
+  const first = (await site(201, 'POST', `/trades/${offer}/proposals`, ana, { give: [cards[4]], take: [cards[1]] })).id;
+  await site(409, 'POST', `/trades/${offer}/proposals`, ana, { give: [cards[4]], take: [cards[3]] });
+  const [received] = (await site(200, 'GET', '/trades?open=true', dono)).items.filter((trade) => trade.isCounter);
+  assert.deepEqual([received.id, received.isMine, received.fit, received.give[0].id], [first, false, 'ready', cards[4]]);
+  assert.ok(!(await call(200, 'GET', '/fortcards-site/offers?pageSize=60')).items.some((trade) => trade.id === first), 'a proposta não vai para a vitrine');
+  await site(409, 'POST', `/trades/${first}/proposals`, dono, { give: [cards[3]], take: [cards[4]] });
+  await site(409, 'POST', `/trades/${first}/cancel`, bia);
+  await site(204, 'POST', `/trades/${first}/cancel`, dono);
+  assert.deepEqual(await notices(ana), ['Sua proposta foi recusada']);
+  assert.equal((await call(200, 'GET', `/fortcards-site/offers?id=${offer}`)).total, 1, 'recusar não tira a oferta');
+
+  const second = (await site(201, 'POST', `/trades/${offer}/proposals`, ana, { give: [cards[4]], take: [cards[1], cards[3]] })).id;
+  const other = (await site(201, 'POST', `/trades/${offer}/proposals`, bia, { give: [cards[2]], take: [cards[1]] })).id;
+  await site(204, 'POST', `/trades/${second}/accept`, dono);
+  assert.deepEqual([(await albumOf(ana))[cards[1]], (await albumOf(ana))[cards[3]], (await albumOf(dono))[cards[4]]], [1, 1, 1]);
+  assert.equal((await call(200, 'GET', `/fortcards-site/offers?id=${offer}`)).total, 0);
+  await site(409, 'POST', `/trades/${other}/accept`, dono);
+  assert.deepEqual([(await notices(ana)).at(-1), await notices(bia)], ['Sua troca foi aceita!', ['A negociação terminou']]);
+  for (const user of [dono, ana, bia]) assert.equal((await site(200, 'GET', '/trades?open=true', user)).total, 0, 'uma troca feita não fica na tela');
+});
+
+test('a proposal follows its offer: cancelling the offer ends it, and nobody insists forever', options, async () => {
+  const site = async (status, method, url, user, body) => call(status, method, `/fortcards-site/me${url}`, body, signSession(await idOf(user)));
+  const [dono, ana] = [await collector('Dono 2', [cards[0]]), await collector('Ana 2', [cards[2], cards[3]])];
+  const offer = (await site(201, 'POST', '/offers', dono, { give: [cards[0]], take: [cards[2]] })).id;
+  const propose = (status) => site(status, 'POST', `/trades/${offer}/proposals`, ana, { give: [cards[3]], take: [cards[0]] });
+  for (let turn = 0; turn < 2; turn++) await site(204, 'POST', `/trades/${(await propose(201)).id}/cancel`, ana);
+  const { id } = await propose(201);
+  const { rows } = await pool.query('SELECT COUNT(DISTINCT expires_at)::int AS total FROM gamification.tb_fortcards_trade WHERE id_trade = ANY($1::uuid[])', [[offer, id]]);
+  assert.equal(rows[0].total, 1, 'vale até a oferta acabar');
+  await site(204, 'POST', `/trades/${offer}/cancel`, dono);
+  assert.equal((await site(200, 'GET', '/trades?open=true', ana)).total, 0);
+  await propose(409);
+});
+
 test('the panel chooses the cards of the home page and the menus of the phone', options, async () => {
   const before = await call(200, 'GET', '/fortcards/site-options');
   const link = (path) => ({ label: 'Link', path, icon: 'link' });
-  const menu = { bottom: [link('/loja'), link('/album')], isDrawerEnabled: true, drawer: [link('https://t.me/FortniteBrasil')] };
+  const menu = { top: [link('/trocas')], side: [], bottom: [link('/loja'), link('/album')], isDrawerEnabled: true, drawer: [link('https://t.me/FortniteBrasil')] };
   const save = (status, homeCards, value = menu) => call(status, 'PUT', '/fortcards/site-options', { homeCards, menu: value });
   try {
     await save(400, [2147483647]);
     await save(400, [], { ...menu, bottom: Array(6).fill(link('/loja')) });
     await save(400, [], { ...menu, drawer: [] });
+    await save(400, [], { ...menu, top: Array(13).fill(link('/loja')) });
+    await save(400, [], { ...menu, side: [link('//outro.com')] });
     await save(400, [], { ...menu, bottom: [link('/loja'), link('javascript:alert(1)')] });
     const saved = await save(200, [cards[2], cards[1]]);
     assert.deepEqual(saved.homeCards.map(({ id }) => id), [cards[2], cards[1]]);
