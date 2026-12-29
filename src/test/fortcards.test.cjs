@@ -7,7 +7,7 @@ const { cardPayload, cardValues, tradePayload } = require('../dist/modules/fortc
 const { DEFAULT_DRAW, normalizeDraw, pickCard, realChances } = require('../dist/modules/fortcards/fortcards.draw');
 const { normalizeCoins } = require('../dist/modules/fortcards/fortcards.coins');
 const { DEFAULT_MENU, normalizeMenu, normalizeQuestOrder, questOrderSql } = require('../dist/modules/fortcards/fortcards.site-options');
-const { normalizePack, packBonus, packPlay } = require('../dist/modules/fortcards/fortcards.packs');
+const { normalizePack, packBonus, packPlay, packTier } = require('../dist/modules/fortcards/fortcards.packs');
 const { DESIGNS, evolveMoments, MOMENTS, receiveMoments } = require('../dist/modules/fortcards/fortcards.effects');
 const { nextStage } = require('../dist/modules/fortcards/fortcards.evolution');
 const { evolutionStyles } = require('../dist/modules/fortcards/fortcards.styles');
@@ -180,10 +180,10 @@ test('an effect is looked for from the most specific moment to the most general'
 
 test('the pack opens with the default animation until the panel changes it', () => {
   const usual = normalizePack(undefined);
-  assert.deepEqual(usual, { isEnabled: true, couponDesign: 'random', starDesign: 'random', enterMs: 900, waitMs: 3000, shake: 60, sparks: 60, riseMs: 1200, fallMs: 900, layout: 'side', bonusText: 'Bônus de cards!', maxBonusText: 'MÁXIMO bônus!' });
+  assert.deepEqual(usual, { isEnabled: true, couponDesign: 'random', starDesign: 'random', enterMs: 900, waitMs: 3000, shake: 60, sparks: 60, riseMs: 1200, fallMs: 900, packSize: 100, packY: 0, sinkY: 18, cardRise: 100, cardSpread: 100, leaveMs: 0, layout: 'side', bonusText: 'Bônus de cards!', maxBonusText: 'MÁXIMO bônus!', tiers: [] });
   assert.deepEqual(normalizePack({ ...usual, starDesign: 'orbit', couponDesign: 'x', waitMs: 99_999, shake: 0 }), { ...usual, starDesign: 'orbit', shake: 0 });
-  assert.deepEqual(packPlay({ ...usual, starDesign: 'orbit' }, 'star'), { design: 'orbit', enterMs: 900, waitMs: 3000, shake: 60, sparks: 60, riseMs: 1200, fallMs: 900 });
-  assert.deepEqual([0, 0.999].map((value) => packPlay(usual, 'coupon', () => value).design), ['classic', 'orbit']);
+  assert.deepEqual(packPlay({ ...usual, starDesign: 'orbit' }, 'star'), { design: 'orbit', enterMs: 900, waitMs: 3000, shake: 60, sparks: 60, riseMs: 1200, fallMs: 900, packSize: 100, packY: 0, sinkY: 18, cardRise: 100, cardSpread: 100, leaveMs: 0 });
+  assert.deepEqual([0, 0.999].map((value) => packPlay(usual, 'coupon', undefined, () => value).design), ['classic', 'orbit']);
   assert.equal(packPlay({ ...usual, isEnabled: false }, 'coupon'), undefined);
 });
 
@@ -235,6 +235,13 @@ test('the bonus text follows the amount: none with one card, the maximum only wh
   assert.deepEqual(packBonus(pack, 6, range), { text: 'MÁXIMO bônus!', isMax: true });
   assert.equal(packBonus(pack, 3, { min: 3, max: 3 }).isMax, false, 'quantidade fixa não é sorte');
   assert.equal(packBonus(normalizePack({ bonusText: '' }), 2, range), undefined, 'texto vazio não mostra nada');
+
+  const tiers = normalizePack({ couponDesign: 'classic', tiers: [
+    { from: 1, to: 1, isMax: false, design: 'waves', text: 'Só um' }, { from: 2, to: 3, isMax: false, design: 'prism', text: '' }, { from: 6, to: 6, isMax: true, design: 'orbit', text: 'Tudo!' },
+    { from: 5, to: 2, isMax: false, design: 'prism', text: 'ruim' }] });
+  const drawn = [1, 3, 4, 6].map((amount) => { const tier = packTier(tiers, amount, range); return [packPlay(tiers, 'coupon', tier).design, packBonus(tiers, amount, range)?.text, packBonus(tiers, amount, range)?.isMax]; });
+  assert.deepEqual(drawn, [['waves', 'Só um', false], ['prism', undefined, undefined], ['classic', 'Bônus de cards!', false], ['orbit', 'Tudo!', true]]);
+  assert.equal(packTier(tiers, 6, { min: 6, max: 6 }), undefined, 'quantidade fixa não é o máximo');
   assert.deepEqual([normalizePack({ layout: 'fan' }).layout, normalizePack({ layout: 'x' }).layout], ['fan', 'side']);
 });
 

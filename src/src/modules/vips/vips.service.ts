@@ -5,8 +5,9 @@ import { callGateway } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { TODAY } from '../bots/bots.service';
 import { clubSuspended } from '../moderation/in-force';
-import { ALL_BENEFITS, BenefitKey, clubPlansService } from './club-plans.service';
+import { ALL_BENEFITS, BenefitKey, ClubPlan, clubPlansService } from './club-plans.service';
 import { clubRightsService } from './club-rights.service';
+import { UpgradeOption, upgradeOptions } from './club-upgrades';
 import { promotionsService } from './promotions.service';
 
 const EXPIRING_DAYS = 7;
@@ -31,6 +32,8 @@ export interface NewPayment {
   planPending?: boolean;
   /** ID do pagamento no Mercado Pago, impedindo registro duplicado. */
   mpPaymentId?: string | null;
+  /** Troca para um plano mais caro nos dias que faltam. Exige `planId` e não muda a validade. */
+  isUpgrade?: boolean;
 }
 
 interface CashConfig { baseValue: number; rafflePercent: number; communityPercent: number; pixKey: string | null; pixHolder: string | null }
@@ -53,7 +56,7 @@ const VIPS = `
   JOIN LATERAL (SELECT pv.fk_id_plan, pv.benefits, pl.name FROM economy.tb_club_plan_version pv JOIN economy.tb_club_plan pl ON pl.id_plan = pv.fk_id_plan
                 WHERE pv.id_plan_version = s.fk_id_plan_version OR (s.fk_id_plan_version IS NULL AND pl.is_default) ORDER BY pv.version DESC LIMIT 1) plan ON TRUE
   LEFT JOIN LATERAL (SELECT amount_paid, months_added FROM economy.tb_subscription_transaction t
-                     WHERE t.fk_id_subscription = s.id_subscription ORDER BY id_transaction DESC LIMIT 1) last ON TRUE`;
+                     WHERE t.fk_id_subscription = s.id_subscription AND NOT t.is_upgrade ORDER BY id_transaction DESC LIMIT 1) last ON TRUE`;
 
 class VipsService {
   async list(status?: string) {
@@ -103,6 +106,32 @@ class VipsService {
     return clubRightsService.isActive(userId, db);
   }
 
+  /** Planos mais caros para os dias que faltam da assinatura vigente. Vazio para quem não assina. */
+  async upgrades(userId: string, db: Queryable = pool): Promise<UpgradeOption[]> {
+    const paid = await clubRightsService.paid(userId, db);
+    if (!paid?.expiresAt) return [];
+    const current = (await db.query(
+      `SELECT v.monthly_price::float8 AS price, ($2::date - ${TODAY})::int AS days FROM economy.tb_club_plan_version v WHERE v.id_plan_version = $1`,
+      [paid.planVersionId, paid.expiresAt])).rows[0];
+    return upgradeOptions({ planId: paid.planId, monthlyPrice: current.price, days: current.days, endDate: paid.expiresAt }, await clubPlansService.list(true, db));
+  }
+
+  /** Cobra a diferença dos dias que faltam. O pagamento automático precisa cobrir o preço; a equipe pode combinar outro valor. */
+  private async registerUpgrade(client: PoolClient, input: NewPayment) {
+    if (!input.planId) throw new HttpError(400, 'Escolha o plano do upgrade.');
+    const option = (await this.upgrades(input.userId, client)).find((item) => item.planId === input.planId);
+    if (!option) throw new HttpError(409, 'Este upgrade não está disponível: é preciso ter uma assinatura vigente em um plano mais barato.');
+    const amount = input.amount ?? option.price;
+    if (input.isAutomatic && amount + 0.001 < option.price) throw new HttpError(409, `O upgrade para ${option.planName} custa mais do que o valor pago.`);
+    const plan = await clubPlansService.forPayment(client, input.userId, input.planId);
+    const saved = await client.query(
+      `UPDATE economy.tb_subscription SET fk_id_plan_version = $2, updated_at = NOW() WHERE fk_id_user = $1 AND status = 'active' RETURNING id_subscription`,
+      [input.userId, plan.versionId]);
+    await this.recordChange(client, input.userId, 'plan', plan.name, null, input.registeredBy, 'Upgrade de plano');
+    const months = Math.max(1, Math.ceil(option.days / DAYS_PER_MONTH));
+    return { subscriptionId: saved.rows[0].id_subscription as number, start: null, end: option.endDate, months, amount, plan };
+  }
+
   /** Sem período informado, soma 30 dias por mês pago ao fim da assinatura vigente ou a partir de hoje. */
   async registerPayment(input: NewPayment) {
     return transaction(async (client) => (await this.registerPaymentInTransaction(client, input)).vip);
@@ -116,6 +145,7 @@ class VipsService {
     const current = await client.query(
       `SELECT id_subscription FROM economy.tb_subscription WHERE fk_id_user = $1 AND status = 'active'`, [input.userId]);
     const subscriptionId = current.rows[0]?.id_subscription as number | undefined;
+    if (input.isUpgrade) return this.savePayment(client, input, await this.registerUpgrade(client, input));
 
     const requested = input.months ?? (input.endDate ? null : 1);
     const period = await client.query(
@@ -141,23 +171,30 @@ class VipsService {
     if (before && before.planId !== plan.id) {
       await this.recordChange(client, input.userId, 'plan', plan.name, null, input.registeredBy, input.isAutomatic ? 'Troca no pagamento automático' : 'Troca no pagamento');
     }
+    return this.savePayment(client, input, { subscriptionId: saved.rows[0].id_subscription, start, end, months, amount, plan });
+  }
+
+  /** Grava o pagamento de uma assinatura já atualizada. Sem início, vale hoje. */
+  private async savePayment(client: PoolClient, input: NewPayment,
+    { subscriptionId, start, end, months, amount, plan }: { subscriptionId: number; start: string | null; end: string; months: number; amount: number; plan: ClubPlan }) {
     if (input.mpPaymentId) {
       const existing = await client.query('SELECT 1 FROM economy.tb_subscription_transaction WHERE mp_payment_id = $1', [input.mpPaymentId]);
       if (existing.rowCount) throw new HttpError(409, 'Este pagamento do Mercado Pago já foi registrado.');
     }
     const payment = await client.query(
       `INSERT INTO economy.tb_subscription_transaction
-         (fk_id_subscription, fk_id_registered_by, amount_paid, months_added, start_date, end_date, payment_method, receipt_file_id, receipt_file_unique_id, fk_id_plan_version, is_automatic, plan_pending, mp_payment_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) ON CONFLICT (receipt_file_unique_id) DO NOTHING RETURNING id_transaction`,
-      [saved.rows[0].id_subscription, input.registeredBy, amount, months, start, end, input.paymentMethod || 'pix',
+         (fk_id_subscription, fk_id_registered_by, amount_paid, months_added, start_date, end_date, payment_method, receipt_file_id, receipt_file_unique_id, fk_id_plan_version, is_automatic, plan_pending, mp_payment_id, is_upgrade)
+       VALUES ($1, $2, $3, $4, COALESCE($5::date, ${TODAY}), $6, $7, $8, $9, $10, $11, $12, $13, $14)
+       ON CONFLICT (receipt_file_unique_id) DO NOTHING RETURNING id_transaction, start_date::text AS start`,
+      [subscriptionId, input.registeredBy, amount, months, start, end, input.paymentMethod || 'pix',
         input.receiptFileId ?? null, input.receiptUniqueId ?? null, plan.versionId,
-        Boolean(input.isAutomatic), Boolean(input.planPending), input.mpPaymentId ?? null]);
+        Boolean(input.isAutomatic), Boolean(input.planPending), input.mpPaymentId ?? null, Boolean(input.isUpgrade)]);
     if (!payment.rows[0]) throw new HttpError(409, 'Este comprovante já foi registrado.');
     return {
       vip: await this.get(input.userId, client),
       transactionId: Number(payment.rows[0].id_transaction),
-      startDate: start as string,
-      endDate: end as string,
+      startDate: payment.rows[0].start as string,
+      endDate: end,
       months,
       amount,
       plan,
@@ -168,7 +205,7 @@ class VipsService {
     const result = await pool.query(
       `SELECT t.id_transaction AS id, t.amount_paid::float8 AS amount, t.months_added AS months, t.start_date::text AS "startDate",
               t.end_date::text AS "endDate", t.payment_method AS "paymentMethod", t.payment_date AS "paidAt", p.name AS "planName",
-              t.is_automatic AS "isAutomatic", t.plan_pending AS "planPending", t.mp_payment_id AS "mpPaymentId"
+              t.is_automatic AS "isAutomatic", t.plan_pending AS "planPending", t.mp_payment_id AS "mpPaymentId", t.is_upgrade AS "isUpgrade"
        FROM economy.tb_subscription_transaction t JOIN economy.tb_subscription s ON s.id_subscription = t.fk_id_subscription
        LEFT JOIN economy.tb_club_plan_version v ON v.id_plan_version = t.fk_id_plan_version LEFT JOIN economy.tb_club_plan p ON p.id_plan = v.fk_id_plan
        WHERE s.fk_id_user = $1 ORDER BY t.payment_date DESC`, [userId]);
@@ -193,10 +230,10 @@ class VipsService {
   }
 
   /** O pagamento já está salvo: uma falha aqui só atrasa o título até a próxima sincronização. */
-  async applyOnTelegram(vip: { telegramId?: number | null; customTag?: string | null }): Promise<void> {
+  async applyOnTelegram(vip: { telegramId?: number | null; customTag?: string | null }, isFromSite = false): Promise<void> {
     if (!vip.telegramId) return;
     // `notify`: a pessoa recebe no privado a validade, os dias restantes, os benefícios e o link do Clubinho.
-    await callGateway('/internal/subscriptions/apply', { telegramUserId: vip.telegramId, customTag: vip.customTag, notify: true })
+    await callGateway('/internal/subscriptions/apply', { telegramUserId: vip.telegramId, customTag: vip.customTag, notify: true, ...(isFromSite && { isFromSite }) })
       .catch((error) => console.warn('[Vips] Pagamento salvo, mas a aplicação do título no Telegram falhou:', error instanceof Error ? error.message : error));
   }
 
@@ -330,7 +367,7 @@ class VipsService {
 
   /**
    * Cada pagamento é dividido pelos meses que cobre. Até o valor base, a parcela segue os percentuais;
-   * o que passa do base fica com a comunidade. O mês corrente é uma previsão: assinantes ativos vezes o valor base.
+   * o que passa do base fica com a comunidade, como um upgrade, cuja base já foi paga na assinatura. O mês corrente é uma previsão: assinantes ativos vezes o valor base.
    * Os custos entram no mês da apuração do sorteio.
    */
   /** Mês corrente como o assinante o vê: só o caixa de sorteio. Campos da comunidade não existem na resposta. */
@@ -350,13 +387,13 @@ class VipsService {
     const result = await pool.query(
       `WITH config AS (SELECT * FROM economy.tb_cash_config),
        shares AS (
-         SELECT TO_CHAR(t.start_date + n * INTERVAL '1 month', 'YYYY-MM') AS month, s.fk_id_user, t.amount_paid / t.months_added AS amount
+         SELECT TO_CHAR(t.start_date + n * INTERVAL '1 month', 'YYYY-MM') AS month, s.fk_id_user, t.amount_paid / t.months_added AS amount, t.is_upgrade
          FROM economy.tb_subscription_transaction t JOIN economy.tb_subscription s ON s.id_subscription = t.fk_id_subscription,
               GENERATE_SERIES(0, t.months_added - 1) n
        ),
        income AS (
          SELECT month, COUNT(DISTINCT fk_id_user)::int AS subscribers, SUM(amount) AS income,
-                SUM(LEAST(amount, base_value) * raffle_percent / 100) AS raffle
+                SUM(CASE WHEN is_upgrade THEN 0 ELSE LEAST(amount, base_value) * raffle_percent / 100 END) AS raffle
          FROM shares, config WHERE month <> TO_CHAR(${TODAY}, 'YYYY-MM') GROUP BY month
          UNION ALL
          SELECT TO_CHAR(${TODAY}, 'YYYY-MM'), COUNT(*)::int, COUNT(*) * base_value, COUNT(*) * base_value * raffle_percent / 100

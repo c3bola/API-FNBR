@@ -3,6 +3,7 @@ import { route } from '../../shared/http';
 import { currentUserId } from '../../shared/middlewares/admin.middleware';
 import { combosService } from '../combos/combos.service';
 import { supportersService } from '../supporters/supporters.service';
+import { collectionImageService } from './collection-image';
 import { elementarioCatalog as catalog } from './elementario.catalog';
 import { elementarioMembers as members } from './elementario.members';
 import { linkGoogle, linkTelegram, loginSettings } from './member-identity';
@@ -27,6 +28,8 @@ elementarioRoutes.get('/elementario/news/:slug', route((request) => catalog.news
 elementarioRoutes.get('/elementario/collectors/:handle', route((request) => members.publicProfile(request.params.handle)));
 elementarioRoutes.get('/elementario/collectors/:handle/collection', route((request) => members.publicCollection(
   request.params.handle, number(request, 'seasonId')!)));
+elementarioRoutes.get('/elementario/collectors/:handle/collection/image', route(async (request) => collectionImageService.draw(
+  (await members.publicMember(request.params.handle)).userId, number(request, 'seasonId')!, clientAddress(request))));
 elementarioRoutes.get('/elementario/supporters', route(() => supportersService.members()));
 elementarioRoutes.get('/elementario/supporter-codes', route((request) => supportersService.activeCodes(text(request, 'placement'))));
 elementarioRoutes.get('/elementario/combos', route((request) => combosService.published({
@@ -41,6 +44,8 @@ elementarioRoutes.get('/elementario/me', route((request) => members.profile(curr
 elementarioRoutes.patch('/elementario/me', route((request) => members.update(currentUserId(request), request.body)));
 elementarioRoutes.delete('/elementario/me', route((request) => members.remove(currentUserId(request))));
 elementarioRoutes.get('/elementario/me/collection', route((request) => members.collection(currentUserId(request), number(request, 'seasonId')!)));
+elementarioRoutes.get('/elementario/me/collection/image', route((request) => collectionImageService.draw(
+  currentUserId(request), number(request, 'seasonId')!, clientAddress(request))));
 elementarioRoutes.put('/elementario/me/collection/:seasonId/:variantId', route((request) => members.mark(
   currentUserId(request), Number(request.params.seasonId), Number(request.params.variantId), request.body.isDominated)));
 elementarioRoutes.delete('/elementario/me/collection/:seasonId/:variantId', route((request) => members.unmark(

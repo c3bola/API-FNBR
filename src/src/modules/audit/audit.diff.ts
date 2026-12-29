@@ -14,6 +14,8 @@ const LABELS: Record<string, string> = {
   fk_id_published_version: 'versão publicada', published_version: 'versão publicada', version: 'versão', is_published: 'publicado', reason: 'motivo', reward_amount: 'recompensa', reward_coin: 'moeda',
   target: 'meta', starts_at: 'início', ends_at: 'fim', display_order: 'ordem', chat_id: 'chat', chatId: 'chat', thread_id: 'tópico', threadId: 'tópico', text: 'texto', type: 'tipo', actionType: 'tipo',
   durationHours: 'duração em horas', cardIds: 'cards', cards: 'cards', amount: 'quantidade', coin: 'moeda', updated: 'itens alterados', filter: 'filtro',
+  narration_url: 'narração', music_url: 'trilha sonora', site_page: 'página nos sites', is_upgrade: 'upgrade', elementario: 'Elementário', fortcards: 'FortCards', intro: 'texto de abertura',
+  packAnimation: 'abertura do pacotinho', tiers: 'pacotinho por quantidade', packSize: 'tamanho do pacotinho', leaveMs: 'hora de sair da tela',
   user: 'pessoa', userId: 'id da pessoa', firstName: 'nome', lastName: 'sobrenome', username: 'usuário', moderatorId: 'id do moderador',
 };
 const label = (key: string): string => LABELS[key] ?? key;

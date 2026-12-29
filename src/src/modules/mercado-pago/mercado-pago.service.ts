@@ -333,10 +333,11 @@ class MercadoPagoService {
        FROM economy.tb_mp_pix_payment mp LEFT JOIN iam.vw_user_profile u ON u.id_user = mp.fk_id_user
        WHERE mp.id_mp_payment = $1`, [recordId])).rows[0];
     try {
+      const upgrades = row.status === 'awaiting_choice' ? await this.affordableUpgrades(row.userId, row.amount) : [];
       const base = { paymentRecordId: recordId, mpPaymentId: row.mpPaymentId, amount: row.amount, payerCpf: row.payerCpf };
       if (row.status === 'awaiting_choice' && row.telegramId) {
         await callGateway('/internal/mercado-pago/notify', {
-          ...base, payerName: row.payerName ?? row.name, options: row.options,
+          ...base, payerName: row.payerName ?? row.name, options: row.options, upgrades,
           user: { id: row.userId, telegramId: row.telegramId, name: row.name, username: row.username },
         });
       } else {
@@ -467,7 +468,7 @@ class MercadoPagoService {
              match_method = CASE WHEN fk_id_user = $2::uuid THEN match_method ELSE 'staff' END,
              chosen_plan_id = $3, chosen_months = $4, fk_id_transaction = $5, resolved_at = NOW(), updated_at = NOW()
          WHERE id_mp_payment = $1`,
-        [paymentRecordId, input.userId, registered.plan.id, registered.months, registered.transactionId]);
+        [paymentRecordId, input.userId, registered.plan.id, input.isUpgrade ? null : registered.months, registered.transactionId]);
       if (linkAccount && row.key) await this.linkAccount(client, row, input.userId, input.registeredBy, true);
       return { vip: registered.vip, accountKey: linkAccount ? row.key as string | null : null };
     });
@@ -492,7 +493,25 @@ class MercadoPagoService {
 
   // ---- Escolha automática do plano pelo usuário no Telegram ----
 
-  async choosePlan(paymentRecordId: string, userId: string, planId: number, months: number) {
+  /** Upgrades que o valor recebido cobre agora. Calculados na hora, porque o preço cai a cada dia. */
+  private async affordableUpgrades(userId: string, amount: number) {
+    return (await vipsService.upgrades(userId)).filter((option) => option.price <= amount + 0.001);
+  }
+
+  /** Pagamentos da pessoa à espera da escolha, para o site. */
+  async openPayments(userId: string) {
+    const rows = (await pool.query(
+      `SELECT id_mp_payment AS id, amount::float8 AS amount, created_at AS "receivedAt", calculated_options AS options FROM economy.tb_mp_pix_payment
+       WHERE fk_id_user = $1 AND status = 'awaiting_choice' ORDER BY created_at LIMIT 10`, [userId])).rows as
+      { id: string; amount: number; receivedAt: Date; options: CalculatedPlanOption[] | null }[];
+    return Promise.all(rows.map(async ({ options, ...payment }) => ({
+      ...payment, upgrades: await this.affordableUpgrades(userId, payment.amount),
+      options: (options ?? []).map(({ planId, planName, monthlyPrice, description, monthOptions }) => ({ planId, planName, monthlyPrice, description, monthOptions })),
+    })));
+  }
+
+  /** Sem `months`, o pagamento é usado para um upgrade. */
+  async choosePlan(paymentRecordId: string, userId: string, planId: number, months: number | null) {
     return transaction(async (client) => {
       const row = (await client.query(
         `SELECT id_mp_payment AS id, mp_payment_id AS "mpPaymentId", status, amount::float8 AS amount,
@@ -508,17 +527,19 @@ class MercadoPagoService {
       if (row.status === 'awaiting_admin') throw new HttpError(409, 'Este pagamento já foi encaminhado para atendimento com um administrador.');
       if (row.status !== 'awaiting_choice') throw new HttpError(409, 'Este pagamento não está mais disponível para escolha.');
 
-      const options = (Array.isArray(row.options) ? row.options : []) as CalculatedPlanOption[];
-      const planOption = options.find((item) => item.planId === planId);
-      if (!planOption) throw new HttpError(400, 'Este plano não está disponível para o valor pago.');
-      const monthOption = planOption.monthOptions.find((item) => item.months === months);
-      if (!monthOption) throw new HttpError(400, 'Esta quantidade de meses não está disponível para o valor pago.');
+      if (months !== null) {
+        const options = (Array.isArray(row.options) ? row.options : []) as CalculatedPlanOption[];
+        const planOption = options.find((item) => item.planId === planId);
+        if (!planOption) throw new HttpError(400, 'Este plano não está disponível para o valor pago.');
+        const monthOption = planOption.monthOptions.find((item) => item.months === months);
+        if (!monthOption) throw new HttpError(400, 'Esta quantidade de meses não está disponível para o valor pago.');
+      }
 
       const registered = await vipsService.registerPaymentInTransaction(client, {
         userId,
         registeredBy: null,
         amount: row.amount,
-        months,
+        ...(months === null ? { isUpgrade: true } : { months }),
         paymentMethod: 'pix',
         planId,
         isAutomatic: true,
@@ -540,7 +561,8 @@ class MercadoPagoService {
         paymentRecordId,
         mpPaymentId: row.mpPaymentId as string,
         amount: row.amount as number,
-        months,
+        months: registered.months,
+        isUpgrade: months === null,
         planId,
         planName: registered.plan.name,
         startDate: registered.startDate,

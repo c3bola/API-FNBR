@@ -15,7 +15,7 @@ export const STORY_READY = `s.is_published AND NOT EXISTS (
 const SHOWN = 'NOT p.is_hidden AND p.published_version IS NOT NULL AND p.live IS NOT NULL';
 
 interface Live { imageUrl: string; slots: Slot[]; content: PageContent; veilUrl?: string }
-interface LivePage { id: number; isCover: boolean; isClub: boolean; live: Live }
+interface LivePage { id: number; isCover: boolean; isClub: boolean; narrationUrl: string | null; live: Live }
 const CLUB = 's.club_access AS access, s.club_percent AS percent, s.club_text AS text';
 
 /** Os álbuns ilustrados no site: a imagem pronta de cada página e o lugar de cada card. */
@@ -41,9 +41,9 @@ class FortcardsSiteStory {
     const cards = await cardsByCode(open.flatMap((page) => page.live.slots.map((slot) => slot.code)));
     return {
       ...view, clubText: locked.size ? club.text : null, cards: [...cards.values()].map(siteCard),
-      pages: pages.map(({ id, isCover, live: { imageUrl, veilUrl, content, slots } }) => locked.has(id)
-        ? { id, isCover, isLocked: true, imageUrl: veilUrl ?? null, ...content, scene: '', story: '', effect: 'none', slots: [] }
-        : { id, isCover, isLocked: false, imageUrl, ...content, slots: slots.map(({ code: cardCode, ...slot }) => ({ cardId: cards.get(cardCode.toLowerCase())?.id ?? null, ...slot })) }),
+      pages: pages.map(({ id, isCover, narrationUrl, live: { imageUrl, veilUrl, content, slots } }) => locked.has(id)
+        ? { id, isCover, isLocked: true, imageUrl: veilUrl ?? null, ...content, scene: '', story: '', effect: 'none', narrationUrl: null, slots: [] }
+        : { id, isCover, isLocked: false, imageUrl, ...content, narrationUrl: view.soundEnabled ? narrationUrl : null, slots: slots.map(({ code: cardCode, ...slot }) => ({ cardId: cards.get(cardCode.toLowerCase())?.id ?? null, ...slot })) }),
     };
   }
 
@@ -55,7 +55,7 @@ class FortcardsSiteStory {
     if (!story) throw new HttpError(404, 'Este álbum não existe ou ainda não está no ar.');
     const { id, access, percent, text, ...view } = story;
     const pages = (await pool.query<LivePage>(
-      `SELECT p.id_page AS id, p.is_cover AS "isCover", p.is_club AS "isClub", p.live FROM gamification.tb_fortcards_story_page p
+      `SELECT p.id_page AS id, p.is_cover AS "isCover", p.is_club AS "isClub", p.narration_url AS "narrationUrl", p.live FROM gamification.tb_fortcards_story_page p
        WHERE p.fk_id_story = $1 AND ${SHOWN} ORDER BY p.is_cover DESC, p.position, p.id_page`, [id])).rows;
     return { ...view, club: { access, percent, text }, pages };
   }

@@ -5,6 +5,7 @@ import { cardPayload } from '../fortme/elementals/elemental.images';
 import { mosaicPayload } from '../fortme/elementals/mosaic-payload';
 import { isRarityKey, rarityArt, RARITY_LABELS, RarityKey } from '../cosmetics/rarity-art';
 import { combosService } from '../combos/combos.service';
+import { COLLECTION_THEMES, collectionPayload, collectionSeason } from '../elementario/collection-image';
 import { cardPayload as fortcardsPayload, findCards, tradePayload, Card } from '../fortcards/fortcards.cards';
 import { readSettings } from '../fortcards/fortcards.config';
 import { lojafortniteSample } from '../lojafortnite/lojafortnite.sample';
@@ -16,7 +17,7 @@ import { checkCanvas, renderService } from './render.service';
 
 export interface PreviewInput {
   width: number; height: number; canvas: object;
-  scenario?: { items?: number; ownedPercent?: number; isSingle?: boolean; variantId?: number; rarity?: string };
+  scenario?: { items?: number; ownedPercent?: number; isSingle?: boolean; variantId?: number; rarity?: string; theme?: string };
 }
 
 const NOBODY = '00000000-0000-0000-0000-000000000000';
@@ -36,7 +37,7 @@ class RenderPreviewService {
     const { botId, baseCode } = await renderService.get(templateId);
     const json = await checkCanvas(canvas);
     const payload = await this.sample(botId, baseCode, scenario);
-    const kind = ['elemental_mosaic', 'lojarl_shop', 'lojafn_loja', 'lojafn_previsao'].includes(baseCode) ? 'mosaic' : 'card';
+    const kind = ['elemental_mosaic', 'elementario_collection', 'lojarl_shop', 'lojafn_loja', 'lojafn_previsao'].includes(baseCode) ? 'mosaic' : 'card';
     const { image, cellSize } = await drawImage({ kind, width, height, canvas: json, payload });
     const warnings: string[] = [];
     if (width + height > MAX_SIDES) warnings.push('A soma da largura com a altura passa de 10.000 pixels, o limite do Telegram.');
@@ -99,12 +100,16 @@ class RenderPreviewService {
     }
     const variants = await new ElementalCatalog().variants(NOBODY).catch(() => [] as Variant[]);
     if (!variants.length) throw new HttpError(409, 'Ative uma temporada com elementais para ver a prévia deste modelo.');
-    if (baseCode !== 'elemental_mosaic') {
+    if (!['elemental_mosaic', 'elementario_collection'].includes(baseCode)) {
       return cardPayload(variants.find((variant) => variant.id === scenario.variantId) ?? variants.find((variant) => variant.imageUrl) ?? variants[0]);
     }
     const chosen = scenario.isSingle ? variants.filter((variant) => variant.spriteId === variants[0].spriteId) : pick(variants, scenario.items ?? variants.length);
     const owned = Math.round((chosen.length * (scenario.ownedPercent ?? 60)) / 100);
-    return mosaicPayload(botId, chosen.map((variant, index) => ({ ...variant, isOwned: index < owned, isDominated: index < owned / 3 })),
+    const collection = chosen.map((variant, index) => ({ ...variant, isOwned: index < owned, isDominated: index < owned / 3 }));
+    if (baseCode === 'elementario_collection') {
+      return collectionPayload(collection, (await collectionSeason(null))!, COLLECTOR, COLLECTION_THEMES.find((theme) => theme === scenario.theme));
+    }
+    return mosaicPayload(botId, collection,
       { single: Boolean(scenario.isSingle), isMissing: false, collector: COLLECTOR });
   }
 

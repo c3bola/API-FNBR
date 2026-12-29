@@ -200,6 +200,16 @@ test('sound only reaches the site when it is on, and only files sent in the pane
   assert.equal((await site()).turnSoundUrl, null);
   await call(200, 'PUT', `/fortcards/stories/${story.id}`, { ...settings, soundEnabled: true, turnSoundUrl: url });
   assert.equal((await site()).turnSoundUrl, url);
+  // A narração é de uma página, e some com o som desligado.
+  const { id: pageId } = (await call(200, 'GET', `/fortcards/stories/${story.id}`)).pages[0];
+  await call(400, 'PATCH', `/fortcards/story-pages/${pageId}`, { narrationUrl: 'https://x/y.mp3' });
+  await call(200, 'PATCH', `/fortcards/story-pages/${pageId}`, { narrationUrl: url });
+  const narration = async () => (await site()).pages.map((page) => page.narrationUrl).filter(Boolean);
+  assert.deepEqual(await narration(), [url]);
+  await call(200, 'PUT', `/fortcards/stories/${story.id}`, { ...settings, soundEnabled: false });
+  assert.deepEqual(await narration(), []);
+  await call(200, 'PUT', `/fortcards/stories/${story.id}`, { ...settings, soundEnabled: true, turnSoundUrl: url });
+  await call(200, 'PATCH', `/fortcards/story-pages/${pageId}`, { narrationUrl: null });
   assert.equal((await site()).copyGuardEnabled, false, 'o bloqueio de cópia começa desligado');
   await call(200, 'PUT', `/fortcards/stories/${story.id}`, { ...settings, copyGuardEnabled: true });
   assert.equal((await site()).copyGuardEnabled, true);

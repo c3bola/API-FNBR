@@ -146,7 +146,7 @@ class ElementarioMembers {
   }
 
   /** Um perfil privado responde o mesmo que um inexistente. */
-  private async publicMember(handle: string) {
+  async publicMember(handle: string) {
     const result = await pool.query(
       `SELECT person.id_user AS "userId", COALESCE(config.display_name, person.name) AS name, config.handle,
               COALESCE(config.avatar_url, person.avatar_url) AS "avatarUrl", person.created_at AS since

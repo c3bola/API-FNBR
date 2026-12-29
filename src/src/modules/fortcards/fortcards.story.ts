@@ -31,7 +31,7 @@ export interface PageDraft { content: PageContent; canvas: object }
 /** O que o site mostra de uma página: tudo da mesma versão, para o card nunca sair do lugar da imagem. */
 interface Live { imageUrl: string; slots: Slot[]; content: PageContent; veilUrl?: string }
 interface PageRow {
-  id: number; storyId: number; seedCode: string | null; isCover: boolean; isHidden: boolean; isClub: boolean; position: number; publishedVersion: number | null; live: Live | null; liveKey: string | null;
+  id: number; storyId: number; seedCode: string | null; isCover: boolean; isHidden: boolean; isClub: boolean; narrationUrl: string | null; position: number; publishedVersion: number | null; live: Live | null; liveKey: string | null;
   renderError: string | null; latestVersion: number; content: PageContent; slots: { cardCode: string }[]; key: string | null; order: number | null;
 }
 
@@ -54,7 +54,7 @@ const STORY = `
  * textos, é do que a imagem depende.
  */
 const PAGES = `
-  SELECT p.id_page AS id, p.fk_id_story AS "storyId", p.seed_code AS "seedCode", p.is_cover AS "isCover", p.is_hidden AS "isHidden", p.is_club AS "isClub", p.position, p.published_version AS "publishedVersion",
+  SELECT p.id_page AS id, p.fk_id_story AS "storyId", p.seed_code AS "seedCode", p.is_cover AS "isCover", p.is_hidden AS "isHidden", p.is_club AS "isClub", p.narration_url AS "narrationUrl", p.position, p.published_version AS "publishedVersion",
          p.live, p.live_key AS "liveKey", p.render_error AS "renderError", last.version AS "latestVersion", last.content,
          JSONB_PATH_QUERY_ARRAY(last.canvas_json, '$.objects[*] ? (@.customType == "card_slot")') AS slots,
          published.content AS "publishedContent", MD5(published.canvas_json::text) AS hash, s.chapter_label AS "chapterLabel",
@@ -204,10 +204,14 @@ class FortcardsStory {
     return this.page(pageId);
   }
 
-  async setHidden(pageId: number, isHidden: boolean) {
-    const result = await pool.query('UPDATE gamification.tb_fortcards_story_page SET is_hidden = $2 WHERE id_page = $1 AND NOT is_cover', [pageId, isHidden]);
+  /** O que não depende de publicar: se a página aparece e a narração dela. */
+  async updatePage(pageId: number, { isHidden, narrationUrl }: { isHidden?: boolean; narrationUrl?: string | null }) {
+    checkAudio(narrationUrl);
+    const result = await pool.query(
+      `UPDATE gamification.tb_fortcards_story_page SET is_hidden = COALESCE($2, is_hidden), narration_url = CASE WHEN $3::boolean THEN $4 ELSE narration_url END
+       WHERE id_page = $1 AND NOT (is_cover AND $2 IS TRUE)`, [pageId, isHidden ?? null, narrationUrl !== undefined, narrationUrl ?? null]);
     if (!result.rowCount) throw new HttpError(404, 'Página não encontrada, ou é a capa, que está sempre visível.');
-    wake();
+    if (isHidden !== undefined) wake();
     return this.page(pageId);
   }
 
@@ -376,10 +380,15 @@ const pageView = (page: PageRow) => ({
   id: page.id, isCover: page.isCover, isHidden: page.isHidden, isClub: page.isClub, isBuiltin: page.seedCode !== null, position: page.position, order: page.order, title: page.content.title, season: page.content.season,
   section: page.content.section, effect: page.content.effect, imageUrl: page.live?.imageUrl ?? null, publishedVersion: page.publishedVersion, latestVersion: page.latestVersion,
   isPending: isPending(page), renderError: page.renderError, cardCodes: page.slots.map((slot) => slot.cardCode),
+  scene: page.content.scene, story: page.content.story, narrationUrl: page.narrationUrl,
 });
 
+/** Só entra o que veio de `storeAudio`. */
+const checkAudio = (url: string | null | undefined) => { if (url && !url.startsWith('/uploads/audio/')) throw new HttpError(400, 'Envie o som pelo painel.'); };
+
 const storyValues = ({ title, description, chapter, chapterLabel, isPublished, effectsEnabled, soundEnabled, copyGuardEnabled, musicUrl, turnSoundUrl }: StoryInput) => {
-  for (const url of [musicUrl, turnSoundUrl]) if (url && !url.startsWith('/uploads/audio/')) throw new HttpError(400, 'Envie o som pelo painel.');
+  checkAudio(musicUrl);
+  checkAudio(turnSoundUrl);
   return [title.trim(), description.trim(), chapter, chapterLabel.trim(), isPublished, effectsEnabled, soundEnabled, musicUrl, turnSoundUrl, copyGuardEnabled ?? null];
 };
 

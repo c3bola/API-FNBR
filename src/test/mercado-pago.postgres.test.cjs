@@ -257,3 +257,76 @@ test('quem se cadastra depois de pagar recebe o pagamento, e a equipe resolve o 
   await call(409, 'POST', `/vips/mp-payments/${other}/dismiss`, undefined, admin);
   assert.ok((await call(200, 'GET', '/vips/mp-payments', undefined, admin)).some((item) => item.id === other && item.status === 'ignored'));
 });
+
+test('o upgrade cobra só a diferença dos dias que faltam e não muda a validade', options, async () => {
+  const service_ = (status, method, path, body) => call(status, method, `/bot-runtime/sorteio${path}`, body, 'service-test');
+  const plans = await call(200, 'GET', '/club-plans', undefined, admin);
+  const { id: _id, versionId: _v, version: _n, code: _c, isDefault: _d, subscribers: _s, isActive: _a, ...base } = plans.find((plan) => plan.isDefault);
+  const name = `Maior ${unique()}`;
+  const bigger = await call(201, 'POST', '/club-plans', { ...base, name, monthlyPrice: base.monthlyPrice + 6 }, admin);
+  try {
+    const person = await register(await newUser());
+    assert.deepEqual((await service_(200, 'GET', `/club/upgrades/${person.telegramId}`)).upgrades, [], 'sem assinatura não há upgrade');
+    const first = pay(person, { transaction_amount: base.monthlyPrice * 2 });
+    await hook(first);
+    const saved = await row(first);
+    await service.choosePlan(saved.id_mp_payment, person.id, saved.calculated_options[0].planId, 2);
+    const option = (await service_(200, 'GET', `/club/upgrades/${person.telegramId}`)).upgrades.find((item) => item.planId === bigger.id);
+    assert.deepEqual([option.days, option.price], [60, 12]);
+
+    // Um valor menor que a diferença não oferece o upgrade; o valor certo, sim, com ou sem opção de meses.
+    const short = pay(person, { transaction_amount: 11.99 }); await hook(short);
+    assert.ok(!about(short)[0].body.upgrades.some((item) => item.planId === bigger.id));
+    await service_(409, 'POST', `/mercado-pago/payments/${(await row(short)).id_mp_payment}/upgrade`, { telegramUserId: person.telegramId, planId: bigger.id });
+    const paid = pay(person, { transaction_amount: 12 }); await hook(paid);
+    assert.ok(about(paid)[0].body.upgrades.some((item) => item.planId === bigger.id));
+    const url = `/mercado-pago/payments/${(await row(paid)).id_mp_payment}/upgrade`;
+    const stranger = await newUser();
+    await service_(403, 'POST', url, { telegramUserId: stranger.telegramId, planId: bigger.id });
+    const done = await service_(200, 'POST', url, { telegramUserId: person.telegramId, planId: bigger.id });
+    assert.deepEqual([done.isUpgrade, done.subscriber.plan.id, done.subscriber.expiresAt], [true, bigger.id, option.endDate]);
+    assert.equal(done.subscriber.monthlyAmount, base.monthlyPrice, 'a mensalidade continua a da assinatura');
+    await service_(409, 'POST', url, { telegramUserId: person.telegramId, planId: bigger.id });
+    const [last] = await call(200, 'GET', `/vips/${person.id}/payments`, undefined, admin);
+    assert.deepEqual([last.isUpgrade, last.amount, last.months], [true, 12, 2]);
+    assert.ok(!(await service_(200, 'GET', `/club/upgrades/${person.telegramId}`)).upgrades.some((item) => item.planId === bigger.id));
+  } finally {
+    await call(200, 'PUT', `/club-plans/${bigger.id}`, { ...base, name, monthlyPrice: base.monthlyPrice + 6, isActive: false, applyToCurrent: false }, admin);
+  }
+});
+
+test('a página do Clubinho só abre nos sites ligados no painel, e a pessoa assina por ela', options, async () => {
+  const jwt = require('jsonwebtoken');
+  const person = await newUser();
+  const token = jwt.sign({ sub: person.id, role: 'Membro' }, 'mp-test');
+  const me = (status, method, path = '', body) => call(status, method, `/clubinho/me${path}`, body, token);
+  await call(200, 'PUT', '/vips/site-page', { elementario: false, fortcards: false, intro: null }, admin);
+  assert.deepEqual(await call(200, 'GET', '/clubinho?site=fortcards'), { isEnabled: false, intro: null, plans: [], botUrl: null });
+  await me(404, 'GET');
+  await call(400, 'GET', '/clubinho?site=outro');
+  await call(200, 'PUT', '/vips/site-page', { elementario: false, fortcards: true, intro: ' Venha! ' }, admin);
+  assert.equal((await call(200, 'GET', '/clubinho?site=elementario')).isEnabled, false);
+  const page = await call(200, 'GET', '/clubinho?site=fortcards');
+  assert.equal(page.intro, 'Venha!');
+  assert.deepEqual(page.plans[0].periods.map((period) => period.months), [1, 3, 6, 12]);
+  await call(401, 'GET', '/clubinho/me');
+
+  const empty = await me(200, 'GET');
+  assert.deepEqual([empty.hasTelegram, empty.subscription, empty.payer, empty.payments], [true, null, null, []]);
+  await me(400, 'PUT', '/payer', { fullName: person.fullName, cpf: '11111111111' });
+  const account = await me(200, 'PUT', '/payer', { fullName: person.fullName, cpf: person.cpf });
+  assert.ok(!JSON.stringify(account).includes(person.cpf), 'o CPF completo não volta');
+  const id = pay(person, { transaction_amount: page.plans[0].monthlyPrice });
+  await hook(id);
+  const [open] = (await me(200, 'GET')).payments;
+  assert.equal(open.amount, page.plans[0].monthlyPrice);
+  const other = await newUser();
+  await call(403, 'POST', `/clubinho/me/payments/${open.id}/choose`, { planId: page.plans[0].id, months: 1 }, jwt.sign({ sub: other.id, role: 'Membro' }, 'mp-test'));
+  await me(409, 'POST', `/payments/${open.id}/choose`, { planId: page.plans[0].id });
+  const paid = await me(200, 'POST', `/payments/${open.id}/choose`, { planId: page.plans[0].id, months: 1 });
+  assert.deepEqual([paid.subscription.planId, paid.subscription.daysLeft, paid.payments], [page.plans[0].id, 30, []]);
+  assert.equal((await me(200, 'DELETE', '/payer')).payer, null);
+  // Os erros também contam: quem insiste para adivinhar o CPF de alguém precisa esperar.
+  for (let attempt = 0; attempt < 3; attempt += 1) await me(400, 'PUT', '/payer', { fullName: person.fullName, cpf: '11111111111' });
+  await me(429, 'PUT', '/payer', { fullName: person.fullName, cpf: person.cpf });
+});

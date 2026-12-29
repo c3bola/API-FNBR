@@ -39,8 +39,9 @@ export class ElementalCatalog {
     return result.rows[0];
   }
 
-  async variants(userId: string, filter: { categoryId?: number; spriteId?: number; variantId?: number; name?: string } = {}): Promise<Variant[]> {
-    const { id } = await this.season();
+  async variants(userId: string, filter: { seasonId?: number; categoryId?: number; spriteId?: number; variantId?: number; name?: string } = {}): Promise<Variant[]> {
+    // Sem temporada escolhida, a ativa.
+    const id = filter.seasonId ?? (await this.season()).id;
     const result = await pool.query<Variant>(
       `SELECT v.id_elemental_variant AS id, s.id_elemental_sprite AS "spriteId", s.name AS "spriteName", s.slug AS "spriteSlug", s.description,
               c.id_elemental_category AS "categoryId", c.code AS "categoryCode", c.name AS "categoryName", c.background_url AS "backgroundUrl",

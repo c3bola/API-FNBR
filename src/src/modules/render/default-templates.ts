@@ -1,4 +1,5 @@
 import { AWARDS_SKIN } from './awards-card.template';
+import { ELEMENTARIO_COLLECTION } from './elementario-collection.template';
 import { FORTCARDS_DEFAULT_TEMPLATES } from './fortcards.templates';
 import { LOJAFORTNITE_DEFAULT_TEMPLATES } from './lojafortnite.templates';
 import { LOJARL_DEFAULT_TEMPLATES } from './lojarl.templates';
@@ -50,6 +51,7 @@ export const FORTME_DEFAULT_TEMPLATES: DefaultRenderTemplate[] = [
   SKIN_COMBO,
   SKIN_COMBO_SET,
   { ...AWARDS_SKIN, originalOnly: true },
+  ELEMENTARIO_COLLECTION,
   {
     // A mesma montagem dos cards antigos: fundo, skin, degradê e moldura da raridade.
     code: 'fortme_skin',

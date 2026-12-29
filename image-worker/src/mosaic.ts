@@ -203,7 +203,9 @@ async function fittedMosaic({ payload, template, pictures, report, painter, auto
 
   const shift = top + content.height - (area.y + area.height);
   const newWidth = Math.round(loose.length ? width : content.width + border * 2);
-  const newHeight = Math.round(top + content.height + Math.max(0, footerHeight) + border);
+  // Um rodapé que encosta no fim do modelo continua encostado: a borda ali seria uma faixa vazia.
+  const touchesEnd = area.y + area.height + footerHeight >= height - 1;
+  const newHeight = Math.round(top + content.height + Math.max(0, footerHeight) + (touchesEnd ? 0 : border));
   const adapt = (node: FabricNode): FabricNode => surrounds(node) ? grow(node, newWidth - width, newHeight - height)
     : footers.includes(node) ? { ...node, top: (node.top ?? 0) + shift } : node;
   const resized = { ...template, width: newWidth, height: newHeight };

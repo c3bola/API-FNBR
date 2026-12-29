@@ -41,12 +41,24 @@ export const SORTEIO_RESPONSES: Record<string, ResponseVariant[]> = {
   ],
   assinatura: [
     nativeResponse('main', 'Com assinatura',
-      '📋 <b>Sua Assinatura</b>\n\n{{status}}\n📦 <b>Plano:</b> {{plan}}\n📆 <b>Válida até:</b> {{expires}}\n⏰ <b>Dias restantes:</b> {{days}}\n💰 <b>Valor mensal:</b> {{monthly}}\n{{title}}\n{{quotas}}', {
+      '📋 <b>Sua Assinatura</b>\n\n{{status}}\n📦 <b>Plano:</b> {{plan}}\n📆 <b>Válida até:</b> {{expires}}\n⏰ <b>Dias restantes:</b> {{days}}\n💰 <b>Valor mensal:</b> {{monthly}}\n{{title}}\n{{quotas}}\n\n{{upgrade}}', {
         status: ['Situação', '✅ <b>Status:</b> Ativa'], plan: ['Nome do plano', 'Clubinho'], expires: ['Validade', '31/12/2026'], days: ['Dias restantes', '30'], monthly: ['Valor mensal', 'R$ 5,00'],
         title: ['Título escolhido (pode ficar vazio)', '🏷️ <b>Título:</b> Pro Player'], ...QUOTAS,
+        upgrade: ['Convite para o upgrade (vazio sem plano maior)', '⬆️ Quer um plano maior? Veja quanto falta com /upgrade.'],
       }),
     nativeResponse('none', 'Sem assinatura', '❌ <b>Você não possui assinatura ativa.</b>\n\n💡 Use /pix para ver como assinar.\n📱 Depois, envie o comprovante para um administrador.'),
     nativeResponse('admin', 'Super Admin', '🛡️ <b>Você é Super Admin</b>\n\nTem todos os benefícios do Clubinho sem precisar assinar, menos participar dos sorteios exclusivos.\n\n{{quotas}}', QUOTAS),
+  ],
+  upgrade: [
+    nativeResponse('main', 'Planos maiores',
+      '⬆️ <b>Upgrade de plano</b>\n\n📦 <b>Seu plano:</b> {{plan}}, até {{expires}}\n\nVocê paga só a diferença dos <b>{{days}} dias</b> que faltam, e a validade não muda:\n{{upgrades}}\n\n'
+      + '🔑 <b>Chave PIX:</b> <code>{{pix_key}}</code>\n{{holder}}\n\nCom o /cadastro feito, faça o PIX nesse valor e escolha o upgrade aqui no privado. Sem ele, mande o /comprovante e diga à equipe que é um upgrade.\n\n⏳ O valor cai a cada dia que passa.', {
+        plan: ['Plano de hoje', 'Clubinho'], expires: ['Validade', '31/12/2026'], days: ['Dias restantes', '18'],
+        upgrades: ['Planos maiores e a diferença', '• <b>Elite</b>: R$ 3,00 agora, e R$ 10,00/mês na renovação'], pix_key: ['Chave PIX', 'pix@exemplo.com'],
+        holder: ['Titular da chave (pode ficar vazio)', '👤 <b>Titular:</b> Ana Souza'],
+      }),
+    nativeResponse('top', 'Já está no maior plano', '👑 <b>Você já está no maior plano</b> ({{plan}}). Obrigado por apoiar a comunidade!', { plan: ['Plano de hoje', 'Elite'] }),
+    nativeResponse('none', 'Sem assinatura', '❌ <b>O upgrade é para quem já assina o Clubinho.</b>\n\n💡 Use /pix para ver os planos e como assinar.'),
   ],
   settag: [
     nativeResponse('main', 'Título definido', '✅ <b>Tag definida!</b>\n\n🏷️ <b>Sua tag:</b> {{title}}\n\n{{result}}', TITLE),

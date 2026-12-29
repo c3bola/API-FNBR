@@ -6,11 +6,11 @@ const yaml = require('js-yaml');
 
 process.env.JWT_SECRET ??= 'contract-test';
 process.env.FNBR_API_TOKEN ??= 'contract-test';
-const { default: app, PANEL_PREFIXES, SERVICE_PREFIXES, SITE_PREFIX, AWARDS_SITE_PREFIX, FORTCARDS_SITE_PREFIX } = require('../dist/apifnbr.js');
+const { default: app, PANEL_PREFIXES, SERVICE_PREFIXES, SITE_PREFIX, AWARDS_SITE_PREFIX, FORTCARDS_SITE_PREFIX, CLUB_SITE_PREFIX } = require('../dist/apifnbr.js');
 
 const spec = yaml.load(fs.readFileSync('contract/openapi.yaml', 'utf8'));
 const belongs = (prefixes, path) => prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
-const sitePrefixes = [SITE_PREFIX, AWARDS_SITE_PREFIX, FORTCARDS_SITE_PREFIX];
+const sitePrefixes = [SITE_PREFIX, AWARDS_SITE_PREFIX, FORTCARDS_SITE_PREFIX, CLUB_SITE_PREFIX];
 const managed = [...PANEL_PREFIXES, ...SERVICE_PREFIXES, ...sitePrefixes];
 const isPublic = ({ path }) => belongs(sitePrefixes, path) && !belongs(sitePrefixes.map((p) => `${p}/me`), path);
 

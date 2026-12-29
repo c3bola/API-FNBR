@@ -16,7 +16,7 @@ import { cardStyles, evolutionOf, evolutions, evolutionView, evolve, Stage, STAG
 import { Filter, Page } from './fortcards.filter';
 import { likesOf, likeState, setLike } from './fortcards.likes';
 import { cardGuide } from './fortcards.site-guide';
-import { lockedCards, reviewQuests } from './fortcards.membership';
+import { lockedCards, reviewQuests, upcomingQuests } from './fortcards.membership';
 import { fortcardsShop } from './fortcards.shop';
 import { acceptTrade, cancelTrade, openTrade, publishOffer } from './fortcards.trades';
 import { FOR_TRADE, markFavorite, markForTrade, tradeChoices } from './fortcards.wanted';
@@ -303,7 +303,8 @@ class FortcardsSite {
   async quests(userId: string) {
     const telegramId = await this.telegramId(userId);
     const { completed, quests } = await reviewQuests(FORTCARDS_BOT, telegramId, userId);
-    return { completed: completed.map((quest) => quest.id), quests: quests.map((quest) => ({ ...questView(quest), isDone: quest.isDone, hasLeft: quest.hasLeft, owed: quest.owed, progress: quest.progress, renewsAt: quest.renewsAt })) };
+    const upcoming = (await upcomingQuests()).map((quest) => ({ ...questView(quest), startsAt: quest.startsAt }));
+    return { completed: completed.map((quest) => quest.id), upcoming, quests: quests.map((quest) => ({ ...questView(quest), isDone: quest.isDone, hasLeft: quest.hasLeft, owed: quest.owed, progress: quest.progress, renewsAt: quest.renewsAt })) };
   }
 
   /** Cards que saíram do álbum porque a pessoa deixou o canal ou grupo de uma missão. */

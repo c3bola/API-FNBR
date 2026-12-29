@@ -431,8 +431,8 @@ export function selectMonthChoices(maxMonths: number): number[] {
   return [...new Set([1, middle, maxMonths])].sort((a, b) => a - b);
 }
 
-/** Monta a descrição amigável do plano para a mensagem privada no Telegram. */
-export function describePlan(plan: ClubPlan): string {
+/** O que o plano dá, em frases curtas. Também é a lista da página do Clubinho nos sites. */
+export function planPerks(plan: ClubPlan): string[] {
   const perks: string[] = [];
   if (plan.groupQuota > 0) perks.push(`${plan.groupQuota} divulgações nos grupos por ciclo`);
   if (plan.channelQuota > 0) perks.push(`${plan.channelQuota} divulgação(ões) no canal de notícias por ciclo`);
@@ -442,6 +442,12 @@ export function describePlan(plan: ClubPlan): string {
       if (plan.benefits?.[key] && plan.cardQuota > 0) perks.push(`${plan.cardQuota} ${plan.cardQuota === 1 ? 'skin' : 'skins'} do Clube por mês no FortCards`);
     } else if (plan.benefits?.[key]) perks.push(label);
   }
+  return perks;
+}
+
+/** Monta a descrição amigável do plano para a mensagem privada no Telegram. */
+export function describePlan(plan: ClubPlan): string {
+  const perks = planPerks(plan);
   const priceText = plan.monthlyPrice !== null ? `R$ ${plan.monthlyPrice.toFixed(2).replace('.', ',')}/mês` : 'valor a definir';
   return `O plano ${plan.name} (${priceText}) oferece: ${perks.length ? perks.join(', ') : 'acesso aos benefícios do Clubinho'}.`;
 }

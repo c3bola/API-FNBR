@@ -1087,7 +1087,7 @@ test('the site shows the Fabric template chosen in the panel, and goes back to i
   const modelOf = async (id) => (await call(200, 'GET', `/fortcards-site/cards/${id}`)).modelImageUrl;
   const place = async (code) => (await call(200, 'PUT', '/site-templates/fortcards_card', { templateCode: code })).find((item) => item.place === 'fortcards_card');
   try {
-    assert.deepEqual((await call(200, 'GET', '/site-templates')).map((item) => [item.place, item.templateCode]), [['fortcards_card', null], ['elementario_combo', null]]);
+    assert.deepEqual((await call(200, 'GET', '/site-templates')).map((item) => [item.place, item.templateCode]), [['fortcards_card', null], ['elementario_combo', null], ['elementario_collection', null]]);
     await call(400, 'PUT', '/site-templates/fortcards_card', { templateCode: 'fortcards_trade' });
     const chosen = await place('fortcards_card_poster');
     assert.equal(chosen.templateCode, 'fortcards_card_poster');
@@ -1322,8 +1322,15 @@ test('the panel sets the pack animation, and only the coupon and the star bring 
   const saved = await call(200, 'PUT', '/fortcards/pack-animation', { ...usual, couponDesign: 'prism', shake: 0 });
   assert.deepEqual(saved, { ...usual, couponDesign: 'prism', shake: 0 });
   const { fortcardsPacks } = require('../dist/modules/fortcards/fortcards.packs.js');
-  const { enterMs, waitMs, sparks, riseMs, fallMs } = usual;
-  assert.deepEqual((await fortcardsPacks.opening('coupon', 1, { min: 1, max: 1 })).pack, { design: 'prism', enterMs, waitMs, shake: 0, sparks, riseMs, fallMs });
+  const { enterMs, waitMs, sparks, riseMs, fallMs, packSize, packY, sinkY, cardRise, cardSpread, leaveMs } = usual;
+  assert.deepEqual((await fortcardsPacks.opening('coupon', 1, { min: 1, max: 1 })).pack, {
+    design: 'prism', enterMs, waitMs, shake: 0, sparks, riseMs, fallMs, packSize, packY, sinkY, cardRise, cardSpread, leaveMs });
+  // Cada faixa de quantidade tem o seu envelope e o seu texto.
+  const tiers = [{ from: 1, to: 1, isMax: false, design: 'coin', text: '' }, { from: 2, to: 3, isMax: false, design: 'orbit', text: 'Boa!' }, { from: 1, to: 10, isMax: true, design: 'waves', text: 'Máximo!' }];
+  await call(400, 'PUT', '/fortcards/pack-animation', { ...usual, tiers: [tiers[1], { ...tiers[1], from: 3, to: 5 }] });
+  await call(200, 'PUT', '/fortcards/pack-animation', { ...usual, couponDesign: 'prism', tiers });
+  const designOf = async (total) => (await fortcardsPacks.opening('coupon', total, { min: 1, max: 6 })).pack.design;
+  assert.deepEqual([await designOf(1), await designOf(2), await designOf(6)], ['prism', 'orbit', 'waves']);
   // Um painel anterior não manda os ajustes novos: eles ficam como estavam.
   await call(200, 'PUT', '/fortcards/pack-animation', { ...usual, layout: 'fan', bonusText: 'Oba!' });
   const { layout: _layout, bonusText: _text, maxBonusText: _max, riseMs: _rise, ...older } = usual;
@@ -1599,6 +1606,8 @@ test('a scheduled quest starts and ends on its own, and what was done before doe
   const quest = await newQuest({ kind: 'pack', title: 'Agendada', startsAt: inHours(1), endsAt: inHours(5) });
   await send('card', beto);
   assert.equal(await statusOf(beto, quest), undefined, 'ainda não aparece');
+  const { upcoming } = await call(200, 'POST', '/fortcards-site/me/quests/review', undefined, signSession(await idOf(beto)));
+  assert.ok(upcoming.some((item) => item.id === quest.id && item.startsAt), 'o site a mostra em "Em breve"');
   await pool.query('UPDATE gamification.tb_fortcards_quest SET starts_at = NOW() WHERE id_quest = $1', [quest.id]);
   assert.deepEqual((({ isDone, progress }) => [isDone, progress])(await statusOf(beto, quest)), [false, 0]);
   await send('card', beto);

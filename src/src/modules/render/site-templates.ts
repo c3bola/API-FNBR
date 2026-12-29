@@ -5,6 +5,7 @@ import { HttpError } from '../../shared/http';
 export const SITE_PLACES = {
   fortcards_card: { app: 'fortcards', botId: 'fortcards', baseCode: 'fortcards_card', fallback: null, name: 'Cards do FortCards' },
   elementario_combo: { app: 'elementario', botId: 'fortme', baseCode: 'skin_combo', fallback: 'skin_combo', name: 'Combos do Elementário' },
+  elementario_collection: { app: 'elementario', botId: 'fortme', baseCode: 'elementario_collection', fallback: 'elementario_collection', name: 'Imagem da coleção do Elementário' },
 } as const;
 export type SitePlace = keyof typeof SITE_PLACES;
 export interface PublishedTemplate { id: string; code: string; width: number; height: number; canvas: { objects?: unknown[] } }

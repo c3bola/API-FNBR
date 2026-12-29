@@ -131,6 +131,12 @@ export async function reviewQuests(botId: string, telegramUserId: number | null,
   return { completed, quests: rows.map((quest) => ({ ...quest, progress: quest.isDone ? quest.target : quest.progress, renewsAt: windows.get(quest.id)?.renewsAt ?? null })) };
 }
 
+/** As que já têm data para começar. O endereço do canal só aparece quando a missão começa. */
+export async function upcomingQuests(): Promise<Quest[]> {
+  return (await pool.query<Quest>(
+    `SELECT ${questColumns('NULL::text')} FROM gamification.tb_fortcards_quest q WHERE q.is_active AND q.starts_at > NOW() AND (q.ends_at IS NULL OR q.ends_at > q.starts_at) ORDER BY q.starts_at, q.id_quest LIMIT 50`)).rows;
+}
+
 /** Cards fora do álbum e para onde a pessoa precisa voltar. */
 export async function lockedCards(userId: string): Promise<LockedCard[]> {
   return (await pool.query<LockedCard>(

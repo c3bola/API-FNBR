@@ -176,6 +176,8 @@ botRuntimeRoutes.get(`${base}/club/title-holders`, bot(() => vipsService.titleHo
 botRuntimeRoutes.get(`${base}/club/plans`, bot(() => clubPlansService.list(true)));
 botRuntimeRoutes.get(`${base}/club/rights/:telegramUserId`, bot(async (_botId, { params }) => ({
   rights: await clubRightsService.of(await runtime.userId(Number(params.telegramUserId))) })));
+botRuntimeRoutes.get(`${base}/club/upgrades/:telegramUserId`, bot(async (_botId, { params }) => ({
+  upgrades: await vipsService.upgrades(await runtime.userId(Number(params.telegramUserId))) })));
 
 // Divulgações. Aprovar e recusar é decisão de administrador, conferida aqui e não só no botão.
 const reviewer = (botId: string, telegramId: number) => runtime.requireRole(botId, telegramId, ['owner', 'admin']);
@@ -237,6 +239,8 @@ botRuntimeRoutes.post(`${base}/mercado-pago/payments/:paymentId/choose`, bot(asy
   const userId = await runtime.userId(Number(body.telegramUserId));
   return mercadoPagoService.choosePlan(params.paymentId, userId, Number(body.planId), Number(body.months));
 }));
+botRuntimeRoutes.post(`${base}/mercado-pago/payments/:paymentId/upgrade`, bot(async (_botId, { params, body }) =>
+  mercadoPagoService.choosePlan(params.paymentId, await runtime.userId(Number(body.telegramUserId)), Number(body.planId), null)));
 botRuntimeRoutes.post(`${base}/mercado-pago/payments/:paymentId/support`, bot(async (_botId, { params, body }) => {
   const userId = await runtime.userId(Number(body.telegramUserId));
   return mercadoPagoService.requestAdminSupport(params.paymentId, userId);
