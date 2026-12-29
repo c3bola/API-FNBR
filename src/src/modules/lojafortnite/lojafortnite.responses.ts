@@ -8,8 +8,8 @@ const QUERY: [string, string] = ['O que a pessoa procurou', 'hulk'];
 const ITEMS: [string, string] = ['Lista de itens', '• <b>Hulk</b> — Traje\n• <b>Mulher-Hulk</b> — Traje'];
 const SCORE: Record<string, [string, string]> = {
   period: ['Quantas noites entram na conta', '30 últimas noites'], nights_with_hit: ['Noites com pelo menos um acerto', '5 de 30'], night_rate: ['Palpites certos na própria noite', '3,0%'],
-  night_chance: ['Acerto na noite escolhendo por sorteio', '0,6%'], weeks_with_hit: ['Listas com alguma volta em até 7 dias', '20 de 24'], week_rate: ['Palpites que voltaram em até 7 dias', '18%'],
-  week_chance: ['O mesmo, escolhendo por sorteio', '4,2%'], note: ['Aviso enquanto o placar é uma simulação sobre o passado', ''],
+  night_chance: ['Acerto na noite escolhendo ao acaso', '0,6%'], weeks_with_hit: ['Listas com alguma volta em até 7 dias', '20 de 24'], week_rate: ['Palpites que voltaram em até 7 dias', '18%'],
+  week_chance: ['O mesmo, escolhendo ao acaso', '4,2%'], note: ['Aviso enquanto o placar é uma simulação sobre o passado', ''],
 };
 
 /** Tudo o que o bot da Loja Fortnite escreve, por comando. */
@@ -57,17 +57,17 @@ export const LOJAFORTNITE_RESPONSES: Responses = {
   previsao: [
     nativeResponse('main', 'Palpites da próxima loja', '🔮 <b>Previsão da loja de {{date}}</b>\nSkins com o ritmo de quem costuma voltar por agora:\n\n{{items}}\n\n📈 {{accuracy}}\n<i>É um palpite feito com o histórico, e não informação oficial. A maioria não volta na mesma noite.</i>', {
       date: DATE, items: ['Palpites, do mais provável ao menos', '1. <b>Rubi</b> — fora há 36 dias\n2. <b>Pseudônimo</b> — fora há 45 dias'],
-      accuracy: ['Quanto a previsão tem acertado', '18% dos palpites voltaram em até 7 dias (por sorteio seriam 4,2%).'],
+      accuracy: ['Quanto a previsão tem acertado', '18% dos palpites voltaram em até 7 dias (ao acaso seriam 4,2%).'],
     }, true),
     nativeResponse('checked', 'Palpites já conferidos', '🎯 <b>Previsão da loja de {{date}}, conferida</b>\n{{hits}}\n\n{{items}}\n\n📈 {{accuracy}}\n<i>A próxima previsão sai por volta das {{hour}}h.</i>', {
       date: DATE, hits: ['Resultado da noite', 'Acertei 1 de 10 na noite.'], items: ['Palpites com o resultado de cada um', '✅ <b>Rubi</b> — voltou na noite\n▫️ <b>Pseudônimo</b>'],
-      accuracy: ['Quanto a previsão tem acertado', '18% dos palpites voltaram em até 7 dias (por sorteio seriam 4,2%).'], hour: ['Hora da próxima previsão', '17'],
+      accuracy: ['Quanto a previsão tem acertado', '18% dos palpites voltaram em até 7 dias (ao acaso seriam 4,2%).'], hour: ['Hora da próxima previsão', '17'],
     }, true),
     nativeResponse('empty', 'Sem previsão', '🔮 Ainda não fiz nenhuma previsão. A próxima sai por volta das {{hour}}h, no horário de Brasília.', { hour: ['Hora da previsão', '17'] }),
   ],
   placar: [
-    nativeResponse('main', 'Placar da previsão', '🎯 <b>Placar da previsão</b>\n{{period}}\n\n<b>Na própria noite</b>\n• Noites com acerto: <b>{{nights_with_hit}}</b>\n• Palpites certos: <b>{{night_rate}}</b> (por sorteio: {{night_chance}})\n\n'
-      + '<b>Em até 7 dias</b>\n• Listas com acerto: <b>{{weeks_with_hit}}</b>\n• Palpites que voltaram: <b>{{week_rate}}</b> (por sorteio: {{week_chance}})\n\n{{note}}\n🧠 <i>Toda noite eu confiro o que voltou e ajusto os meus pesos.</i>', SCORE),
+    nativeResponse('main', 'Placar da previsão', '🎯 <b>Placar da previsão</b>\n{{period}}\n\n<b>Na própria noite</b>\n• Noites com acerto: <b>{{nights_with_hit}}</b>\n• Palpites certos: <b>{{night_rate}}</b> (ao acaso: {{night_chance}})\n\n'
+      + '<b>Em até 7 dias</b>\n• Listas com acerto: <b>{{weeks_with_hit}}</b>\n• Palpites que voltaram: <b>{{week_rate}}</b> (ao acaso: {{week_chance}})\n\n{{note}}\n🧠 <i>Toda noite eu confiro o que voltou e ajusto os meus pesos.</i>', SCORE),
     nativeResponse('empty', 'Sem placar', '🎯 Ainda não há previsões conferidas.'),
   ],
   postarloja: [nativeResponse('main', 'Publicação iniciada', '📢 Publicando a loja em <b>{{targets}}</b> destino(s). O resultado chega no seu privado.', { targets: ['Destinos configurados', '3'] })],

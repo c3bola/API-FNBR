@@ -29,7 +29,7 @@ const VERSION = `
     SELECT v.*, p.name AS plan_name FROM economy.tb_club_plan_version v JOIN economy.tb_club_plan p ON p.id_plan = v.fk_id_plan
     WHERE v.id_plan_version = s.fk_id_plan_version OR (s.fk_id_plan_version IS NULL AND p.is_default) ORDER BY v.version DESC LIMIT 1) pv ON TRUE`;
 
-/** O Super Admin tem os benefícios de todos os planos sem assinar, menos este: nos sorteios do Clubinho só entra quem assina. */
+/** O Super Admin tem os benefícios de todos os planos sem assinar, menos este: nas ações promocionais do Clubinho só entra quem assina. */
 const GIVEAWAYS: BenefitKey = 'acoesPromocionais';
 
 /** Condição SQL: é Super Admin, com a conta ativa e sem punição. Calculado, nunca gravado: deixar de ser tira os benefícios na hora. */
@@ -44,6 +44,11 @@ export const subscribesNow = (userColumn: string) => `EXISTS (
 
 /** Condição SQL: conta como membro do Clubinho, por assinar ou por ser Super Admin. */
 export const inClub = (userColumn: string) => `(${ownerInForce(userColumn)} OR ${subscribesNow(userColumn)})`;
+
+/** SQL: os planos que contam para a pessoa agora, como em `plansOf`. */
+export const plansIn = (userColumn: string) => `(CASE WHEN ${ownerInForce(userColumn)} THEN ARRAY(SELECT id_plan FROM economy.tb_club_plan)
+  ELSE ARRAY(SELECT pv.fk_id_plan FROM economy.tb_subscription s ${VERSION}
+    WHERE s.fk_id_user = ${userColumn} AND s.status = 'active' AND s.end_date >= ${TODAY} AND NOT ${clubSuspended('s.fk_id_user')}) END)`;
 
 /**
  * Condição SQL: a pessoa assina agora, não está suspensa e tem o benefício pela versão contratada e pelas exceções dela.
@@ -71,10 +76,7 @@ class ClubRightsService {
 
   /** Planos que contam para a pessoa agora: o contratado ou, para o Super Admin, todos. Vazio para quem não assina ou está suspenso. */
   async plansOf(userId: string, db: Queryable = pool): Promise<number[]> {
-    return (await db.query(
-      `SELECT CASE WHEN ${ownerInForce('$1::uuid')} THEN ARRAY(SELECT id_plan FROM economy.tb_club_plan)
-         ELSE ARRAY(SELECT pv.fk_id_plan FROM economy.tb_subscription s ${VERSION}
-           WHERE s.fk_id_user = $1::uuid AND s.status = 'active' AND s.end_date >= ${TODAY} AND NOT ${clubSuspended('s.fk_id_user')}) END AS plans`, [userId])).rows[0].plans;
+    return (await db.query(`SELECT ${plansIn('$1::uuid')} AS plans`, [userId])).rows[0].plans;
   }
 
   /** O que a pessoa pode fazer agora. Nulo para quem não assina nem é Super Admin. */

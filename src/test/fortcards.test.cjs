@@ -53,10 +53,14 @@ test('settings out of range fall back to the default', () => {
 });
 
 test('the trade command reads both sides and refuses repeated or excessive cards', () => {
-  assert.deepEqual(parseTrade('123,321 > 32, 15', 3), { give: [123, 321], take: [32, 15] });
+  assert.deepEqual(parseTrade('123,321 > 32, 15', 3), { give: [123, 321], take: [32, 15], giveLimit: 1 });
   for (const input of ['', '1', '1 >', '>', 'a > 2', '? 1 > 2', '1 > 2 > 3', '-1 > 2']) assert.equal(parseTrade(input, 3), null, input);
   // Só o que a pessoa quer: quem aceita escolhe o resto.
-  for (const input of ['> 2', '? > 2']) assert.deepEqual(parseTrade(input, 3), { give: [], take: [2] }, input);
+  for (const input of ['> 2', '? > 2']) assert.deepEqual(parseTrade(input, 3), { give: [], take: [2], giveLimit: 1 }, input);
+  // Quantos cards quem aceita pode escolher. Sem o x, `3` continua sendo o número de um card.
+  for (const input of ['x3 > 2', '3x > 2', 'até 3 > 2', 'X 3>2']) assert.deepEqual(parseTrade(input, 1, 3), { give: [], take: [2], giveLimit: 3 }, input);
+  assert.deepEqual(parseTrade('3 > 2', 3), { give: [3], take: [2], giveLimit: 1 });
+  for (const input of ['x0 > 2', 'x4 > 2']) assert.throws(() => parseTrade(input, 3), /de 1 a 3 cards/, input);
   assert.throws(() => parseTrade('> 1,2', 3), /um card só/);
   assert.throws(() => parseTrade('1 > 1', 3), /duas vezes/);
   assert.throws(() => parseTrade('1,2 > 3', 1), /até 1 card\./);
@@ -253,12 +257,12 @@ test('a coin keeps the original values where the saved ones do not fit, and neve
   assert.deepEqual([coins.star.sources, coins.vbuck.sources], [['battlepass'], []]);
 });
 
-test('the phone never loses its menu, and the drawer takes the last place of the bar', () => {
+test('the phone never loses its menu, and turning the drawer on takes nothing out of the bar', () => {
   assert.deepEqual(normalizeMenu(null), DEFAULT_MENU);
   const item = (path) => ({ label: 'Link', path, icon: 'link' });
   assert.deepEqual(normalizeMenu({ bottom: [item('/loja'), item('//outro.com'), item('javascript:x')] }).bottom, DEFAULT_MENU.bottom, 'sobrou um link só');
   const menu = normalizeMenu({ bottom: Array(5).fill(item('/loja')), isDrawerEnabled: true, drawer: [item('https://t.me/x')] });
-  assert.deepEqual([menu.bottom.length, menu.isDrawerEnabled, menu.drawer.length], [4, true, 1]);
+  assert.deepEqual([menu.bottom.length, menu.isDrawerEnabled, menu.drawer.length], [5, true, 1]);
   assert.equal(normalizeMenu({ isDrawerEnabled: true, drawer: [] }).isDrawerEnabled, false);
 });
 

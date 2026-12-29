@@ -11,7 +11,7 @@ const percent = (value: number) => `${(value * 100).toLocaleString('pt-BR', { ma
 
 export function accuracy(score: Score | null): string {
   if (!score?.weeks) return 'Ainda não há previsões conferidas.';
-  return `${percent(score.weekRate)} dos palpites voltaram em até 7 dias (por sorteio seriam ${percent(score.weekChance)}). Na própria noite, ${percent(score.nightRate)}.`;
+  return `${percent(score.weekRate)} dos palpites voltaram em até 7 dias (ao acaso seriam ${percent(score.weekChance)}). Na própria noite, ${percent(score.nightRate)}.`;
 }
 
 export const scoreValues = (score: Score): Values => ({

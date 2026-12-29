@@ -19,7 +19,8 @@ import { repeatText } from './fortcards.quests';
 import { quotaText, tradeQuota } from './fortcards.quota';
 import { fortcardsShop } from './fortcards.shop';
 import { acceptTrade, cancelTrade, openTrade, parseTrade, publishOffer, Trade, tradeChannel, Trader } from './fortcards.trades';
-import { cardsForTrade, clearForTrade, markRepeated, toggleForTrade, tradeChoices } from './fortcards.wanted';
+import { cardsForTrade, clearForTrade, markRepeated, pickedCards, toggleForTrade, togglePick, tradeChoices } from './fortcards.wanted';
+import { clearWishes, MAX_WISHES, toggleWishes, wishes } from './fortcards.wishes';
 import { chooseCover, claimCrewCard, findPlayer, openAccount, openPack, PackCard, Quest } from './fortcards.wallet';
 
 /** Com a capa do álbum, a lista é a legenda de uma foto, que tem limite de 1024 caracteres. */
@@ -61,6 +62,7 @@ class FortcardsBot {
       evoluir: (session) => this.evolve(session),
       trocar: (session) => this.trade(session),
       paratroca: (session) => this.forTrade(session),
+      desejos: (session) => this.wishList(session),
     },
     callbacks: [
       callbackRoute('noop', () => SILENT),
@@ -78,9 +80,12 @@ class FortcardsBot {
       callbackRoute(`fc_no_${UUID}`, (session, [id]) => this.cancel(session, id)),
       callbackRoute(`fc_pk_${UUID}_${ID}`, (session, [id, page]) => this.choices(session, id, Number(page))),
       callbackRoute(`fc_pc_${UUID}_${ID}`, (session, [id, card]) => this.confirmChoice(session, id, Number(card))),
-      callbackRoute(`fc_py_${UUID}_${ID}`, (session, [id, card]) => this.accept(session, id, Number(card))),
+      callbackRoute(`fc_py_${UUID}_${ID}`, (session, [id, card]) => this.accept(session, id, [Number(card)])),
+      callbackRoute(`fc_pt_${UUID}_${ID}_${ID}`, (session, [id, card, page]) => this.pick(session, id, Number(card), Number(page))),
+      callbackRoute(`fc_pr_${UUID}`, (session, [id]) => this.confirmPicks(session, id)),
+      callbackRoute(`fc_pz_${UUID}`, async (session, [id]) => this.accept(session, id, (await pickedCards(id, session.userId)).map((card) => card.id))),
     ],
-    commandsOf: (data) => /^fc_(pub|ok|no|pk|pc|py)_/.test(data) ? ['trocar'] : data.startsWith('fc_alb_') ? ['album'] : /^fc_(cov|set)_/.test(data) ? ['capa'] : /^fc_l[scb]_/.test(data) ? ['loja']
+    commandsOf: (data) => /^fc_(pub|ok|no|pk|pc|py|pt|pr|pz)_/.test(data) ? ['trocar'] : data.startsWith('fc_alb_') ? ['album'] : /^fc_(cov|set)_/.test(data) ? ['capa'] : /^fc_l[scb]_/.test(data) ? ['loja']
       : data.startsWith('fc_quest_') ? ['tarefas'] : data.startsWith('fc_tut_') ? ['ajuda', 'start'] : [],
     responses: FORTCARDS_RESPONSES,
   });
@@ -340,25 +345,25 @@ class FortcardsBot {
   private async trade(session: Session): Promise<Reply> {
     const { tradeCards, tradeMinutes } = await readSettings();
     const { botId } = session.context;
-    const wanted = parseTrade(session.argument, isPrivate(session) ? 1 : tradeCards);
+    const wanted = parseTrade(session.argument, isPrivate(session) ? 1 : tradeCards, tradeCards);
     if (!wanted) return picture(art('trocas'), say(session, isPrivate(session) ? 'trocar/usage_private' : 'trocar/usage', { quota: quotaText(await tradeQuota(session.userId)) }), undefined, { ephemeral: true });
     if (isPrivate(session)) return this.offer(session, wanted);
     const partner = await repliedUser(session);
     if (!partner) throw new Notice('🔁 Responda à mensagem de quem você quer trocar.');
     if (partner.userId === session.userId) throw new Notice('🔁 Você não pode trocar consigo mesmo.');
     const trade = await openTrade({ userId: session.userId, partner, communityId: session.communityId, ...wanted });
-    const caption = say(session, trade.isWanted ? 'trocar/wanted' : 'trocar', { ...tradeValues(trade), minutes: tradeMinutes });
+    const caption = say(session, trade.isWanted ? 'trocar/wanted' : 'trocar', { ...tradeValues(trade), minutes: tradeMinutes, pick: trade.giveLimit > 1 ? `até ${trade.giveLimit} deles` : 'o que você quer' });
     const keyboard: Keyboard = [[await acceptButton(botId, trade, '✅ Aceitar'), button('❌ Recusar', `fc_no_${trade.id}`)]];
-    return await this.images.renderPublishedTemplate(session, TRADE_TEMPLATE, 'trocar', tradePayload(trade.give, trade.take), { caption, keyboard }) ?? picture(art('trocas'), caption, keyboard);
+    return await this.images.renderPublishedTemplate(session, TRADE_TEMPLATE, 'trocar', tradePayload(trade.give, trade.take, trade.giveLimit), { caption, keyboard }) ?? picture(art('trocas'), caption, keyboard);
   }
 
   /** A imagem sai primeiro no privado, como prévia. Publicar reaproveita o arquivo que já está no Telegram. */
-  private async offer(session: Session, wanted: { give: number[]; take: number[] }): Promise<Reply> {
+  private async offer(session: Session, wanted: { give: number[]; take: number[]; giveLimit: number }): Promise<Reply> {
     if (!await tradeChannel(session.context.botId, TRADE_CHANNEL)) throw new Notice('📣 A vitrine de trocas ainda não foi aberta. Por enquanto, troque respondendo a alguém num grupo.');
     const trade = await openTrade({ userId: session.userId, partner: null, communityId: null, ...wanted });
     const caption = say(session, 'trocar/offer', tradeValues(trade));
     const keyboard: Keyboard = [[button('📣 Publicar', `fc_pub_${trade.id}`), button('❌ Cancelar', `fc_no_${trade.id}`)]];
-    return await this.images.renderPublishedTemplate(session, TRADE_TEMPLATE, 'trocar', tradePayload(trade.give, trade.take), { caption, keyboard }) ?? picture(art('oferecer'), caption, keyboard);
+    return await this.images.renderPublishedTemplate(session, TRADE_TEMPLATE, 'trocar', tradePayload(trade.give, trade.take, trade.giveLimit), { caption, keyboard }) ?? picture(art('oferecer'), caption, keyboard);
   }
 
   private async publish(session: Session, id: string): Promise<Reply> {
@@ -374,8 +379,8 @@ class FortcardsBot {
     return picture(art('oferecer'), say(session, 'trocar/published', tradeValues(trade)), [[button('❌ Cancelar oferta', `fc_no_${trade.id}`)]], { directMessages: [message] }, fileId);
   }
 
-  private async accept(session: Session, id: string, cardId?: number): Promise<Reply> {
-    const trade = await acceptTrade(id, session.userId, cardId);
+  private async accept(session: Session, id: string, cardIds?: number[]): Promise<Reply> {
+    const trade = await acceptTrade(id, session.userId, cardIds);
     // Quem ofereceu na vitrine é avisado por `acceptTrade`, também quando a troca é aceita no site.
     const [received] = trade.give;
     return picture(received.siteImageUrl ?? received.imageUrl ?? art('trocas'), say(session, 'trocar/done', tradeValues(trade)), [], {}, await this.sentArt(session, trade));
@@ -383,7 +388,7 @@ class FortcardsBot {
 
   /** A arte com os cards desta troca, se ela já saiu em alguma mensagem do bot. */
   private async sentArt({ context: { botId } }: Session, trade: Trade): Promise<string | null> {
-    return this.images.sentTemplate(botId, await tradeTemplate(botId), tradePayload(trade.give, trade.take));
+    return this.images.sentTemplate(botId, await tradeTemplate(botId), tradePayload(trade.give, trade.take, trade.giveLimit));
   }
 
   /** Os cards que quem fez o pedido marcou para troca. Abre no privado, para não encher o grupo. */
@@ -393,11 +398,30 @@ class FortcardsBot {
     if (!items.length) return this.choices(session, id, 0);
     const pages = Math.ceil(total / CHOICES_PAGE);
     const move = (label: string, to: number) => button(label, `fc_pk_${id}_${to}`);
-    const keyboard: Keyboard = [
-      ...columns(items.map((card) => button(`${cardIcon(card)} ${card.id} · ${card.name}`, `fc_pc_${id}_${card.id}`))),
-      ...(pages > 1 ? [[move('⬅️', (page + pages - 1) % pages), button(`${page + 1}/${pages}`, 'noop'), move('➡️', (page + 1) % pages)]] : []),
-    ];
-    return picture(art('trocas'), say(session, 'trocar/choose', { ...tradeValues(trade), total }), keyboard);
+    const turn: Keyboard = pages > 1 ? [[move('⬅️', (page + pages - 1) % pages), button(`${page + 1}/${pages}`, 'noop'), move('➡️', (page + 1) % pages)]] : [];
+    if (trade.giveLimit === 1) {
+      return picture(art('trocas'), say(session, 'trocar/choose', { ...tradeValues(trade), total }), [...columns(items.map((card) => button(`${cardIcon(card)} ${card.id} · ${card.name}`, `fc_pc_${id}_${card.id}`))), ...turn]);
+    }
+    const picked = await pickedCards(id, session.userId);
+    const isPicked = (card: Card) => picked.some((item) => item.id === card.id);
+    return picture(art('trocas'), say(session, 'trocar/choose_many', { ...tradeValues(trade), total, limit: trade.giveLimit, chosen: picked.map(cardLine).join('\n') || 'Nenhum ainda.' }), [
+      ...columns(items.map((card) => button(`${isPicked(card) ? '✅' : cardIcon(card)} ${card.id} · ${card.name}`, `fc_pt_${id}_${card.id}_${page}`))), ...turn,
+      ...(picked.length ? [[button(`🔁 Continuar com ${picked.length} de ${trade.giveLimit}`, `fc_pr_${id}`)]] : []),
+    ]);
+  }
+
+  /** Marca ou desmarca um card num pedido que aceita entregar mais de um. */
+  private async pick(session: Session, id: string, cardId: number, page: number): Promise<Reply> {
+    const { trade } = await tradeChoices(id, session.userId, { page: 1, pageSize: 1 });
+    await togglePick(trade, session.userId, cardId);
+    return this.choices(session, id, page);
+  }
+
+  private async confirmPicks(session: Session, id: string): Promise<Reply> {
+    const [{ trade }, picked] = await Promise.all([tradeChoices(id, session.userId, { page: 1, pageSize: 1 }), pickedCards(id, session.userId)]);
+    if (!picked.length) return this.choices(session, id, 0);
+    return picture(picked[0].siteImageUrl ?? picked[0].imageUrl, say(session, 'trocar/confirm', { ...tradeValues(trade), give: picked.map(cardLine).join('\n') }),
+      [[button('✅ Trocar', `fc_pz_${id}`), button('⬅️ Voltar', `fc_pk_${id}_0`)]]);
   }
 
   private async confirmChoice(session: Session, id: string, cardId: number): Promise<Reply> {
@@ -424,6 +448,24 @@ class FortcardsBot {
     if (!total) return picture(art('trocas'), say(session, 'paratroca/empty'));
     const more = total > items.length ? [`e mais ${total - items.length}`] : [];
     return picture(art('trocas'), say(session, 'paratroca', { total, cards: [...items.map((card) => `${cardLine(card)}${card.forTradeAmount > 1 ? ` (×${card.forTradeAmount})` : ''}`), ...more].join('\n') }));
+  }
+
+  /** Os cards que a pessoa quer. Ela é avisada quando um deles entra para troca na vitrine. */
+  private async wishList(session: Session): Promise<Reply> {
+    await openAccount(session.userId);
+    const wanted = session.argument.toLowerCase();
+    if (wanted === 'limpar') await clearWishes(session.userId);
+    else if (wanted) {
+      const ids = [...new Set(wanted.split(/[\s,;#]+/).filter(Boolean))];
+      if (!ids.length || !ids.every((id) => /^\d{1,9}$/.test(id))) throw new Notice('💫 Envie os números dos cards. Exemplo: /desejos 12,34');
+      if (ids.length > MAX_MARKS) throw new Notice(`💫 Envie até ${MAX_MARKS} cards de cada vez.`);
+      await toggleWishes(session.userId, ids.map(Number));
+    }
+    const { items, total } = await wishes(session.userId, { page: 1, pageSize: MARKED_SHOWN });
+    if (!total) return picture(art('trocas'), say(session, 'desejos/empty'));
+    const more = total > items.length ? [`e mais ${total - items.length}`] : [];
+    return picture(art('trocas'), say(session, 'desejos', {
+      total, limit: MAX_WISHES, link: `${SITE}/conta/desejos`, cards: [...items.map((card) => `${cardLine(card)}${card.offers ? ` · 🔁 ${card.offers} na vitrine` : ''}`), ...more].join('\n') }));
   }
 
   private async cancel(session: Session, id: string): Promise<Reply> {
@@ -461,8 +503,8 @@ async function albumLink(userId: string): Promise<string> {
 /** Para onde voltar, sem repetir o canal que segura vários cards. */
 const chatLinks = (locked: LockedCard[]) => [...new Set(locked.flatMap((card) => card.chats).map(({ chatName, chatUrl }) => chatUrl ? `<a href="${html(chatUrl)}">${html(chatName)}</a>` : html(chatName)))].join(', ');
 
-const tradeValues = ({ owner: first, partner, give, take }: Trade) =>
-  ({ owner: person(first), partner: partner ? person(partner) : '', give: give.map(cardLine).join('\n') || '❓ <b>Um card à escolha de quem aceitar</b>', take: take.map(cardLine).join('\n') });
+const tradeValues = ({ owner: first, partner, give, take, giveLimit }: Trade) =>
+  ({ owner: person(first), partner: partner ? person(partner) : '', give: give.map(cardLine).join('\n') || `❓ <b>${giveLimit > 1 ? `Até ${giveLimit} cards` : 'Um card'} à escolha de quem aceitar</b>`, take: take.map(cardLine).join('\n') });
 
 /** Num pedido em aberto, o botão leva ao privado, onde a pessoa vê os cards marcados e escolhe um. */
 async function acceptButton(botId: string, trade: Trade, label: string): Promise<Keyboard[number][number]> {

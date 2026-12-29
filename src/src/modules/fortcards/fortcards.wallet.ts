@@ -202,6 +202,8 @@ export async function addCard(client: PoolClient, userId: string, cardId: number
   const result = await client.query(
     `INSERT INTO gamification.tb_fortcards_album AS a (fk_id_user, fk_id_card, amount) VALUES ($1, $2, $3)
      ON CONFLICT (fk_id_user, fk_id_card) DO UPDATE SET amount = a.amount + EXCLUDED.amount RETURNING amount`, [userId, cardId, copies]);
+  // O desejo foi atendido.
+  await client.query('DELETE FROM gamification.tb_fortcards_wish WHERE fk_id_user = $1 AND fk_id_card = $2', [userId, cardId]);
   return result.rows[0].amount;
 }
 

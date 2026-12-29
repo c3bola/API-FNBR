@@ -11,7 +11,7 @@ export interface SiteMenu { bottom: MenuItem[]; isDrawerEnabled: boolean; drawer
 
 const LINK = /^(\/(?!\/)[A-Za-z0-9/_-]*|https:\/\/\S+)$/;
 const MAX_BOTTOM = 5;
-const MAX_DRAWER = 20;
+const MAX_DRAWER = 30;
 const MAX_HOME_CARDS = 3;
 
 const DEFAULT_BOTTOM: MenuItem[] = [
@@ -29,8 +29,8 @@ export function normalizeMenu(value: unknown): SiteMenu {
   const input = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
   const drawer = itemsOf(input.drawer, MAX_DRAWER);
   const isDrawerEnabled = input.isDrawerEnabled === true && drawer.length > 0;
-  const bottom = itemsOf(input.bottom, isDrawerEnabled ? MAX_BOTTOM - 1 : MAX_BOTTOM);
-  return { bottom: bottom.length >= 2 ? bottom : DEFAULT_BOTTOM.slice(0, isDrawerEnabled ? MAX_BOTTOM - 1 : MAX_BOTTOM), isDrawerEnabled, drawer };
+  const bottom = itemsOf(input.bottom, MAX_BOTTOM);
+  return { bottom: bottom.length >= 2 ? bottom : DEFAULT_BOTTOM, isDrawerEnabled, drawer };
 }
 
 const ORDERS = ['position', 'created'] as const;
@@ -78,7 +78,6 @@ class FortcardsSiteOptions {
     if ((await findCards(homeCards)).size !== homeCards.length) throw new HttpError(400, 'Um dos cards não existe mais. Atualize a página.');
     if ([...menu.bottom, ...menu.drawer].some(({ label, path }) => !label.trim() || !LINK.test(path))) throw new HttpError(400, 'Cada link precisa de um nome e de um endereço: /pagina ou https://...');
     if (menu.isDrawerEnabled && !menu.drawer.length) throw new HttpError(400, 'Escolha pelo menos um link para o menu lateral, ou desligue-o.');
-    if (menu.isDrawerEnabled && menu.bottom.length === MAX_BOTTOM) throw new HttpError(400, `Com o menu lateral ligado, a barra de baixo tem lugar para ${MAX_BOTTOM - 1} links: o último é o botão dele.`);
     // Desligado, os links do menu lateral continuam guardados para quando ele voltar.
     await write({ homeCards, siteMenu: menu });
     return { ...await this.get(), menu: { ...normalizeMenu(menu), isDrawerEnabled: menu.isDrawerEnabled } };

@@ -22,7 +22,7 @@ const WARN: ResponseVariant = {
   ],
 };
 
-const RAFFLE = '🎲 <b>Caixa de Sorteio</b>\n📥 Entrada: {{raffle_income}}\n📤 Sorteios: {{raffle_costs}}\n💵 Saldo: {{raffle_balance}}\n📊 {{subscribers}} assinatura(s) ativa(s)';
+const RAFFLE = '🎲 <b>Caixa de Ações Promocionais</b>\n📥 Entrada: {{raffle_income}}\n📤 Ações: {{raffle_costs}}\n💵 Saldo: {{raffle_balance}}\n📊 {{subscribers}} assinatura(s) ativa(s)';
 const PERIOD = '📅 <b>Período:</b> {{month}}\n⚙️ <b>Valor base:</b> {{base_value}}/mês';
 const CASH_VARIABLES = [
   { tag: 'month', name: 'Mês mostrado', example: 'Março/2026' },
@@ -49,7 +49,7 @@ const CASH: ResponseVariant[] = [
   },
   {
     // Os valores da comunidade não existem aqui: quem não é da equipe não pode recebê-los nem por um texto personalizado.
-    code: 'member', name: 'Demais membros', defaultText: `💰 <b>Caixa de Sorteios</b>\n${PERIOD}\n\n${RAFFLE}`, variables: CASH_VARIABLES,
+    code: 'member', name: 'Demais membros', defaultText: `💰 <b>Caixa de Ações Promocionais</b>\n${PERIOD}\n\n${RAFFLE}`, variables: CASH_VARIABLES,
     scenarios: [{ code: 'month', name: 'Mês com movimento', values: CASH_SAMPLE }, { code: 'empty', name: 'Mês sem movimento', values: CASH_EMPTY }],
   },
 ];

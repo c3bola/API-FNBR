@@ -8,6 +8,7 @@ import { readSettings } from './fortcards.config';
 import { notify } from './fortcards.notices';
 import { requireQuota, TradeMode } from './fortcards.quota';
 import { addCard, completeAndNotify, removeCard } from './fortcards.wallet';
+import { alertWishes } from './fortcards.wishes';
 
 const MAX_OPEN_OFFERS = 5;
 /** Propostas diretas esperando resposta ao mesmo tempo. */
@@ -16,19 +17,30 @@ const MAX_OPEN_DIRECT = 5;
 export interface Trader { userId: string; name: string; telegramId: number | null }
 export interface Trade { id: string; kind: 'direct' | 'offer'; status: 'draft' | 'open' | 'done' | 'cancelled'; owner: Trader; partner: Trader | null; give: Card[]; take: Card[]; isExpired: boolean;
   /** Quem abriu só disse o que quer. `give` fica vazio até alguém escolher o card. */
-  isWanted: boolean }
+  isWanted: boolean;
+  /** Num pedido em aberto, quantos cards quem aceita pode escolher, no máximo. */
+  giveLimit: number }
 
-/** `/trocar 123,321 > 32,15`: os meus, o sinal e os da outra pessoa. Sem os meus (`> 32`), quem aceita escolhe o que recebe. */
-export function parseTrade(input: string, maxCards: number): { give: number[]; take: number[] } | null {
+/** `x3`, `3x` ou `até 3`, no lugar dos meus cards: quantos eu aceito entregar pelo que pedi. */
+const GIVE_LIMIT = /^(?:x\s*(\d{1,2})|(\d{1,2})\s*x|at[eé]\s*(\d{1,2}))$/i;
+
+/**
+ * `/trocar 123,321 > 32,15`: os meus, o sinal e os da outra pessoa. Sem os meus (`> 32`), quem aceita escolhe o que recebe: um card ou,
+ * com `x3 > 32`, até três. `maxGive` é o maior número aceito nesse caso.
+ */
+export function parseTrade(input: string, maxCards: number, maxGive = maxCards): { give: number[]; take: number[]; giveLimit: number } | null {
   const sides = input.split('>');
   if (sides.length !== 2) return null;
-  const [give, take] = sides.map((side, index) => (index || side.trim() !== '?' ? side : '').split(/[\s,;]+/).filter(Boolean));
+  const limit = GIVE_LIMIT.exec(sides[0].trim())?.slice(1).find(Boolean);
+  const giveLimit = Number(limit ?? 1);
+  const [give, take] = sides.map((side, index) => (index || (side.trim() !== '?' && !limit) ? side : '').split(/[\s,;]+/).filter(Boolean));
   if (![...give, ...take].every((id) => /^\d{1,9}$/.test(id)) || !take.length) return null;
   if (!give.length && take.length > 1) throw new Notice('🙋 Para deixar em aberto o que você entrega, peça um card só.');
+  if (giveLimit < 1 || giveLimit > maxGive) throw new Notice(`🙋 Num pedido em aberto você pode entregar de 1 a ${maxGive} card${maxGive > 1 ? 's' : ''}.`);
   if (Math.max(give.length, take.length) > maxCards) throw new Notice(`🔁 Cada lado da troca pode ter até ${maxCards} card${maxCards > 1 ? 's' : ''}.`);
   const ids = [...give, ...take].map(Number);
   if (new Set(ids).size !== ids.length) throw new Notice('🔁 O mesmo card não pode aparecer duas vezes na troca.');
-  return { give: give.map(Number), take: take.map(Number) };
+  return { give: give.map(Number), take: take.map(Number), giveLimit };
 }
 
 export async function loadTrade(id: string, client: PoolClient): Promise<Trade> {
@@ -36,7 +48,7 @@ export async function loadTrade(id: string, client: PoolClient): Promise<Trade> 
   // A trava fica numa consulta à parte: ela não combina com as junções externas.
   if (!(await client.query('SELECT 1 FROM gamification.tb_fortcards_trade WHERE id_trade = $1 FOR UPDATE', [id])).rowCount) throw new Notice('🔁 Esta troca não existe mais.');
   const row = (await client.query(
-    `SELECT t.id_trade AS id, t.kind, t.status, t.is_wanted AS "isWanted", t.expires_at < NOW() AS "isExpired", ${person('o')} AS owner, ${person('p')} AS partner,
+    `SELECT t.id_trade AS id, t.kind, t.status, t.is_wanted AS "isWanted", t.give_limit AS "giveLimit", t.expires_at < NOW() AS "isExpired", ${person('o')} AS owner, ${person('p')} AS partner,
             ARRAY(SELECT fk_id_card FROM gamification.tb_fortcards_trade_item WHERE fk_id_trade = t.id_trade AND side = 'give' ORDER BY fk_id_card) AS give,
             ARRAY(SELECT fk_id_card FROM gamification.tb_fortcards_trade_item WHERE fk_id_trade = t.id_trade AND side = 'take' ORDER BY fk_id_card) AS take
      FROM gamification.tb_fortcards_trade t JOIN iam.vw_user_profile o ON o.id_user = t.fk_id_user LEFT JOIN iam.vw_user_profile p ON p.id_user = t.fk_id_partner
@@ -67,10 +79,10 @@ async function requireMarked(client: PoolClient, userId: string, wanted: number[
   if (!marked.rowCount) throw new Notice('📌 Antes de pedir um card, marque os que você aceita entregar: envie /paratroca com os números deles, ou marque no site.');
 }
 
-interface NewTrade { userId: string; partner: { userId: string; name: string } | null; communityId: string | null; give: number[]; take: number[] }
+interface NewTrade { userId: string; partner: { userId: string; name: string } | null; communityId: string | null; give: number[]; take: number[]; giveLimit?: number }
 
 /** Com `partner`, uma troca direta; sem, uma oferta que a pessoa ainda vai publicar. */
-export async function openTrade({ userId, partner, communityId, give, take }: NewTrade): Promise<Trade> {
+export async function openTrade({ userId, partner, communityId, give, take, giveLimit = 1 }: NewTrade): Promise<Trade> {
   const settings = await readSettings();
   const isWanted = !give.length;
   return transaction(async (client) => {
@@ -94,9 +106,9 @@ export async function openTrade({ userId, partner, communityId, give, take }: Ne
       if (open.rows[0].total >= MAX_OPEN_DIRECT) throw new Notice(`🔁 Você já tem ${MAX_OPEN_DIRECT} propostas esperando resposta. Cancele uma ou espere o prazo antes de abrir outra.`);
     }
     const created = await client.query(
-      `INSERT INTO gamification.tb_fortcards_trade (fk_id_user, fk_id_partner, fk_id_comunidade, kind, status, expires_at, is_wanted)
-       VALUES ($1, $2, $3, $4, $5, NOW() + MAKE_INTERVAL(mins => $6), $7) RETURNING id_trade AS id`,
-      [userId, partner?.userId ?? null, communityId, partner ? 'direct' : 'offer', partner ? 'open' : 'draft', partner ? settings.tradeMinutes : settings.offerDays * 1440, isWanted]);
+      `INSERT INTO gamification.tb_fortcards_trade (fk_id_user, fk_id_partner, fk_id_comunidade, kind, status, expires_at, is_wanted, give_limit)
+       VALUES ($1, $2, $3, $4, $5, NOW() + MAKE_INTERVAL(mins => $6), $7, $8) RETURNING id_trade AS id`,
+      [userId, partner?.userId ?? null, communityId, partner ? 'direct' : 'offer', partner ? 'open' : 'draft', partner ? settings.tradeMinutes : settings.offerDays * 1440, isWanted, isWanted ? giveLimit : 1]);
     const { id } = created.rows[0];
     await client.query(
       `INSERT INTO gamification.tb_fortcards_trade_item (fk_id_trade, fk_id_card, side)
@@ -140,23 +152,27 @@ export async function publishOffer(id: string, userId: string): Promise<Trade> {
     // A vez conta no período em que a oferta foi ao ar, e não no da prévia.
     await client.query(`UPDATE gamification.tb_fortcards_trade SET status = 'open', created_at = NOW(), expires_at = NOW() + MAKE_INTERVAL(days => $2) WHERE id_trade = $1`, [id, offerDays]);
     await completeAndNotify(client, userId);
+    await alertWishes(client, trade);
     return trade;
   });
 }
 
-/** O card escolhido por quem atende um pedido passa a ser o que o dono entrega. */
-async function choose(client: PoolClient, trade: Trade, cardId: number | undefined): Promise<Card> {
-  if (!cardId) throw new Notice('🔎 Escolha primeiro o card que você quer receber.');
-  const { owner, take } = trade;
-  const marked = await client.query('SELECT 1 FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND fk_id_card = $2 AND is_for_trade AND amount > 0', [owner.userId, cardId]);
-  const card = (await findCards([cardId], client)).get(cardId);
-  if (!marked.rowCount || !card || take.some((item) => item.id === cardId)) throw new Notice(`🔎 ${owner.name} não tem mais este card marcado para troca. Escolha outro.`);
-  await client.query(`INSERT INTO gamification.tb_fortcards_trade_item (fk_id_trade, fk_id_card, side) VALUES ($1, $2, 'give')`, [trade.id, cardId]);
-  return card;
+/** Os cards escolhidos por quem atende um pedido passam a ser o que o dono entrega, até o limite que ele definiu. */
+async function choose(client: PoolClient, { id, owner, take, giveLimit }: Trade, cardIds: number[]): Promise<Card[]> {
+  const ids = [...new Set(cardIds)];
+  if (!ids.length) throw new Notice('🔎 Escolha primeiro o card que você quer receber.');
+  if (ids.length > giveLimit) throw new Notice(`🔎 ${owner.name} aceita entregar no máximo ${giveLimit} card${giveLimit > 1 ? 's' : ''} por esta troca.`);
+  const marked = new Set((await client.query(
+    'SELECT fk_id_card AS id FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND fk_id_card = ANY($2::int[]) AND is_for_trade AND amount > 0', [owner.userId, ids])).rows.map((row) => row.id));
+  const cards = await findCards(ids, client);
+  const gone = ids.find((cardId) => !marked.has(cardId) || take.some((item) => item.id === cardId));
+  if (gone) throw new Notice(`🔎 ${owner.name} não tem mais o card ${cards.get(gone)?.name ?? gone} marcado para troca. Escolha outro.`);
+  await client.query(`INSERT INTO gamification.tb_fortcards_trade_item (fk_id_trade, fk_id_card, side) SELECT $1, UNNEST($2::int[]), 'give'`, [id, ids]);
+  return ids.map((cardId) => cards.get(cardId)!);
 }
 
-/** Troca os cards dos dois lados de uma vez, ou de nenhum. `cardId` é a escolha de quem atende um pedido em aberto. */
-export async function acceptTrade(id: string, userId: string, cardId?: number): Promise<Trade> {
+/** Troca os cards dos dois lados de uma vez, ou de nenhum. `cardIds` é a escolha de quem atende um pedido em aberto. */
+export async function acceptTrade(id: string, userId: string, cardIds: number[] = []): Promise<Trade> {
   return transaction(async (client) => {
     const trade = await loadTrade(id, client);
     requirePartner(trade, userId);
@@ -164,7 +180,7 @@ export async function acceptTrade(id: string, userId: string, cardId?: number): 
     await requireAlbum(client, userId, NO_ALBUM);
     // Sempre na mesma ordem: duas trocas entre as mesmas pessoas não travam uma à outra.
     await client.query('SELECT 1 FROM gamification.tb_fortcards_player WHERE fk_id_user = ANY($1::uuid[]) ORDER BY fk_id_user FOR UPDATE', [[owner.userId, userId]]);
-    const give = trade.isWanted ? [await choose(client, trade, cardId)] : trade.give;
+    const give = trade.isWanted ? await choose(client, trade, cardIds) : trade.give;
     await requireTradable(client, [...give, ...trade.take], [{ userId, name: '' }, owner], userId);
     for (const [cards, from, to] of [[give, owner.userId, userId], [trade.take, userId, owner.userId]] as [Card[], string, string][]) {
       for (const card of cards) {
@@ -179,13 +195,14 @@ export async function acceptTrade(id: string, userId: string, cardId?: number): 
       }
     }
     await client.query(`UPDATE gamification.tb_fortcards_trade SET status = 'done', fk_id_partner = $2, finished_at = NOW() WHERE id_trade = $1`, [id, userId]);
+    await client.query('DELETE FROM gamification.tb_fortcards_trade_pick WHERE fk_id_trade = $1', [id]);
     for (const person of [owner.userId, userId]) await completeAndNotify(client, person);
     const done = await loadTrade(id, client);
     // Quem ofereceu na vitrine pode não estar no site nem no canal, e quem fez um pedido não sabe qual card foi escolhido.
     if (done.kind === 'offer' || done.isWanted) {
       const names = (cards: Card[]) => cards.map((card) => `#${card.id} ${card.name}`).join(', ');
       await notify(client, 'trade', {
-        title: 'Sua troca foi aceita!', body: `${done.partner?.name ?? 'Alguém'} ${done.isWanted ? 'atendeu o seu pedido e escolheu o card' : 'aceitou a sua oferta na vitrine'}.\nVocê recebeu: ${names(done.take)}\nVocê entregou: ${names(done.give)}`, link: '/conta/trocas',
+        title: 'Sua troca foi aceita!', body: `${done.partner?.name ?? 'Alguém'} ${done.isWanted ? `atendeu o seu pedido e escolheu ${done.give.length > 1 ? `${done.give.length} cards` : 'o card'}` : 'aceitou a sua oferta na vitrine'}.\nVocê recebeu: ${names(done.take)}\nVocê entregou: ${names(done.give)}`, link: '/conta/trocas',
       }, { userId: owner.userId });
     }
     return done;

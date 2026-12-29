@@ -114,8 +114,8 @@ export function cardPayload(card: Card, signature: string) {
   };
 }
 
-/** Os cards da troca, lado a lado. Cada lado mostra até três, em leque, e o número dos que sobram. Vazio, `give` é o card que ainda vai ser escolhido. */
-export function tradePayload(give: Card[], take: Card[]) {
+/** Os cards da troca, lado a lado. Cada lado mostra até três, em leque, e o número dos que sobram. Vazio, `give` é o que ainda vai ser escolhido, até `giveLimit` cards. */
+export function tradePayload(give: Card[], take: Card[], giveLimit = 1) {
   const side = (name: 'give' | 'take', [card, ...others]: (Card | undefined)[]) => {
     const art = (prefix: string, item?: Card, key = item && cardRarity(item)) => {
       const style = key && rarityStyle(key);
@@ -123,7 +123,7 @@ export function tradePayload(give: Card[], take: Card[]) {
     };
     return {
       fields: {
-        [`trade.${name}.name`]: card?.name ?? 'À escolha', [`trade.${name}.season`]: card ? seasonText(card) : '', [`trade.${name}.unknown`]: card ? '' : '?',
+        [`trade.${name}.name`]: card?.name ?? (giveLimit > 1 ? `Até ${giveLimit} cards` : 'À escolha'), [`trade.${name}.season`]: card ? seasonText(card) : '', [`trade.${name}.unknown`]: card ? '' : '?',
         [`trade.${name}.more`]: others.length > 2 ? `+${others.length - 2}` : '',
       },
       images: {

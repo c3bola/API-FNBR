@@ -6,6 +6,7 @@ import { Card, CARD_COLUMNS, CARD_FROM } from './fortcards.cards';
 import { Filter, Page } from './fortcards.filter';
 import { loadTrade, requirePartner, Trade } from './fortcards.trades';
 import { completeAndNotify } from './fortcards.wallet';
+import { alertMarked } from './fortcards.wishes';
 
 /** Cópias disponíveis para troca de um card do álbum `a`: as que a pessoa escolheu, ou todas, sem passar das que ela tem. */
 export const FOR_TRADE = '(CASE WHEN a.is_for_trade THEN LEAST(COALESCE(a.trade_amount, a.amount), a.amount) ELSE 0 END)';
@@ -21,7 +22,7 @@ export async function markForTrade(userId: string, cardIds: number[], isForTrade
   if (isForTrade && amount && owned.rows.some((row) => row.amount < amount)) throw new Notice('🔎 Você não tem tantas cópias deste card.');
   await pool.query('UPDATE gamification.tb_fortcards_album SET is_for_trade = $3, trade_amount = $4 WHERE fk_id_user = $1 AND fk_id_card = ANY($2::int[])',
     [userId, cardIds, isForTrade, isForTrade ? amount ?? null : null]);
-  if (isForTrade && cardIds.length) await marked(userId);
+  if (isForTrade && cardIds.length) await Promise.all([marked(userId), alertMarked(userId)]);
 }
 
 export async function markFavorite(userId: string, cardId: number, isFavorite: boolean): Promise<void> {
@@ -41,7 +42,7 @@ export async function toggleForTrade(userId: string, cardIds: number[]): Promise
 
 export async function markRepeated(userId: string): Promise<void> {
   await pool.query('UPDATE gamification.tb_fortcards_album SET is_for_trade = TRUE, trade_amount = NULL WHERE fk_id_user = $1 AND amount > 1 AND NOT is_for_trade', [userId]);
-  await marked(userId);
+  await Promise.all([marked(userId), alertMarked(userId)]);
 }
 
 export async function clearForTrade(userId: string): Promise<void> {
@@ -68,4 +69,19 @@ export async function tradeChoices(tradeId: string, userId: string, page: Page):
     .add(userId, (value) => canReceive(`${value}::uuid`, isClub ? 'TRUE' : 'FALSE', `'{${plans.join(',')}}'::int[]`))
     .page<Card>(CARD_COLUMNS, ALBUM, 'k.id_card', page);
   return { trade, items, total };
+}
+
+/** O que a pessoa já escolheu, pelo bot, num pedido que aceita entregar mais de um card. O que deixou de estar marcado não conta. */
+export async function pickedCards(tradeId: string, userId: string): Promise<Card[]> {
+  return (await pool.query<Card>(
+    `SELECT ${CARD_COLUMNS} ${ALBUM} JOIN gamification.tb_fortcards_trade t ON t.fk_id_user = a.fk_id_user AND t.id_trade = $1
+     JOIN gamification.tb_fortcards_trade_pick p ON p.fk_id_trade = t.id_trade AND p.fk_id_card = k.id_card AND p.fk_id_user = $2 WHERE a.is_for_trade AND a.amount > 0 ORDER BY k.id_card`, [tradeId, userId])).rows;
+}
+
+/** Escolhe o card ou desfaz a escolha. O limite é conferido de novo ao aceitar. */
+export async function togglePick({ id, giveLimit, owner }: Trade, userId: string, cardId: number): Promise<void> {
+  const values = [id, userId, cardId];
+  if ((await pool.query('DELETE FROM gamification.tb_fortcards_trade_pick WHERE fk_id_trade = $1 AND fk_id_user = $2 AND fk_id_card = $3', values)).rowCount) return;
+  if ((await pickedCards(id, userId)).length >= giveLimit) throw new Notice(`🔎 ${owner.name} aceita entregar até ${giveLimit} cards. Tire um para escolher outro.`);
+  await pool.query('INSERT INTO gamification.tb_fortcards_trade_pick (fk_id_trade, fk_id_user, fk_id_card) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', values);
 }

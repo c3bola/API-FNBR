@@ -7,7 +7,7 @@ import { inClub } from '../vips/club-rights.service';
 import { FORTCARDS_BOT } from './fortcards.config';
 import { Filter, Page } from './fortcards.filter';
 
-export type AutoKind = 'trade' | 'bonus' | 'quest' | 'story';
+export type AutoKind = 'trade' | 'wish' | 'bonus' | 'quest' | 'story';
 type Audience = 'all' | 'club' | 'user';
 export interface NoticeText { title: string; body: string; link?: string | null }
 interface NoticeInput extends NoticeText { audience: Audience; userId?: string | null; toSite: boolean; toBot: boolean; sendAt?: string | null }

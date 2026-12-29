@@ -5,7 +5,7 @@ const FIRST_NAME: Record<string, [string, string]> = { first_name: ['Primeiro no
 const COMMANDS: Record<string, [string, string]> = {
   commands: ['Comandos que a pessoa pode usar', '📚 <b>Lista de Comandos</b>\n\n👥 <b>COMUNIDADE</b>\n/pix - Dados para pagamento\n/assinatura - Situação da assinatura'],
 };
-const HOW_TO_JOIN = '🎯 <b>Como participar:</b> toque em "Participar do sorteio" na mensagem do grupo e aguarde o resultado.';
+const HOW_TO_JOIN = '🎯 <b>Como participar:</b> toque em "Participar da ação" na mensagem do grupo e aguarde o resultado.';
 const PROFILE: Record<string, [string, string]> = {
   full_name: ['Nome cadastrado', 'Ana Souza'], cpf: ['CPF, com os números escondidos', '***.456.789-**'], email: ['E-mail', 'ana@exemplo.com'],
 };
@@ -18,8 +18,8 @@ export const SORTEIO_RESPONSES: Record<string, ResponseVariant[]> = {
   help: [
     nativeResponse('main', 'Ajuda', `{{commands}}\n\n${HOW_TO_JOIN}`, COMMANDS),
     nativeResponse('start', 'Início no privado', [
-      '👋 Olá, <b>{{first_name}}</b>!', 'Eu sou o bot de <b>sorteios</b> e do <b>Clubinho</b> da comunidade Fortnite Brasil.',
-      '🎁 <b>Sorteios:</b> quando houver um nos grupos, toque em "Participar do sorteio" e aguarde o resultado.',
+      '👋 Olá, <b>{{first_name}}</b>!', 'Eu sou o bot de <b>ações promocionais</b> e do <b>Clubinho</b> da comunidade Fortnite Brasil.',
+      '🎁 <b>Ações promocionais:</b> quando houver uma nos grupos, toque em "Participar da ação" e aguarde o resultado.',
       '⭐ <b>Clubinho:</b> a assinatura que mantém a comunidade e dá benefícios a quem apoia.', '📦 <b>Planos</b>\n{{plans}}',
       '📅 Dá para pagar <b>3, 6 ou 12 meses</b> de uma vez (trimestral, semestral ou anual): é só enviar o valor total no PIX. Use /pix para ver a chave.',
       '{{automatic}}', '📝 <b>Prefere não cadastrar?</b> Depois de pagar, envie o comprovante com /comprovante e aguarde um administrador liberar.',
@@ -28,7 +28,7 @@ export const SORTEIO_RESPONSES: Record<string, ResponseVariant[]> = {
       ...FIRST_NAME, plans: ['Planos e preços por período', '• <b>Clubinho</b>\n   mensal: R$ 5,00 · trimestral: R$ 15,00 · semestral: R$ 30,00 · anual: R$ 60,00'],
       automatic: ['Situação da liberação automática', '🤖 <b>Liberação automática:</b> use /cadastro e informe nome, CPF e e-mail uma única vez. Quando o seu PIX chegar, eu reconheço o pagamento e libero na hora.'],
     }),
-    nativeResponse('start_group', 'Início no grupo', `👋 Olá, <b>{{first_name}}</b>! Você já está registrado e pode participar dos sorteios.\n\n{{commands}}\n\n${HOW_TO_JOIN}`, { ...FIRST_NAME, ...COMMANDS }),
+    nativeResponse('start_group', 'Início no grupo', `👋 Olá, <b>{{first_name}}</b>! Você já está registrado e pode participar das ações promocionais.\n\n{{commands}}\n\n${HOW_TO_JOIN}`, { ...FIRST_NAME, ...COMMANDS }),
   ],
   pix: [
     nativeResponse('main', 'Dados para pagamento', '💰 <b>Pagamento via PIX - Clubinho FNBR</b>\n\n💵 <b>Valor mínimo:</b> {{base_value}}/mês\n\n{{plans}}\n\n✨ Valores extras são muito bem-vindos e ajudam a manter o clubinho ativo!\n\n'
@@ -48,7 +48,7 @@ export const SORTEIO_RESPONSES: Record<string, ResponseVariant[]> = {
         upgrade: ['Convite para o upgrade ou pedido esperando o PIX (vazio sem plano maior)', '⬆️ Quer um plano maior? Escolha por quantos meses com /upgrade.'],
       }),
     nativeResponse('none', 'Sem assinatura', '❌ <b>Você não possui assinatura ativa.</b>\n\n💡 Use /pix para ver como assinar.\n📱 Depois, envie o comprovante para um administrador.'),
-    nativeResponse('admin', 'Super Admin', '🛡️ <b>Você é Super Admin</b>\n\nTem todos os benefícios do Clubinho sem precisar assinar, menos participar dos sorteios exclusivos.\n\n{{quotas}}', QUOTAS),
+    nativeResponse('admin', 'Super Admin', '🛡️ <b>Você é Super Admin</b>\n\nTem todos os benefícios do Clubinho sem precisar assinar, menos participar das ações promocionais exclusivas.\n\n{{quotas}}', QUOTAS),
   ],
   upgrade: [
     nativeResponse('main', 'Planos maiores',

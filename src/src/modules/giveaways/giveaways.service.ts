@@ -38,7 +38,7 @@ class GiveawaysService {
 
   async get(id: string, db: Queryable = pool) {
     const result = await db.query(`${GIVEAWAYS} WHERE g.id_giveaway = $1`, [id]);
-    if (!result.rows[0]) throw new HttpError(404, 'Sorteio não encontrado.');
+    if (!result.rows[0]) throw new HttpError(404, 'Ação promocional não encontrada.');
     return result.rows[0];
   }
 
@@ -49,7 +49,7 @@ class GiveawaysService {
     if (!isNumber && !message) return reference;
     const result = await pool.query(
       `SELECT id_giveaway FROM economy.tb_giveaway WHERE ${message ? 'telegram_message_id' : 'number'} = $1 ORDER BY created_at DESC LIMIT 1`, [message ?? reference]);
-    if (!result.rows[0]) throw new HttpError(404, 'Sorteio não encontrado.');
+    if (!result.rows[0]) throw new HttpError(404, 'Ação promocional não encontrada.');
     return result.rows[0].id_giveaway;
   }
 
@@ -85,7 +85,7 @@ class GiveawaysService {
       `UPDATE economy.tb_giveaway SET cost = COALESCE($2, cost), telegram_message_id = COALESCE($3, telegram_message_id),
               telegram_file_id = COALESCE($4, telegram_file_id) WHERE id_giveaway = $1`,
       [id, input.cost ?? null, input.telegramMessageId ?? null, input.telegramFileId ?? null]);
-    if (!result.rowCount) throw new HttpError(404, 'Sorteio não encontrado.');
+    if (!result.rowCount) throw new HttpError(404, 'Ação promocional não encontrada.');
     return this.get(id);
   }
 
@@ -93,7 +93,7 @@ class GiveawaysService {
     return transaction(async (client) => {
       // A trava impede que alguém entre enquanto o sorteio está sendo apurado.
       const giveaway = await client.query('SELECT status, requires_subscription FROM economy.tb_giveaway WHERE id_giveaway = $1 FOR UPDATE', [id]);
-      if (!giveaway.rows[0]) throw new HttpError(404, 'Sorteio não encontrado.');
+      if (!giveaway.rows[0]) throw new HttpError(404, 'Ação promocional não encontrada.');
       const total = async () => (await client.query(
         'SELECT COUNT(*)::int AS total FROM economy.tb_giveaway_participant WHERE fk_id_giveaway = $1', [id])).rows[0].total as number;
       if (giveaway.rows[0].status !== 'open') return { result: 'closed' as const, total: await total() };
@@ -110,13 +110,13 @@ class GiveawaysService {
     return transaction(async (client) => {
       const giveaway = await client.query('SELECT status, num_winners, fk_id_comunidade FROM economy.tb_giveaway WHERE id_giveaway = $1 FOR UPDATE', [id]);
       const row = giveaway.rows[0];
-      if (!row) throw new HttpError(404, 'Sorteio não encontrado.');
-      if (row.status !== 'open') throw new HttpError(409, 'Este sorteio já foi encerrado.');
+      if (!row) throw new HttpError(404, 'Ação promocional não encontrada.');
+      if (row.status !== 'open') throw new HttpError(409, 'Esta ação promocional já foi encerrada.');
       const entries = await client.query(
         `SELECT gp.fk_id_user AS id, (SELECT COUNT(*)::int FROM economy.tb_giveaway_participant past JOIN economy.tb_giveaway g ON g.id_giveaway = past.fk_id_giveaway
                                       WHERE past.fk_id_user = gp.fk_id_user AND past.win_position IS NOT NULL AND g.fk_id_comunidade = $2) AS wins
          FROM economy.tb_giveaway_participant gp WHERE gp.fk_id_giveaway = $1 ORDER BY gp.fk_id_user`, [id, row.fk_id_comunidade]);
-      if (!entries.rows.length) throw new HttpError(409, 'Ninguém está participando deste sorteio.');
+      if (!entries.rows.length) throw new HttpError(409, 'Ninguém está participando desta ação promocional.');
       const people = entries.rows.map((entry) => ({ id: entry.id as string, weight: 1 / (1 + entry.wins * WIN_PENALTY) }));
       const winners = pickWinners(people, winnersCount ?? row.num_winners);
       await client.query(
@@ -134,7 +134,7 @@ class GiveawaysService {
   async drawFromPanel(id: string, winnersCount?: number) {
     const giveaway = await this.draw(id, winnersCount);
     await callGateway('/internal/giveaways/result', { giveaway }).catch((error: Error) => {
-      throw new HttpError(502, `O sorteio foi apurado, mas o resultado não foi publicado: ${error.message}`);
+      throw new HttpError(502, `A ação promocional foi apurada, mas o resultado não foi publicado: ${error.message}`);
     });
     return giveaway;
   }
@@ -143,7 +143,7 @@ class GiveawaysService {
     const result = await pool.query(`UPDATE economy.tb_giveaway SET status = 'cancelled' WHERE id_giveaway = $1 AND status = 'open'`, [id]);
     if (!result.rowCount) {
       await this.get(id);
-      throw new HttpError(409, 'Só é possível cancelar sorteios abertos.');
+      throw new HttpError(409, 'Só é possível cancelar ações promocionais abertas.');
     }
     return this.get(id);
   }
