@@ -19,7 +19,7 @@ const LOG_PURPOSES: Record<string, { purpose: string; label: string }[]> = {
     { purpose: 'log:mute', label: 'Silenciamentos' }, { purpose: 'log:warn', label: 'Advertências' }, { purpose: 'log:liberacao', label: 'Liberações' },
     { purpose: 'log:deteccao', label: 'Detecção automática' }, { purpose: 'log:divulgacao', label: 'Divulgações' }, { purpose: 'log:clubinho', label: 'Clubinho' },
     { purpose: 'log:configuracao', label: 'Configurações' }, { purpose: 'log:rotinas', label: 'Rotinas' }, { purpose: 'log:extra', label: 'Uso dos extras (#nome)' }, { purpose: 'log:erro', label: 'Erros' },
-    { purpose: 'log:votacao', label: 'Votações de banimento' }, { purpose: 'log:auditoria', label: 'Auditoria do painel' },
+    { purpose: 'log:votacao', label: 'Votações de banimento' }, { purpose: 'log:auditoria', label: 'Auditoria do painel' }, { purpose: 'log:deploy', label: 'Deploys (GitHub Actions)' },
     { purpose: 'rules', label: 'Canal de regras (usado pelo /livre)' }, { purpose: 'noticias', label: 'Canal de notícias (divulgações aprovadas)' },
     { purpose: 'clube:votacao', label: 'Votações do Clubinho (criado pelo bot na primeira)' },
     { purpose: 'ticket:denuncia', label: 'Atendimento: denúncia' }, { purpose: 'ticket:reclamacao', label: 'Atendimento: reclamação' },
