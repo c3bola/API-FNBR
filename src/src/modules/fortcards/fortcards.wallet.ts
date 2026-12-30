@@ -160,7 +160,7 @@ export async function openPack(userId: string, coin: 'coupon' | 'star'): Promise
     const receiver = await receiverOf(userId, client);
     const drawn: Card[] = [];
     // Cada card é um sorteio à parte: as chances são as mesmas de um pacotinho com um só.
-    const { size, range } = await packSize(receiver.plans, coin, client);
+    const { size, range } = await packSize(await clubRightsService.plansWith(userId, 'maisCards', client), coin, client);
     for (let left = size; left > 0; left -= 1) drawn.push(await drawCard(coin, receiver, client));
     const [first, ...others] = drawn;
     await credit(client, userId, coin, -1, 'card', { reference: String(first.id) });

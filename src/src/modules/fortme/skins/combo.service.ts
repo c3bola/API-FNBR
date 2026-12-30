@@ -21,8 +21,8 @@ export class ComboService {
   }
 
   async publish(session: Session, comboId: string): Promise<Reply> {
-    if (!await clubRightsService.isActive(session.userId)) {
-      throw new Notice('💎 Publicar combos no site é exclusivo para membros do Clubinho Fortnite Brasil.');
+    if (!await clubRightsService.has(session.userId, 'publicarCombos')) {
+      throw new Notice('💎 Publicar combos no site é exclusivo para quem tem este benefício no plano do Clubinho Fortnite Brasil.');
     }
     await combosService.publish(comboId, session.userId);
     return answer('✅ Combo publicado! Ele aparece no site do Elementário em instantes, com o seu nome.', true, { replyMarkup: markup(await this.keyboard(session, comboId)) });

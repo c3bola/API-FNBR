@@ -36,7 +36,7 @@ class FortcardsSiteStory {
   async get(code: string, userId: string | null = null) {
     const { club, pages, ...view } = await this.live(code);
     const only = clubPages(pages, club);
-    const locked = only.size && !(userId && await clubRightsService.isActive(userId)) ? only : new Set<number>();
+    const locked = only.size && !(userId && await clubRightsService.has(userId, 'paginasAlbum')) ? only : new Set<number>();
     const open = pages.filter((page) => !locked.has(page.id));
     const cards = await cardsByCode(open.flatMap((page) => page.live.slots.map((slot) => slot.code)));
     return {

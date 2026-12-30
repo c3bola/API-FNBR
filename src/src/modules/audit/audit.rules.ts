@@ -103,6 +103,7 @@ const PANEL: AuditRule[] = [
   ...area('vip', [
     ['POST', '/vips/payments', 'Registrou um pagamento'], ['POST', '/vips/sync-telegram', 'Sincronizou o Clubinho com o Telegram'], ['PUT', '/vips/cash/config', 'Alterou a configuração do caixa', CASH],
     ['PUT', '/vips/site-page', 'Mudou a página do Clubinho nos sites', CASH],
+    ['PUT', '/club-benefits', 'Mudou os nomes dos benefícios do Clubinho', CASH],
     ['POST', '/club-plans', 'Criou um plano do Clubinho'], ['PUT', '/club-plans/:planId', 'Alterou um plano do Clubinho', PLAN],
     ['POST', '/vips/mp-payments/:paymentId/dismiss', 'Descartou um pagamento do Mercado Pago'],
     ['PUT', '/vips/mp-accounts/:accountId', 'Transferiu uma conta pagadora', row('economy.tb_mp_payer_account', 'id_payer_account', '(SELECT p.name FROM iam.vw_user_profile p WHERE p.id_user = t.fk_id_user)', 'accountId')],

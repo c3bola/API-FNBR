@@ -25,8 +25,8 @@ const RULES: [methods: string, path: RegExp, allowed: string[]][] = [
   ['GET', /^\/members$/, ['members.view', 'vip.view', 'vip.payments', '@bots']],
   ['*', /^\/members(\/|$)/, ['members.view']],
   // Cada página do Clubinho tem a sua permissão. As leituras compartilhadas servem à lista de assinantes e ao registro de pagamentos.
-  ['GET', /^\/(club-plans|vips)$/, ['vip.view', 'vip.plans', 'vip.payments', 'vip.cash', 'vip.promotions', 'vip.site']],
-  ['*', /^\/club-plans(\/|$)/, ['vip.plans']],
+  ['GET', /^\/(club-plans|club-benefits|vips)$/, ['vip.view', 'vip.plans', 'vip.payments', 'vip.cash', 'vip.promotions', 'vip.site']],
+  ['*', /^\/club-(plans|benefits)(\/|$)/, ['vip.plans']],
   ['POST', /^\/vips\/payments$/, ['vip.view', 'vip.payments']],
   ['*', /^\/vips\/mp-(payments|accounts)(\/|$)/, ['vip.payments']],
   ['GET', /^\/vips\/cash\/config$/, ['vip.cash', 'vip.plans']],

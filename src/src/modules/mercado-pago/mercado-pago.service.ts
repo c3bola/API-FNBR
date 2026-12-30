@@ -6,6 +6,7 @@ import { personJson } from '../../shared/person';
 import { supportService } from '../support/support.service';
 import { ClubPlan, clubPlansService } from '../vips/club-plans.service';
 import { clubUpgradeOrders } from '../vips/club-upgrade-orders';
+import { clubBenefitsService } from '../vips/club-benefits.service';
 import { affordable } from '../vips/club-upgrades';
 import { NewPayment, vipsService } from '../vips/vips.service';
 import { MercadoPagoClient, mercadoPagoClient } from './mercado-pago.client';
@@ -272,7 +273,7 @@ class MercadoPagoService {
     const matched = accountOwner ? { userId: accountOwner, method: 'account' }
       : profileMatch?.status === 'matched' ? { userId: profileMatch.profile.userId, method: profileMatch.method } : null;
     const unresolved = profileMatch?.status === 'ambiguous' ? 'ambiguous' : 'unmatched';
-    const options = matched ? calculatePlanOptions(amount, await clubPlansService.list(true)) : [];
+    const options = matched ? calculatePlanOptions(amount, await clubPlansService.list(true), await clubBenefitsService.context()) : [];
     const payerCpf = maskDocument(payerInfo.cpfRaw);
 
     const sanitizedRaw = {
@@ -462,7 +463,7 @@ class MercadoPagoService {
       `UPDATE economy.tb_mp_pix_payment SET status = 'awaiting_choice', fk_id_user = $2, match_method = $3, plan_pending = FALSE,
               calculated_options = $4::jsonb, notified_at = NULL, notify_attempts = 0, last_notify_at = NULL, updated_at = NOW()
        WHERE id_mp_payment = $1 AND status = ANY($5::text[]) AND fk_id_user IS DISTINCT FROM $2`,
-      [payment.id, userId, method, JSON.stringify(calculatePlanOptions(payment.amount, plans)), from]);
+      [payment.id, userId, method, JSON.stringify(calculatePlanOptions(payment.amount, plans, await clubBenefitsService.context())), from]);
     if (updated.rowCount) await this.notify(payment.id);
     return Boolean(updated.rowCount);
   }

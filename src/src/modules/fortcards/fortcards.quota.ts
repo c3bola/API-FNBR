@@ -4,7 +4,7 @@ import { Queryable } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { Notice } from '../fortme/fortme.session';
 import { clubPlansService } from '../vips/club-plans.service';
-import { receiverOf } from './fortcards.audiences';
+import { clubRightsService } from '../vips/club-rights.service';
 import { FORTCARDS_BOT } from './fortcards.config';
 
 /** `exact`: a troca diz os cards dos dois lados. `wanted`: só o que a pessoa quer, e quem aceita escolhe o que recebe. */
@@ -45,13 +45,13 @@ export function limitFor({ members, plans }: TradeRules, planIds: number[]): Tra
   return { exact: best('exact'), wanted: best('wanted') };
 }
 
-async function readRules(db: Queryable = pool): Promise<TradeRules> {
+export async function readRules(db: Queryable = pool): Promise<TradeRules> {
   return normalizeRules((await db.query(`SELECT config_data->'tradeLimits' AS rules FROM bot_engine.tb_bot WHERE id_bot = $1`, [FORTCARDS_BOT])).rows[0]?.rules);
 }
 
 /** Conta para quem abre a troca. A recusada, a cancelada e a vencida devolvem a vez. */
 export async function tradeQuota(userId: string, db: Queryable = pool): Promise<TradeQuota> {
-  const [rules, { plans }] = [await readRules(db), await receiverOf(userId, db)];
+  const [rules, plans] = [await readRules(db), await clubRightsService.plansWith(userId, 'maisTrocas', db)];
   const limit = limitFor(rules, plans);
   const used = (await db.query<Record<TradeMode, number>>(
     `SELECT COUNT(*) FILTER (WHERE NOT is_wanted)::int AS exact, COUNT(*) FILTER (WHERE is_wanted)::int AS wanted FROM gamification.tb_fortcards_trade

@@ -3,6 +3,7 @@ import { pool } from '../../../infra/database/postgres.config';
 import { transaction } from '../../../infra/database/transaction';
 import { answer, button, html, markup, mediaSource, Notice, Reply, Session, text } from '../fortme.session';
 import { ElementalCatalog } from './elemental.catalog';
+import { clubRightsService } from '../../vips/club-rights.service';
 import { say } from '../fortme.responses';
 import { closeRow, ElementalImages } from './elemental.images';
 import { gardenValues } from './garden.response';
@@ -42,6 +43,7 @@ export class ElementalCovers {
   async choose(session: Session): Promise<Reply> {
     const fileId = session.context.telegramPhotoFileId;
     if (!fileId) return this.gallery(session, 0);
+    await this.requireBenefit(session);
     await transaction(async (client) => {
       await client.query('DELETE FROM gamification.tb_elemental_cover WHERE fk_id_user = $1', [session.userId]);
       const created = await client.query(
@@ -60,7 +62,7 @@ export class ElementalCovers {
   }
 
   async gallery(session: Session, index: number): Promise<Reply> {
-    this.requireVip(session);
+    await this.requireBenefit(session);
     const { rows: covers } = await pool.query<Cover>(
       `SELECT ${COVER} FROM gamification.tb_elemental_cover WHERE fk_id_user IS NULL AND is_active ORDER BY is_default DESC, display_order, created_at`);
     if (!covers.length) throw new Notice('❌ Nenhuma capa disponível na galeria. Responda a uma foto com /addcapa para usar a sua.');
@@ -83,26 +85,31 @@ export class ElementalCovers {
   }
 
   async select(session: Session, coverId: string): Promise<Reply> {
-    this.requireVip(session);
+    await this.requireBenefit(session);
     const cover = await pool.query('SELECT 1 FROM gamification.tb_elemental_cover WHERE id_cover = $1 AND fk_id_user IS NULL AND is_active', [coverId]);
     if (!cover.rows[0]) throw new Notice('❌ Capa não encontrada.');
     await pool.query(SET_COVER, [session.userId, coverId]);
     return answer('✅ Capa do Jardim atualizada com sucesso!', true);
   }
 
-  /** A capa pessoal só vale enquanto a pessoa for assinante ou administradora. */
+  /** A capa pessoal só vale enquanto a pessoa tiver o benefício `capaJardim` ou administrar o bot. */
   private async cover(session: Session): Promise<Cover | null> {
     const result = await pool.query<Cover>(
       `SELECT ${COVER} FROM gamification.tb_elemental_cover c
        WHERE is_active AND (fk_id_user IS NULL
          OR ($2 AND id_cover = (SELECT fk_id_cover FROM gamification.tb_elemental_user_config WHERE fk_id_user = $1)))
        ORDER BY ($2 AND id_cover IS NOT DISTINCT FROM (SELECT fk_id_cover FROM gamification.tb_elemental_user_config WHERE fk_id_user = $1)) DESC,
-                is_default DESC, display_order, created_at LIMIT 1`, [session.userId, session.isVip]);
+                is_default DESC, display_order, created_at LIMIT 1`, [session.userId, await this.mayChoose(session)]);
     return result.rows[0] ?? null;
   }
 
-  private requireVip(session: Session): void {
-    if (!session.isVip) throw new Notice('❌ A personalização da capa do Jardim é exclusiva para membros do Clubinho Fortnite Brasil.');
+  private async mayChoose(session: Session): Promise<boolean> {
+    return session.isAdmin || await clubRightsService.has(session.userId, 'capaJardim');
+  }
+
+  private async requireBenefit(session: Session): Promise<void> {
+    if (await this.mayChoose(session)) return;
+    throw new Notice(session.isVip ? '❌ A capa personalizada do Jardim não está incluída no seu plano do Clubinho.' : '❌ A personalização da capa do Jardim é exclusiva para membros do Clubinho Fortnite Brasil.');
   }
 }
 

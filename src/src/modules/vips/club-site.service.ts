@@ -4,6 +4,7 @@ import { TODAY } from '../bots/bots.service';
 import { mercadoPagoService, PayerProfileInput } from '../mercado-pago/mercado-pago.service';
 import { planPerks } from '../mercado-pago/mercado-pago.utils';
 import { pixCode } from '../mercado-pago/pix-code';
+import { clubBenefitsService } from './club-benefits.service';
 import { clubPlansService } from './club-plans.service';
 import { clubRightsService } from './club-rights.service';
 import { clubUpgradeOrders } from './club-upgrade-orders';
@@ -34,11 +35,11 @@ class ClubSiteService {
   async page(site: ClubSite) {
     const settings = await this.settings();
     if (!settings[site]) return { isEnabled: false, intro: null, plans: [], botUrl: null };
-    const [plans, bot] = await Promise.all([clubPlansService.list(true), this.botUrl()]);
+    const [plans, bot, context] = await Promise.all([clubPlansService.list(true), this.botUrl(), clubBenefitsService.context()]);
     return {
       isEnabled: true, intro: settings.intro, botUrl: bot,
       plans: plans.filter((plan) => plan.monthlyPrice !== null).map((plan) => ({
-        id: plan.id, name: plan.name, monthlyPrice: plan.monthlyPrice!, isDefault: plan.isDefault, badgeImageUrl: plan.badgeImageUrl, badgeIcon: plan.badgeIcon, benefits: planPerks(plan),
+        id: plan.id, name: plan.name, monthlyPrice: plan.monthlyPrice!, isDefault: plan.isDefault, badgeImageUrl: plan.badgeImageUrl, badgeIcon: plan.badgeIcon, benefits: planPerks(plan, context),
         periods: this.periods(plan.monthlyPrice!),
       })),
     };

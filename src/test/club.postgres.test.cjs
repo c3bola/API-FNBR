@@ -526,3 +526,61 @@ test('topics seen by the bots can be chosen, and the General one has no number',
   assert.deepEqual(await panel(200, 'GET', `/bots/guardaoi/topics?chatId=${chatId}`), {
     isForum: true, topics: [{ threadId: 15, name: 'Avisos', isClosed: false }, { threadId: 12, name: 'Registros', isClosed: true }] });
 });
+
+test('the names of the benefits are written once and reach the panel, the sites and the bots', options, async () => {
+  const { elite } = await plans();
+  const person = await subscriber('elite');
+  const perks = async () => (await bot(200, 'GET', `/club/rights/${person.telegramId}`)).rights.perks.map(({ icon, name }) => `${icon} ${name}`);
+  const before = await perks();
+  assert.match(before[0], /^📢 3 divulgações nos grupos a cada 30 dias \(renovam em \d{2}\/\d{2}\/\d{4}\)$/);
+  assert.ok(before.includes('🔨 Votar em banimentos'));
+  await panel(400, 'PUT', '/club-benefits', [{ id: 'divulgacao.grupos', name: 'divulgações sem número' }]);
+  await panel(400, 'PUT', '/club-benefits', [{ id: 'naoExiste', name: 'x' }]);
+  const saved = await panel(200, 'PUT', '/club-benefits', [
+    { id: 'votarBan', name: 'Ajudar a moderar', icon: '⚖️' }, { id: 'divulgacao.grupos', name: 'Até {{quantidade}} anúncios nos grupos' }, { id: 'tagCustomizada', name: '  ' }]);
+  const { name, original } = saved.find(({ id }) => id === 'votarBan');
+  assert.deepEqual([name, original.name], ['Ajudar a moderar', 'Votar em banimentos']);
+  assert.deepEqual((await pool.query('SELECT benefit_texts AS texts FROM economy.tb_cash_config')).rows[0].texts,
+    { votarBan: { name: 'Ajudar a moderar', icon: '⚖️' }, 'divulgacao.grupos': { name: 'Até {{quantidade}} anúncios nos grupos' } }, 'só o que mudou');
+  const now = await perks();
+  assert.match(now[0], /^📢 Até 3 anúncios nos grupos a cada 30 dias/);
+  assert.ok(now.includes('⚖️ Ajudar a moderar') && now.includes('🏷 Tag personalizada nos grupos'));
+  assert.deepEqual((await bot(200, 'GET', '/club/plans')).find(({ id }) => id === elite.id).quotas.slice(0, 1), ['Até 3 anúncios nos grupos a cada 30 dias']);
+  await panel(200, 'PUT', '/vips/site-page', { elementario: true, fortcards: false, intro: null });
+  const page = await expect(200, call('GET', '/clubinho?site=elementario'));
+  assert.ok(page.plans.some((plan) => plan.benefits.includes('Ajudar a moderar')));
+  await panel(200, 'PUT', '/club-benefits', []);
+  assert.deepEqual(await perks(), before, 'voltou aos originais');
+});
+
+test('what a plan gives in FortCards and on the profile can be turned off for the plan and for the person', options, async () => {
+  const { elite } = await plans();
+  const { clubRightsService, planBadge } = require('../dist/modules/vips/club-rights.service.js');
+  const { tradeQuota } = require('../dist/modules/fortcards/fortcards.quota.js');
+  const { benefitTexts } = require('../dist/modules/vips/club-benefit-texts.js');
+  const person = await subscriber('elite');
+  const members = { planId: null, coupon: { min: 1, max: 1 }, star: { min: 1, max: 1 }, exact: 2, wanted: 2 };
+  const pack = ({ planId, coupon, star }) => ({ planId, coupon, star });
+  const limit = ({ planId, exact, wanted }) => ({ planId, exact, wanted });
+  const mine = { planId: elite.id, coupon: { min: 2, max: 3 }, star: { min: 1, max: 1 }, exact: 9, wanted: 2 };
+  await panel(200, 'PUT', '/fortcards/pack-cards', { groups: [pack(members), pack(mine)] });
+  await panel(200, 'PUT', '/fortcards/trade-limits', { period: 'month', groups: [limit(members), limit(mine)] });
+  await panel(200, 'PUT', `/club-plans/${elite.id}`, { ...editable(elite), badgeImageUrl: null, badgeIcon: '👑' });
+  const names = async () => (await bot(200, 'GET', `/club/rights/${person.telegramId}`)).rights.perks.map((perk) => perk.name);
+  const badge = async () => (await pool.query(`SELECT ${planBadge('$1::uuid')} AS badge`, [person.id])).rows[0].badge;
+  const texts = benefitTexts({});
+  const shown = ['maisCards', 'maisTrocas', 'seloPerfil', 'capaJardim'];
+  for (const id of shown) assert.ok((await names()).includes(texts.get(id).name), id);
+  assert.deepEqual([await clubRightsService.plansWith(person.id, 'maisCards'), (await tradeQuota(person.id)).exact.limit, (await badge()).icon], [[elite.id], 9, '👑']);
+
+  const { benefits } = elite;
+  await panel(200, 'PUT', `/club-plans/${elite.id}`, { ...editable(elite), benefits: { ...benefits, maisCards: false, maisTrocas: false, seloPerfil: false }, applyToCurrent: true });
+  assert.deepEqual([await clubRightsService.plansWith(person.id, 'maisCards'), (await tradeQuota(person.id)).exact.limit, await badge()], [[], 2, null]);
+  await panel(200, 'PATCH', `/vips/${person.id}/benefits`, { benefitKey: 'capaJardim', isActive: false });
+  await panel(200, 'PATCH', `/vips/${person.id}/benefits`, { benefitKey: 'seloPerfil', isActive: true });
+  assert.equal((await badge()).icon, '👑', 'a exceção da pessoa vale mais que o plano');
+  assert.deepEqual((await names()).filter((name) => shown.some((id) => texts.get(id).name === name)), [texts.get('seloPerfil').name]);
+
+  await panel(200, 'PUT', `/club-plans/${elite.id}`, { ...editable(elite), badgeImageUrl: null, badgeIcon: null, applyToCurrent: true });
+  await pool.query(`UPDATE bot_engine.tb_bot SET config_data = config_data - 'packCards' - 'tradeLimits' WHERE id_bot = 'fortcards'`);
+});

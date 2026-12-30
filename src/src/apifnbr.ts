@@ -48,7 +48,7 @@ app.set('query parser', 'extended');
 
 /** Tudo o que o painel administra. Rotas novas do painel precisam entrar aqui para exigir login e validar o contrato, e em panel-access.ts. */
 export const PANEL_PREFIXES = [
-  '/dashboard', '/bots', '/modules', '/commands', '/dynamic-variables', '/groups', '/members', '/vips', '/club-plans', '/announcements', '/giveaways',
+  '/dashboard', '/bots', '/modules', '/commands', '/dynamic-variables', '/groups', '/members', '/vips', '/club-plans', '/club-benefits', '/announcements', '/giveaways',
   '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/extras', '/cosmetics', '/awards', '/knowledge',
   '/fortcards', '/app-logos', '/site-templates', '/lojarl', '/lojafortnite', '/audit', '/metrics',
 ];

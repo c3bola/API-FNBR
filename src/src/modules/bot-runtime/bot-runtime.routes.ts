@@ -17,6 +17,7 @@ import { moderationService } from '../moderation/moderation.service';
 import { commandPreviewService } from '../resources/command-preview.service';
 import { resourcesService } from '../resources/resources.service';
 import { supportService } from '../support/support.service';
+import { clubBenefitsService } from '../vips/club-benefits.service';
 import { clubPlansService } from '../vips/club-plans.service';
 import { clubRightsService } from '../vips/club-rights.service';
 import { clubUpgradeOrders } from '../vips/club-upgrade-orders';
@@ -176,9 +177,11 @@ botRuntimeRoutes.put(`${base}/subscriptions/tag`, bot(async (_botId, { body }) =
   return { customTag: body.tag.trim() || null };
 }));
 botRuntimeRoutes.get(`${base}/club/title-holders`, bot(() => vipsService.titleHolders()));
-botRuntimeRoutes.get(`${base}/club/plans`, bot(() => clubPlansService.list(true)));
-botRuntimeRoutes.get(`${base}/club/rights/:telegramUserId`, bot(async (_botId, { params }) => ({
-  rights: await clubRightsService.of(await runtime.userId(Number(params.telegramUserId))) })));
+botRuntimeRoutes.get(`${base}/club/plans`, bot(async () => clubBenefitsService.quotas(await clubPlansService.list(true))));
+botRuntimeRoutes.get(`${base}/club/rights/:telegramUserId`, bot(async (_botId, { params }) => {
+  const rights = await clubRightsService.of(await runtime.userId(Number(params.telegramUserId)));
+  return { rights: rights && { ...rights, perks: await clubBenefitsService.perksFor(rights) } };
+}));
 botRuntimeRoutes.get(`${base}/club/upgrades/:telegramUserId`, bot(async (_botId, { params }) => {
   const userId = await runtime.userId(Number(params.telegramUserId));
   const [upgrades, order] = await Promise.all([vipsService.upgrades(userId), clubUpgradeOrders.open(userId)]);

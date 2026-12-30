@@ -16,6 +16,8 @@ export interface ClubRights {
   cardQuota: number;
   /** Punição em vigor: a assinatura continua, mas nenhum benefício vale. */
   isSuspended: boolean;
+  /** Super Admin: vale por todos os planos. */
+  isOwner?: boolean;
   /** Planos da assinatura, do atual ao último, quando há mais de um. */
   schedule: { planName: string; until: string }[];
 }
@@ -60,11 +62,12 @@ export const holdsBenefit = (userColumn: string, benefit: BenefitKey) => `(${ben
   WHERE s.fk_id_user = ${userColumn} AND s.status = 'active' AND s.end_date >= ${TODAY} AND NOT ${clubSuspended('s.fk_id_user')}
     AND COALESCE((vp.benefits->>'${benefit}')::boolean, (pv.benefits->>'${benefit}')::boolean, TRUE)))`;
 
-/** SQL: imagem ou ícone do plano que a pessoa assina agora, para o perfil dos sites. Nulo sem assinatura em vigor ou num plano sem os dois. */
+/** SQL: imagem ou ícone do plano que a pessoa assina agora, para o perfil dos sites. Nulo sem assinatura em vigor, sem o benefício `seloPerfil` ou num plano sem os dois. */
 export const planBadge = (userColumn: string) => `(SELECT JSON_BUILD_OBJECT('name', plan.name, 'imageUrl', plan.badge_url, 'icon', plan.badge_icon)
   FROM economy.tb_subscription s ${VERSION} JOIN economy.tb_club_plan plan ON plan.id_plan = pv.fk_id_plan
+  LEFT JOIN economy.tb_vip_profile vp ON vp.fk_id_user = s.fk_id_user
   WHERE s.fk_id_user = ${userColumn} AND s.status = 'active' AND s.end_date >= ${TODAY} AND NOT ${clubSuspended('s.fk_id_user')}
-    AND (plan.badge_url IS NOT NULL OR plan.badge_icon IS NOT NULL) ORDER BY s.end_date DESC LIMIT 1)`;
+    AND COALESCE((vp.benefits->>'seloPerfil')::boolean, (pv.benefits->>'seloPerfil')::boolean, TRUE) AND (plan.badge_url IS NOT NULL OR plan.badge_icon IS NOT NULL) ORDER BY s.end_date DESC LIMIT 1)`;
 
 const balance = (limit: number, used: number, reserved: number): QuotaBalance => ({ limit, used, reserved, available: Math.max(0, limit - used - reserved) });
 
@@ -77,6 +80,11 @@ class ClubRightsService {
   /** Planos que contam para a pessoa agora: o contratado ou, para o Super Admin, todos. Vazio para quem não assina ou está suspenso. */
   async plansOf(userId: string, db: Queryable = pool): Promise<number[]> {
     return (await db.query(`SELECT ${plansIn('$1::uuid')} AS plans`, [userId])).rows[0].plans;
+  }
+
+  /** Os mesmos planos, só enquanto a pessoa tem o benefício. Sem ele, ela segue as regras de quem não assina. */
+  async plansWith(userId: string, benefit: BenefitKey, db: Queryable = pool): Promise<number[]> {
+    return await this.has(userId, benefit, db) ? this.plansOf(userId, db) : [];
   }
 
   /** O que a pessoa pode fazer agora. Nulo para quem não assina nem é Super Admin. */
@@ -103,7 +111,7 @@ class ClubRightsService {
     const quota = (kind: PromotionKind, limit: number) =>
       balance(Math.max(limit, paid?.[kind].limit ?? 0), row.usage[kind]?.used ?? 0, row.usage[kind]?.held ?? 0);
     return {
-      subscriptionId: paid?.subscriptionId ?? null, expiresAt: paid?.expiresAt ?? null, isSuspended: false,
+      isOwner: true, subscriptionId: paid?.subscriptionId ?? null, expiresAt: paid?.expiresAt ?? null, isSuspended: false,
       planId: row.planId, planName: 'Super Admin (todos os planos)', planVersionId: row.planVersionId, cycleStart: row.starts, renewsAt: row.renews,
       benefits: { ...Object.fromEntries(BENEFIT_KEYS.map((key) => [key, true])), [GIVEAWAYS]: paid?.benefits[GIVEAWAYS] ?? false } as Benefits,
       group: quota('group', row.groupLimit), channel: quota('channel', row.channelLimit), cardQuota: Math.max(row.cardLimit, paid?.cardQuota ?? 0), schedule: paid?.schedule ?? [],

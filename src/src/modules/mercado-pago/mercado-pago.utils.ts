@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { HttpError } from '../../shared/http';
-import { BenefitKey, ClubPlan } from '../vips/club-plans.service';
+import { DEFAULT_CONTEXT, PerkContext, perksOf } from '../vips/club-benefit-texts';
+import { ClubPlan } from '../vips/club-plans.service';
 
 export const MAX_PLANS_SHOWN = 4;
 export const MAX_MONTH_OPTIONS_PER_PLAN = 3; // + 1 botão "Falar com adm" = máximo 4 opções por plano
@@ -103,19 +104,6 @@ export interface CalculatedPlanOption {
   description: string;
   monthOptions: CalculatedMonthOption[];
 }
-
-/** Na ordem em que aparecem nos sites. As linhas do bot, com emoji, ficam em `clubNotice.ts` do gateway: mude os dois juntos. */
-const BENEFIT_DESCRIPTIONS: Record<BenefitKey, string> = {
-  acoesPromocionais: 'Sorteios especiais',
-  tagCustomizada: 'Tag personalizada nos grupos',
-  bypassSlowMode: 'Sem espera no modo lento',
-  falarGrupoFechado: 'Falar mesmo com o grupo fechado',
-  opinarDecisoes: 'Opinar em decisões da comunidade',
-  divulgacao: 'Divulgações',
-  votarBan: 'Votar em banimentos',
-  publicarCombos: 'Publicar combos no Elementário',
-  receberCards: 'Skins do Clube no FortCards',
-};
 
 /** Normaliza texto para comparação: remove acentos, pontuações extras e colapsa espaços. */
 export function normalizeText(value: string): string {
@@ -433,26 +421,13 @@ export function selectMonthChoices(maxMonths: number): number[] {
 }
 
 /** O que o plano dá, em frases curtas. Também é a lista da página do Clubinho nos sites. */
-export function planPerks(plan: ClubPlan): string[] {
-  const perks: string[] = [];
-  // Como em `club-rights.service.ts`: a cota só vale com o benefício ligado, e o ciclo dela é contado em dias desde o início da assinatura.
-  const posts = (quota: number, place: string) => {
-    if (plan.benefits?.divulgacao && quota > 0) perks.push(`${quota} ${quota === 1 ? 'divulgação' : 'divulgações'} ${place} a cada ${plan.cycleDays} dias`);
-  };
-  posts(plan.groupQuota, 'nos grupos');
-  posts(plan.channelQuota, 'no canal de notícias');
-  for (const [key, label] of Object.entries(BENEFIT_DESCRIPTIONS) as [BenefitKey, string][]) {
-    if (key === 'divulgacao') continue;
-    if (key === 'receberCards') {
-      if (plan.benefits?.[key] && plan.cardQuota > 0) perks.push(`${plan.cardQuota} ${plan.cardQuota === 1 ? 'skin' : 'skins'} do Clube por mês no FortCards`);
-    } else if (plan.benefits?.[key]) perks.push(label);
-  }
-  return perks;
+export function planPerks(plan: ClubPlan, context: PerkContext = DEFAULT_CONTEXT): string[] {
+  return perksOf({ ...plan, planIds: [plan.id] }, `a cada ${plan.cycleDays} dias`, context).map(({ name }) => name);
 }
 
 /** Monta a descrição amigável do plano para a mensagem privada no Telegram. */
-export function describePlan(plan: ClubPlan): string {
-  const perks = planPerks(plan);
+export function describePlan(plan: ClubPlan, context?: PerkContext): string {
+  const perks = planPerks(plan, context);
   const priceText = plan.monthlyPrice !== null ? `R$ ${plan.monthlyPrice.toFixed(2).replace('.', ',')}/mês` : 'valor a definir';
   return `O plano ${plan.name} (${priceText}) oferece: ${perks.length ? perks.join(', ') : 'acesso aos benefícios do Clubinho'}.`;
 }
@@ -461,7 +436,7 @@ export function describePlan(plan: ClubPlan): string {
  * Calcula quais planos ativos se encaixam no valor pago (até no máximo 4 planos),
  * com até 3 opções de meses por plano (+ 1 botão "Falar com adm" = no máximo 4 opções).
  */
-export function calculatePlanOptions(amount: number, plans: ClubPlan[]): CalculatedPlanOption[] {
+export function calculatePlanOptions(amount: number, plans: ClubPlan[], context?: PerkContext): CalculatedPlanOption[] {
   if (!Number.isFinite(amount) || amount <= 0) return [];
   const eligible = plans
     .filter((plan) => plan.isActive && plan.monthlyPrice !== null && plan.monthlyPrice > 0 && amount + 0.001 >= plan.monthlyPrice)
@@ -480,7 +455,7 @@ export function calculatePlanOptions(amount: number, plans: ClubPlan[]): Calcula
       groupQuota: plan.groupQuota,
       channelQuota: plan.channelQuota,
       cycleDays: plan.cycleDays,
-      description: describePlan(plan),
+      description: describePlan(plan, context),
       monthOptions: months.map((count) => ({
         months: count,
         totalPrice: Math.round(count * monthlyPrice * 100) / 100,
