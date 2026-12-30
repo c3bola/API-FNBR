@@ -3,6 +3,7 @@ import { PoolClient } from 'pg';
 import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
+import { channelOf, cleanChannel, rewardIdsOf } from '../twitch/twitch.channel';
 import { slugify } from '../contents/contents.service';
 import { holdsBenefit, inClub, planBadge } from '../vips/club-rights.service';
 import { removeAvatar, storeAvatar } from './avatar-store';
@@ -70,12 +71,13 @@ class ElementarioMembers {
   }
 
   /**
-   * Apaga o que pertence ao Elementário. A conta é a mesma do FortCards: quem joga lá mantém o perfil e a ligação com o Google, a não ser que peça
+   * Apaga o que pertence ao Elementário. A conta é a mesma do FortCards: quem joga lá mantém o perfil e as ligações com o Google e a Twitch, a não ser que peça
    * a exclusão da conta inteira (`isAccount`). Quem usa os bots mantém sempre a conta do Telegram, da qual dependem moderação e assinaturas; a criada
-   * só pelo Google é apagada por inteiro, com a coleção do FortCards junto.
+   * só pelo Google ou pela Twitch é apagada por inteiro, com a coleção do FortCards junto.
    */
   async remove(userId: string, isAccount = false): Promise<void> {
     const avatar = await this.avatar(userId);
+    const [channel, rewardIds] = [await channelOf(userId), await rewardIdsOf(userId)];
     const isKept = await transaction(async (client) => {
       // Os agradecimentos que a pessoa fez continuam contando para quem a ajudou.
       await client.query(`DELETE FROM gamification.tb_elemental_help_log WHERE fk_id_sender = $1`, [userId]);
@@ -92,14 +94,17 @@ class ElementarioMembers {
         return true;
       }
       await client.query('DELETE FROM gamification.tb_elemental_user_config WHERE fk_id_user = $1', [userId]);
-      await client.query(`DELETE FROM iam.tb_user_identity WHERE fk_id_user = $1 AND provider = 'google'`, [userId]);
+      await client.query(`DELETE FROM iam.tb_user_identity WHERE fk_id_user = $1 AND provider IN ('google', 'twitch')`, [userId]);
+      await client.query('DELETE FROM gamification.tb_fortcards_streamer WHERE fk_id_user = $1', [userId]);
       await client.query(
         `DELETE FROM iam.tb_user u USING iam.tb_role r WHERE u.id_user = $1 AND r.id_role = u.fk_id_role AND NOT r.is_admin
            AND NOT EXISTS (SELECT 1 FROM iam.tb_user_identity i WHERE i.fk_id_user = u.id_user)
            AND NOT EXISTS (SELECT 1 FROM economy.tb_subscription s WHERE s.fk_id_user = u.id_user)`, [userId]);
       return false;
     });
-    if (!isKept) await removeAvatar(avatar);
+    if (isKept) return;
+    await removeAvatar(avatar);
+    if (channel && channel.status !== 'disconnected') void cleanChannel(channel, rewardIds);
   }
 
   // Coleção ----------------------------------------------------------------------------------------------------

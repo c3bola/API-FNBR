@@ -53,7 +53,7 @@ before(async () => {
   uploads = fs.mkdtempSync(path.join(os.tmpdir(), 'fnbr-site-'));
   Object.assign(process.env, {
     NODE_ENV: 'development', JWT_SECRET: 'site-test', FNBR_API_TOKEN: 'service-test', OPENAPI_VALIDATE_RESPONSES: '1', UPLOADS_DIR: uploads,
-    ELEMENTARIO_BOT_TOKEN: BOT_TOKEN, GOOGLE_CLIENT_ID: 'cliente-teste',
+    ELEMENTARIO_BOT_TOKEN: BOT_TOKEN, GOOGLE_CLIENT_ID: 'cliente-teste', TWITCH_CLIENT_ID: '',
   });
   // A API busca as chaves do Google com fetch: aqui ela recebe a chave gerada no teste.
   globalThis.fetch = async (url, init) => String(url).startsWith('https://www.googleapis.com/')
@@ -82,7 +82,7 @@ after(async () => {
 
 test('the catalogue is public and hides what is in the vault', options, async () => {
   const settings = await expect(200, 'GET', '/elementario/settings');
-  assert.deepEqual(settings, { telegramBotId: '4242', googleClientId: 'cliente-teste' });
+  assert.deepEqual(settings, { telegramBotId: '4242', googleClientId: 'cliente-teste', twitchClientId: null });
   const seasons = await expect(200, 'GET', '/elementario/seasons');
   assert.equal(seasons[0].id, season.id);
   assert.deepEqual([seasons[0].elementals, seasons[0].variants, seasons[0].artworks.length], [1, 2, 1]);

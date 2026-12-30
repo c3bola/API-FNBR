@@ -34,6 +34,9 @@ export const DEFAULT_TEXTS: readonly BenefitText[] = [
   text('maisCards', '🎴', 'Mais cards por pacotinho no FortCards'),
   text('maisTrocas', '🔁', 'Mais trocas no FortCards'),
   text('paginasAlbum', '📖', 'Páginas exclusivas nos álbuns do FortCards'),
+  text('cardsLive', '📺', 'Cards do FortCards para dar na sua live'),
+  text('cardsLive.cupom', '📺', `${AMOUNT} cards de cupom para dar na live da Twitch`, `${AMOUNT} card de cupom para dar na live da Twitch`),
+  text('cardsLive.estrela', '🌟', `${AMOUNT} cards de estrela para dar na live da Twitch`, `${AMOUNT} card de estrela para dar na live da Twitch`),
   text('seloPerfil', '🏅', 'Selo do plano no perfil dos sites'),
 ];
 const ORIGINAL = new Map(DEFAULT_TEXTS.map((item) => [item.id, item]));
@@ -63,23 +66,24 @@ export function textChanges(items: Input[]): Record<string, Partial<BenefitText>
   }));
 }
 
-type PlanPart = Pick<ClubPlan, 'groupQuota' | 'channelQuota' | 'cardQuota'> & { benefits?: Partial<ClubPlan['benefits']>; badgeImageUrl?: string | null; badgeIcon?: string | null };
+type PlanPart = Pick<ClubPlan, 'groupQuota' | 'channelQuota' | 'cardQuota'> & Partial<Pick<ClubPlan, 'streamCouponQuota' | 'streamStarQuota'>> & { benefits?: Partial<ClubPlan['benefits']>; badgeImageUrl?: string | null; badgeIcon?: string | null };
 interface PerkPlan extends PlanPart { /** Mais de um para o Super Admin, que tem todos. */ planIds: number[] }
 
 /**
  * O que o plano dá, uma linha por benefício ligado que tenha algo a entregar. É a única lista: vale nos sites, no bot e na descrição do Pix.
- * `cycle` completa as cotas de divulgação, que são contadas em dias desde o início da assinatura.
+ * `cycle` completa as cotas de divulgação e da live, que são contadas em dias desde o início da assinatura.
  */
 export function perksOf(plan: PerkPlan, cycle: string, { texts, moreCards, moreTrades, hasClubPages }: PerkContext): BenefitText[] {
   const { benefits = {} } = plan;
   const amounts: Record<string, [number, string]> = {
     'divulgacao.grupos': [plan.groupQuota, ` ${cycle}`], 'divulgacao.canal': [plan.channelQuota, ` ${cycle}`], 'receberCards.mes': [plan.cardQuota, ''],
+    'cardsLive.cupom': [plan.streamCouponQuota ?? 0, ` ${cycle}`], 'cardsLive.estrela': [plan.streamStarQuota ?? 0, ` ${cycle}`],
   };
   const hasContent: Partial<Record<BenefitKey, boolean>> = {
     maisCards: plan.planIds.some((id) => moreCards.has(id)), maisTrocas: plan.planIds.some((id) => moreTrades.has(id)),
     paginasAlbum: hasClubPages, seloPerfil: Boolean(plan.badgeImageUrl || plan.badgeIcon),
     // Com quantidade, quem aparece é a frase dela.
-    divulgacao: false, receberCards: false,
+    divulgacao: false, receberCards: false, cardsLive: false,
   };
   return [...texts.values()].flatMap((item) => {
     const key = item.id.split('.')[0] as BenefitKey;

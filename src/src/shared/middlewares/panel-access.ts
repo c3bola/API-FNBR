@@ -66,6 +66,7 @@ const RULES: [methods: string, path: RegExp, allowed: string[]][] = [
   ['*', /^\/fortcards\/(pack-cards|trade-limits|cards\/audience)$/, ['vip.plans', '@Coleção de Cards']],
   ['GET', /^\/fortcards\/audiences$/, ['vip.plans', '@Coleção de Cards']],
   ['*', /^\/fortcards(\/|$)/, ['@Coleção de Cards']],
+  ['*', /^\/streamers(\/|$)/, ['streamers.manage']],
   ['*', /^\/app-logos(\/|$)/, ['@owner']],
   ['*', /^\/site-templates(\/|$)/, ['tools.sites', 'tools.fabric']],
   ['*', /^\/awards(\/|$)/, ['awards.manage']],

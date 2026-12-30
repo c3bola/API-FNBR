@@ -145,6 +145,8 @@ const PANEL: AuditRule[] = [
     ['POST', '/awards/categories/:categoryId/sync-skins', 'Atualizou as skins de uma categoria do Awards', AW('category', 'id_category', 't.title', 'categoryId')],
     ['POST', '/awards/categories/:categoryId/nominees', 'Adicionou um indicado'], ['PATCH', '/awards/nominees/:nomineeId', 'Alterou um indicado', AW('nominee', 'id_nominee', 't.name', 'nomineeId')], ['DELETE', '/awards/nominees/:nomineeId', 'Excluiu um indicado', AW('nominee', 'id_nominee', 't.name', 'nomineeId')]]),
   ...area('fortcards', [
+    ['PUT', '/streamers/settings', 'Alterou a integração com a Twitch', FORTCARDS],
+    ['PATCH', '/streamers/:streamerId', 'Bloqueou ou liberou um canal da Twitch', FC('streamer', 'fk_id_user', 't.channel_name', 'streamerId')],
     ['PUT', '/fortcards/settings', 'Alterou as configurações da coleção', FORTCARDS], ['PUT', '/fortcards/draw-chances', 'Alterou as chances do sorteio', FORTCARDS], ['PUT', '/fortcards/trade-limits', 'Alterou os limites de trocas', FORTCARDS],
     ['PUT', '/fortcards/trade-options', 'Alterou as opções das trocas', FORTCARDS], ['PUT', '/fortcards/album-levels', 'Alterou os níveis do álbum', FORTCARDS],
     ['PUT', '/fortcards/pack-cards', 'Alterou os cards por pacotinho', FORTCARDS], ['PUT', '/fortcards/pack-animation', 'Alterou a animação do pacotinho', FORTCARDS],

@@ -24,6 +24,7 @@ import { loadCoins } from './modules/fortcards/fortcards.coins';
 import { loadRarities } from './modules/fortcards/fortcards.rarities';
 import { renumberCards } from './modules/fortcards/fortcards.numbering';
 import { fortcardsStory, startFortcardsStories, stopFortcardsStories } from './modules/fortcards/fortcards.story';
+import { startTwitch, stopTwitch } from './modules/twitch/twitch.streamers';
 import { registerReplayIngestion, stopReplayIngestion } from './modules/replays/replays.bootstrap';
 const PORT = process.env.PORT || 3000;
 
@@ -44,6 +45,7 @@ async function bootstrap() {
   startFortcardsNotices();
   startFortcardsShop();
   startFortcardsIssues();
+  startTwitch();
   startLojafortnite();
   startMercadoPagoRetries();
   startComboImages();
@@ -73,6 +75,7 @@ async function bootstrap() {
         stopFortcardsNotices();
         stopFortcardsShop();
         stopFortcardsIssues();
+        stopTwitch();
         stopLojafortnite();
         stopFortcardsStories();
         stopFortcardsSiteImages();

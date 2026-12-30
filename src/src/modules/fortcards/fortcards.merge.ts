@@ -23,7 +23,7 @@ async function snapshotOf(client: PoolClient, userId: string): Promise<AccountSn
 }
 
 /**
- * Leva o FortCards da conta criada só pelo Google para a do Telegram, dentro da transação de quem chama.
+ * Leva o FortCards da conta criada sem o Telegram para a do Telegram, dentro da transação de quem chama.
  * O que se ganha uma vez só (boas-vindas, estrela do dia, missão) e já foi pago à outra conta não conta em dobro.
  */
 export async function mergeFortcards(client: PoolClient, from: string, into: string): Promise<void> {
@@ -77,6 +77,7 @@ export async function mergeFortcards(client: PoolClient, from: string, into: str
      WHERE mine.liker <> mine.owner GROUP BY 1, 2 ON CONFLICT DO NOTHING`, values);
   await client.query('UPDATE gamification.tb_fortcards_crew_claim SET fk_id_user = $2 WHERE fk_id_user = $1', values);
   await client.query('UPDATE gamification.tb_fortcards_delivery SET fk_id_user = $2 WHERE fk_id_user = $1', values);
+  await client.query('UPDATE gamification.tb_fortcards_stream_redemption SET fk_id_user = $2 WHERE fk_id_user = $1', values);
   await client.query('UPDATE gamification.tb_fortcards_trade SET fk_id_user = $2 WHERE fk_id_user = $1', values);
   await client.query('UPDATE gamification.tb_fortcards_trade SET fk_id_partner = $2 WHERE fk_id_partner = $1', values);
   await client.query('UPDATE gamification.tb_fortcards_notice SET fk_id_user = $2 WHERE fk_id_user = $1', values);
@@ -86,29 +87,34 @@ export async function mergeFortcards(client: PoolClient, from: string, into: str
   await client.query('DELETE FROM gamification.tb_fortcards_player WHERE fk_id_user = $1', [from]);
 }
 
-const googleHash = (googleId: string) => createHash('sha256').update(googleId).digest('hex');
+/** O do Google continua como sempre foi guardado; os outros levam o nome do provedor. */
+const identityHash = ({ provider, id }: Identity) => createHash('sha256').update(provider === 'google' ? id : `${provider}:${id}`).digest('hex');
+interface Identity { provider: string; id: string }
+/** As identidades que qualquer pessoa cria de graça. */
+const freeIdentities = async (client: PoolClient, userId: string): Promise<string[]> => (await client.query<Identity>(
+  `SELECT provider, provider_user_id AS id FROM iam.tb_user_identity WHERE fk_id_user = $1 AND provider IN ('google', 'twitch') ORDER BY provider`, [userId])).rows.map(identityHash);
 
-/** Guarda que este Google já esteve numa conta do Telegram. Sem o Telegram na conta, ainda não há o que guardar. */
-export async function rememberGoogle(client: PoolClient, userId: string): Promise<void> {
-  const linked = (await client.query<{ google: string }>(
-    `SELECT g.provider_user_id AS google FROM iam.tb_user_identity g WHERE g.fk_id_user = $1 AND g.provider = 'google'
-       AND EXISTS (SELECT 1 FROM iam.tb_user_identity t WHERE t.fk_id_user = $1 AND t.provider = 'telegram')`, [userId])).rows[0];
-  if (!linked) return;
+/** Guarda que este Google ou esta Twitch já esteve numa conta do Telegram. Sem o Telegram na conta, ainda não há o que guardar. */
+export async function rememberIdentities(client: PoolClient, userId: string): Promise<void> {
+  if (!(await client.query(`SELECT 1 FROM iam.tb_user_identity WHERE fk_id_user = $1 AND provider = 'telegram'`, [userId])).rowCount) return;
   await client.query(
-    `INSERT INTO gamification.tb_fortcards_merge (google_hash, fk_id_user, status) SELECT $1::text, $2, 'linked'
-     WHERE NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_merge WHERE google_hash = $1::text AND fk_id_user = $2)`, [googleHash(linked.google), userId]);
+    `INSERT INTO gamification.tb_fortcards_merge (google_hash, fk_id_user, status) SELECT hash, $2, 'linked' FROM UNNEST($1::text[]) hash
+     WHERE NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_merge WHERE google_hash = hash AND fk_id_user = $2)`, [await freeIdentities(client, userId), userId]);
 }
 
 /**
- * Junta as coleções uma vez para cada Google e para cada Telegram. Sem isso, apagar os dados do site, entrar de novo com o mesmo Google
+ * Junta as coleções uma vez para cada Google, cada Twitch e cada Telegram. Sem isso, apagar os dados do site, entrar de novo com a mesma conta
  * e ligar outra vez daria os cupons de boas-vindas sem fim. O que não é somado fica guardado, e a equipe decide em Inconsistências.
  */
-export async function joinCollections(client: PoolClient, from: string, into: string, googleId: string): Promise<void> {
-  const hash = googleHash(googleId);
-  // Duas ligações do mesmo Google ao mesmo tempo não passam as duas.
-  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`fortcards-merge:${hash}`]);
+export async function joinCollections(client: PoolClient, from: string, into: string): Promise<void> {
+  const hashes = await freeIdentities(client, from);
+  // Duas ligações da mesma conta ao mesmo tempo não passam as duas.
+  for (const hash of [...hashes].sort()) await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`fortcards-merge:${hash}`]);
   const isRepeated = Boolean((await client.query(
-    `SELECT 1 FROM gamification.tb_fortcards_merge WHERE google_hash = $1 OR (fk_id_user = $2 AND status <> 'linked') LIMIT 1`, [hash, into])).rowCount);
+    `SELECT 1 FROM gamification.tb_fortcards_merge WHERE google_hash = ANY($1::text[]) OR (fk_id_user = $2 AND status <> 'linked') LIMIT 1`, [hashes, into])).rowCount);
+  const [hash, ...others] = hashes;
+  // O item da união leva a primeira identidade; as outras só ficam marcadas como usadas.
+  for (const other of others) await client.query(`INSERT INTO gamification.tb_fortcards_merge (google_hash, fk_id_user, status) VALUES ($1, $2, 'linked')`, [other, into]);
   const before = { from: await snapshotOf(client, from), into: await snapshotOf(client, into) };
   if (!isRepeated) {
     await mergeFortcards(client, from, into);
@@ -123,7 +129,7 @@ export async function joinCollections(client: PoolClient, from: string, into: st
     if ((await client.query('SELECT 1 FROM gamification.tb_fortcards_player WHERE fk_id_user = $1', [into])).rowCount) {
       await notify(client, 'bonus', {
         title: 'Coleção em análise', link: '/conta/album',
-        body: 'Você já tinha juntado uma conta do Google à sua coleção. Os cards, as moedas e as evoluções desta outra conta não foram somados: a equipe vai conferir.',
+        body: 'Você já tinha juntado outra conta à sua coleção. Os cards, as moedas e as evoluções desta outra conta não foram somados: a equipe vai conferir.',
       }, { userId: into });
     }
   }

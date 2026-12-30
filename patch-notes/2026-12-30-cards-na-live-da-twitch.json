@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-30",
+  "title": "Cards na live da Twitch",
+  "summary": "Quem assina o Clubinho pode dar cards do FortCards na própria live, pelos Pontos do Canal. Também dá para entrar nos sites com a Twitch.",
+  "version": "1.79.0",
+  "todo": [
+    "Cadastre no console da Twitch os endereços de retorno dos sites e confira as credenciais no servidor. Os passos estão na documentação da API.",
+    "Depois de conferir, apague do servidor o antigo custo mínimo da Twitch: ele agora fica só no painel."
+  ],
+  "news": [
+    {
+      "title": "O card cai sozinho no álbum de quem resgatou",
+      "now": "O espectador gasta os Pontos do Canal, o card sai com as mesmas chances do pacotinho e chega ao álbum dele, com aviso no site e no bot. Quem ainda não jogava ganha o álbum na hora."
+    },
+    {
+      "title": "Os pontos voltam quando o card não pode ser entregue",
+      "now": "Acontece com quem não ligou a Twitch à conta, com o próprio streamer, com a cota no fim e com o canal bloqueado. Se a Twitch ficar fora do ar, o sistema tenta de novo sozinho."
+    }
+  ],
+  "rules": [
+    {
+      "title": "Juntar contas criadas pelo Google ou pela Twitch",
+      "before": "Só uma conta criada pelo Google podia ser juntada à do Telegram.",
+      "now": "Vale também para a Twitch. Se a conta que seria incorporada tiver uma assinatura ativa do Clubinho, a união é recusada e a pessoa é orientada a falar com a equipe, para a assinatura não se perder."
+    }
+  ]
+}

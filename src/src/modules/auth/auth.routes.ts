@@ -9,6 +9,7 @@ const authRoutes = Router();
 
 authRoutes.post('/telegram', route((request) => authService.authenticate(request.body)));
 authRoutes.post('/google', route((request) => authService.authenticateGoogle(request.body?.credential)));
+authRoutes.post('/twitch', route((request) => authService.authenticateTwitch(request.body)));
 if (process.env.NODE_ENV === 'development') {
   authRoutes.post('/mock', route(() => authService.mockLogin()));
   authRoutes.post('/:provider', route((request) => authService.authenticateProvider(request.params.provider, request.body)));

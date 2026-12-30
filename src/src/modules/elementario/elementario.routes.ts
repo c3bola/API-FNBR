@@ -6,7 +6,7 @@ import { supportersService } from '../supporters/supporters.service';
 import { collectionImageService } from './collection-image';
 import { elementarioCatalog as catalog } from './elementario.catalog';
 import { elementarioMembers as members } from './elementario.members';
-import { linkGoogle, linkTelegram, loginSettings } from './member-identity';
+import { linkGoogle, linkTelegram, linkTwitch, loginSettings } from './member-identity';
 
 const elementarioRoutes = Router();
 
@@ -60,5 +60,6 @@ elementarioRoutes.put('/elementario/me/combos/:comboId/rating', route((request) 
 elementarioRoutes.delete('/elementario/me/combos/:comboId/rating', route((request) => combosService.unrate(request.params.comboId, currentUserId(request))));
 elementarioRoutes.post('/elementario/me/identities/telegram', route((request) => linkTelegram(currentUserId(request), request.body)));
 elementarioRoutes.post('/elementario/me/identities/google', route((request) => linkGoogle(currentUserId(request), request.body.credential)));
+elementarioRoutes.post('/elementario/me/identities/twitch', route((request) => linkTwitch(currentUserId(request), request.body)));
 
 export { elementarioRoutes };

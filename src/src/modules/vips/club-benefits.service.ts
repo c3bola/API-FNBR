@@ -47,6 +47,7 @@ class ClubBenefitsService {
     const plan = plans.find(({ id }) => id === rights.planId);
     return perksOf({
       planIds: rights.isOwner ? plans.map(({ id }) => id) : [rights.planId], benefits: rights.benefits, groupQuota: rights.group.limit, channelQuota: rights.channel.limit, cardQuota: rights.cardQuota,
+      streamCouponQuota: rights.streamCouponQuota, streamStarQuota: rights.streamStarQuota,
       // O selo vem da assinatura: o Super Admin sem uma não o mostra.
       ...(rights.subscriptionId ? { badgeImageUrl: plan?.badgeImageUrl, badgeIcon: plan?.badgeIcon } : {}),
     }, cycle, context).map(({ icon, name }) => ({ icon, name }));

@@ -6,6 +6,7 @@ import { SITE_SCOPE } from '../../shared/middlewares/auth.middleware';
 import { AuthRepository, AuthUser } from './auth.repository';
 import { verifyGoogleCredential } from './google-identity';
 import { VerifiedTelegramUser, verifyTelegramIdToken } from './telegram-identity';
+import { exchangeCode } from '../twitch/twitch.client';
 import { appVersion } from '../../shared/version';
 
 const MAX_LOGIN_AGE_SECONDS = 24 * 60 * 60;
@@ -67,6 +68,14 @@ export class AuthService {
     const user = await this.authRepository.findUserByProvider('google', google.id)
       ?? await this.authRepository.createUserWithProvider('google', google.id, { name: google.name, photoUrl: google.photoUrl });
     return { token: this.issueToken(user, 'google'), user: this.toUser(user) };
+  }
+
+  /** Login dos sites pela Twitch, com o código que ela devolve à página de retorno. */
+  async authenticateTwitch(data: { code?: unknown; redirectUri?: unknown } | undefined) {
+    const { user: twitch } = await exchangeCode(data?.code, data?.redirectUri);
+    const user = await this.authRepository.findUserByProvider('twitch', twitch.id)
+      ?? await this.authRepository.createUserWithProvider('twitch', twitch.id, { username: twitch.login, name: twitch.name, photoUrl: twitch.photoUrl });
+    return { token: this.issueToken(user, 'twitch'), user: this.toUser(user) };
   }
 
   /** Só existe em desenvolvimento: aceita a identidade informada sem consultar o provedor. */

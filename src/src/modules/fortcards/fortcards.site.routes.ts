@@ -1,7 +1,7 @@
 import { Request, Router } from 'express';
 import { ApiRequest, route } from '../../shared/http';
 import { currentUserId } from '../../shared/middlewares/admin.middleware';
-import { linkGoogle, linkTelegram } from '../elementario/member-identity';
+import { linkGoogle, linkTelegram, linkTwitch } from '../elementario/member-identity';
 import { authService } from '../auth/auth.routes';
 import { fortcardsDraw } from './fortcards.draw';
 import { fortcardsGuide } from './fortcards.guide';
@@ -85,5 +85,6 @@ fortcardsSiteRoutes.post(`${base}/me/trades/:tradeId/accept`, me((userId, { para
 fortcardsSiteRoutes.post(`${base}/me/trades/:tradeId/cancel`, me((userId, { params }) => site.cancel(userId, params.tradeId)));
 fortcardsSiteRoutes.post(`${base}/me/identities/telegram`, me((userId, { body }) => linkTelegram(userId, body)));
 fortcardsSiteRoutes.post(`${base}/me/identities/google`, me((userId, { body }) => linkGoogle(userId, body.credential)));
+fortcardsSiteRoutes.post(`${base}/me/identities/twitch`, me((userId, { body }) => linkTwitch(userId, body)));
 
 export { fortcardsSiteRoutes };

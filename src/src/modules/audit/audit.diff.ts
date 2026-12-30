@@ -4,7 +4,7 @@ const MAX_TEXT = 400;
 const MAX_FIELDS = 60;
 const SECRET = /token|secret|password|senha|credential|cpf|document|e_?mail|pix_?key|account_?key/i;
 /** Colunas que mudam sozinhas ou que só o código entende. */
-const NOISE = /^(updated_at|created_at|live|live_key|fabric_version|fabricVersion|site_image_\w+|needs_redraw|policy_revision|revision|fk_id_updated_by|fk_id_created_by|mpPaymentRecordId)$/;
+const NOISE = /^(updated_at|created_at|live|live_key|fabric_version|fabricVersion|site_image_\w+|needs_redraw|overlay_seen_at|checked_at|policy_revision|revision|fk_id_updated_by|fk_id_created_by|mpPaymentRecordId)$/;
 const BOT_TOKEN = /\b\d{6,12}:[\w-]{30,}\b/g;
 
 const LABELS: Record<string, string> = {
@@ -15,6 +15,7 @@ const LABELS: Record<string, string> = {
   target: 'meta', starts_at: 'início', ends_at: 'fim', display_order: 'ordem', chat_id: 'chat', chatId: 'chat', thread_id: 'tópico', threadId: 'tópico', text: 'texto', type: 'tipo', actionType: 'tipo',
   durationHours: 'duração em horas', cardIds: 'cards', cards: 'cards', amount: 'quantidade', coin: 'moeda', updated: 'itens alterados', filter: 'filtro',
   narration_url: 'narração', music_url: 'trilha sonora', site_page: 'página nos sites', is_upgrade: 'upgrade', badge_url: 'imagem do plano', badgeImageUrl: 'imagem do plano', badge_icon: 'emoji do plano', badgeIcon: 'emoji do plano', plan_schedule: 'planos dos meses pagos', months: 'meses', elementario: 'Elementário', fortcards: 'FortCards', intro: 'texto de abertura',
+  twitch: 'Twitch', minCost: 'custo mínimo em pontos', maxPerViewer: 'resgates por pessoa em cada live', is_blocked: 'bloqueado', stream_coupon_quota: 'cards de cupom na live', stream_star_quota: 'cards de estrela na live',
   packAnimation: 'abertura do pacotinho', tiers: 'pacotinho por quantidade', packSize: 'tamanho do pacotinho', leaveMs: 'hora de sair da tela',
   summary: 'resumo', content: 'conteúdo', edited_at: 'corrigido em', user: 'pessoa', userId: 'id da pessoa', firstName: 'nome', lastName: 'sobrenome', username: 'usuário', moderatorId: 'id do moderador',
 };

@@ -28,6 +28,7 @@ import { auditTrail } from './modules/audit/audit.middleware';
 import { auditRoutes } from './modules/audit/audit.routes';
 import { metricsRoutes } from './modules/metrics/metrics.routes';
 import { patchNotesRoutes } from './modules/patch-notes/patch-notes.routes';
+import { twitchRoutes, twitchWebhookRoutes } from './modules/twitch/twitch.routes';
 import { brandRoutes } from './modules/brand/brand.routes';
 import { knowledgeRoutes } from './modules/knowledge/knowledge.routes';
 import { adminAuth, memberAuth } from './shared/middlewares/admin.middleware';
@@ -51,7 +52,7 @@ app.set('query parser', 'extended');
 export const PANEL_PREFIXES = [
   '/dashboard', '/bots', '/modules', '/commands', '/dynamic-variables', '/groups', '/members', '/vips', '/club-plans', '/club-benefits', '/announcements', '/giveaways',
   '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/extras', '/cosmetics', '/awards', '/knowledge',
-  '/fortcards', '/app-logos', '/site-templates', '/lojarl', '/lojafortnite', '/audit', '/metrics', '/patch-notes',
+  '/fortcards', '/app-logos', '/site-templates', '/lojarl', '/lojafortnite', '/audit', '/metrics', '/patch-notes', '/streamers',
 ];
 /** Operações do bot_gateway e do deploy (`/deploy-notes`), com o token de serviço. */
 export const SERVICE_PREFIXES = ['/deploy-notes', '/bot-runtime', '/bot-deliveries', '/fortcards-bot', '/lojarl-bot', '/lojafortnite-bot'];
@@ -84,7 +85,9 @@ app.use(express.json({
     const url = request.url ?? '';
     const isReplayIngestion = request.method === 'POST'
       && /^\/api\/v1\/replay-files\/[a-f0-9]{64}\/processing-attempts(?:\?|$)/.test(url);
-    if (isReplayIngestion && !Reflect.set(request, 'rawBody', Buffer.from(body))) {
+    // A assinatura do webhook da Twitch é conferida sobre os bytes recebidos.
+    const isSigned = request.method === 'POST' && /^\/api\/v1\/webhooks\/twitch(?:\?|$)/.test(url);
+    if ((isReplayIngestion || isSigned) && !Reflect.set(request, 'rawBody', Buffer.from(body))) {
       throw new Error('Request body could not be preserved.');
     }
   },
@@ -133,7 +136,7 @@ app.get('/health', async (_req: Request, res: Response) => {
 // ============================================================================
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/analytics', analyticsRoutes);
-app.use('/api/v1/webhooks', mercadoPagoWebhookRoutes);
+app.use('/api/v1/webhooks', mercadoPagoWebhookRoutes, twitchWebhookRoutes);
 app.use('/api/v1/admin/replays', replayDiagnosticsRoutes);
 app.use('/api/v1/matches', replayContainerRoutes);
 app.use(panelAccess(PANEL_PREFIXES));
@@ -141,7 +144,7 @@ app.use(contractValidation([...PANEL_PREFIXES, ...SERVICE_PREFIXES, SITE_PREFIX,
 // Depois do acesso e do contrato: só o que foi aceito entra na auditoria.
 app.use(auditTrail);
 app.use('/api/v1', botsRoutes, resourcesRoutes, cosmeticsRoutes, groupsRoutes, membersRoutes, vipsRoutes, clubSiteRoutes, announcementsRoutes, giveawaysRoutes,
-  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes, knowledgeRoutes, fortcardsRoutes, fortcardsSiteRoutes, brandRoutes, siteTemplatesRoutes, lojarlRoutes, lojafortniteRoutes, auditRoutes, metricsRoutes, patchNotesRoutes);
+  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes, knowledgeRoutes, fortcardsRoutes, fortcardsSiteRoutes, brandRoutes, siteTemplatesRoutes, lojarlRoutes, lojafortniteRoutes, auditRoutes, metricsRoutes, patchNotesRoutes, twitchRoutes);
 
 app.use(contractErrors);
 app.use(async (err: Error, req: Request, res: Response, _next: NextFunction) => {
