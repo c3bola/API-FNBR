@@ -27,6 +27,7 @@ import { lojarlRoutes } from './modules/lojarl/lojarl.routes';
 import { auditTrail } from './modules/audit/audit.middleware';
 import { auditRoutes } from './modules/audit/audit.routes';
 import { metricsRoutes } from './modules/metrics/metrics.routes';
+import { patchNotesRoutes } from './modules/patch-notes/patch-notes.routes';
 import { brandRoutes } from './modules/brand/brand.routes';
 import { knowledgeRoutes } from './modules/knowledge/knowledge.routes';
 import { adminAuth, memberAuth } from './shared/middlewares/admin.middleware';
@@ -50,10 +51,10 @@ app.set('query parser', 'extended');
 export const PANEL_PREFIXES = [
   '/dashboard', '/bots', '/modules', '/commands', '/dynamic-variables', '/groups', '/members', '/vips', '/club-plans', '/club-benefits', '/announcements', '/giveaways',
   '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/extras', '/cosmetics', '/awards', '/knowledge',
-  '/fortcards', '/app-logos', '/site-templates', '/lojarl', '/lojafortnite', '/audit', '/metrics',
+  '/fortcards', '/app-logos', '/site-templates', '/lojarl', '/lojafortnite', '/audit', '/metrics', '/patch-notes',
 ];
-/** Operações do bot_gateway, com o token de serviço. */
-export const SERVICE_PREFIXES = ['/bot-runtime', '/bot-deliveries', '/fortcards-bot', '/lojarl-bot', '/lojafortnite-bot'];
+/** Operações do bot_gateway e do deploy (`/deploy-notes`), com o token de serviço. */
+export const SERVICE_PREFIXES = ['/deploy-notes', '/bot-runtime', '/bot-deliveries', '/fortcards-bot', '/lojarl-bot', '/lojafortnite-bot'];
 /** Site Elementário: a leitura é pública; só o que está em `/me` exige login, de qualquer conta ativa. */
 export const SITE_PREFIX = '/elementario';
 /** Site FNBR Awards: a leitura é pública; só `/me` exige login, de qualquer conta ativa. */
@@ -140,7 +141,7 @@ app.use(contractValidation([...PANEL_PREFIXES, ...SERVICE_PREFIXES, SITE_PREFIX,
 // Depois do acesso e do contrato: só o que foi aceito entra na auditoria.
 app.use(auditTrail);
 app.use('/api/v1', botsRoutes, resourcesRoutes, cosmeticsRoutes, groupsRoutes, membersRoutes, vipsRoutes, clubSiteRoutes, announcementsRoutes, giveawaysRoutes,
-  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes, knowledgeRoutes, fortcardsRoutes, fortcardsSiteRoutes, brandRoutes, siteTemplatesRoutes, lojarlRoutes, lojafortniteRoutes, auditRoutes, metricsRoutes);
+  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes, knowledgeRoutes, fortcardsRoutes, fortcardsSiteRoutes, brandRoutes, siteTemplatesRoutes, lojarlRoutes, lojafortniteRoutes, auditRoutes, metricsRoutes, patchNotesRoutes);
 
 app.use(contractErrors);
 app.use(async (err: Error, req: Request, res: Response, _next: NextFunction) => {

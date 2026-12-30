@@ -74,6 +74,7 @@ const RULES: [methods: string, path: RegExp, allowed: string[]][] = [
   ['*', /^\/knowledge\/sync(\/|$)/, ['tools.knowledge']],
   ['GET', /^\/audit\//, ['audit.view']],
   ['*', /^\/audit(\/|$)/, ['@owner']],
+  ['*', /^\/patch-notes(\/|$)/, ['@owner']],
   ['GET', /^\/metrics(\/|$)/, ['metrics.view']],
   ['*', /^\/(lojarl|lojafortnite)(\/|$)/, ['@bot']],
 ];

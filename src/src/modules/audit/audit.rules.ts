@@ -174,7 +174,8 @@ const PANEL: AuditRule[] = [
     ['POST', '/render-templates', 'Criou um modelo no Fabric'], ['POST', '/render-templates/:templateId/versions', 'Salvou um modelo no Fabric', TEMPLATE], ['POST', '/render-templates/:templateId/publish', 'Publicou um modelo do Fabric', TEMPLATE],
     ['POST', '/render-templates/:templateId/reset-default', 'Voltou um modelo ao padrão', TEMPLATE], ['POST', '/render-templates/:templateId/copy', 'Copiou um modelo do Fabric', TEMPLATE], ['DELETE', '/render-templates/:templateId', 'Excluiu um modelo do Fabric', TEMPLATE],
     ['PUT', '/site-templates/:place', 'Mudou o modelo usado num site', row('bot_engine.tb_site_template', 'place', 't.place', 'place')], ['PUT', '/app-logos/:app', 'Mudou o logo de um site', row('community.tb_app_logo', 'app', 't.app', 'app')]]),
-  ...area('system', [['POST', '/knowledge/sync', 'Sincronizou a base de conhecimento'], ['PUT', '/audit/settings', 'Mudou o que a auditoria envia ao Telegram']]),
+  ...area('system', [['POST', '/knowledge/sync', 'Sincronizou a base de conhecimento'], ['PUT', '/audit/settings', 'Mudou o que a auditoria envia ao Telegram'],
+    ['PUT', '/patch-notes/:noteId', 'Corrigiu um patch note', row('audit.tb_patch_note', 'id_note', 't.title', 'noteId')]]),
 ];
 
 const service = (name: AuditArea, method: string, path: string, summary: string, rest: Partial<AuditRule> = {}): AuditRule =>
