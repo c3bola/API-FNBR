@@ -17,7 +17,7 @@ const item = (itemKey, name, fields = {}) => ({
   id: itemKey, itemKey, name, type: 'Body', rarity: { name: 'Import', color: '#ef4444' }, price: { amount: 700, label: null, currency: 'Credits' },
   images: { card: 'https://cdn.source.gs/a.webp', render: null }, badge: null, availability: { from: null, until: null, untilLabel: null },
   bundle: null, contents: [], soldOut: false, sourceUrl: null, paint: null, ...fields });
-const shopOf = (items) => ({ game: 'rocket-league', shopDate: '2026-12-28', updatedAt: '2026-12-28T00:00:00Z', expiresAt: '2099-01-01T20:00:00Z', stale: false,
+const shopOf = (items, shopDate = '2026-12-28') => ({ game: 'rocket-league', shopDate, updatedAt: '2026-12-28T00:00:00Z', expiresAt: '2099-01-01T20:00:00Z', stale: false,
   itemCount: items.length, images: [], sections: [{ title: 'Featured & Shop', upcoming: false, endsAt: null, items }] });
 
 let pool; let server; let gateway; let base; let admin; let client; let shop; let fingerprint; let posts = []; let told = []; let refuse = false; let drawing; let stopped = false;
@@ -36,7 +36,7 @@ const send = (command, user, args) => raw(`/commands/${command}`, user, { argume
 const press = (callbackData, user) => raw('/callbacks', user, { callbackData });
 const check = () => call(200, 'POST', '/lojarl-bot/rotation-check', { botId: 'lojarl' }, 'service-test');
 const record = (body) => call(200, 'POST', '/lojarl-bot/rotation-results', { botId: 'lojarl', fingerprint, targets: [], alerts: [], ...body }, 'service-test');
-const rotate = (value, items) => { fingerprint = value; shop = shopOf(items); client.clearCache(); };
+const rotate = (value, items, shopDate) => { fingerprint = value; shop = shopOf(items, shopDate); client.clearCache(); };
 
 before(async () => {
   if (!enabled) return;
@@ -159,6 +159,26 @@ test('a post is offered until the gateway confirms it, and once per shop', optio
   assert.equal((await check()).changed, false);
 });
 
+test('on the same day only a new item is worth another post, whatever the fingerprint says', options, async () => {
+  const day = '2026-12-20';
+  rotate('day-1', [item('rl:7', 'Cristiano'), item('rl:8', 'Octane')], day);
+  await record({ shopDate: day, targets: [(await check()).targets[0].key] });
+  // Só o preço, a ordem ou a saída de um item: nada a publicar, por mais que o fingerprint mude.
+  for (const [value, items] of [['day-2', [item('rl:8', 'Octane'), item('rl:7', 'Cristiano', { soldOut: true })]], ['day-3', [item('rl:7', 'Cristiano')]], ['day-4', [item('rl:7', 'Cristiano'), item('rl:8', 'Octane')]]]) {
+    rotate(value, items, day);
+    assert.deepEqual((await check()).targets, [], value);
+  }
+  rotate('day-5', [item('rl:7', 'Cristiano'), item('rl:9', 'Fennec')], day);
+  assert.equal((await check()).targets.length, 1);
+  await record({ shopDate: day, targets: [(await check()).targets[0].key] });
+  // O que uma postagem anterior já mostrou não volta a ser novidade.
+  rotate('day-6', [item('rl:8', 'Octane'), item('rl:9', 'Fennec')], day);
+  assert.equal((await check()).targets.length, 0);
+  // A loja do dia seguinte sai mesmo com os mesmos itens.
+  rotate('day-7', [item('rl:8', 'Octane'), item('rl:9', 'Fennec')], '2026-12-21');
+  assert.equal((await check()).targets.length, 1);
+});
+
 test('the panel chooses where the shop goes and what the caption says', options, async () => {
   const chat = String(-100000000000 - unique());
   const { rows: [{ id }] } = await pool.query(`INSERT INTO community.tb_comunidade (platform, platform_id, name, type, status, fk_id_mode) SELECT 'telegram', $1, 'Grupo B', 'supergroup', 'active', MIN(id_mode) FROM community.tb_mode RETURNING id_comunidade AS id`, [chat]);
@@ -166,7 +186,7 @@ test('the panel chooses where the shop goes and what the caption says', options,
   const summary = () => call(200, 'GET', '/lojarl/summary?botId=lojarl');
   const save = (status, changes) => call(status, 'PUT', '/lojarl/settings?botId=lojarl', { autoPostChannel: true, autoPostGroups: true, postAllPages: false, ...changes });
   const post = (status, body) => call(status, 'POST', '/lojarl/post-now?botId=lojarl', body);
-  rotate('p', [item('rl:7', 'Cristiano <3')]);
+  rotate('p', [item('rl:70', 'Cristiano <3')]);
   const [channel, group] = (await summary()).targets;
   assert.deepEqual([channel.enabled, group.enabled, group.label], [true, true, 'Grupo B']);
 
@@ -216,12 +236,12 @@ test('the panel chooses where the shop goes and what the caption says', options,
 
 test('an alert is sent when the item enters, and not again while it stays', options, async () => {
   const ana = person();
-  rotate('d', [item('rl:8', 'Octane')]);
-  await record({ targets: [(await check()).targets[0].key] });
+  rotate('d', [item('rl:8', 'Octane')], '2026-12-22');
+  await record({ shopDate: '2026-12-22', targets: [(await check()).targets[0].key] });
   await send('alertas', ana, 'add Fênnec');
   assert.equal((await check()).alerts.length, 0);
 
-  rotate('e', [item('rl:8', 'Octane'), item('rl:4284', 'Fennec')]);
+  rotate('e', [item('rl:8', 'Octane'), item('rl:4284', 'Fennec')], '2026-12-22');
   const { alerts, targets } = await check();
   assert.deepEqual(alerts.map(({ telegramUserId, items }) => [telegramUserId, items.map(({ name }) => name)]), [[ana.telegramUserId, ['Fennec']]]);
   // Sem a confirmação, volta.

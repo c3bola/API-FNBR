@@ -33,8 +33,8 @@ export const SORTEIO_RESPONSES: Record<string, ResponseVariant[]> = {
   pix: [
     nativeResponse('main', 'Dados para pagamento', '💰 <b>Pagamento via PIX - Clubinho FNBR</b>\n\n💵 <b>Valor mínimo:</b> {{base_value}}/mês\n\n{{plans}}\n\n✨ Valores extras são muito bem-vindos e ajudam a manter o clubinho ativo!\n\n'
       + '📅 <b>Pagamento antecipado:</b>\nVocê pode pagar quantos meses quiser:\n{{months}}\n\n🔑 <b>Chave PIX:</b>\n<code>{{pix_key}}</code>\n<i>(Toque para copiar)</i>\n{{holder}}\n\n'
-      + '🤖 <b>Ativação automática via Mercado Pago:</b>\nDepois de pagar, me envie no privado o <b>ID da transação</b> do comprovante (começa com E e tem 32 caracteres) e escolha o plano. Só na primeira vez: depois eu reconheço a sua conta.\n\n'
-      + '📝 <b>Ou envio manual do comprovante:</b>\n1️⃣ Tire um print do comprovante\n2️⃣ Envie para um administrador\n3️⃣ Aguarde a confirmação da sua assinatura\n\n✅ Use /assinatura para ver a sua situação\n📋 Use /regulamento para ver o regulamento', {
+      + '🤖 <b>Liberação automática:</b>\nDepois de pagar, me envie no privado o <b>ID da transação</b> do comprovante (começa com E e tem 32 caracteres) e escolha o plano. Só na primeira vez: depois eu reconheço a sua conta.\n\n'
+      + '📝 <b>Não achou o ID?</b>\nEnvie o comprovante com /comprovante e aguarde um administrador liberar.\n\n✅ Use /assinatura para ver a sua situação\n📋 Use /regulamento para ver o regulamento', {
       base_value: ['Valor base da assinatura', 'R$ 5,00'], plans: ['Planos com preço (vazio com um só)', '📦 <b>Planos</b>\n• Básico: R$ 5,00/mês\n• Elite: R$ 10,00/mês'],
       months: ['Valor de 3, 6 e 12 meses', '• 3 meses = R$ 15,00\n• 6 meses = R$ 30,00\n• 12 meses = R$ 60,00'], pix_key: ['Chave PIX', 'pix@exemplo.com'],
       holder: ['Titular da chave (pode ficar vazio)', '👤 <b>Titular:</b> Nome do titular'],
@@ -47,7 +47,7 @@ export const SORTEIO_RESPONSES: Record<string, ResponseVariant[]> = {
         title: ['Título escolhido (pode ficar vazio)', '🏷️ <b>Título:</b> Pro Player'], ...QUOTAS, ...SCHEDULE,
         upgrade: ['Convite para o upgrade ou pedido esperando o PIX (vazio sem plano maior)', '⬆️ Quer um plano maior? Escolha por quantos meses com /upgrade.'],
       }),
-    nativeResponse('none', 'Sem assinatura', '❌ <b>Você não possui assinatura ativa.</b>\n\n💡 Use /pix para ver como assinar.\n📱 Depois, envie o comprovante para um administrador.'),
+    nativeResponse('none', 'Sem assinatura', '❌ <b>Você não possui assinatura ativa.</b>\n\n💡 Use /pix para ver os planos e a chave.\n🤖 Depois de pagar, me envie no privado o <b>ID da transação</b> do comprovante. Veja como em /cadastro.'),
     nativeResponse('admin', 'Super Admin', '🛡️ <b>Você é Super Admin</b>\n\nTem todos os benefícios do Clubinho sem precisar assinar, menos participar das ações promocionais exclusivas.\n\n{{quotas}}', QUOTAS),
   ],
   meuplano: [

@@ -74,7 +74,12 @@ async function resolveBotRecord(botId: string) {
 /** A mesma legenda vai para todos os destinos: só entram os códigos liberados para todos os grupos. */
 const supportOf = async (botId: string) => (await supportersService.botSupport(botId, null))?.text ?? '';
 
+const itemKeysOf = (shop: ItemShopData): string[] => [...new Set(shop.sections.flatMap(({ items }) => items.map(({ itemKey }) => itemKey)))];
+
 class LojarlPanelService {
+  /** Itens da última loja oferecida ao gateway, para gravar com a entrega exatamente o que foi publicado. */
+  private offered: { fingerprint: string; itemKeys: string[] } | null = null;
+
   async summary(botId = LOJARL_BOT_ID) {
     const bot = await resolveBotRecord(botId);
     const settings = readSettingsFromConfig(bot.config_data);
@@ -210,7 +215,7 @@ class LojarlPanelService {
     const result = await callGateway<{ delivered: number; failed: number; results: { key: string; ok: boolean }[] }>(
       `/internal/bots/${encodeURIComponent(botId)}/lojarl-post`,
       { ...post, targets: targets.map(({ key, chatId, threadId }) => ({ key, chatId, threadId })) }, POST_TIMEOUT_MS);
-    await this.logPosts(botId, fingerprint, shop.shopDate, targets, result.results.filter(({ ok }) => ok).map(({ key }) => key));
+    await this.logPosts(botId, fingerprint, shop.shopDate, targets, result.results.filter(({ ok }) => ok).map(({ key }) => key), itemKeysOf(shop));
     return { targets: targets.length, delivered: result.delivered, failed: result.failed, pages: post.imagesBase64.length, shopDate: shop.shopDate, fingerprint };
   }
 
@@ -228,13 +233,27 @@ class LojarlPanelService {
     return { caption: buildCaption(caption, { shop, meta, pages, support: await supportOf(botId) }), imagesBase64 };
   }
 
-  private async logPosts(botId: string, fingerprint: string, shopDate: string | null, targets: PostTarget[], keys: string[]): Promise<void> {
+  private async logPosts(botId: string, fingerprint: string, shopDate: string | null, targets: PostTarget[], keys: string[], itemKeys: string[] | null): Promise<void> {
     for (const target of targets.filter(({ key }) => keys.includes(key))) {
       await pool.query(
-        `INSERT INTO bot_engine.tb_lojarl_post_log (fk_id_bot, fingerprint, target_key, chat_id, thread_id, shop_date)
-         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (fk_id_bot, fingerprint, target_key) DO UPDATE SET posted_at = NOW()`,
-        [botId, fingerprint, target.key, target.chatId, target.threadId ?? null, shopDate]);
+        `INSERT INTO bot_engine.tb_lojarl_post_log (fk_id_bot, fingerprint, target_key, chat_id, thread_id, shop_date, item_keys)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (fk_id_bot, fingerprint, target_key) DO UPDATE SET posted_at = NOW(), item_keys = COALESCE(EXCLUDED.item_keys, tb_lojarl_post_log.item_keys)`,
+        [botId, fingerprint, target.key, target.chatId, target.threadId ?? null, shopDate, itemKeys]);
     }
+  }
+
+  /**
+   * O fingerprint da itemshop.gg muda também por detalhes, como um preço ou um prazo. No mesmo dia de loja, um destino só recebe outra
+   * postagem quando entra um item que nenhuma das anteriores mostrou.
+   */
+  private async withNews(botId: string, shop: ItemShopData, targets: PostTarget[]): Promise<PostTarget[]> {
+    if (!targets.length || !shop.shopDate) return targets;
+    const { rows } = await pool.query<{ key: string; items: string[] }>(
+      `SELECT target_key AS key, ARRAY_AGG(DISTINCT item) AS items FROM bot_engine.tb_lojarl_post_log, UNNEST(item_keys) AS item
+       WHERE fk_id_bot = $1 AND shop_date = $2 GROUP BY 1`, [botId, shop.shopDate]);
+    const shown = new Map(rows.map(({ key, items }) => [key, new Set(items)]));
+    const current = itemKeysOf(shop);
+    return targets.filter(({ key }) => !shown.has(key) || current.some((item) => !shown.get(key)!.has(item)));
   }
 
   /**
@@ -253,12 +272,14 @@ class LojarlPanelService {
     const { rows: [state] } = await pool.query<{ posted: string[]; alerts: boolean }>(
       `SELECT ARRAY(SELECT target_key::text FROM bot_engine.tb_lojarl_post_log WHERE fk_id_bot = $1 AND fingerprint = $2) AS posted,
               EXISTS (SELECT 1 FROM bot_engine.tb_lojarl_alert WHERE fk_id_bot = $1 AND checked_fingerprint IS DISTINCT FROM $2) AS alerts`, [botId, fingerprint]);
-    const pending = targets.filter(({ key }) => !state.posted.includes(key));
-    if (!pending.length && !state.alerts) return nothing;
+    const unposted = targets.filter(({ key }) => !state.posted.includes(key));
+    if (!unposted.length && !state.alerts) return nothing;
 
     const { data: shop, meta: shopMeta } = await itemShopClient.shop(true);
     if (shop.stale || !shop.itemCount) return nothing;
     const alerts = await newAlerts(botId, fingerprint, shop);
+    const pending = await this.withNews(botId, shop, unposted);
+    this.offered = { fingerprint, itemKeys: itemKeysOf(shop) };
     // Sem o image-worker a publicação espera, mas os avisos saem.
     const post = pending.length ? await this.draw(botId, shop, shopMeta).catch((error: Error) => {
       console.error('[LojaRL] A loja não foi desenhada:', error.message);
@@ -272,7 +293,8 @@ class LojarlPanelService {
 
   /** O que chegou ou foi recusado de vez pelo Telegram: não será tentado de novo nesta loja. */
   async recordResults({ botId, fingerprint, shopDate, targets, alerts }: { botId: string; fingerprint: string; shopDate?: string | null; targets: string[]; alerts: AlertMatch[] }) {
-    await this.logPosts(botId, fingerprint, shopDate ?? null, await this.allTargets(botId), targets);
+    const itemKeys = this.offered?.fingerprint === fingerprint ? this.offered.itemKeys : null;
+    await this.logPosts(botId, fingerprint, shopDate ?? null, await this.allTargets(botId), targets, itemKeys);
     await markAlerts(botId, fingerprint, alerts);
     return { ok: true };
   }

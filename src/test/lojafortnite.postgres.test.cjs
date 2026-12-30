@@ -144,7 +144,8 @@ test('the shop goes once to each destination, and only what entered during the d
   assert.equal(post.imagesBase64.length, 1);
   // Sem a confirmação, volta.
   assert.equal((await check()).post.revision, 1);
-  await delivered(post);
+  // Como o gateway confirma sem arquivo a enviar: um nulo recusado fazia a mesma loja sair a cada minuto.
+  await delivered(post, { fileStatus: null });
   assert.equal((await check()).post, null);
 
   await settings({ fileMode: 'comment' });
