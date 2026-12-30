@@ -3,9 +3,10 @@ import { transaction } from '../../infra/database/transaction';
 import { html } from '../fortme/fortme.session';
 import { inClub } from '../vips/club-rights.service';
 import { Coin, coinName, COINS } from './fortcards.config';
-import { BotDelivery, BY_BOT, messagePlayer, NOTICE_PLAYERS, notify, noticeUrl } from './fortcards.notices';
+import { BotDelivery, BY_BOT, messagePlayer, NOTICE_PLAYERS, notify, noticeUrl, PlayerMessage } from './fortcards.notices';
 import { LIVE_QUEST } from './fortcards.quests';
 import { STORY_READY } from './fortcards.site-story';
+import { rememberTradeArt, tradeNotice } from './fortcards.trade-notice';
 
 const POLL_MS = 5_000;
 /** O Telegram aceita cerca de 30 mensagens por segundo de um bot, e ele ainda responde aos comandos. */
@@ -55,7 +56,7 @@ export async function startDue(): Promise<number> {
   });
 }
 
-interface Pending { noticeId: string; userId: string; telegramId: number | null; title: string; body: string; link: string | null; attempts: number }
+interface Pending { noticeId: string; userId: string; telegramId: number | null; title: string; body: string; link: string | null; tradeId: string | null; attempts: number }
 
 /**
  * Envia uma mensagem do bot, as de uma pessoa só na frente. A reserva (`next_at`) vale até a resposta: se a API cair no meio, outra volta
@@ -69,14 +70,18 @@ export async function sendNext(): Promise<boolean> {
      UPDATE gamification.tb_fortcards_notice_target t SET attempts = t.attempts + 1, next_at = NOW() + (t.attempts + 1) * INTERVAL '5 minutes'
      FROM next, gamification.tb_fortcards_notice n, iam.vw_user_profile u
      WHERE t.fk_id_notice = next.fk_id_notice AND t.fk_id_user = next.fk_id_user AND n.id_notice = t.fk_id_notice AND u.id_user = t.fk_id_user
-     RETURNING t.fk_id_notice AS "noticeId", t.fk_id_user AS "userId", u.telegram_id::float8 AS "telegramId", n.title, n.body, n.link, t.attempts`)).rows[0];
+     RETURNING t.fk_id_notice AS "noticeId", t.fk_id_user AS "userId", u.telegram_id::float8 AS "telegramId", n.title, n.body, n.link, n.fk_id_trade AS "tradeId", t.attempts`)).rows[0];
   if (!target) return false;
-  const { noticeId, userId, telegramId, title, body, link, attempts } = target;
+  const { noticeId, userId, telegramId, title, body, link, tradeId, attempts } = target;
   let isReachable = true;
+  // Sem a imagem ou os botões da troca, o aviso ainda precisa chegar.
+  const trade = telegramId && tradeId ? await tradeNotice(tradeId, userId, { title, body }).catch((error) => { console.warn('[FortCards] O aviso da troca vai só com o texto:', error); return null; }) : null;
+  const extras: PlayerMessage = { ...(link ? { link: { text: '🌐 Abrir no site', url: noticeUrl(link) } } : {}), ...(trade ? { photo: trade.photo, buttons: trade.buttons } : {}) };
   const result: BotDelivery = telegramId
-    ? await messagePlayer(telegramId, `🔔 <b>${html(title)}</b>${body ? `\n\n${html(body)}` : ''}`, link ? { text: 'Abrir', url: noticeUrl(link) } : undefined)
+    ? await messagePlayer(telegramId, trade?.text ?? `🔔 <b>${html(title)}</b>${body ? `\n\n${html(body)}` : ''}`, extras)
       .catch((error: Error) => { isReachable = false; return { sent: false, error: error.message }; })
     : { sent: false, permanent: true, error: 'A conta não tem mais Telegram.' };
+  if (trade?.artKey && result.fileId) await rememberTradeArt(trade.artKey, result.fileId).catch(() => undefined);
   const isOver = result.permanent || (!result.retryAfter && attempts >= MAX_ATTEMPTS);
   await pool.query(
     `UPDATE gamification.tb_fortcards_notice_target SET bot_status = $3, error_message = $4, attempts = attempts - $5::int,

@@ -5,12 +5,12 @@ import { BRASILIA_OFFSET_MS, Coin, DAY_MS } from './fortcards.config';
 /** O que cada tipo de missão pede. Um novo precisa existir aqui, em `PROGRESS`, na migração, no contrato e no painel. */
 export const QUEST_KINDS = [
   'start', 'album', 'cards', 'star', 'join', 'pack', 'receive', 'crew', 'shop', 'evolve', 'trade', 'offer', 'wanted', 'mark', 'favorite', 'like', 'liked',
-  'accounts', 'live_coupon', 'live_star', 'follow'] as const;
+  'accounts', 'twitch', 'live_coupon', 'live_star', 'follow'] as const;
 export type QuestKind = (typeof QUEST_KINDS)[number];
 /** Olham como a pessoa está agora, e não o que ela fez: repetidas, pagariam de novo sem ninguém fazer nada. */
-export const ONCE_KINDS: readonly QuestKind[] = ['start', 'album', 'cards', 'join', 'mark', 'favorite', 'accounts', 'follow'];
+export const ONCE_KINDS: readonly QuestKind[] = ['start', 'album', 'cards', 'join', 'mark', 'favorite', 'accounts', 'twitch', 'follow'];
 /** Não têm quantidade: ou a pessoa fez, ou não. */
-export const SINGLE_KINDS: readonly QuestKind[] = ['start', 'album', 'join'];
+export const SINGLE_KINDS: readonly QuestKind[] = ['start', 'album', 'join', 'twitch'];
 
 /** Telegram, Google e Twitch. */
 export const MAX_ACCOUNTS = 3;
@@ -102,6 +102,7 @@ export const PROGRESS = `(CASE q.kind
   WHEN 'like' THEN (SELECT COUNT(*) FROM ${S}_album_like l WHERE l.fk_id_user = $1 AND l.removed_at IS NULL AND l.created_at >= win.since)
   WHEN 'liked' THEN (SELECT COUNT(*) FROM ${S}_album_like l JOIN iam.tb_user liker ON liker.id_user = l.fk_id_user AND liker.status = 'active' WHERE l.fk_id_owner = $1 AND l.removed_at IS NULL AND l.created_at >= win.since)
   WHEN 'accounts' THEN (SELECT COUNT(DISTINCT i.provider) FROM iam.tb_user_identity i WHERE i.fk_id_user = $1 AND i.provider IN ('telegram', 'google', 'twitch'))
+  WHEN 'twitch' THEN (SELECT COUNT(*) FROM iam.tb_user_identity i WHERE i.fk_id_user = $1 AND i.provider = 'twitch')
   WHEN 'live_coupon' THEN (SELECT COUNT(*) FROM ${S}_stream_redemption r WHERE r.fk_id_user = $1 AND r.status = 'delivered' AND r.coin = 'coupon' AND r.decided_at >= win.since)
   WHEN 'live_star' THEN (SELECT COUNT(*) FROM ${S}_stream_redemption r WHERE r.fk_id_user = $1 AND r.status = 'delivered' AND r.coin = 'star' AND r.decided_at >= win.since)
   WHEN 'follow' THEN CASE WHEN q.chat IS NULL THEN (SELECT COUNT(*) FROM ${S}_stream_follow f WHERE f.fk_id_user = $1) ELSE COALESCE(q.chat = ANY($2::text[]), FALSE)::int END

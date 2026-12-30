@@ -71,6 +71,13 @@ export class FortmeJobs {
     return new Map(result.rows.map((row) => [row.cache_key, row.telegram_file_id]));
   }
 
+  /** Guarda o arquivo de uma imagem enviada fora desta fila, para as próximas mensagens a reaproveitarem. */
+  async remember(botId: string, cacheKey: string, fileId: string): Promise<void> {
+    await pool.query(
+      `INSERT INTO gamification.tb_render_cache (bot_id, cache_key, telegram_file_id) VALUES ($1, $2, $3)
+       ON CONFLICT (bot_id, cache_key) DO UPDATE SET telegram_file_id = EXCLUDED.telegram_file_id`, [botId, cacheKey, fileId]);
+  }
+
   async forget(botId: string, cacheKeys: string[]): Promise<void> {
     await pool.query('DELETE FROM gamification.tb_render_cache WHERE bot_id = $1 AND cache_key = ANY($2)', [botId, cacheKeys]);
   }

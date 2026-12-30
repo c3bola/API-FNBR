@@ -15,7 +15,7 @@ const options = { skip: !enabled && 'CORE_TEST_DATABASE não configurado' };
 
 const unique = () => 800000000 + crypto.randomInt(90_000_000);
 const tag = `fc${unique()}`;
-let pool; let server; let gateway; let base; let admin; let messageId = 1000; let joined = []; let left; let told = []; let delivery = { sent: true };
+let pool; let server; let gateway; let base; let admin; let messageId = 1000; let joined = []; let left; let told = []; let drawn = []; let delivery = { sent: true };
 let cards; let vips;
 const plan = { months: 1, paymentMethod: 'pix', amount: 3, registeredBy: null };
 
@@ -1439,9 +1439,16 @@ test('the panel sets the pack animation, and only the coupon and the star bring 
 /** Uma volta do envio, só para as pessoas do teste: o resto do banco não conta. */
 async function deliverNotices() {
   const sender = require('../dist/modules/fortcards/fortcards.notice-sender.js');
-  await sender.announceNews();
-  while (await sender.startDue());
-  while (await sender.sendNext());
+  // Um image-worker de mentira, para as imagens das trocas.
+  const worker = setInterval(async () => {
+    const { rows } = await pool.query(`UPDATE bot_engine.tb_render_preview SET status = 'done', image = '\\x0102'::bytea WHERE status <> 'done' RETURNING payload`);
+    drawn.push(...rows.map(({ payload }) => payload));
+  }, 50);
+  try {
+    await sender.announceNews();
+    while (await sender.startDue());
+    while (await sender.sendNext());
+  } finally { clearInterval(worker); }
 }
 const inbox = async (user) => call(200, 'GET', '/fortcards-site/me/notices?pageSize=60', undefined, signSession(await idOf(user)));
 const toldTo = (user) => told.filter((item) => item.userId === user.telegramUserId);
@@ -1459,7 +1466,7 @@ test('accepted offers and bonuses reach the person on the site and in the bot, o
   assert.deepEqual([mine.unread, mine.items[0].kind, mine.items[0].link, mine.items[0].isUnread], [1, 'trade', '/conta/album', true]);
   assert.match(mine.items[0].body, /Beto aceitou/);
   assert.equal((await inbox(beto)).total, 0, 'quem aceitou já viu');
-  assert.deepEqual(toldTo(ana).map((item) => item.link), [{ text: 'Abrir', url: 'https://fortcards.me/conta/album' }]);
+  assert.deepEqual(toldTo(ana).map((item) => item.link), [{ text: '🌐 Abrir no site', url: 'https://fortcards.me/conta/album' }]);
 
   const anaId = await idOf(ana);
   const bonus = (body) => call(200, 'POST', `/fortcards/players/${anaId}/bonus`, body);
@@ -2070,6 +2077,61 @@ test('who sees an offer can ask for other cards, and an accepted proposal closes
   await site(409, 'POST', `/trades/${other}/accept`, dono);
   assert.deepEqual([(await notices(ana)).at(-1), await notices(bia)], ['Sua troca foi aceita!', ['A negociação terminou']]);
   for (const user of [dono, ana, bia]) assert.equal((await site(200, 'GET', '/trades?open=true', user)).total, 0, 'uma troca feita não fica na tela');
+});
+
+test('trade notices reach the private chat with the picture of the trade and, while it waits, coloured buttons', options, async () => {
+  const site = async (status, method, url, user, body) => call(status, method, `/fortcards-site/me${url}`, body, signSession(await idOf(user)));
+  await deliverNotices();
+  told = [];
+  const [dono, ana, bia] = [await collector('Dono <V>', [cards[0], cards[1]]), await collector('Ana V', [cards[2]]), await collector('Bia V', [cards[2]])];
+  const offer = (await site(201, 'POST', '/offers', dono, { give: [cards[0]], take: [cards[2]] })).id;
+  await site(200, 'PUT', `/cards/${cards[1]}/trade`, dono, { isForTrade: true });
+  const proposal = (await site(201, 'POST', `/trades/${offer}/proposals`, ana, { give: [cards[2]], take: [cards[1]] })).id;
+  const other = (await site(201, 'POST', `/trades/${offer}/proposals`, bia, { give: [cards[2]], take: [cards[1]] })).id;
+
+  // O desenho pedido é o do /trocar, com as skins desta troca.
+  drawn = [];
+  delivery = { sent: true, fileId: `troca-${tag}` };
+  try { await deliverNotices(); } finally { delivery = { sent: true }; }
+  const about = (user) => toldTo(user).filter((item) => item.buttons);
+  const [first, second] = about(dono);
+  // Quem deseja o card da oferta também é avisado, com a imagem dela.
+  drawn = drawn.filter(({ fields }) => fields['trade.give.name'] === `Skin ${tag}3` && fields['trade.take.name'] === `Skin ${tag}2`);
+  assert.equal(drawn.length, 1, 'a segunda proposta tem os mesmos cards e reaproveita a imagem');
+  assert.ok(drawn[0].images['trade.take.image']);
+  assert.deepEqual([first.photo, second.photo], [{ image: 'AQI=' }, { fileId: `troca-${tag}` }]);
+  assert.deepEqual(first.buttons, [[{ text: '✅ Aceitar', callback_data: `fc_ok_${proposal}`, style: 'success' }, { text: '❌ Recusar', callback_data: `fc_no_${proposal}`, style: 'danger' }]]);
+  assert.match(first.text, new RegExp(`Ana V</a> quer negociar[\\s\\S]*Você recebe</b>\\n.*${cards[2]}[\\s\\S]*Você entrega</b>\\n.*${cards[1]}`));
+
+  // Os botões do aviso valem ali mesmo, no privado.
+  assert.match((await press(`fc_no_${other}`, dono)).text, /recus/i);
+  assert.match((await press(`fc_ok_${proposal}`, dono)).text, /troca/i);
+  assert.equal((await albumOf(dono))[cards[2]], 1);
+  told = [];
+  await deliverNotices();
+  const [accepted] = about(ana);
+  assert.deepEqual([accepted.buttons, accepted.photo], [[], { fileId: `troca-${tag}` }], 'nada mais a decidir');
+  assert.match(accepted.text, new RegExp(`Você recebeu</b>\\n.*${cards[1]}[\\s\\S]*Você entregou</b>\\n.*${cards[2]}`));
+  assert.match(about(bia)[0].text, /recusada/);
+  await pool.query('DELETE FROM gamification.tb_render_cache WHERE telegram_file_id = $1', [`troca-${tag}`]);
+});
+
+test('/html shows the pack inside Telegram, only to administrators in private, and spends nothing', options, async () => {
+  const ana = await collector('Ana W');
+  assert.notEqual((await send('html', ana)).replyMarkup?.inline_keyboard.flat().length, 6);
+  await pool.query('INSERT INTO bot_engine.tb_bot_admin (fk_id_bot, fk_id_user) VALUES ($1, $2)', ['fortcards', await idOf(ana)]);
+  const before = await player(ana);
+  const menu = (await send('html', ana)).replyMarkup.inline_keyboard.flat();
+  assert.deepEqual(menu.map((item) => item.callback_data), [1, 2, 3, 4, 5, 6].map((amount) => `fc_h_${amount}_${ana.telegramUserId}`));
+  for (const [index, { callback_data: data }] of menu.entries()) {
+    const reply = (await raw('/callbacks', ana, { callbackData: data })).response;
+    assert.deepEqual([reply.type, reply.text.match(/class="c"/g).length], ['widget', index + 1]);
+    assert.ok(require('node:zlib').deflateSync(reply.text, { level: 9 }).length <= 4096);
+    assert.ok(reply.caption.includes('tg-spoiler'));
+  }
+  assert.notEqual((await press(`fc_h_7_${ana.telegramUserId}`, ana)).type, 'widget');
+  const after = await player(ana);
+  assert.deepEqual([after.coupons, after.album], [before.coupons, before.album]);
 });
 
 test('a trade tells what the person has of what they hand over, and whether it is the last copy', options, async () => {

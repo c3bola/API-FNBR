@@ -55,13 +55,13 @@ export function wishes(userId: string, page: Page) {
     `${CARD_FROM} JOIN gamification.tb_fortcards_wish w ON w.fk_id_card = k.id_card`, 'w.created_at DESC, k.id_card', page);
 }
 
-export interface PublishedTrade { owner: { userId: string; name: string }; give: Card[]; take: Card[]; isWanted: boolean }
+export interface PublishedTrade { id: string; owner: { userId: string; name: string }; give: Card[]; take: Card[]; isWanted: boolean }
 
 /**
  * Avisa quem quer um dos cards que entraram na vitrine. Num pedido em aberto valem os cards marcados por quem o fez, e só é avisado quem
  * tem o que ele pede. O mesmo card, oferecido pela mesma pessoa, avisa no máximo uma vez por dia.
  */
-export async function alertWishes(client: PoolClient, { owner, give, take, isWanted }: PublishedTrade): Promise<void> {
+export async function alertWishes(client: PoolClient, { id, owner, give, take, isWanted }: PublishedTrade): Promise<void> {
   const wanted = take.map((card) => card.id);
   const offered = isWanted
     ? (await client.query('SELECT fk_id_card AS id FROM gamification.tb_fortcards_album WHERE fk_id_user = $1 AND is_for_trade AND amount > 0 AND NOT fk_id_card = ANY($2::int[])', [owner.userId, wanted])).rows.map((row) => row.id as number)
@@ -83,18 +83,18 @@ export async function alertWishes(client: PoolClient, { owner, give, take, isWan
     await notify(client, 'wish', {
       title: ids.length === 1 ? 'Um card que você quer entrou para troca!' : `${ids.length} cards que você quer entraram para troca!`,
       body: `${owner.name} ${isWanted ? 'aceita entregar' : 'oferece'}: ${names(ids.map((id) => cards.get(id)!))}\nEm troca de: ${names(take)}`, link: `/trocas?recebo=${ids[0]}`,
-    }, { userId });
+    }, { userId, tradeId: id });
   }
 }
 
 /** Cards marcados para troca depois da publicação também contam para os pedidos que a pessoa já tem na vitrine. */
 export async function alertMarked(userId: string): Promise<void> {
-  const { rows } = await pool.query<{ name: string; take: number[] }>(
-    `SELECT u.name, ARRAY(SELECT fk_id_card FROM gamification.tb_fortcards_trade_item WHERE fk_id_trade = t.id_trade AND side = 'take') AS take
+  const { rows } = await pool.query<{ id: string; name: string; take: number[] }>(
+    `SELECT t.id_trade AS id, u.name, ARRAY(SELECT fk_id_card FROM gamification.tb_fortcards_trade_item WHERE fk_id_trade = t.id_trade AND side = 'take') AS take
      FROM gamification.tb_fortcards_trade t JOIN iam.vw_user_profile u ON u.id_user = t.fk_id_user WHERE t.fk_id_user = $1 AND t.is_wanted AND ${OPEN_OFFER}`, [userId]);
   if (!rows.length) return;
   const cards = await findCards([...new Set(rows.flatMap((row) => row.take))]);
   await transaction(async (client) => {
-    for (const { name, take } of rows) await alertWishes(client, { owner: { userId, name }, give: [], take: take.map((id) => cards.get(id)!), isWanted: true });
+    for (const { id, name, take } of rows) await alertWishes(client, { id, owner: { userId, name }, give: [], take: take.map((id) => cards.get(id)!), isWanted: true });
   });
 }

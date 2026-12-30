@@ -416,6 +416,19 @@ test('only who turns on being a streamer shows the channel on the public profile
   assert.equal((await turn(true, 200, await enter(onTwitch('Livre')))).isStreamer, true);
 });
 
+test('the quest of linking a Twitch is only done with a Twitch, whatever the other logins', options, async () => {
+  const quest = await call(201, 'POST', '/fortcards/quests', { kind: 'twitch', title: `Conectar a Twitch ${unique()}`, target: 3, rewardCoin: 'coupon', rewardAmount: 1 });
+  try {
+    assert.equal(quest.target, 1);
+    await call(400, 'PUT', `/fortcards/quests/${quest.id}`, { kind: 'twitch', title: 'x', target: 1, rewardCoin: 'coupon', rewardAmount: 1, repeatUnit: 'day', repeatEvery: 1 });
+    const isDone = async (token) => (await call(200, 'POST', '/fortcards-site/me/quests/review', undefined, token)).quests.find(({ id }) => id === quest.id).isDone;
+    const { token } = await onTelegram('Sem Twitch');
+    await pool.query(`INSERT INTO iam.tb_user_identity (fk_id_user, provider, provider_user_id, provider_data) VALUES ($1, 'google', $2, '{}')`, [idOf(token), unique()]);
+    assert.equal(await isDone(token), false, 'Telegram e Google não contam');
+    assert.equal(await isDone(await enter(onTwitch('Com Twitch'))), true);
+  } finally { await call(200, 'PUT', `/fortcards/quests/${quest.id}`, { kind: 'twitch', title: 'x', target: 1, rewardCoin: 'coupon', rewardAmount: 1, isActive: false }); }
+});
+
 test('quests of accounts, of live redemptions and of following a channel', options, async () => {
   const quests = (await call(200, 'GET', '/fortcards/quests')).filter(({ kind }) => ['accounts', 'live_coupon', 'live_star', 'follow'].includes(kind));
   assert.deepEqual(quests.map(({ isActive }) => isActive), [false, false, false, false], 'prontas e desligadas');

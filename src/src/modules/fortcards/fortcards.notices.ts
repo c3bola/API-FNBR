@@ -3,6 +3,7 @@ import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { callGateway } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
+import { Keyboard } from '../fortme/fortme.session';
 import { inClub } from '../vips/club-rights.service';
 import { FORTCARDS_BOT } from './fortcards.config';
 import { Filter, Page } from './fortcards.filter';
@@ -45,19 +46,21 @@ export function checkLink(value: string | null | undefined): string | null {
 export const noticeUrl = (link: string): string => link.startsWith('/') ? `${SITE}${link}` : link;
 
 /** `retryAfter`: o Telegram pediu uma pausa, em segundos. `permanent`: a pessoa bloqueou o bot ou nunca o abriu. */
-export interface BotDelivery { sent: boolean; permanent?: boolean; retryAfter?: number; error?: string }
+export interface BotDelivery { sent: boolean; permanent?: boolean; retryAfter?: number; error?: string; /** O arquivo da imagem no Telegram, para reaproveitar. */ fileId?: string }
+/** `image` é a imagem em base64. Se o Telegram recusar a foto, o texto sai sozinho. */
+export interface PlayerMessage { link?: { text: string; url: string }; photo?: { fileId?: string; fileUrl?: string; image?: string }; buttons?: Keyboard }
 
 /** Mensagem no privado de alguém, pelo FortCards. Falha com exceção só quando o gateway ou o bot não atende. */
-export const messagePlayer = (telegramId: number, text: string, link?: { text: string; url: string }): Promise<BotDelivery> =>
-  callGateway<BotDelivery>(`/internal/bots/${FORTCARDS_BOT}/message`, { userId: telegramId, text, link });
+export const messagePlayer = (telegramId: number, text: string, extras: PlayerMessage = {}): Promise<BotDelivery> =>
+  callGateway<BotDelivery>(`/internal/bots/${FORTCARDS_BOT}/message`, { userId: telegramId, text, ...extras });
 
 /** Aviso automático, para uma pessoa ou para todos, onde o painel mandar. Entra na transação do que aconteceu: ou os dois valem, ou nenhum. */
-export async function notify(client: PoolClient, kind: AutoKind, { title, body, link }: NoticeText, { userId = null, skipBot = false }: { userId?: string | null; skipBot?: boolean } = {}): Promise<void> {
+export async function notify(client: PoolClient, kind: AutoKind, { title, body, link }: NoticeText, { userId = null, skipBot = false, tradeId = null }: { userId?: string | null; skipBot?: boolean; /** Troca do assunto: no bot, o aviso leva a imagem e os botões dela. */ tradeId?: string | null } = {}): Promise<void> {
   await client.query(
-    `INSERT INTO gamification.tb_fortcards_notice (kind, title, body, link, audience, fk_id_user, to_site, to_bot)
-     SELECT r.kind, $2, $3, $4, CASE WHEN $5::uuid IS NULL THEN 'all' ELSE 'user' END, $5::uuid, r.to_site, r.to_bot AND NOT $6::boolean
+    `INSERT INTO gamification.tb_fortcards_notice (kind, title, body, link, audience, fk_id_user, to_site, to_bot, fk_id_trade)
+     SELECT r.kind, $2, $3, $4, CASE WHEN $5::uuid IS NULL THEN 'all' ELSE 'user' END, $5::uuid, r.to_site, r.to_bot AND NOT $6::boolean, $7::uuid
      FROM gamification.tb_fortcards_notice_rule r WHERE r.kind = $1 AND (r.to_site OR (r.to_bot AND NOT $6::boolean))`,
-    [kind, cut(title, MAX_TITLE), cut(body, MAX_BODY), link ?? null, userId, skipBot]);
+    [kind, cut(title, MAX_TITLE), cut(body, MAX_BODY), link ?? null, userId, skipBot, tradeId]);
 }
 
 /** A central de notificações: o que o painel escreve e o que cada pessoa vê no site. O envio está em `fortcards.notice-sender.ts`. */

@@ -195,6 +195,10 @@ export const FORTCARDS_RESPONSES: Responses = {
     }, art('trocas')),
     nativeResponse('empty', 'Lista vazia', '💫 {{user}}, a sua lista de desejos está vazia.\n\nColoque os cards que você quer: <code>/desejos 12,34</code>\nEu aviso quando um deles entrar para troca. Quando você receber o card, ele sai da lista sozinho.', {}, art('trocas')),
   ],
+  html: [
+    nativeResponse('main', 'Escolha da quantidade', '🧪 <b>Teste: o pacotinho dentro do Telegram</b>\n\nEscolha quantos cards saem dele. Nada é gasto e nenhum card entra no seu álbum.', {}),
+    nativeResponse('pack', 'Legenda da animação', '🎁 <b>Pacotinho de teste</b> · {{total}} card(s)\n\n{{cards}}', { total: ['Quantos cards saíram', '3'], cards: ['Os cards sorteados, escondidos', '<tg-spoiler>🟣 <code>12</code> | <b>Ninja</b></tg-spoiler>'] }),
+  ],
 };
 
 export const { say, note } = responseWriter(FORTCARDS_RESPONSES);

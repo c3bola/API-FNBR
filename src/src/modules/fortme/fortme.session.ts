@@ -58,8 +58,9 @@ export function medal(index: number): string {
   return ['🥇', '🥈', '🥉'][index] ?? '🏅';
 }
 
-export function button(text: string, callbackData: string): FortmeButton {
-  return { text, callback_data: callbackData };
+/** `style` é a cor do Telegram: `success` (verde) para aceitar, `danger` (vermelho) para recusar. */
+export function button(text: string, callbackData: string, style?: FortmeButton['style']): FortmeButton {
+  return { text, callback_data: callbackData, ...(style ? { style } : {}) };
 }
 
 export function columns(buttons: FortmeButton[], size = 2): Keyboard {

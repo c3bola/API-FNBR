@@ -126,7 +126,7 @@ export async function openTrade({ userId, partner, communityId, give, take, give
     const trade = await loadTrade(id, client);
     if (counter) {
       await notify(client, 'trade', { title: 'Você recebeu uma proposta', body: `${trade.owner.name} quer negociar a sua oferta.\nVocê receberia: ${names(trade.give)}\nVocê entregaria: ${names(trade.take)}`, link: '/conta/trocas' },
-        { userId: partner!.userId });
+        { userId: partner!.userId, tradeId: id });
     }
     return trade;
   });
@@ -192,9 +192,9 @@ async function closeNegotiation(client: PoolClient, { id, counterOf }: Trade, us
   const closed = await client.query(
     `UPDATE gamification.tb_fortcards_trade SET status = 'cancelled', finished_at = NOW()
      WHERE status = 'open' AND id_trade <> $1 AND (id_trade = $2 OR fk_id_counter_of = $2)
-     RETURNING fk_id_user AS "userId", fk_id_counter_of IS NOT NULL AND expires_at > NOW() AS "isWaiting"`, [id, counterOf ?? id]);
+     RETURNING id_trade AS id, fk_id_user AS "userId", fk_id_counter_of IS NOT NULL AND expires_at > NOW() AS "isWaiting"`, [id, counterOf ?? id]);
   for (const proposal of closed.rows.filter((row) => row.isWaiting && row.userId !== userId)) {
-    await notify(client, 'trade', { title: 'A negociação terminou', body: 'A oferta para a qual você enviou uma proposta não está mais aberta. Os seus cards continuam com você.', link: '/trocas' }, { userId: proposal.userId });
+    await notify(client, 'trade', { title: 'A negociação terminou', body: 'A oferta para a qual você enviou uma proposta não está mais aberta. Os seus cards continuam com você.', link: '/trocas' }, { userId: proposal.userId, tradeId: proposal.id });
   }
 }
 
@@ -230,7 +230,7 @@ export async function acceptTrade(id: string, userId: string, cardIds: number[] 
     if (done.kind === 'offer' || done.isWanted || done.counterOf) {
       await notify(client, 'trade', {
         title: 'Sua troca foi aceita!', body: `${done.partner?.name ?? 'Alguém'} ${done.isWanted ? `atendeu o seu pedido e escolheu ${done.give.length > 1 ? `${done.give.length} cards` : 'o card'}` : done.counterOf ? 'aceitou a sua proposta' : 'aceitou a sua oferta na vitrine'}.\nVocê recebeu: ${names(done.take)}\nVocê entregou: ${names(done.give)}`, link: '/conta/album',
-      }, { userId: owner.userId });
+      }, { userId: owner.userId, tradeId: id });
     }
     return done;
   });
@@ -248,7 +248,7 @@ export async function cancelTrade(id: string, userId: string | null): Promise<Tr
     // Desistir de uma proposta não mexe na oferta; cancelar a oferta encerra as propostas que esperavam por ela.
     if (!trade.counterOf) await closeNegotiation(client, trade);
     else if (userId && userId === trade.partner?.userId && !trade.isExpired) {
-      await notify(client, 'trade', { title: 'Sua proposta foi recusada', body: `${trade.partner.name} não aceitou trocar ${names(trade.take)} por ${names(trade.give)}. A oferta original continua na vitrine.`, link: `/trocas?troca=${trade.counterOf}` }, { userId: trade.owner.userId });
+      await notify(client, 'trade', { title: 'Sua proposta foi recusada', body: `${trade.partner.name} não aceitou trocar ${names(trade.take)} por ${names(trade.give)}. A oferta original continua na vitrine.`, link: `/trocas?troca=${trade.counterOf}` }, { userId: trade.owner.userId, tradeId: id });
     }
     return trade;
   });

@@ -1,0 +1,56 @@
+{
+  "date": "2026-12-30",
+  "title": "Avisos de troca com imagem e botões, e a Coleção de Cards no menu",
+  "summary": "Os avisos de troca chegam no privado com a imagem das skins e botões coloridos, a missão de conectar a Twitch passa a exigir a Twitch, e cada parte da Coleção de Cards tem a sua página no menu.",
+  "version": "1.83.0",
+  "news": [
+    {
+      "title": "Imagem e botões nos avisos de troca",
+      "before": "O bot avisava no privado só com texto e um botão “Abrir”.",
+      "now": "O aviso leva a mesma imagem do /trocar, com as skins da troca, e diz o que a pessoa recebe e o que entrega. Quem recebeu uma proposta aceita ou recusa ali mesmo. No aviso de um card desejado que entrou na vitrine há o botão de aceitar.",
+      "link": {
+        "label": "Abrir as trocas",
+        "route": "/bots/fortcards/colecao/trades"
+      }
+    },
+    {
+      "title": "Tipo de missão “Conectar a Twitch”",
+      "now": "Só se cumpre com uma conta da Twitch ligada. Telegram e Google não contam.",
+      "link": {
+        "label": "Abrir as missões",
+        "route": "/bots/fortcards/colecao/quests"
+      }
+    },
+    {
+      "title": "Comando de teste /html no FortCards",
+      "now": "No privado, mostra seis botões, de 1 a 6 cards, e abre o pacotinho animado dentro do próprio Telegram. Nada é gasto e nenhum card entra no álbum. Só os administradores do bot podem usar.",
+      "link": {
+        "label": "Abrir os comandos",
+        "route": "/bots/fortcards/comandos"
+      }
+    }
+  ],
+  "rules": [
+    {
+      "title": "Cores nos botões de troca",
+      "before": "Todos os botões tinham a mesma cor.",
+      "now": "Aceitar, publicar e confirmar ficam verdes; recusar e cancelar ficam vermelhos, também nos grupos e na vitrine."
+    }
+  ],
+  "fixes": [
+    {
+      "title": "Missão de conectar a Twitch concluída sem fazer nada",
+      "before": "A missão usava “Conectar contas”, que conta qualquer login. O Telegram de quem usa o bot já valia, e ela aparecia como concluída.",
+      "now": "As missões desse tipo com “Twitch” no título passaram para “Conectar a Twitch”.",
+      "link": {
+        "label": "Abrir as missões",
+        "route": "/bots/fortcards/colecao/quests"
+      }
+    }
+  ],
+  "todo": [
+    "Confira o tipo da missão da Twitch. Quem já tinha concluído sem ter a Twitch continua com ela concluída e com a recompensa: para todos cumprirem de novo, desligue essa missão e crie outra.",
+    "A missão de seguir um canal conclui na hora para quem já seguia o canal: isso é o esperado. Confira se o canal certo está escolhido nela.",
+    "Envie /html no privado do FortCards e veja a animação em um celular com o Telegram atualizado."
+  ]
+}

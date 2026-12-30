@@ -27,7 +27,7 @@ A Twitch só entrega avisos em https na porta 443. Em desenvolvimento, sem um en
 ## Perfil público e missões
 
 - **“Sou streamer”** (`is_streamer`), em `/conta/streamer`, começa desligado. Só com ele ligado o perfil público dos dois sites mostra o ícone da Twitch, com o link do canal. Ter a Twitch ligada à conta não basta, e um canal bloqueado pela equipe não aparece.
-- **Missões:** `accounts` (contas ligadas), `live_coupon` e `live_star` (resgates entregues) e `follow` (seguir um canal). As quatro nascem desligadas.
+- **Missões:** `accounts` (quantas contas estão ligadas, sejam quais forem; o Telegram de quem usa o bot já conta), `twitch` (só a Twitch ligada, criada no painel), `live_coupon` e `live_star` (resgates entregues) e `follow` (seguir um canal). As quatro que vêm prontas (`accounts`, `live_coupon`, `live_star` e `follow`) nascem desligadas.
 - **Seguir um canal.** A Twitch só conta quem segue um canal ao próprio dono dele. Por isso a conferência usa a autorização do streamer, com a permissão `moderator:read:followers`; quem conectou antes dela precisa conectar de novo. Sem um canal escolhido na missão, valem os canais conectados de quem assina o Clubinho e ligou “Sou streamer”, e deixar de seguir depois não tira a recompensa.
 - **Um canal escolhido.** A missão guarda `twitch:<ID do canal>` e aceita qualquer pessoa com “Sou streamer” ligado, também fora do Clubinho. Quem não tem o benefício dos pacotinhos conecta só com `moderator:read:followers` (`can_give_cards = FALSE`), sem recompensas, cota nem overlay. Quem deixa de seguir perde a recompensa, com a mesma regra das missões do Telegram, e a recupera ao seguir de novo. A conferência é feita nas missões e a cada 6 horas; um canal que não pode ser conferido não pune ninguém.
 
