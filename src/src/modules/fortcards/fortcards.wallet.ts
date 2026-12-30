@@ -2,6 +2,7 @@ import { PoolClient } from 'pg';
 import { pool } from '../../infra/database/postgres.config';
 import { Queryable, transaction } from '../../infra/database/transaction';
 import { Notice } from '../fortme/fortme.session';
+import { isTwitchChat, twitchChatName, twitchChatUrl } from '../twitch/twitch.profile';
 import { clubRightsService } from '../vips/club-rights.service';
 import { CLUB_ONLY, receiverOf } from './fortcards.audiences';
 import { Card, drawCrewCard } from './fortcards.cards';
@@ -20,11 +21,11 @@ export interface OpenedPack extends PackCard { extras: PackCard[]; range: PackRa
 const PLAYER = `SELECT fk_id_user AS "userId", fk_id_cover AS "coverId", coupons, stars, vbucks, album_at IS NOT NULL AS "hasAlbum", free_until AS "freeUntil"
   FROM gamification.tb_fortcards_player WHERE fk_id_user = $1`;
 const chatFrom = (chat: string) => `FROM community.tb_comunidade c WHERE c.platform = 'telegram' AND (c.platform_id = ${chat} OR '@' || LOWER(c.username) = LOWER(${chat})) LIMIT 1`;
-/** Nome e link de um canal ou grupo. `chat` é a coluna com o @usuario ou o ID. */
-export const chatName = (chat: string) => `COALESCE((SELECT c.name ${chatFrom(chat)}), ${chat})`;
+/** Nome e link de um canal ou grupo. `chat` é a coluna com o @usuario ou o ID do Telegram, ou com `twitch:<ID>`. */
+export const chatName = (chat: string) => `CASE WHEN ${isTwitchChat(chat)} THEN ${twitchChatName(chat)} ELSE COALESCE((SELECT c.name ${chatFrom(chat)}), ${chat}) END`;
 /** Um canal sem @ só tem link pelo convite salvo no painel. O convite do grupo exclusivo do Clubinho nunca sai daqui. */
-export const chatUrl = (chat: string) => `COALESCE((SELECT COALESCE('https://t.me/' || c.username, CASE WHEN NOT c.is_vip THEN c.invite_link END) ${chatFrom(chat)}),
-           CASE WHEN ${chat} LIKE '@%' THEN 'https://t.me/' || SUBSTRING(${chat} FROM 2) END)`;
+export const chatUrl = (chat: string) => `CASE WHEN ${isTwitchChat(chat)} THEN ${twitchChatUrl(chat)} ELSE COALESCE((SELECT COALESCE('https://t.me/' || c.username, CASE WHEN NOT c.is_vip THEN c.invite_link END) ${chatFrom(chat)}),
+           CASE WHEN ${chat} LIKE '@%' THEN 'https://t.me/' || SUBSTRING(${chat} FROM 2) END) END`;
 export const questColumns = (chat = 'q.chat') => `q.id_quest AS id, q.kind, q.title, q.description, q.target, ${chat} AS chat, q.reward_coin AS "rewardCoin", q.reward_amount AS "rewardAmount",
   q.repeat_unit AS "repeatUnit", q.repeat_every AS "repeatEvery", q.starts_at AS "startsAt", q.ends_at AS "endsAt",
   ${chatName(chat)} AS "chatName", ${chatUrl(chat)} AS "chatUrl"`;
@@ -104,7 +105,7 @@ export async function visit(userId: string): Promise<Player> {
 /** Cada período de uma missão que se repete é pago uma vez; as outras, uma vez só. */
 const questReference = (quest: Quest, windows: Map<number, QuestWindow>) => quest.repeatUnit ? `${quest.id}@${windows.get(quest.id)!.since!.toISOString()}` : String(quest.id);
 
-/** Credita as missões que a pessoa já cumpriu. As de participar de um canal só entram com a conferência feita no Telegram. */
+/** Credita as missões que a pessoa já cumpriu. As de ficar num canal só entram com a conferência feita no Telegram ou na Twitch. */
 export async function completeQuests(client: PoolClient, userId: string, joinedChats: string[] = []): Promise<Quest[]> {
   const windows = await questWindows(client);
   const ready = await client.query<Quest>(
@@ -117,7 +118,7 @@ export async function completeQuests(client: PoolClient, userId: string, joinedC
     const inserted = await client.query(
       `INSERT INTO gamification.tb_fortcards_quest_done AS d (fk_id_user, fk_id_quest, chat, period_at) VALUES ($1, $2, $3, $4)
        ON CONFLICT (fk_id_user, fk_id_quest) DO UPDATE SET period_at = EXCLUDED.period_at, times = d.times + 1 WHERE COALESCE(d.period_at, d.created_at) < EXCLUDED.period_at`,
-      [userId, quest.id, quest.kind === 'join' ? quest.chat : null, since]);
+      [userId, quest.id, quest.kind === 'join' || quest.kind === 'follow' ? quest.chat : null, since]);
     if (inserted.rowCount && await credit(client, userId, quest.rewardCoin, quest.rewardAmount, 'quest', { reference: questReference(quest, windows), note: quest.title })) done.push(quest);
   }
   return done;

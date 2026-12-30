@@ -84,7 +84,7 @@ const REPEATED_CARD = `EXISTS (SELECT 1 FROM ${S}_trade before JOIN ${S}_trade_i
 export const REPEATED_CARDS = `(SELECT i.fk_id_card FROM ${S}_trade_item i WHERE i.fk_id_trade = t.id_trade AND ${REPEATED_CARD})`;
 /** Pelo menos um card da troca `t` ainda não tinha passado entre as duas pessoas. */
 const HAS_NEW_CARD = `EXISTS (SELECT 1 FROM ${S}_trade_item i WHERE i.fk_id_trade = t.id_trade AND NOT ${REPEATED_CARD})`;
-/** Quanto a pessoa `$1` já fez de cada missão `q`. As de abrir trocas usam `qualified_at` (`fortcards.qualify.ts`): contam no período em que a oferta completou uma hora ou foi aceita. As de canal dependem da conferência no Telegram, que chega em `$2`, e a de seguir canais da Twitch, da que `checkFollows` guardou. */
+/** Quanto a pessoa `$1` já fez de cada missão `q`. As de abrir trocas usam `qualified_at` (`fortcards.qualify.ts`): contam no período em que a oferta completou uma hora ou foi aceita. As de ficar num canal, do Telegram ou da Twitch, dependem da conferência que chega em `$2`, e a de seguir qualquer canal do Clubinho, da que `checkFollows` guardou. */
 export const PROGRESS = `(CASE q.kind
   WHEN 'start' THEN 1
   WHEN 'album' THEN (p.album_at IS NOT NULL)::int
@@ -104,7 +104,7 @@ export const PROGRESS = `(CASE q.kind
   WHEN 'accounts' THEN (SELECT COUNT(DISTINCT i.provider) FROM iam.tb_user_identity i WHERE i.fk_id_user = $1 AND i.provider IN ('telegram', 'google', 'twitch'))
   WHEN 'live_coupon' THEN (SELECT COUNT(*) FROM ${S}_stream_redemption r WHERE r.fk_id_user = $1 AND r.status = 'delivered' AND r.coin = 'coupon' AND r.decided_at >= win.since)
   WHEN 'live_star' THEN (SELECT COUNT(*) FROM ${S}_stream_redemption r WHERE r.fk_id_user = $1 AND r.status = 'delivered' AND r.coin = 'star' AND r.decided_at >= win.since)
-  WHEN 'follow' THEN (SELECT COUNT(*) FROM ${S}_stream_follow f WHERE f.fk_id_user = $1)
+  WHEN 'follow' THEN CASE WHEN q.chat IS NULL THEN (SELECT COUNT(*) FROM ${S}_stream_follow f WHERE f.fk_id_user = $1) ELSE COALESCE(q.chat = ANY($2::text[]), FALSE)::int END
   WHEN 'receive' THEN
     (SELECT COALESCE(SUM(1 + CARDINALITY(s.extra_cards)), 0) FROM ${S}_statement s WHERE s.fk_id_user = $1 AND s.origin IN ('card', 'shop') AND s.created_at >= win.since)
     + (SELECT COUNT(*) FROM ${S}_crew_claim c WHERE c.fk_id_user = $1 AND c.created_at >= win.since)

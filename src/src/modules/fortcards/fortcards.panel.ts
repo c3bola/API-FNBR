@@ -4,6 +4,7 @@ import { HttpError } from '../../shared/http';
 import { personJson } from '../../shared/person';
 import { resolveImageField } from '../../shared/storage/image-store';
 import { html, Notice } from '../fortme/fortme.session';
+import { canCheckChannel } from '../twitch/twitch.follows';
 import { Card, CARD_COLUMNS, CARD_FROM, CARD_TEMPLATE, cardFilter, CardFilter, cardLine, cardRarity, cardScope, CardScope, findCards } from './fortcards.cards';
 import { describeScope, recordChange, statusName } from './fortcards.changes';
 import { Coin, coinName, COINS, CREW, CREW_SERIES, FORTCARDS_BOT, saveSettings, Source, SOURCES } from './fortcards.config';
@@ -212,8 +213,13 @@ class FortcardsPanel {
   }
 
   async saveQuest(questId: number | null, input: QuestInput) {
-    const chat = input.kind === 'join' ? input.chat?.trim() || null : null;
+    const isFollow = input.kind === 'follow';
+    const chat = input.kind === 'join' || isFollow ? input.chat?.trim() || null : null;
     if (input.kind === 'join' && !/^(@[A-Za-z]\w{3,31}|-\d{5,20})$/.test(chat ?? '')) throw new HttpError(400, 'Informe o canal ou grupo como @usuario ou pelo ID, que começa com "-".');
+    if (isFollow && chat && !/^twitch:\d{1,20}$/.test(chat)) throw new HttpError(400, 'Escolha o canal da Twitch na lista.');
+    if (isFollow && chat && (input.isActive ?? true) && !await canCheckChannel(chat)) {
+      throw new HttpError(409, 'Este canal ainda não permitiu conferir os seguidores, e ninguém concluiria a missão. O streamer libera isso em Conta > Streamer, no site. Até lá, salve a missão desligada.');
+    }
     const title = input.title.trim();
     if (!title) throw new HttpError(400, 'Informe o título da missão.');
     if (input.repeatUnit && ONCE_KINDS.includes(input.kind)) throw new HttpError(400, 'Este tipo de missão só pode valer uma vez: repetida, ela pagaria de novo sem a pessoa fazer nada.');
@@ -221,7 +227,7 @@ class FortcardsPanel {
     const [startsAt, endsAt] = [input.startsAt, input.endsAt].map((date) => date ? new Date(date) : null);
     if (endsAt && endsAt <= (startsAt ?? new Date(0))) throw new HttpError(400, 'O fim da missão precisa ser depois do início.');
     // Um painel anterior não envia a repetição nem as datas: o que estava salvo continua.
-    const values = [input.kind, title, input.description?.trim() ?? '', SINGLE_KINDS.includes(input.kind) ? 1 : input.target ?? 1, chat, input.rewardCoin, input.rewardAmount,
+    const values = [input.kind, title, input.description?.trim() ?? '', SINGLE_KINDS.includes(input.kind) || (isFollow && chat) ? 1 : input.target ?? 1, chat, input.rewardCoin, input.rewardAmount,
       input.isActive ?? true, input.displayOrder ?? 0, input.repeatUnit ?? null, input.repeatUnit ? input.repeatEvery ?? 1 : 1, startsAt, endsAt];
     const result = questId === null
       ? await pool.query(

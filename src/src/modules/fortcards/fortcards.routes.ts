@@ -7,6 +7,7 @@ import { readSettings, saveSettings } from './fortcards.config';
 import { CardFilter } from './fortcards.cards';
 import { fortcardsCatalog } from './fortcards.catalog';
 import { fortcardsChanges } from './fortcards.changes';
+import { readCardOrigins, saveCardOrigins } from './fortcards.card-origins';
 import { fortcardsCoins } from './fortcards.coins';
 import { fortcardsDraw } from './fortcards.draw';
 import { fortcardsEffects } from './fortcards.effects';
@@ -21,6 +22,7 @@ import { fortcardsPanel } from './fortcards.panel';
 import { DEFAULT_LEVELS, readLevels, saveLevels } from './fortcards.album-level';
 import { fortcardsTradeLimits } from './fortcards.quota';
 import { readTradeOptions, saveTradeOptions } from './fortcards.trade-options';
+import { questChannels } from '../twitch/twitch.follows';
 import { fortcardsRarities } from './fortcards.rarities-panel';
 import { audioUpload } from '../../shared/middlewares/image-upload.middleware';
 import { fortcardsSchedules } from './fortcards.schedules';
@@ -55,6 +57,8 @@ fortcardsRoutes.get('/fortcards/quest-order', route(() => fortcardsSiteOptions.q
 fortcardsRoutes.put('/fortcards/quest-order', route((request) => fortcardsSiteOptions.saveQuestOrder(request.body)));
 fortcardsRoutes.get('/fortcards/draw-chances', route(() => fortcardsDraw.get()));
 fortcardsRoutes.put('/fortcards/draw-chances', route((request) => fortcardsDraw.save(request.body)));
+fortcardsRoutes.get('/fortcards/card-origins', route(() => readCardOrigins()));
+fortcardsRoutes.put('/fortcards/card-origins', route((request) => saveCardOrigins(request.body)));
 fortcardsRoutes.get('/fortcards/trade-options', route(() => readTradeOptions()));
 fortcardsRoutes.put('/fortcards/trade-options', route((request) => saveTradeOptions(request.body)));
 fortcardsRoutes.get('/fortcards/album-levels', route(async () => ({ current: await readLevels(), original: DEFAULT_LEVELS })));
@@ -101,6 +105,7 @@ fortcardsRoutes.put('/fortcards/covers/:coverId', route((request) => fortcardsPa
 fortcardsRoutes.delete('/fortcards/covers/:coverId', route((request) => fortcardsPanel.deleteCover(Number(request.params.coverId))));
 
 fortcardsRoutes.get('/fortcards/chats', route(() => fortcardsPanel.chats()));
+fortcardsRoutes.get('/fortcards/quest-channels', route(() => questChannels()));
 fortcardsRoutes.get('/fortcards/quests', route(() => fortcardsPanel.quests()));
 fortcardsRoutes.post('/fortcards/quests', route((request) => fortcardsPanel.saveQuest(null, request.body), 201));
 fortcardsRoutes.put('/fortcards/quests/:questId', route((request) => fortcardsPanel.saveQuest(Number(request.params.questId), request.body)));

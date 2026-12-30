@@ -65,9 +65,11 @@ export async function mergeFortcards(client: PoolClient, from: string, into: str
   await client.query('UPDATE gamification.tb_fortcards_removal SET fk_id_user = $2 WHERE fk_id_user = $1', values);
   await client.query('UPDATE gamification.tb_fortcards_evolution SET fk_id_user = $2 WHERE fk_id_user = $1', values);
   await client.query(
-    `INSERT INTO gamification.tb_fortcards_quest_done AS d (fk_id_user, fk_id_quest, created_at, period_at, times, discarded_at)
-     SELECT $2, fk_id_quest, created_at, period_at, times, discarded_at FROM gamification.tb_fortcards_quest_done WHERE fk_id_user = $1
+    `INSERT INTO gamification.tb_fortcards_quest_done AS d (fk_id_user, fk_id_quest, created_at, period_at, times, discarded_at, chat, left_at, taken, owed, checked_at)
+     SELECT $2, fk_id_quest, created_at, period_at, times, discarded_at, chat, left_at, taken, owed, checked_at FROM gamification.tb_fortcards_quest_done WHERE fk_id_user = $1
      ON CONFLICT (fk_id_user, fk_id_quest) DO UPDATE SET period_at = GREATEST(d.period_at, EXCLUDED.period_at), times = GREATEST(d.times, EXCLUDED.times)`, values);
+  // O que uma missão de seguir um canal segura continua seguro, e volta com ela.
+  await client.query('UPDATE gamification.tb_fortcards_locked_card SET fk_id_user = $2 WHERE fk_id_user = $1', values);
   // Quem se curtiu com as duas contas não fica curtindo o próprio álbum.
   await client.query(
     `INSERT INTO gamification.tb_fortcards_album_like (fk_id_user, fk_id_owner, created_at, removed_at)

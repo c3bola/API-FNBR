@@ -8,9 +8,9 @@ const PACK_COINS: Coin[] = ['coupon', 'star'];
 const CODES = Object.keys(COIN_DEFAULTS) as Coin[];
 /** O nome entra nas mensagens em HTML do bot. */
 const SAFE = /^[^<>&]+$/;
-const IMAGE = /^(\/uploads\/|https:\/\/)\S+$/;
+export const IMAGE = /^(\/uploads\/|https:\/\/)\S+$/;
 
-const textOf = (value: unknown, max: number): string | null => typeof value === 'string' && value.trim() && value.trim().length <= max && SAFE.test(value) ? value.trim() : null;
+export const textOf = (value: unknown, max: number): string | null => typeof value === 'string' && value.trim() && value.trim().length <= max && SAFE.test(value) ? value.trim() : null;
 
 /** O que faltar ou não servir volta ao original: o pacotinho nunca para por um ajuste ruim. */
 export function normalizeCoins(value: unknown): Record<Coin, CoinStyle> {

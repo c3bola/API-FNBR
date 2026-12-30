@@ -450,6 +450,75 @@ test('quests of accounts, of live redemptions and of following a channel', optio
   } finally { for (const quest of quests) await save(quest, { isActive: false }); }
 });
 
+test('a quest of following one channel accepts who is outside the Clubinho and takes the reward back from who leaves', options, async () => {
+  const { checkMemberships } = require('../dist/modules/fortcards/fortcards.membership.js');
+  const channels = async () => (await call(200, 'GET', '/fortcards/quest-channels'));
+  const owner = onTwitch('Vera'); // Nem assinante, nem Afiliada.
+  const streamerToken = await enter(owner);
+  const chat = `twitch:${owner.id}`;
+  const mine = async () => (await channels()).find((item) => item.chat === chat);
+  const input = { kind: 'follow', title: 'Seguir a Vera', chat, target: 5, rewardCoin: 'vbuck', rewardAmount: 800 };
+  const connect = (status, scopes) => call(status, 'POST', '/fortcards-site/me/streamer/connection', code(owner, scopes), streamerToken);
+  assert.equal(await mine(), undefined, 'só aparece com "Sou streamer" ligado');
+  await call(200, 'PATCH', '/fortcards-site/me/streamer/profile', { isStreamer: true }, streamerToken);
+  assert.deepEqual([(await mine()).isMember, (await mine()).canCheck], [false, false]);
+  await call(409, 'POST', '/fortcards/quests', input);
+  await call(400, 'POST', '/fortcards/quests', { ...input, chat: '@vera' });
+  await connect(403, [SCOPE, FOLLOWS]);
+  await connect(409, []);
+  const view = await connect(200, [FOLLOWS]);
+  assert.deepEqual([view.channel.canReadFollows, view.channel.canGiveCards, view.rewards, view.overlayToken], [true, false, [], null]);
+  await call(409, 'PUT', '/fortcards-site/me/streamer', { rewards: [{ coin: 'coupon', isEnabled: true, cost: 500, title: 'x' }] }, streamerToken);
+  assert.equal((await mine()).canCheck, true);
+  const quest = await call(201, 'POST', '/fortcards/quests', input);
+  assert.deepEqual([quest.target, quest.chat], [1, chat]);
+  try {
+    const viewer = onTwitch('Xavier'); // Só com a Twitch, sem o Telegram.
+    const token = await enter(viewer);
+    const review = async () => (await call(200, 'POST', '/fortcards-site/me/quests/review', undefined, token)).quests.find(({ id }) => id === quest.id);
+    const vbucks = async (who = token) => (await call(200, 'GET', '/fortcards-site/me', undefined, who)).wallet.vbucks;
+    const recheck = async () => { await pool.query(`UPDATE gamification.tb_fortcards_quest_done SET checked_at = 'epoch' WHERE fk_id_quest = $1`, [quest.id]); await checkMemberships(500); };
+    const follow = `${viewer.id}>${owner.id}`;
+    let state = await review();
+    assert.deepEqual([state.isDone, state.chatName, state.chatUrl, state.channels], [false, 'Vera', 'https://www.twitch.tv/vera', undefined]);
+    twitch.follows.add(follow);
+    const started = await vbucks();
+    assert.equal((await review()).isDone, true);
+    assert.equal(await vbucks(), started + 800);
+    // Gasta a recompensa num card.
+    await pool.query(`UPDATE gamification.tb_fortcards_player SET vbucks = 0 WHERE fk_id_user = $1`, [idOf(token)]);
+    await pool.query(`INSERT INTO gamification.tb_fortcards_statement (fk_id_user, coin, amount, origin, reference) VALUES ($1, 'vbuck', -800, 'shop', $2)`, [idOf(token), String(card)]);
+    await pool.query('INSERT INTO gamification.tb_fortcards_album (fk_id_user, fk_id_card) VALUES ($1, $2)', [idOf(token), card]);
+    const album = async (who = token) => (await call(200, 'GET', '/fortcards-site/me/album', undefined, who)).items.map(({ id, origins }) => [id, origins.map(({ key }) => key)]);
+    assert.deepEqual(await album(), [[card, ['shop']]]);
+    twitch.follows.delete(follow);
+    // A Twitch fora do ar não pune ninguém.
+    twitch.down = true;
+    await recheck();
+    twitch.down = false;
+    assert.equal((await album()).length, 1);
+    await recheck();
+    assert.deepEqual(await album(), []);
+    state = await review();
+    assert.deepEqual([state.isDone, state.hasLeft], [false, true]);
+    const [locked] = await call(200, 'GET', '/fortcards-site/me/locked-cards', undefined, token);
+    assert.deepEqual(locked.chats[0].chatUrl, 'https://www.twitch.tv/vera');
+    // O que está bloqueado acompanha a pessoa para a conta do Telegram.
+    const kept = await onTelegram('Xavier T');
+    const { token: joined } = await call(200, 'POST', '/fortcards-site/me/identities/twitch', code(viewer), kept.token);
+    assert.equal(idOf(joined), kept.id);
+    twitch.follows.add(follow);
+    await recheck();
+    assert.deepEqual(await album(joined), [[card, ['shop']]]);
+    // Sem a autorização do canal, ninguém perde nada.
+    twitch.follows.delete(follow);
+    await call(200, 'DELETE', '/fortcards-site/me/streamer', undefined, streamerToken);
+    await recheck();
+    assert.equal((await album(joined)).length, 1);
+    assert.equal((await mine()).canCheck, false);
+  } finally { twitch.down = false; await pool.query('UPDATE gamification.tb_fortcards_quest SET is_active = FALSE WHERE id_quest = $1', [quest.id]); }
+});
+
 const until = async (done) => { for (let tries = 0; !done() && tries < 100; tries++) await new Promise((resolve) => setTimeout(resolve, 20)); assert.ok(done()); };
 
 test('each streamer chooses the limits of the own stream', options, async () => {

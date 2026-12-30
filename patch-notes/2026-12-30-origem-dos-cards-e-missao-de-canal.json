@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-30",
+  "title": "De onde veio cada card e missões de canal da Twitch",
+  "summary": "Os cards do álbum mostram como foram conseguidos, e a missão de seguir pode pedir um canal escolhido, também de quem não assina o Clubinho.",
+  "version": "1.82.0",
+  "rules": [
+    {
+      "title": "Deixar de seguir o canal escolhido tira a recompensa",
+      "before": "Quem deixava de seguir um canal da Twitch ficava com a recompensa da missão.",
+      "now": "Quando a missão pede um canal escolhido, vale a regra do Telegram: a recompensa sai do saldo, o card comprado com ela fica bloqueado, e tudo volta quando a pessoa segue de novo. A missão de seguir qualquer canal do Clubinho continua sem tirar nada.",
+      "link": {
+        "label": "Abrir as missões",
+        "route": "/bots/fortcards/colecao",
+        "query": {
+          "aba": "quests"
+        }
+      }
+    },
+    {
+      "title": "Falha na conferência não pune",
+      "now": "Se a Twitch estiver fora do ar, ou se o streamer desconectar o canal, ninguém perde o que ganhou."
+    }
+  ],
+  "fixes": [
+    {
+      "title": "Missões de canal ao juntar duas contas",
+      "before": "Ao juntar contas, a missão concluída perdia a ligação com o canal, e a conferência de quem saiu parava.",
+      "now": "A conta que fica continua ligada ao canal, com o que já tinha sido retirado e os cards bloqueados."
+    }
+  ],
+  "todo": [
+    "Aplique a atualização do banco antes de publicar a API.",
+    "Antes de criar uma missão com um canal, peça para o streamer ligar “Sou streamer” e tocar em “Permitir a conferência” na página Streamer do site. Sem isso, a missão não pode ficar ativa."
+  ]
+}

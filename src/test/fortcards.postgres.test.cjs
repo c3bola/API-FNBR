@@ -1611,7 +1611,7 @@ test('the album shows the unlocked styles and what can evolve, and the card page
   assert.deepEqual((await site(200, 'GET', `/cards/${plain}`)).styles, []);
   const mine = await site(200, 'GET', `/me/cards/${cardId}`);
   assert.deepEqual([mine.amount, mine.evolution.nextStage], [4, 2]);
-  assert.deepEqual(await site(200, 'GET', `/me/cards/${cards[3]}`), { amount: null, isForTrade: false, forTradeAmount: 0, isFavorite: false, isWished: false });
+  assert.deepEqual(await site(200, 'GET', `/me/cards/${cards[3]}`), { amount: null, isForTrade: false, forTradeAmount: 0, isFavorite: false, isWished: false, origins: [] });
 
   const { handle } = await site(200, 'PATCH', '/me', { isPublic: true });
   const [seen] = (await call(200, 'GET', `/fortcards-site/collectors/${handle}?search=%23${cardId}`)).album.items;
@@ -1968,6 +1968,56 @@ test('the panel changes the coins, and the bot, the packs and the site follow', 
     await call(200, 'PUT', '/fortcards/coins', before);
     await call(200, 'PUT', `/fortcards/cards/${cards[0]}`, { source: 'itemshop', status: 'available', price: 800 });
   }
+});
+
+test('each card of the album says how it was obtained, with the icons chosen in the panel', options, async () => {
+  const S = 'gamification.tb_fortcards';
+  const user = await collector('Origens');
+  const [id, partner] = [await idOf(user), await idOf(await collector('Origens P'))];
+  const site = (status, method, url, body) => call(status, method, `/fortcards-site${url}`, body, signSession(id));
+  const at = (day) => `2026-01-${String(day).padStart(2, '0')}T12:00:00Z`;
+  const buy = (card, coin, origin, day, extras = []) => pool.query(
+    `INSERT INTO ${S}_statement (fk_id_user, coin, amount, origin, reference, extra_cards, created_at) VALUES ($1, $2, -1, $3, $4, $5, $6)`, [id, coin, origin, String(card), extras, at(day)]);
+  const has = (card, amount) => pool.query(`INSERT INTO ${S}_album (fk_id_user, fk_id_card, amount) VALUES ($1, $2, $3)`, [id, card, amount]);
+  const give = (card, day, amount = 1) => pool.query(`INSERT INTO ${S}_delivery (fk_id_user, fk_id_card, amount, created_at) VALUES ($1, $2, $3, $4)`, [id, card, amount, at(day)]);
+  const trade = async (owner, other, side, card, day) => {
+    const { rows: [row] } = await pool.query(`INSERT INTO ${S}_trade (fk_id_user, fk_id_partner, kind, status, expires_at, finished_at) VALUES ($1, $2, 'direct', 'done', $3, $3) RETURNING id_trade`, [owner, other, at(day)]);
+    await pool.query(`INSERT INTO ${S}_trade_item (fk_id_trade, side, fk_id_card) VALUES ($1, $2, $3)`, [row.id_trade, side, card]);
+  };
+  // Quatro entradas e só duas cópias: saíram as mais antigas.
+  await buy(cards[0], 'coupon', 'card', 1); await buy(cards[0], 'vbuck', 'shop', 2); await give(cards[0], 3); await trade(id, partner, 'take', cards[0], 4); await has(cards[0], 2);
+  // O extra de um pacotinho de estrela, e uma troca em que a pessoa era o outro lado.
+  await buy(cards[4], 'star', 'card', 1, [cards[1]]); await has(cards[1], 1); await trade(partner, id, 'give', cards[2], 2); await has(cards[2], 1);
+  // O que a pessoa entregou não conta como recebido, e um card sem registro fica sem ícone.
+  await trade(id, partner, 'give', cards[3], 2); await has(cards[3], 1);
+  // Entregues três de uma vez, sobraram duas.
+  await give(cards[4], 5, 3); await has(cards[4], 2);
+  const origins = async () => Object.fromEntries((await site(200, 'GET', '/me/album?pageSize=50')).items.map((item) => [item.id, item.origins.map(({ key, amount }) => `${key}:${amount}`)]));
+  assert.deepEqual(await origins(), { [cards[0]]: ['trade:1', 'delivery:1'], [cards[1]]: ['star:1'], [cards[2]]: ['trade:1'], [cards[3]]: [], [cards[4]]: ['delivery:2'] });
+  assert.equal((await site(200, 'GET', `/me/cards/${cards[0]}`)).origins[0].lastAt.slice(0, 10), '2026-01-04');
+
+  const before = await call(200, 'GET', '/fortcards/card-origins');
+  assert.deepEqual([before.isEnabled, before.items.length, before.items.every(({ isOriginal }) => isOriginal)], [true, 7, true]);
+  const change = (key, changes) => ({ ...before, items: before.items.map((item) => item.key === key ? { ...item, ...changes } : item) });
+  try {
+    await call(400, 'PUT', '/fortcards/card-origins', change('trade', { name: '<b>' }));
+    await call(400, 'PUT', '/fortcards/card-origins', change('trade', { key: 'live' }));
+    await call(400, 'PUT', '/fortcards/card-origins', change('trade', { imageUrl: 'javascript:x' }));
+    await call(200, 'PUT', '/fortcards/card-origins', change('trade', { name: 'Escambo', icon: '🤝', isVisible: false }));
+    const item = (list, key) => { const { key: _key, ...rest } = list.find((one) => one.key === key); return rest; };
+    assert.deepEqual(item((await site(200, 'GET', '/settings')).cardOrigins.items, 'trade'), { name: 'Escambo', icon: '🤝', imageUrl: null, isVisible: false, isOriginal: false });
+    // O nome da moeda não foi guardado: segue a aba Moedas.
+    const coins = await call(200, 'GET', '/fortcards/coins');
+    await call(200, 'PUT', '/fortcards/coins', { coins: coins.coins.map((coin) => coin.coin === 'coupon' ? { ...coin, name: 'Ficha' } : coin) });
+    assert.equal(item((await call(200, 'GET', '/fortcards/card-origins')).items, 'coupon').name, 'Pacotinho: Ficha');
+    await call(200, 'PUT', '/fortcards/coins', coins);
+    await call(200, 'PUT', '/fortcards/card-origins', { ...before, isEnabled: false });
+    assert.deepEqual((await origins())[cards[0]], []);
+  } finally { await call(200, 'PUT', '/fortcards/card-origins', before); }
+  // O perfil público não conta de onde vieram os cards.
+  const handle = `origens${unique()}`;
+  await site(200, 'PATCH', '/me', { handle, isPublic: true });
+  assert.ok((await site(200, 'GET', `/collectors/${handle}`)).album.items.every((card) => !('origins' in card)));
 });
 
 test('who sees an offer can ask for other cards, and an accepted proposal closes the negotiation', options, async () => {

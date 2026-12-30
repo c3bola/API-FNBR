@@ -334,7 +334,7 @@ class FortcardsBot {
   private async quests(session: Session): Promise<Reply> {
     const { quests, completed } = await reviewQuests(session.context.botId, owner(session), session.userId);
     if (!quests.length) return picture(art('tarefas'), say(session, 'tarefas/empty'));
-    const detail = (quest: QuestStatus) => quest.hasLeft ? 'Você saiu e a recompensa foi bloqueada. Volte para liberar tudo de novo.'
+    const detail = (quest: QuestStatus) => quest.hasLeft ? `Você ${quest.kind === 'follow' ? 'deixou de seguir' : 'saiu'} e a recompensa foi bloqueada. Volte para liberar tudo de novo.`
       : quest.isDone ? (quest.renewsAt ? `Volta a valer em ${moment(quest.renewsAt)}.` : '') : quest.description;
     /** `2/5 · todo dia · até 31/12, 21:00` */
     const extra = (quest: QuestStatus) => [

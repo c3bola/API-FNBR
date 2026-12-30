@@ -63,7 +63,7 @@ export const syncRewards = (userId: string): Promise<void> => inTurn(`rewards:${
 
 async function apply(userId: string): Promise<void> {
   const channel = await channelOf(userId);
-  if (channel?.status !== 'connected') return;
+  if (channel?.status !== 'connected' || !channel.canGiveCards) return;
   const [settings, { quotas }, rewards] = await Promise.all([readStreamerSettings(), quotasOf(userId), rewardsOf(userId)]);
   for (const reward of rewards) {
     const { limit, available } = quotas.find(({ coin }) => coin === reward.coin)!;

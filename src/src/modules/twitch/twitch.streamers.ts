@@ -17,6 +17,7 @@ import { readStreamerSettings, saveStreamerSettings, settingsView, STREAM_COINS,
 
 const NO_BENEFIT = 'O seu plano do Clubinho não inclui pacotinhos para dar na live.';
 const BLOCKED = 'Este canal foi bloqueado pela equipe.';
+const OFF = 'A integração com a Twitch está desligada no momento.';
 const RECENT = 10;
 const newOverlayToken = () => randomBytes(24).toString('base64url');
 
@@ -31,12 +32,13 @@ class TwitchStreamers {
     const [settings, { rights, quotas }, channel, rewards, recent, profile] = await Promise.all([
       readStreamerSettings(), quotasOf(userId), channelOf(userId), rewardsOf(userId), listRedemptions({ streamerId: userId, page: 1, pageSize: RECENT }), this.profile(userId)]);
     const isConnected = channel !== null && channel.status !== 'disconnected';
+    const givesPacks = isConnected && channel.canGiveCards;
     const isAllowed = givesCards(rights);
     return {
       ...profile, isAvailable: settings.isEnabled && isTwitchConfigured(), isAllowed, planName: isAllowed ? rights.planName : null, renewsAt: isAllowed ? rights.renewsAt : null, quotas,
-      channel: isConnected ? { login: channel.login, name: channel.channelName, avatarUrl: channel.avatarUrl, status: channel.status, isBlocked: channel.isBlocked, canReadFollows: channel.canReadFollows, onlyLive: channel.onlyLive, isOnAir: channel.isOnAir } : null,
-      rewards: isConnected ? rewards.map((reward) => ({ ...rewardView(reward), minCost: minCostOf(settings, reward.coin) })) : [],
-      overlayToken: isConnected ? channel.overlayToken : null, recent: recent.items,
+      channel: isConnected ? { login: channel.login, name: channel.channelName, avatarUrl: channel.avatarUrl, status: channel.status, isBlocked: channel.isBlocked, canReadFollows: channel.canReadFollows, canGiveCards: channel.canGiveCards, onlyLive: channel.onlyLive, isOnAir: channel.isOnAir } : null,
+      rewards: givesPacks ? rewards.map((reward) => ({ ...rewardView(reward), minCost: minCostOf(settings, reward.coin) })) : [],
+      overlayToken: givesPacks ? channel.overlayToken : null, recent: recent.items,
     };
   }
 
@@ -54,14 +56,20 @@ class TwitchStreamers {
     return this.mine(userId);
   }
 
-  /** O canal é o da Twitch ligada à conta; quem ainda não a ligou fica com esta. */
+  /**
+   * O canal é o da Twitch ligada à conta; quem ainda não a ligou fica com esta. Sem o benefício no plano, o canal só permite conferir quem o segue,
+   * para as missões: isso não depende do Clubinho, de ser Afiliado nem de a integração dos pacotinhos estar ligada.
+   */
   async connect(userId: string, { code, redirectUri }: { code: string; redirectUri: string }) {
     const settings = await readStreamerSettings();
-    if (!settings.isEnabled || !isTwitchConfigured()) throw new HttpError(409, 'A integração com a Twitch está desligada no momento.');
-    if (!givesCards((await quotasOf(userId)).rights)) throw new HttpError(403, NO_BENEFIT);
+    if (!isTwitchConfigured()) throw new HttpError(409, OFF);
+    const isAllowed = givesCards((await quotasOf(userId)).rights);
     const { user, tokens } = await exchangeCode(code, redirectUri);
-    if (!tokens.scopes.includes(REWARDS_SCOPE)) throw new HttpError(409, 'A Twitch não liberou as recompensas do canal. Conecte de novo e aceite a permissão.');
-    if (!user.broadcasterType) {
+    const [asksRewards, readsFollows] = [REWARDS_SCOPE, FOLLOWS_SCOPE].map((scope) => tokens.scopes.includes(scope));
+    if (!asksRewards && !readsFollows) throw new HttpError(409, 'A Twitch não liberou as permissões do canal. Conecte de novo e aceite.');
+    if (asksRewards && !settings.isEnabled) throw new HttpError(409, OFF);
+    if (asksRewards && !isAllowed) throw new HttpError(403, NO_BENEFIT);
+    if (asksRewards && !user.broadcasterType) {
       await revokeToken(tokens.accessToken).catch(() => undefined);
       throw new HttpError(409, 'Os Pontos do Canal só existem em canais Afiliados ou Parceiros da Twitch.');
     }
@@ -79,16 +87,17 @@ class TwitchStreamers {
       if (old.some((item) => item.isBlocked)) throw new HttpError(403, BLOCKED);
       await client.query('DELETE FROM gamification.tb_fortcards_streamer WHERE twitch_id = $1 AND fk_id_user <> $2', [user.id, userId]);
       await client.query(
-        `INSERT INTO gamification.tb_fortcards_streamer (fk_id_user, twitch_id, login, channel_name, avatar_url, overlay_token, can_read_follows) VALUES ($1, $2, $3, $4, $5, $6, $7)
-         ON CONFLICT (fk_id_user) DO UPDATE SET twitch_id = EXCLUDED.twitch_id, login = EXCLUDED.login, channel_name = EXCLUDED.channel_name, avatar_url = EXCLUDED.avatar_url, can_read_follows = EXCLUDED.can_read_follows, status = 'connected', connected_at = NOW(),
+        `INSERT INTO gamification.tb_fortcards_streamer (fk_id_user, twitch_id, login, channel_name, avatar_url, overlay_token, can_read_follows, can_give_cards) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (fk_id_user) DO UPDATE SET twitch_id = EXCLUDED.twitch_id, login = EXCLUDED.login, channel_name = EXCLUDED.channel_name, avatar_url = EXCLUDED.avatar_url, can_read_follows = EXCLUDED.can_read_follows, can_give_cards = EXCLUDED.can_give_cards, status = 'connected', connected_at = NOW(),
            live_started_at = NULL, live_ended_at = NULL`,
-        [userId, user.id, user.login, user.name, user.photoUrl ?? null, newOverlayToken(), tokens.scopes.includes(FOLLOWS_SCOPE)]);
-      for (const coin of STREAM_COINS) {
+        [userId, user.id, user.login, user.name, user.photoUrl ?? null, newOverlayToken(), readsFollows, asksRewards]);
+      for (const coin of asksRewards ? STREAM_COINS : []) {
         await client.query('INSERT INTO gamification.tb_fortcards_stream_reward (fk_id_user, coin, cost, title) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
           [userId, coin, minCostOf(settings, coin), `FortCards: ${COINS[coin].label}`.slice(0, 45)]);
       }
     });
     await saveTokens(userId, tokens);
+    if (!asksRewards) return this.mine(userId);
     // O que falhar aqui é refeito pela conferência de cada canal.
     await ensureSubscriptions(user.id).catch(warn('Assinaturas do canal'));
     await refreshLive(user.id).catch(warn('Live do canal'));
@@ -100,6 +109,7 @@ class TwitchStreamers {
   async update(userId: string, { rewards, onlyLive }: { onlyLive?: boolean; rewards: { coin: PackCoin; isEnabled: boolean; cost: number; title: string; maxPerViewer?: number; maxPerStream?: number }[] }) {
     const channel = await this.connected(userId);
     if (channel.isBlocked) throw new HttpError(403, BLOCKED);
+    if (!channel.canGiveCards) throw new HttpError(409, 'Conecte o canal de novo para liberar os pacotinhos na live.');
     if (new Set(rewards.map(({ coin }) => coin)).size !== rewards.length) throw new HttpError(400, 'A mesma recompensa apareceu duas vezes.');
     const [settings, { quotas }, current] = await Promise.all([readStreamerSettings(), quotasOf(userId), rewardsOf(userId)]);
     for (const { coin, isEnabled, cost, title } of rewards) {
@@ -194,13 +204,14 @@ class TwitchStreamers {
   // Rotina -----------------------------------------------------------------------------------------------------
   /** Confere cada canal a cada 10 minutos: autorização, assinaturas, a live, resgates perdidos e a cota, que renova ou acaba com o plano. */
   async review(): Promise<void> {
-    const { rows } = await pool.query<{ id: string; twitchId: string }>(
+    const { rows } = await pool.query<{ id: string; twitchId: string; givesPacks: boolean }>(
       `UPDATE gamification.tb_fortcards_streamer SET checked_at = NOW() WHERE fk_id_user IN (
          SELECT fk_id_user FROM gamification.tb_fortcards_streamer WHERE status = 'connected' AND (checked_at IS NULL OR checked_at < NOW() - INTERVAL '10 minutes') ORDER BY checked_at NULLS FIRST LIMIT 20)
-       RETURNING fk_id_user AS id, twitch_id AS "twitchId"`);
-    for (const { id, twitchId } of rows) {
+       RETURNING fk_id_user AS id, twitch_id AS "twitchId", can_give_cards AS "givesPacks"`);
+    for (const { id, twitchId, givesPacks } of rows) {
       try {
         await checkAuthorization(id);
+        if (!givesPacks) continue;
         await ensureSubscriptions(twitchId);
         await refreshLive(twitchId);
         await recover(id, twitchId, await rewardIdsOf(id));

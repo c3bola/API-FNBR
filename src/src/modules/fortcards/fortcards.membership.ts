@@ -2,7 +2,8 @@ import { PoolClient } from 'pg';
 import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { callGateway } from '../../shared/gateway-client';
-import { checkFollows, FollowableChannel, followableChannels } from '../twitch/twitch.follows';
+import { checkChannels, checkFollows, FollowableChannel, followableChannels } from '../twitch/twitch.follows';
+import { isTwitchChat, TWITCH_CHAT } from '../twitch/twitch.profile';
 import { Card, CARD_COLUMNS, CARD_FROM } from './fortcards.cards';
 import { Coin, coinName, COINS, FORTCARDS_BOT } from './fortcards.config';
 import { questOrderSql, readQuestOrder } from './fortcards.site-options';
@@ -11,7 +12,7 @@ import { LIVE_QUEST, PROGRESS, QUEST_DONE, questWindows, windowJoin, windowValue
 import { addCard, chatName, chatUrl, completeQuests, credit, lockPlayer, openAccount, Quest, questColumns, removeCard } from './fortcards.wallet';
 
 /**
- * As missões de entrar num canal valem enquanto a pessoa está nele. Quem sai perde a recompensa: o que está no saldo é debitado, os
+ * As missões de entrar num canal, ou de seguir um canal escolhido da Twitch, valem enquanto a pessoa está nele. Quem sai perde a recompensa: o que está no saldo é debitado, os
  * cards comprados com ela saem do álbum e o que faltar é cobrado dos próximos ganhos. Quem volta recebe tudo de novo.
  */
 const TIMEOUT_MS = 5_000;
@@ -24,6 +25,7 @@ const DONE_FROM = 'FROM gamification.tb_fortcards_quest_done d JOIN gamification
 
 /** O que o bot não conseguiu ver não está em nenhuma das listas. */
 interface Answer { joined: string[]; left?: string[] }
+interface Checked extends Answer { asked: string[] }
 interface Joined { questId: number; title: string; chat: string; chatName: string; hasLeft: boolean; taken: number; coin: Coin }
 export interface QuestStatus extends Quest { isDone: boolean; hasLeft: boolean; owed: number; /** Quanto já foi feito, até `target`. */ progress: number; /** Quando uma missão que se repete volta a valer. */ renewsAt: Date | null; /** Na missão de seguir, os canais que ainda valem para a pessoa. */ channels?: FollowableChannel[] }
 export interface LockedChat { title: string; chatName: string; chatUrl: string | null }
@@ -31,13 +33,24 @@ export interface LockedCard extends Card { amount: number; chats: LockedChat[] }
 
 const ask = (botId: string, telegramUserId: number, chats: string[]): Promise<Answer> =>
   callGateway<Answer>(`/internal/bots/${encodeURIComponent(botId)}/memberships`, { userId: telegramUserId, chats }, TIMEOUT_MS);
+const onTwitch = (chat: string) => chat.startsWith(TWITCH_CHAT);
+
+/** Junta o que o Telegram e a Twitch responderam. Sem o gateway, os canais do Telegram ficam como estão até a próxima conferência. */
+async function askAll(botId: string, telegramUserId: number | null, userId: string, chats: string[]): Promise<Checked | null> {
+  const [twitch, telegram] = [chats.filter(onTwitch), chats.filter((chat) => !onTwitch(chat))];
+  const [follows, answer] = await Promise.all([
+    twitch.length ? checkChannels(userId, twitch) : null, telegram.length && telegramUserId ? ask(botId, telegramUserId, telegram).catch(() => null) : null]);
+  if (!follows && !answer) return null;
+  return { asked: [...(follows ? twitch : []), ...(answer ? telegram : [])], joined: [...(follows?.joined ?? []), ...(answer?.joined ?? [])], left: [...(follows?.left ?? []), ...(answer?.left ?? [])] };
+}
 
 const joinedOf = async (client: PoolClient, userId: string): Promise<Joined[]> => (await client.query<Joined>(
   `SELECT q.id_quest AS "questId", q.title, ${DONE_CHAT} AS chat, ${chatName(DONE_CHAT)} AS "chatName", d.left_at IS NOT NULL AS "hasLeft", d.taken, q.reward_coin AS coin
    ${DONE_FROM} WHERE d.fk_id_user = $1 AND ${DONE_CHAT} IS NOT NULL ORDER BY q.id_quest`, [userId])).rows;
 
 /** Retira a recompensa. Quem chama já travou a pessoa. */
-async function revoke(client: PoolClient, userId: string, { questId, title, chatName: chat }: Joined): Promise<void> {
+async function revoke(client: PoolClient, userId: string, { questId, title, chat: key, chatName: chat }: Joined): Promise<void> {
+  const isFollow = onTwitch(key);
   // Quem apagou a coleção depois da recompensa já a perdeu, mesmo que não tivesse mais saldo nenhum.
   const reward = (await client.query<{ id: string; coin: Coin; amount: number }>(
     `SELECT s.id_statement AS id, s.coin, s.amount FROM gamification.tb_fortcards_statement s WHERE s.fk_id_user = $1 AND s.origin = 'quest' AND s.reference = $2
@@ -75,12 +88,12 @@ async function revoke(client: PoolClient, userId: string, { questId, title, chat
     missing && `O que falta (${missing.toLocaleString('pt-BR')} ${coinName(reward.coin, missing)}) sai dos seus próximos ganhos`].filter(Boolean);
   if (!lost.length) return;
   await notify(client, 'quest', {
-    title: 'Recompensa bloqueada', link: '/conta/missoes', body: [`Você saiu de ${chat} e perdeu a recompensa da missão "${title}".`, ...lost, 'Volte para lá e tudo é liberado de novo.'].join('\n'),
+    title: 'Recompensa bloqueada', link: '/conta/missoes', body: [`Você ${isFollow ? 'deixou de seguir' : 'saiu de'} ${chat} e perdeu a recompensa da missão "${title}".`, ...lost, `${isFollow ? 'Siga o canal de novo' : 'Volte para lá'} e tudo é liberado.`].join('\n'),
   }, { userId });
 }
 
 /** Devolve o que a saída tirou. Um card que outra missão ainda segura continua bloqueado. */
-async function restore(client: PoolClient, userId: string, { questId, title, chatName: chat, coin: current, taken }: Joined): Promise<void> {
+async function restore(client: PoolClient, userId: string, { questId, title, chat: key, chatName: chat, coin: current, taken }: Joined): Promise<void> {
   // A moeda é a que foi paga: a missão pode ter mudado de recompensa.
   const paid = (await client.query<{ coin: Coin }>(
     `SELECT coin FROM gamification.tb_fortcards_statement WHERE fk_id_user = $1 AND origin = 'quest' AND reference = $2`, [userId, String(questId)])).rows[0];
@@ -95,22 +108,23 @@ async function restore(client: PoolClient, userId: string, { questId, title, cha
     if (!held.rowCount) for (const back of [cardId, ...extras]) await addCard(client, userId, back);
   }
   await client.query('UPDATE gamification.tb_fortcards_quest_done SET left_at = NULL, taken = 0, owed = 0 WHERE fk_id_user = $1 AND fk_id_quest = $2', [userId, questId]);
-  if (taken || released.length) await notify(client, 'quest', { title: 'Recompensa liberada', link: '/conta/album', body: `Você voltou para ${chat}, e a recompensa da missão "${title}" está de volta.` }, { userId });
+  if (taken || released.length) await notify(client, 'quest', { title: 'Recompensa liberada', link: '/conta/album', body: `Você voltou ${onTwitch(key) ? 'a seguir' : 'para'} ${chat}, e a recompensa da missão "${title}" está de volta.` }, { userId });
 }
 
-/** Aplica o que o Telegram respondeu. Só uma saída confirmada retira algo: um bot sem acesso ao canal não pune ninguém. */
-async function apply(client: PoolClient, userId: string, { joined, left = [] }: Answer): Promise<void> {
+/** Aplica a resposta. Só uma saída confirmada retira algo: um canal que não pôde ser conferido não pune ninguém. */
+async function apply(client: PoolClient, userId: string, { asked, joined, left = [] }: Checked): Promise<void> {
   await lockPlayer(client, userId);
   for (const quest of await joinedOf(client, userId)) {
     if (!quest.hasLeft && left.includes(quest.chat)) await revoke(client, userId, quest);
     else if (quest.hasLeft && joined.includes(quest.chat)) await restore(client, userId, quest);
   }
-  await client.query('UPDATE gamification.tb_fortcards_quest_done SET checked_at = NOW() WHERE fk_id_user = $1', [userId]);
+  await client.query(
+    `UPDATE gamification.tb_fortcards_quest_done d SET checked_at = NOW() FROM gamification.tb_fortcards_quest q WHERE q.id_quest = d.fk_id_quest AND d.fk_id_user = $1 AND ${DONE_CHAT} = ANY($2::text[])`, [userId, asked]);
 }
 
 /** Só pergunta à Twitch a quem ainda pode ganhar alguma missão de seguir. */
 const needsFollows = async (userId: string): Promise<boolean> => Boolean((await pool.query(
-  `SELECT 1 FROM gamification.tb_fortcards_quest q WHERE ${LIVE_QUEST} AND q.kind = 'follow'
+  `SELECT 1 FROM gamification.tb_fortcards_quest q WHERE ${LIVE_QUEST} AND q.kind = 'follow' AND q.chat IS NULL
      AND NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_quest_done d WHERE d.fk_id_quest = q.id_quest AND d.fk_id_user = $1) LIMIT 1`, [userId])).rowCount);
 
 /** Confere os canais no Telegram, pelo gateway, e na Twitch, e devolve todas as missões com a situação de cada uma. */
@@ -118,11 +132,10 @@ export async function reviewQuests(botId: string, telegramUserId: number | null,
   if (await needsFollows(userId)) await checkFollows(userId);
   const entry = await openAccount(userId);
   const chats = (await pool.query<{ chat: string }>(
-    `SELECT q.chat FROM gamification.tb_fortcards_quest q WHERE ${LIVE_QUEST} AND q.kind = 'join'
+    `SELECT q.chat FROM gamification.tb_fortcards_quest q WHERE ${LIVE_QUEST} AND q.kind IN ('join', 'follow') AND q.chat IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_quest_done d WHERE d.fk_id_quest = q.id_quest AND d.fk_id_user = $1)
      UNION SELECT ${DONE_CHAT} ${DONE_FROM} WHERE d.fk_id_user = $1 AND ${DONE_CHAT} IS NOT NULL`, [userId])).rows.map((row) => row.chat);
-  // Sem o gateway, tudo fica como está até a próxima conferência.
-  const answer = chats.length && telegramUserId ? await ask(botId, telegramUserId, chats).catch(() => null) : null;
+  const answer = await askAll(botId, telegramUserId, userId, chats);
   const completed = [...entry.quests, ...(answer ? await transaction(async (client) => {
     await apply(client, userId, answer);
     return completeQuests(client, userId, answer.joined);
@@ -135,8 +148,10 @@ export async function reviewQuests(botId: string, telegramUserId: number | null,
      FROM gamification.tb_fortcards_quest q JOIN gamification.tb_fortcards_player p ON p.fk_id_user = $1 ${windowJoin('$3', '$4')}
      LEFT JOIN gamification.tb_fortcards_quest_done d ON d.fk_id_quest = q.id_quest AND d.fk_id_user = $1
      WHERE ${LIVE_QUEST} OR d.left_at IS NOT NULL ORDER BY ${questOrderSql(await readQuestOrder(), 'q.')}`, [userId, answer?.joined ?? [], ...windowValues(windows)]);
-  const channels = rows.some((quest) => quest.kind === 'follow' && !quest.isDone) ? await followableChannels(userId) : [];
-  return { completed, quests: rows.map((quest) => ({ ...quest, ...(quest.kind === 'follow' && !quest.isDone ? { channels } : {}), progress: quest.isDone ? quest.target : quest.progress, renewsAt: windows.get(quest.id)?.renewsAt ?? null })) };
+  /** Sem um canal escolhido, a pessoa segue qualquer um do Clubinho. */
+  const isOpen = (quest: QuestStatus) => quest.kind === 'follow' && !quest.chat && !quest.isDone;
+  const channels = rows.some(isOpen) ? await followableChannels(userId) : [];
+  return { completed, quests: rows.map((quest) => ({ ...quest, ...(isOpen(quest) ? { channels } : {}), progress: quest.isDone ? quest.target : quest.progress, renewsAt: windows.get(quest.id)?.renewsAt ?? null })) };
 }
 
 /** As que já têm data para começar. O endereço do canal só aparece quando a missão começa. */
@@ -160,20 +175,28 @@ export async function lockedCards(userId: string): Promise<LockedCard[]> {
 export async function membershipChanged(telegramUserId: number): Promise<void> {
   await pool.query(
     `UPDATE gamification.tb_fortcards_quest_done d SET checked_at = 'epoch' FROM iam.vw_user_profile u
-     WHERE u.id_user = d.fk_id_user AND u.telegram_id = $1 AND d.chat IS NOT NULL`, [telegramUserId]);
+     WHERE u.id_user = d.fk_id_user AND u.telegram_id = $1 AND d.chat IS NOT NULL AND NOT ${isTwitchChat('d.chat')}`, [telegramUserId]);
 }
 
 /** Confere de novo quem está há mais tempo sem conferência. Devolve quantas pessoas foram vistas. */
 export async function checkMemberships(limit = BATCH): Promise<number> {
+  // A Twitch primeiro e à parte: com o gateway fora do ar, a conferência do Telegram para aqui.
+  const follows = (await pool.query<{ userId: string; chats: string[] }>(
+    `SELECT d.fk_id_user AS "userId", ARRAY_AGG(DISTINCT ${DONE_CHAT}) AS chats ${DONE_FROM}
+     WHERE ${isTwitchChat(DONE_CHAT)} GROUP BY 1 HAVING MIN(d.checked_at) < NOW() - ${RECHECK} ORDER BY MIN(d.checked_at) LIMIT $1`, [limit])).rows;
+  for (const { userId, chats } of follows) {
+    const answer = await checkChannels(userId, chats);
+    await transaction((client) => apply(client, userId, { ...answer, asked: chats }));
+  }
   const due = (await pool.query<{ userId: string; telegramId: number; chats: string[] }>(
     `SELECT d.fk_id_user AS "userId", u.telegram_id::float8 AS "telegramId", ARRAY_AGG(DISTINCT ${DONE_CHAT}) AS chats
      ${DONE_FROM} JOIN iam.vw_user_profile u ON u.id_user = d.fk_id_user AND u.telegram_id IS NOT NULL
-     WHERE ${DONE_CHAT} IS NOT NULL GROUP BY 1, 2 HAVING MIN(d.checked_at) < NOW() - ${RECHECK} ORDER BY MIN(d.checked_at) LIMIT $1`, [limit])).rows;
+     WHERE ${DONE_CHAT} IS NOT NULL AND NOT ${isTwitchChat(DONE_CHAT)} GROUP BY 1, 2 HAVING MIN(d.checked_at) < NOW() - ${RECHECK} ORDER BY MIN(d.checked_at) LIMIT $1`, [limit])).rows;
   for (const { userId, telegramId, chats } of due) {
     const answer = await ask(FORTCARDS_BOT, telegramId, chats);
-    await transaction((client) => apply(client, userId, answer));
+    await transaction((client) => apply(client, userId, { ...answer, asked: chats }));
   }
-  return due.length;
+  return follows.length + due.length;
 }
 
 let timer: NodeJS.Timeout | null = null;

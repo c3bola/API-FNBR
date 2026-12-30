@@ -11,6 +11,7 @@ import { Card, CARD_COLUMNS, CARD_FROM, cardFilter, CardFilter, cardOrder, cardR
 import { Coin, COINS, CREW, FORTCARDS_BOT, readSettings, SOURCES } from './fortcards.config';
 import { albumLevel, readLevels, seasonLevels } from './fortcards.album-level';
 import { receiverOf } from './fortcards.audiences';
+import { originsOf, readCardOrigins } from './fortcards.card-origins';
 import { proposeTrade, requestableCards } from './fortcards.counter';
 import { evolveMoments, fortcardsEffects, receiveMoments } from './fortcards.effects';
 import { fortcardsCoins } from './fortcards.coins';
@@ -65,9 +66,9 @@ class FortcardsSite {
     const bot = await pool.query('SELECT LTRIM(username, \'@\') AS username FROM bot_engine.tb_bot WHERE id_bot = $1', [FORTCARDS_BOT]);
     const crewPerMonth = Math.max(0, ...(await clubPlansService.list(true)).filter((plan) => plan.benefits.receberCards).map((plan) => plan.cardQuota));
     const { freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, evolutionEnabled, evolutionCopies, homeStatsEnabled } = await readSettings();
-    const [tradeOptions, levels] = await Promise.all([readTradeOptions(), readLevels()]);
+    const [tradeOptions, levels, cardOrigins] = await Promise.all([readTradeOptions(), readLevels(), readCardOrigins()]);
     return { ...loginSettings(), botUsername: bot.rows[0]?.username ?? null, freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, crewPerMonth, evolutionEnabled, evolutionCopies, homeStatsEnabled,
-      tradeOptions, albumLevels: { isEnabled: levels.isEnabled, showCollection: levels.showCollection, seasonsEnabled: levels.seasons.isEnabled }, coins: fortcardsCoins.list(), menu: await fortcardsSiteOptions.menu() };
+      tradeOptions, cardOrigins, albumLevels: { isEnabled: levels.isEnabled, showCollection: levels.showCollection, seasonsEnabled: levels.seasons.isEnabled }, coins: fortcardsCoins.list(), menu: await fortcardsSiteOptions.menu() };
   }
 
   async homeCards() { return (await fortcardsSiteOptions.homeCards()).map(siteCard); }
@@ -112,10 +113,10 @@ class FortcardsSite {
 
   /** O que a pessoa tem de um card: as cópias e o caminho da evolução. */
   async myCard(userId: string, cardId: number) {
-    const [album, wished, evolution] = await Promise.all([
-      pool.query(`SELECT a.amount, a.is_for_trade, a.is_favorite, ${FOR_TRADE} AS for_trade FROM gamification.tb_fortcards_album a WHERE a.fk_id_user = $1 AND a.fk_id_card = $2`, [userId, cardId]), isWished(userId, cardId), evolutionOf(userId, cardId)]);
+    const [album, wished, evolution, origins] = await Promise.all([
+      pool.query(`SELECT a.amount, a.is_for_trade, a.is_favorite, ${FOR_TRADE} AS for_trade FROM gamification.tb_fortcards_album a WHERE a.fk_id_user = $1 AND a.fk_id_card = $2`, [userId, cardId]), isWished(userId, cardId), evolutionOf(userId, cardId), this.origins(userId, [cardId])]);
     const own = album.rows[0];
-    return { amount: (own?.amount ?? null) as number | null, isForTrade: Boolean(own?.is_for_trade), forTradeAmount: (own?.for_trade ?? 0) as number, isFavorite: Boolean(own?.is_favorite), isWished: wished, evolution };
+    return { amount: (own?.amount ?? null) as number | null, isForTrade: Boolean(own?.is_for_trade), forTradeAmount: (own?.for_trade ?? 0) as number, isFavorite: Boolean(own?.is_favorite), isWished: wished, evolution, origins: origins.get(cardId) ?? [] };
   }
 
   async markWish(userId: string, cardId: number, isWished: boolean) {
@@ -283,6 +284,15 @@ class FortcardsSite {
       await client.query('UPDATE gamification.tb_fortcards_player SET album_at = NULL, fk_id_cover = NULL, free_until = NOW() WHERE fk_id_user = $1', [userId]);
     });
   }
+
+  /** O álbum de quem está vendo, que também diz de onde veio cada card. O de um perfil público não diz. */
+  async myAlbum(userId: string, filter: CardQuery) {
+    const { items, total } = await this.album(userId, filter);
+    const origins = await this.origins(userId, items.map(({ id }) => id));
+    return { items: items.map((card) => ({ ...card, origins: origins.get(card.id) ?? [] })), total };
+  }
+
+  private async origins(userId: string, cardIds: number[]) { return (await readCardOrigins()).isEnabled ? originsOf(userId, cardIds) : new Map<number, never[]>(); }
 
   async album(userId: string, filter: CardQuery) {
     const owned = `${CARD_FROM} JOIN gamification.tb_fortcards_album a ON a.fk_id_card = k.id_card`;
