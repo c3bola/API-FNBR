@@ -5,19 +5,20 @@ import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { channelOf, cleanChannel, rewardIdsOf } from '../twitch/twitch.channel';
 import { slugify } from '../contents/contents.service';
+import { twitchUrl } from '../twitch/twitch.profile';
 import { holdsBenefit, inClub, planBadge } from '../vips/club-rights.service';
 import { removeAvatar, storeAvatar } from './avatar-store';
 import { elementarioCatalog } from './elementario.catalog';
 
 export interface MemberUpdate {
-  name?: string; handle?: string; avatar?: string | null; isPublic?: boolean; rankingEnabled?: boolean; defaultSeasonId?: number | null;
+  name?: string; handle?: string; avatar?: string | null; isPublic?: boolean; /** Só pela página de streamer, que confere a Twitch. */ isStreamer?: boolean; rankingEnabled?: boolean; defaultSeasonId?: number | null;
   helpEnabled?: boolean; dmEnabled?: boolean; mentionsEnabled?: boolean;
 }
 
 /** Colunas que o PATCH altera sem tratamento. */
 const COLUMNS = {
   isPublic: 'is_public', rankingEnabled: 'ranking_enabled', defaultSeasonId: 'fk_id_default_season',
-  helpEnabled: 'help_enabled', dmEnabled: 'dm_enabled', mentionsEnabled: 'mentions_enabled',
+  helpEnabled: 'help_enabled', dmEnabled: 'dm_enabled', mentionsEnabled: 'mentions_enabled', isStreamer: 'is_streamer',
 } as const;
 
 const isDuplicate = (error: unknown) => typeof error === 'object' && error !== null && Reflect.get(error, 'code') === '23505';
@@ -151,7 +152,7 @@ class ElementarioMembers {
     const helps = standing?.helps ?? totals.rows[0].helps;
     const points = standing?.points ?? (collected * 20 + helps * 10);
     return {
-      name: person.name, handle: person.handle, avatarUrl: person.avatarUrl, since: person.since, clubBadge: person.clubBadge,
+      name: person.name, handle: person.handle, avatarUrl: person.avatarUrl, since: person.since, clubBadge: person.clubBadge, twitchUrl: person.twitchUrl,
       collected, helps, points, position: standing?.position ?? null, fortcards: totals.rows[0].fortcards as number,
     };
   }
@@ -164,7 +165,7 @@ class ElementarioMembers {
   async publicMember(handle: string) {
     const result = await pool.query(
       `SELECT person.id_user AS "userId", COALESCE(config.display_name, person.name) AS name, config.handle,
-              COALESCE(config.avatar_url, person.avatar_url) AS "avatarUrl", person.created_at AS since, ${planBadge('person.id_user')} AS "clubBadge"
+              COALESCE(config.avatar_url, person.avatar_url) AS "avatarUrl", person.created_at AS since, ${planBadge('person.id_user')} AS "clubBadge", ${twitchUrl('person.id_user')} AS "twitchUrl"
        FROM gamification.tb_elemental_user_config config JOIN iam.vw_user_profile person ON person.id_user = config.fk_id_user AND person.status = 'active'
        WHERE config.handle = LOWER($1) AND config.is_public`, [handle]);
     if (!result.rows[0]) throw new HttpError(404, 'Este Elementário não existe ou é privado.');
@@ -243,7 +244,7 @@ export async function mergeMembers(client: PoolClient, from: string, into: strin
   await client.query('UPDATE cosmetics.tb_combo SET fk_id_user = $2 WHERE fk_id_user = $1', [from, into]);
   const { rows: [profile] } = await client.query(
     `DELETE FROM gamification.tb_elemental_user_config WHERE fk_id_user = $1
-     RETURNING handle, display_name, avatar_url, is_public, ranking_enabled, fk_id_default_season`, [from]);
+     RETURNING handle, display_name, avatar_url, is_public, ranking_enabled, fk_id_default_season, is_streamer`, [from]);
   if (!profile) return null;
   // O perfil do site só é aproveitado se a outra conta ainda não tiver um. Quem saiu do ranking em uma delas continua fora.
   const moved = await client.query(
@@ -256,6 +257,7 @@ export async function mergeMembers(client: PoolClient, from: string, into: strin
   if (!moved.rowCount && !profile.ranking_enabled) {
     await client.query('UPDATE gamification.tb_elemental_user_config SET ranking_enabled = FALSE WHERE fk_id_user = $1', [into]);
   }
+  if (profile.is_streamer) await client.query('UPDATE gamification.tb_elemental_user_config SET is_streamer = TRUE WHERE fk_id_user = $1', [into]);
   return moved.rowCount ? null : profile.avatar_url;
 }
 

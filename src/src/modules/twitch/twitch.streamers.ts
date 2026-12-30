@@ -5,14 +5,16 @@ import { HttpError } from '../../shared/http';
 import { COINS } from '../fortcards/fortcards.config';
 import type { PackCoin } from '../fortcards/fortcards.draw';
 import { Page } from '../fortcards/fortcards.filter';
+import { elementarioMembers } from '../elementario/elementario.members';
 import { Channel, channelOf, checkAuthorization, cleanChannel, ensureRevocationNotice, ensureSubscriptions, inTurn, REVOKED, rewardIdsOf, saveTokens } from './twitch.channel';
-import { exchangeCode, isTwitchConfigured, readable, REWARDS_SCOPE, revokeToken, twitchClientId, TwitchError } from './twitch.client';
+import { exchangeCode, FOLLOWS_SCOPE, isTwitchConfigured, readable, REWARDS_SCOPE, revokeToken, twitchClientId, TwitchError } from './twitch.client';
 import { clearOldEvents } from './twitch.overlay';
+import { twitchLogin } from './twitch.profile';
 import { drainChannel, listRedemptions, processRedemptions, recover } from './twitch.redemptions';
 import { givesCards, minCostOf, quotasOf, Reward, rewardsOf, syncRewards } from './twitch.rewards';
 import { readStreamerSettings, saveStreamerSettings, settingsView, STREAM_COINS, StreamerSettings } from './twitch.settings';
 
-const NO_BENEFIT = 'O seu plano do Clubinho não inclui cards para dar na live.';
+const NO_BENEFIT = 'O seu plano do Clubinho não inclui pacotinhos para dar na live.';
 const BLOCKED = 'Este canal foi bloqueado pela equipe.';
 const RECENT = 10;
 const newOverlayToken = () => randomBytes(24).toString('base64url');
@@ -25,16 +27,30 @@ const warn = (what: string) => (error: unknown) => { if (error !== REVOKED) cons
 class TwitchStreamers {
   // Quem faz live ----------------------------------------------------------------------------------------------
   async mine(userId: string) {
-    const [settings, { rights, quotas }, channel, rewards, recent] = await Promise.all([
-      readStreamerSettings(), quotasOf(userId), channelOf(userId), rewardsOf(userId), listRedemptions({ streamerId: userId, page: 1, pageSize: RECENT })]);
+    const [settings, { rights, quotas }, channel, rewards, recent, profile] = await Promise.all([
+      readStreamerSettings(), quotasOf(userId), channelOf(userId), rewardsOf(userId), listRedemptions({ streamerId: userId, page: 1, pageSize: RECENT }), this.profile(userId)]);
     const isConnected = channel !== null && channel.status !== 'disconnected';
     const isAllowed = givesCards(rights);
     return {
-      isAvailable: settings.isEnabled && isTwitchConfigured(), isAllowed, planName: isAllowed ? rights.planName : null, renewsAt: isAllowed ? rights.renewsAt : null, quotas,
-      channel: isConnected ? { login: channel.login, name: channel.channelName, avatarUrl: channel.avatarUrl, status: channel.status, isBlocked: channel.isBlocked } : null,
+      ...profile, isAvailable: settings.isEnabled && isTwitchConfigured(), isAllowed, planName: isAllowed ? rights.planName : null, renewsAt: isAllowed ? rights.renewsAt : null, quotas,
+      channel: isConnected ? { login: channel.login, name: channel.channelName, avatarUrl: channel.avatarUrl, status: channel.status, isBlocked: channel.isBlocked, canReadFollows: channel.canReadFollows } : null,
       rewards: isConnected ? rewards.map((reward) => ({ ...rewardView(reward), minCost: minCostOf(settings, reward.coin) })) : [],
       overlayToken: isConnected ? channel.overlayToken : null, recent: recent.items,
     };
+  }
+
+  private async profile(userId: string): Promise<{ isStreamer: boolean; twitchLogin: string | null }> {
+    return (await pool.query(
+      `SELECT COALESCE((SELECT is_streamer FROM gamification.tb_elemental_user_config WHERE fk_id_user = $1), FALSE) AS "isStreamer", ${twitchLogin('$1')} AS "twitchLogin"`, [userId])).rows[0];
+  }
+
+  /** "Sou streamer": o canal aparece no perfil público dos dois sites. Não depende do Clubinho nem de conectar os resgates. */
+  async showOnProfile(userId: string, isStreamer: boolean) {
+    if (isStreamer && !(await this.profile(userId)).twitchLogin) {
+      throw (await channelOf(userId))?.isBlocked ? new HttpError(403, BLOCKED) : new HttpError(409, 'Ligue a sua Twitch em Configurações antes de ativar.');
+    }
+    await elementarioMembers.update(userId, { isStreamer });
+    return this.mine(userId);
   }
 
   /** O canal é o da Twitch ligada à conta; quem ainda não a ligou fica com esta. */
@@ -62,9 +78,9 @@ class TwitchStreamers {
       if (old.some((item) => item.isBlocked)) throw new HttpError(403, BLOCKED);
       await client.query('DELETE FROM gamification.tb_fortcards_streamer WHERE twitch_id = $1 AND fk_id_user <> $2', [user.id, userId]);
       await client.query(
-        `INSERT INTO gamification.tb_fortcards_streamer (fk_id_user, twitch_id, login, channel_name, avatar_url, overlay_token) VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (fk_id_user) DO UPDATE SET twitch_id = EXCLUDED.twitch_id, login = EXCLUDED.login, channel_name = EXCLUDED.channel_name, avatar_url = EXCLUDED.avatar_url, status = 'connected', connected_at = NOW()`,
-        [userId, user.id, user.login, user.name, user.photoUrl ?? null, newOverlayToken()]);
+        `INSERT INTO gamification.tb_fortcards_streamer (fk_id_user, twitch_id, login, channel_name, avatar_url, overlay_token, can_read_follows) VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (fk_id_user) DO UPDATE SET twitch_id = EXCLUDED.twitch_id, login = EXCLUDED.login, channel_name = EXCLUDED.channel_name, avatar_url = EXCLUDED.avatar_url, can_read_follows = EXCLUDED.can_read_follows, status = 'connected', connected_at = NOW()`,
+        [userId, user.id, user.login, user.name, user.photoUrl ?? null, newOverlayToken(), tokens.scopes.includes(FOLLOWS_SCOPE)]);
       for (const coin of STREAM_COINS) {
         await client.query('INSERT INTO gamification.tb_fortcards_stream_reward (fk_id_user, coin, cost, title) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
           [userId, coin, minCostOf(settings, coin), `FortCards: ${COINS[coin].label}`.slice(0, 45)]);
@@ -85,7 +101,7 @@ class TwitchStreamers {
     for (const { coin, isEnabled, cost, title } of rewards) {
       if (!title.trim()) throw new HttpError(400, 'Informe o nome da recompensa.');
       if (cost < minCostOf(settings, coin)) throw new HttpError(400, `${COINS[coin].label}: o preço mínimo é ${minCostOf(settings, coin).toLocaleString('pt-BR')} pontos.`);
-      if (isEnabled && !quotas.find((quota) => quota.coin === coin)!.limit) throw new HttpError(409, `${COINS[coin].label}: o seu plano não inclui estes cards.`);
+      if (isEnabled && !quotas.find((quota) => quota.coin === coin)!.limit) throw new HttpError(409, `${COINS[coin].label}: o seu plano não inclui estes pacotinhos.`);
     }
     const titles = current.map((reward) => (rewards.find(({ coin }) => coin === reward.coin) ?? reward).title.trim().toLowerCase());
     if (new Set(titles).size !== titles.length) throw new HttpError(400, 'As duas recompensas precisam de nomes diferentes.');

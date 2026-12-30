@@ -34,9 +34,9 @@ export const DEFAULT_TEXTS: readonly BenefitText[] = [
   text('maisCards', '🎴', 'Mais cards por pacotinho no FortCards'),
   text('maisTrocas', '🔁', 'Mais trocas no FortCards'),
   text('paginasAlbum', '📖', 'Páginas exclusivas nos álbuns do FortCards'),
-  text('cardsLive', '📺', 'Cards do FortCards para dar na sua live'),
-  text('cardsLive.cupom', '📺', `${AMOUNT} cards de cupom para dar na live da Twitch`, `${AMOUNT} card de cupom para dar na live da Twitch`),
-  text('cardsLive.estrela', '🌟', `${AMOUNT} cards de estrela para dar na live da Twitch`, `${AMOUNT} card de estrela para dar na live da Twitch`),
+  text('cardsLive', '📺', 'Pacotinhos do FortCards para dar na sua live'),
+  text('cardsLive.cupom', '📺', `${AMOUNT} pacotinhos de cupom para dar na live da Twitch`, `${AMOUNT} pacotinho de cupom para dar na live da Twitch`),
+  text('cardsLive.estrela', '🌟', `${AMOUNT} pacotinhos de estrela para dar na live da Twitch`, `${AMOUNT} pacotinho de estrela para dar na live da Twitch`),
   text('seloPerfil', '🏅', 'Selo do plano no perfil dos sites'),
 ];
 const ORIGINAL = new Map(DEFAULT_TEXTS.map((item) => [item.id, item]));

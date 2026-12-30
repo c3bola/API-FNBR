@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-30",
+  "title": "Pacotinhos na live, streamers e benefícios do Clubinho",
+  "summary": "O resgate na live agora abre um pacotinho inteiro, streamers mostram o canal no perfil, há missões da Twitch e os benefícios dos planos ficaram em uma tela só.",
+  "version": "1.80.0",
+  "news": [
+    {
+      "title": "Quatro missões da Twitch e das contas",
+      "now": "Conectar as contas, resgatar um cupom em uma live, resgatar uma estrela em uma live e seguir o canal de um membro do Clubinho. Já estão cadastradas, mas desligadas, valendo 1 cupom cada.",
+      "link": {
+        "label": "Abrir as missões",
+        "route": "/bots/fortcards/colecao",
+        "query": {
+          "aba": "quests"
+        }
+      }
+    },
+    {
+      "title": "Como a missão de seguir é conferida",
+      "now": "A própria Twitch confirma. Valem os canais conectados de quem assina o Clubinho e ligou “Sou streamer”. Quem deixa de seguir depois não perde a recompensa."
+    }
+  ],
+  "rules": [
+    {
+      "title": "A cota da live conta pacotinhos",
+      "before": "Cada resgate entregava um card.",
+      "now": "Cada resgate abre um pacotinho, gasta 1 da cota do streamer e traz quantos cards o plano de quem resgatou dá. Se o plano da pessoa dá 6, saem 6.",
+      "link": {
+        "label": "Abrir Cards por pacotinho",
+        "route": "/vip/planos",
+        "query": {
+          "aba": "pacotinhos"
+        }
+      }
+    },
+    {
+      "title": "Missão de receber cards",
+      "before": "Os cards ganhos em lives não contavam.",
+      "now": "Contam, como os de qualquer pacotinho.",
+      "link": {
+        "label": "Abrir as missões",
+        "route": "/bots/fortcards/colecao",
+        "query": {
+          "aba": "quests"
+        }
+      }
+    }
+  ],
+  "todo": [
+    "Aplique a atualização do banco antes de publicar a API.",
+    "Confira a recompensa das quatro missões novas e ligue as que quiser.",
+    "Reveja as cotas da live de cada plano: agora cada unidade é um pacotinho, que pode trazer vários cards.",
+    "Peça aos streamers já conectados que conectem o canal de novo e liguem “Sou streamer”. Sem isso, o canal não entra na missão de seguir."
+  ]
+}

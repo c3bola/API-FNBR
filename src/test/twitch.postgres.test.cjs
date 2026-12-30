@@ -11,11 +11,12 @@ const enabled = Boolean(process.env.CORE_TEST_DATABASE) && process.env.CORE_TEST
 const options = { skip: !enabled && 'CORE_TEST_DATABASE não configurado' };
 const SECRET = 'segredo-do-webhook';
 const SCOPE = 'channel:manage:redemptions';
+const FOLLOWS = 'moderator:read:followers';
 const unique = () => String(800000000 + crypto.randomInt(90_000_000));
 
 let pool; let server; let fake; let base; let admin; let vips; let streamers; let redemptions; let plan; let card;
 /** O que a Twitch de mentira guarda. */
-const twitch = { users: new Map(), rewards: new Map(), redemptions: new Map(), subscriptions: new Map(), tokens: new Map(), codes: new Map(), revoked: [], refreshes: 0, down: false };
+const twitch = { users: new Map(), rewards: new Map(), redemptions: new Map(), subscriptions: new Map(), tokens: new Map(), follows: new Set(), codes: new Map(), revoked: [], refreshes: 0, down: false };
 
 async function answer(request, url, body) {
   const path = url.pathname;
@@ -50,6 +51,11 @@ async function answer(request, url, body) {
   if (!owner) return [401, { message: 'Invalid OAuth token' }];
   if (path === '/api/users') { const user = twitch.users.get(owner.id); return [200, { data: [user] }]; }
   if (query.get('broadcaster_id') !== owner.id) return [401, { message: 'broadcaster' }];
+  if (path === '/api/channels/followers') {
+    if (!owner.scopes.includes(FOLLOWS)) return [200, { total: 0, data: [] }];
+    const user = query.get('user_id');
+    return [200, { data: twitch.follows.has(`${user}>${owner.id}`) ? [{ user_id: user }] : [] }];
+  }
   if (path === '/api/channel_points/custom_rewards') {
     const reward = twitch.rewards.get(query.get('id'));
     if (request.method === 'POST') {
@@ -349,6 +355,91 @@ test('a redemption gives one card of the pack, uses the quota of the streamer an
   await pool.query('UPDATE gamification.tb_fortcards_streamer SET checked_at = NULL WHERE fk_id_user = $1', [live.id]);
   await streamers.review();
   assert.equal(live.rewards.coupon.is_paused, false);
+});
+
+test('a redemption is a pack with the cards of the plan of who redeems, and takes one from the quota', options, async () => {
+  const live = await streamer('Pablo');
+  const [subscriber, common] = [onTwitch('Assina'), onTwitch('Comum')];
+  const [subscriberId, commonId] = [idOf(await enter(subscriber)), idOf(await enter(common))];
+  await vips.registerPayment({ months: 1, paymentMethod: 'pix', amount: 3, registeredBy: null, userId: subscriberId, planId: plan.id });
+  const { groups } = await call(200, 'GET', '/fortcards/pack-cards');
+  const one = { min: 1, max: 1 };
+  const set = (cards) => call(200, 'PUT', '/fortcards/pack-cards', { groups: groups.map(({ planId }) => ({ planId, coupon: planId === plan.id ? cards : one, star: one })) });
+  await set({ min: 6, max: 6 });
+  try {
+    const [big, small] = [await redeem(live.rewards.coupon, subscriber), await redeem(live.rewards.coupon, common)];
+    assert.deepEqual([await albumOf(subscriberId), await albumOf(commonId)], [6, 1]);
+    const view = await call(200, 'GET', '/fortcards-site/me/streamer', undefined, live.token);
+    assert.equal(view.quotas[0].used, 2, 'um por resgate, e não por card');
+    const extras = (id) => view.recent.find((item) => item.id === id).extraCards.length;
+    assert.deepEqual([extras(big), extras(small)], [5, 0]);
+    const events = (await call(200, 'GET', `/fortcards-site/overlay?token=${view.overlayToken}&after=0`, undefined, null)).events;
+    assert.deepEqual(events.map(({ received }) => received.extras.length), [5, 0]);
+    assert.deepEqual([events[0].received.amount, ...events[0].received.extras.map(({ amount }) => amount)], [1, 2, 3, 4, 5, 6], 'as cópias na ordem do sorteio');
+    // O teste mostra o que o plano do próprio streamer dá, sem repetir card.
+    await call(204, 'POST', '/fortcards-site/me/streamer/overlay-test', { coin: 'coupon' }, live.token);
+    const tested = (await call(200, 'GET', `/fortcards-site/overlay?token=${view.overlayToken}&after=${events[1].id}`, undefined, null)).events[0];
+    const available = (await pool.query(`SELECT COUNT(*)::int AS total FROM gamification.tb_fortcards_card WHERE status = 'available' AND source = 'itemshop'`)).rows[0].total;
+    assert.deepEqual([tested.isTest, tested.received.extras.length], [true, Math.min(6, available) - 1]);
+    // Os cards a mais também têm origem no histórico.
+    await call(200, 'POST', '/fortcards/issues/scan');
+    assert.deepEqual((await call(200, 'GET', '/fortcards/issues?pageSize=100')).items.filter(({ user }) => [subscriberId, commonId].includes(user.id)), []);
+  } finally { await set(one); }
+});
+
+test('only who turns on being a streamer shows the channel on the public profiles', options, async () => {
+  const live = await streamer('Rute');
+  const { token } = live;
+  const { handle } = await call(200, 'PATCH', '/elementario/me', { isPublic: true }, token);
+  const links = async () => [(await call(200, 'GET', `/fortcards-site/collectors/${handle}`, undefined, null)).twitchUrl, (await call(200, 'GET', `/elementario/collectors/${handle}`, undefined, null)).twitchUrl];
+  await call(200, 'GET', '/fortcards-site/me', undefined, token);
+  assert.deepEqual(await links(), [null, null], 'só conectar não mostra');
+  const turn = (isStreamer, status = 200, who = token) => call(status, 'PATCH', '/fortcards-site/me/streamer/profile', { isStreamer }, who);
+  assert.deepEqual([(await turn(true)).isStreamer, (await turn(true)).twitchLogin], [true, 'rute']);
+  assert.deepEqual(await links(), ['https://www.twitch.tv/rute', 'https://www.twitch.tv/rute']);
+  await call(200, 'PATCH', `/streamers/${live.id}`, { isBlocked: true });
+  assert.deepEqual(await links(), [null, null], 'bloqueado pela equipe');
+  await turn(true, 403);
+  await call(200, 'PATCH', `/streamers/${live.id}`, { isBlocked: false });
+  await turn(false);
+  assert.deepEqual(await links(), [null, null]);
+  await turn(true, 409, (await onTelegram('Sem Twitch')).token);
+  // Quem não assina também pode mostrar o canal.
+  assert.equal((await turn(true, 200, await enter(onTwitch('Livre')))).isStreamer, true);
+});
+
+test('quests of accounts, of live redemptions and of following a channel', options, async () => {
+  const quests = (await call(200, 'GET', '/fortcards/quests')).filter(({ kind }) => ['accounts', 'live_coupon', 'live_star', 'follow'].includes(kind));
+  assert.deepEqual(quests.map(({ isActive }) => isActive), [false, false, false, false], 'prontas e desligadas');
+  const save = ({ id, ...quest }, changes) => {
+    const { kind, title, description, target, rewardCoin, rewardAmount, displayOrder, isRetroactive } = quest;
+    return call(200, 'PUT', `/fortcards/quests/${id}`, { kind, title, description, target, rewardCoin, rewardAmount, displayOrder, isRetroactive, ...changes });
+  };
+  for (const quest of quests) await save(quest, { isActive: true });
+  try {
+    const live = await streamer('Sara');
+    const viewer = onTwitch('Tito');
+    const token = await enter(viewer);
+    const review = async () => new Map((await call(200, 'POST', '/fortcards-site/me/quests/review', undefined, token)).quests.map((quest) => [quest.kind, quest]));
+    const reconnect = (scopes) => call(200, 'POST', '/fortcards-site/me/streamer/connection', code(live.channel, scopes), live.token);
+    const listed = (map) => map.get('follow').channels.some(({ name }) => name === 'Sara');
+    let state = await review();
+    assert.deepEqual(['accounts', 'live_coupon', 'live_star', 'follow'].map((kind) => state.get(kind).isDone), [false, false, false, false]);
+    assert.deepEqual([state.get('accounts').progress, listed(state)], [1, false], 'o streamer ainda não permitiu');
+    assert.equal((await reconnect([SCOPE, FOLLOWS])).channel.canReadFollows, true);
+    assert.equal(listed(await review()), false, 'nem ligou "Sou streamer"');
+    await call(200, 'PATCH', '/fortcards-site/me/streamer/profile', { isStreamer: true }, live.token);
+    assert.equal(listed(await review()), true);
+    twitch.follows.add(`${viewer.id}>${live.channel.id}`);
+    state = await review();
+    assert.deepEqual([state.get('follow').isDone, state.get('follow').channels], [true, undefined]);
+    await redeem(live.rewards.coupon, viewer);
+    await redeem(live.rewards.star, viewer);
+    await pool.query(`INSERT INTO iam.tb_user_identity (fk_id_user, provider, provider_user_id, provider_data) VALUES ($1, 'google', $2, '{}')`, [idOf(token), unique()]);
+    state = await review();
+    assert.deepEqual(['accounts', 'live_coupon', 'live_star'].map((kind) => state.get(kind).isDone), [true, true, true]);
+    await call(400, 'PUT', `/fortcards/quests/${quests.find(({ kind }) => kind === 'accounts').id}`, { kind: 'accounts', title: 'x', target: 4, rewardCoin: 'coupon', rewardAmount: 1 });
+  } finally { for (const quest of quests) await save(quest, { isActive: false }); }
 });
 
 test('two redemptions at the same time never pass the quota', options, async () => {

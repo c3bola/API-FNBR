@@ -5,6 +5,8 @@ const TIMEOUT_MS = 10_000;
 const APP_TOKEN_MARGIN_MS = 5 * 60_000;
 /** Criar, pausar e atualizar recompensas, e aprovar ou devolver os resgates delas. */
 export const REWARDS_SCOPE = 'channel:manage:redemptions';
+/** Ver se uma pessoa segue o canal. Sem ela, tudo funciona, menos a missão de seguir. */
+export const FOLLOWS_SCOPE = 'moderator:read:followers';
 
 /** Recusa da Twitch. `status` zero: ela não respondeu. */
 export class TwitchError extends Error {

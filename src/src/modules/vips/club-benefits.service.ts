@@ -15,8 +15,9 @@ class ClubBenefitsService {
   }
 
   async list() {
-    const texts = await this.texts();
-    return DEFAULT_TEXTS.map((item) => ({ ...texts.get(item.id)!, original: { name: item.name, singular: item.singular, icon: item.icon } }));
+    const [context, plans] = await Promise.all([this.context(), clubPlansService.list()]);
+    const shown = plans.map((plan) => ({ id: plan.id, lines: new Set(perksOf({ ...plan, planIds: [plan.id] }, '', context).map(({ id }) => id)) }));
+    return DEFAULT_TEXTS.map((item) => ({ ...context.texts.get(item.id)!, shownIn: shown.filter(({ lines }) => lines.has(item.id)).map(({ id }) => id), original: { name: item.name, singular: item.singular, icon: item.icon } }));
   }
 
   async save(items: { id: string; name?: string | null; singular?: string | null; icon?: string | null }[]) {

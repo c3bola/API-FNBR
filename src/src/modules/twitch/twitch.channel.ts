@@ -5,14 +5,14 @@ import { ApiCall, callApi, callAsApp, callbackUrl, refreshTokens, revokeToken, s
 /** Autorização de cada canal e as assinaturas dele no webhook. Não conhece a coleção. */
 export interface Channel {
   userId: string; twitchId: string; login: string; channelName: string; avatarUrl: string | null; status: 'connected' | 'revoked' | 'disconnected'; isBlocked: boolean;
-  accessToken: string | null; refreshToken: string | null; expiresAt: Date | null; overlayToken: string; overlaySeenAt: Date | null; connectedAt: Date;
+  accessToken: string | null; refreshToken: string | null; expiresAt: Date | null; overlayToken: string; overlaySeenAt: Date | null; connectedAt: Date; canReadFollows: boolean;
 }
 const MARGIN_MS = 5 * 60_000;
 const EVENTS = ['channel.channel_points_custom_reward_redemption.add', 'channel.channel_points_custom_reward.update', 'channel.channel_points_custom_reward.remove'];
 export const REVOKED = new TwitchError(401, 'A Twitch não aceita mais a autorização deste canal.');
 
 const CHANNEL = `SELECT fk_id_user AS "userId", twitch_id AS "twitchId", login, channel_name AS "channelName", avatar_url AS "avatarUrl", status, is_blocked AS "isBlocked", access_token AS "accessToken",
-  refresh_token AS "refreshToken", token_expires_at AS "expiresAt", overlay_token AS "overlayToken", overlay_seen_at AS "overlaySeenAt", connected_at AS "connectedAt" FROM gamification.tb_fortcards_streamer`;
+  refresh_token AS "refreshToken", token_expires_at AS "expiresAt", overlay_token AS "overlayToken", overlay_seen_at AS "overlaySeenAt", connected_at AS "connectedAt", can_read_follows AS "canReadFollows" FROM gamification.tb_fortcards_streamer`;
 
 export const channelOf = async (userId: string): Promise<Channel | null> => (await pool.query<Channel>(`${CHANNEL} WHERE fk_id_user = $1`, [userId])).rows[0] ?? null;
 export const channelByTwitch = async (twitchId: string): Promise<Channel | null> => (await pool.query<Channel>(`${CHANNEL} WHERE twitch_id = $1`, [twitchId])).rows[0] ?? null;
@@ -125,4 +125,7 @@ export async function moveChannel(client: PoolClient, from: string, into: string
     await client.query('UPDATE gamification.tb_fortcards_streamer SET fk_id_user = $2 WHERE fk_id_user = $1', [from, into]);
   }
   await client.query('UPDATE gamification.tb_fortcards_stream_redemption SET fk_id_streamer = $2 WHERE fk_id_streamer = $1', [from, into]);
+  await client.query(
+    `INSERT INTO gamification.tb_fortcards_stream_follow (fk_id_streamer, fk_id_user, created_at)
+     SELECT fk_id_streamer, $2, created_at FROM gamification.tb_fortcards_stream_follow WHERE fk_id_user = $1 AND fk_id_streamer <> $2 ON CONFLICT DO NOTHING`, [from, into]);
 }

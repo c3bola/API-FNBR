@@ -5,6 +5,7 @@ import { elementarioMembers, MemberUpdate } from '../elementario/elementario.mem
 import { loginSettings } from '../elementario/member-identity';
 import { Notice } from '../fortme/fortme.session';
 import { clubPlansService } from '../vips/club-plans.service';
+import { twitchUrl } from '../twitch/twitch.profile';
 import { clubRightsService, planBadge } from '../vips/club-rights.service';
 import { Card, CARD_COLUMNS, CARD_FROM, cardFilter, CardFilter, cardOrder, cardRarity, cardSeal } from './fortcards.cards';
 import { Coin, COINS, CREW, FORTCARDS_BOT, readSettings, SOURCES } from './fortcards.config';
@@ -188,7 +189,7 @@ class FortcardsSite {
   /** Um perfil privado responde o mesmo que um inexistente. */
   async publicPlayer(handle: string) {
     const found = (await pool.query(
-      `SELECT u.id_user AS "userId", ${person('u', 'config')} AS person, p.created_at AS since, cover.image_url AS "coverUrl", ${planBadge('u.id_user')} AS "clubBadge"
+      `SELECT u.id_user AS "userId", ${person('u', 'config')} AS person, p.created_at AS since, cover.image_url AS "coverUrl", ${planBadge('u.id_user')} AS "clubBadge", ${twitchUrl('u.id_user')} AS "twitchUrl"
        FROM ${CONFIG} config JOIN iam.vw_user_profile u ON u.id_user = config.fk_id_user AND u.status = 'active'
        JOIN gamification.tb_fortcards_player p ON p.fk_id_user = u.id_user LEFT JOIN gamification.tb_fortcards_cover cover ON cover.id_cover = p.fk_id_cover
        WHERE config.handle = LOWER($1) AND config.is_public`, [handle])).rows[0];
@@ -341,7 +342,7 @@ class FortcardsSite {
     const telegramId = await this.telegramId(userId);
     const { completed, quests } = await reviewQuests(FORTCARDS_BOT, telegramId, userId);
     const upcoming = (await upcomingQuests()).map((quest) => ({ ...questView(quest), startsAt: quest.startsAt }));
-    return { completed: completed.map((quest) => quest.id), upcoming, quests: quests.map((quest) => ({ ...questView(quest), isDone: quest.isDone, hasLeft: quest.hasLeft, owed: quest.owed, progress: quest.progress, renewsAt: quest.renewsAt })) };
+    return { completed: completed.map((quest) => quest.id), upcoming, quests: quests.map((quest) => ({ ...questView(quest), isDone: quest.isDone, hasLeft: quest.hasLeft, owed: quest.owed, progress: quest.progress, renewsAt: quest.renewsAt, channels: quest.channels })) };
   }
 
   /** Cards que saíram do álbum porque a pessoa deixou o canal ou grupo de uma missão. */

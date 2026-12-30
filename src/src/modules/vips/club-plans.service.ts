@@ -15,7 +15,7 @@ export const ALL_BENEFITS = JSON.stringify(Object.fromEntries(BENEFIT_KEYS.map((
 export interface ClubPlan {
   id: number; versionId: number; version: number; code: string; name: string; isDefault: boolean; isActive: boolean;
   monthlyPrice: number | null; groupQuota: number; channelQuota: number; cardQuota: number; cycleDays: number; benefits: Benefits; subscribers: number;
-  /** Cards de cada pacotinho que a pessoa pode dar na live, por ciclo. */
+  /** Pacotinhos que a pessoa pode dar na live, por ciclo. */
   streamCouponQuota: number; streamStarQuota: number;
   /** O que aparece no perfil de quem assina, nos sites: a imagem ou, sem ela, o emoji. */
   badgeImageUrl: string | null; badgeIcon: string | null;

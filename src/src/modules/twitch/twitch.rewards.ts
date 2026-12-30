@@ -7,7 +7,7 @@ import { TwitchError } from './twitch.client';
 import { readStreamerSettings, STREAM_COINS, StreamerSettings } from './twitch.settings';
 
 const PATH = '/channel_points/custom_rewards';
-const PROMPT = 'Ligue a sua Twitch em fortcards.me antes de resgatar: o card vai para o seu álbum. Sem a ligação, os pontos voltam.';
+const PROMPT = 'Ligue a sua Twitch em fortcards.me antes de resgatar: os cards vão para o seu álbum. Sem a ligação, os pontos voltam.';
 const COLOR = '#00A99B';
 
 /** O que a Twitch mostra. `applied` guarda a última versão enviada, para só mudar o canal quando algo mudou. */

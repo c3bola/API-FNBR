@@ -144,6 +144,22 @@ export async function todayOf(userId: string, db: Queryable = pool): Promise<{ p
      FROM gamification.tb_fortcards_statement WHERE fk_id_user = $1 AND (created_at AT TIME ZONE 'America/Sao_Paulo')::date = $2::date`, [userId, day])).rows[0];
 }
 
+/** Sorteia o conteúdo de um pacotinho, com a quantidade do plano de quem o abre. Cada card é um sorteio à parte: as chances são as mesmas de um pacotinho com um só. */
+export async function drawPack(client: PoolClient, userId: string, coin: 'coupon' | 'star'): Promise<{ drawn: Card[]; range: PackRange }> {
+  const receiver = await receiverOf(userId, client);
+  const { size, range } = await packSize(await clubRightsService.plansWith(userId, 'maisCards', client), coin, client);
+  const drawn: Card[] = [];
+  for (let left = size; left > 0; left -= 1) drawn.push(await drawCard(coin, receiver, client));
+  return { drawn, range };
+}
+
+/** Guarda no álbum o que saiu, na ordem do sorteio. */
+export async function keepPack(client: PoolClient, userId: string, drawn: Card[]): Promise<PackCard[]> {
+  const cards: PackCard[] = [];
+  for (const card of drawn) cards.push({ card, amount: await addCard(client, userId, card.id) });
+  return cards;
+}
+
 /** Abre um pacotinho: gasta a moeda, sorteia e guarda no álbum. Qualquer recusa desfaz tudo. */
 export async function openPack(userId: string, coin: 'coupon' | 'star'): Promise<OpenedPack> {
   const settings = await readSettings();
@@ -157,11 +173,7 @@ export async function openPack(userId: string, coin: 'coupon' | 'star'): Promise
       throw new Notice(`${icon} Você não possui ${label}. ${coin === 'star' ? `Abra ${settings.couponsPerStar} pacotinhos de ${COINS.coupon.label} no mesmo dia para ganhar 1.`
         : settings.freeCouponTimes.length ? `Você ganha mais às ${settings.freeCouponTimes.join(', ')} (horário de Brasília).` : 'Volte mais tarde!'}`);
     }
-    const receiver = await receiverOf(userId, client);
-    const drawn: Card[] = [];
-    // Cada card é um sorteio à parte: as chances são as mesmas de um pacotinho com um só.
-    const { size, range } = await packSize(await clubRightsService.plansWith(userId, 'maisCards', client), coin, client);
-    for (let left = size; left > 0; left -= 1) drawn.push(await drawCard(coin, receiver, client));
+    const { drawn, range } = await drawPack(client, userId, coin);
     const [first, ...others] = drawn;
     await credit(client, userId, coin, -1, 'card', { reference: String(first.id) });
     if (others.length) {
@@ -169,8 +181,7 @@ export async function openPack(userId: string, coin: 'coupon' | 'star'): Promise
         `UPDATE gamification.tb_fortcards_statement SET extra_cards = $2 WHERE id_statement = (SELECT MAX(id_statement) FROM gamification.tb_fortcards_statement WHERE fk_id_user = $1 AND origin = 'card')`,
         [userId, others.map((card) => card.id)]);
     }
-    const cards: PackCard[] = [];
-    for (const card of drawn) cards.push({ card, amount: await addCard(client, userId, card.id) });
+    const cards = await keepPack(client, userId, drawn);
     let gainedStar = false;
     if (coin === 'coupon' && player.stars < settings.starLimit) {
       const day = brasiliaDay(new Date());

@@ -340,7 +340,8 @@ class FortcardsBot {
     const extra = (quest: QuestStatus) => [
       !quest.isDone && !quest.hasLeft && quest.target > 1 ? `${quest.progress}/${quest.target}` : '', repeatText(quest), !quest.isDone && quest.endsAt ? `até ${moment(quest.endsAt)}` : ''].filter(Boolean).join(' · ');
     const lines = quests.map((quest) => `${quest.isDone ? '✅' : quest.hasLeft ? '🔒' : '🔄'} <b>${html(quest.title)}</b> · ${reward(quest)}${extra(quest) && ` · ${extra(quest)}`}${detail(quest) && `\n<i>${html(detail(quest))}</i>`}${
-      quest.isDone || !quest.chatUrl ? '' : `\n👉 <a href="${html(quest.chatUrl)}">${html(quest.chatName!)}</a>`}`);
+      quest.isDone || !quest.chatUrl ? '' : `\n👉 <a href="${html(quest.chatUrl)}">${html(quest.chatName!)}</a>`}${
+      quest.channels?.length ? `\n👉 ${quest.channels.slice(0, 5).map(({ name, url }) => `<a href="${html(url)}">${html(name)}</a>`).join(' · ')}` : ''}`);
     const done = quests.filter((quest) => quest.isDone).length;
     return picture(art('tarefas'), say(session, 'tarefas', { done, total: quests.length, quests: lines.join('\n\n') }),
       done < quests.length ? [[button('🔄 Conferir de novo', `fc_quest_${owner(session)}`)]] : [], { directMessages: this.announce(session, completed) });

@@ -540,6 +540,13 @@ test('the names of the benefits are written once and reach the panel, the sites 
     { id: 'votarBan', name: 'Ajudar a moderar', icon: '⚖️' }, { id: 'divulgacao.grupos', name: 'Até {{quantidade}} anúncios nos grupos' }, { id: 'tagCustomizada', name: '  ' }]);
   const { name, original } = saved.find(({ id }) => id === 'votarBan');
   assert.deepEqual([name, original.name], ['Ajudar a moderar', 'Votar em banimentos']);
+  // O painel diz em quais planos cada frase aparece nos sites: ligado com quantidade zero não aparece.
+  const shown = (id) => saved.find((item) => item.id === id).shownIn;
+  const all = await panel(200, 'GET', '/club-plans');
+  assert.deepEqual(shown('votarBan'), all.filter(({ benefits }) => benefits.votarBan).map(({ id }) => id));
+  assert.deepEqual(shown('cardsLive.cupom'), all.filter(({ benefits, streamCouponQuota }) => benefits.cardsLive && streamCouponQuota > 0).map(({ id }) => id));
+  assert.ok(shown('divulgacao.grupos').includes(elite.id));
+  assert.deepEqual(shown('divulgacao'), [], 'o nome geral só existe no painel');
   assert.deepEqual((await pool.query('SELECT benefit_texts AS texts FROM economy.tb_cash_config')).rows[0].texts,
     { votarBan: { name: 'Ajudar a moderar', icon: '⚖️' }, 'divulgacao.grupos': { name: 'Até {{quantidade}} anúncios nos grupos' } }, 'só o que mudou');
   const now = await perks();

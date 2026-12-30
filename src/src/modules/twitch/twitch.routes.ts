@@ -26,6 +26,7 @@ twitchRoutes.get(`${base}/overlay`, route((request) => overlayFeed(String(reques
 twitchRoutes.get(`${base}/me/streamer`, route((request) => streamers.mine(currentUserId(request))));
 twitchRoutes.put(`${base}/me/streamer`, route((request) => streamers.update(currentUserId(request), request.body)));
 twitchRoutes.delete(`${base}/me/streamer`, route((request) => streamers.disconnect(currentUserId(request))));
+twitchRoutes.patch(`${base}/me/streamer/profile`, route((request) => streamers.showOnProfile(currentUserId(request), request.body.isStreamer)));
 twitchRoutes.post(`${base}/me/streamer/connection`, route((request) => streamers.connect(currentUserId(request), request.body)));
 twitchRoutes.post(`${base}/me/streamer/overlay-token`, route((request) => streamers.renewOverlay(currentUserId(request))));
 twitchRoutes.post(`${base}/me/streamer/overlay-test`, route((request) => testOverlay(currentUserId(request), request.body.coin)));

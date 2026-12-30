@@ -10,7 +10,7 @@ import { Coin, coinName, COINS, CREW, CREW_SERIES, FORTCARDS_BOT, saveSettings, 
 import { questOrderSql, readQuestOrder } from './fortcards.site-options';
 import { Filter, Page } from './fortcards.filter';
 import { messagePlayer, notify } from './fortcards.notices';
-import { ONCE_KINDS, QuestKind, RepeatUnit, REPEATED_CARDS, SINGLE_KINDS } from './fortcards.quests';
+import { MAX_ACCOUNTS, ONCE_KINDS, QuestKind, RepeatUnit, REPEATED_CARDS, SINGLE_KINDS } from './fortcards.quests';
 import { checkRarity } from './fortcards.rarities';
 import { fortcardsSiteImages } from './fortcards.site-images';
 import { cancelTrade } from './fortcards.trades';
@@ -217,6 +217,7 @@ class FortcardsPanel {
     const title = input.title.trim();
     if (!title) throw new HttpError(400, 'Informe o título da missão.');
     if (input.repeatUnit && ONCE_KINDS.includes(input.kind)) throw new HttpError(400, 'Este tipo de missão só pode valer uma vez: repetida, ela pagaria de novo sem a pessoa fazer nada.');
+    if (input.kind === 'accounts' && (input.target ?? 1) > MAX_ACCOUNTS) throw new HttpError(400, `Só há ${MAX_ACCOUNTS} contas para conectar: Telegram, Google e Twitch.`);
     const [startsAt, endsAt] = [input.startsAt, input.endsAt].map((date) => date ? new Date(date) : null);
     if (endsAt && endsAt <= (startsAt ?? new Date(0))) throw new HttpError(400, 'O fim da missão precisa ser depois do início.');
     // Um painel anterior não envia a repetição nem as datas: o que estava salvo continua.

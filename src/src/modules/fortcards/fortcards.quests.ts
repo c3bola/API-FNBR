@@ -4,12 +4,16 @@ import { BRASILIA_OFFSET_MS, Coin, DAY_MS } from './fortcards.config';
 
 /** O que cada tipo de missão pede. Um novo precisa existir aqui, em `PROGRESS`, na migração, no contrato e no painel. */
 export const QUEST_KINDS = [
-  'start', 'album', 'cards', 'star', 'join', 'pack', 'receive', 'crew', 'shop', 'evolve', 'trade', 'offer', 'wanted', 'mark', 'favorite', 'like', 'liked'] as const;
+  'start', 'album', 'cards', 'star', 'join', 'pack', 'receive', 'crew', 'shop', 'evolve', 'trade', 'offer', 'wanted', 'mark', 'favorite', 'like', 'liked',
+  'accounts', 'live_coupon', 'live_star', 'follow'] as const;
 export type QuestKind = (typeof QUEST_KINDS)[number];
 /** Olham como a pessoa está agora, e não o que ela fez: repetidas, pagariam de novo sem ninguém fazer nada. */
-export const ONCE_KINDS: readonly QuestKind[] = ['start', 'album', 'cards', 'join', 'mark', 'favorite'];
+export const ONCE_KINDS: readonly QuestKind[] = ['start', 'album', 'cards', 'join', 'mark', 'favorite', 'accounts', 'follow'];
 /** Não têm quantidade: ou a pessoa fez, ou não. */
 export const SINGLE_KINDS: readonly QuestKind[] = ['start', 'album', 'join'];
+
+/** Telegram, Google e Twitch. */
+export const MAX_ACCOUNTS = 3;
 
 export type RepeatUnit = 'hour' | 'day' | 'week' | 'month';
 export interface QuestSchedule { repeatUnit: RepeatUnit | null; repeatEvery: number; startsAt: Date | null; endsAt: Date | null }
@@ -80,7 +84,7 @@ const REPEATED_CARD = `EXISTS (SELECT 1 FROM ${S}_trade before JOIN ${S}_trade_i
 export const REPEATED_CARDS = `(SELECT i.fk_id_card FROM ${S}_trade_item i WHERE i.fk_id_trade = t.id_trade AND ${REPEATED_CARD})`;
 /** Pelo menos um card da troca `t` ainda não tinha passado entre as duas pessoas. */
 const HAS_NEW_CARD = `EXISTS (SELECT 1 FROM ${S}_trade_item i WHERE i.fk_id_trade = t.id_trade AND NOT ${REPEATED_CARD})`;
-/** Quanto a pessoa `$1` já fez de cada missão `q`. As de abrir trocas usam `qualified_at` (`fortcards.qualify.ts`): contam no período em que a oferta completou uma hora ou foi aceita. As de canal dependem da conferência no Telegram, que chega em `$2`. */
+/** Quanto a pessoa `$1` já fez de cada missão `q`. As de abrir trocas usam `qualified_at` (`fortcards.qualify.ts`): contam no período em que a oferta completou uma hora ou foi aceita. As de canal dependem da conferência no Telegram, que chega em `$2`, e a de seguir canais da Twitch, da que `checkFollows` guardou. */
 export const PROGRESS = `(CASE q.kind
   WHEN 'start' THEN 1
   WHEN 'album' THEN (p.album_at IS NOT NULL)::int
@@ -97,9 +101,14 @@ export const PROGRESS = `(CASE q.kind
   WHEN 'wanted' THEN (SELECT COUNT(*) FROM ${S}_trade t WHERE t.is_wanted AND t.fk_id_user = $1 AND t.qualified_at >= win.since)
   WHEN 'like' THEN (SELECT COUNT(*) FROM ${S}_album_like l WHERE l.fk_id_user = $1 AND l.removed_at IS NULL AND l.created_at >= win.since)
   WHEN 'liked' THEN (SELECT COUNT(*) FROM ${S}_album_like l JOIN iam.tb_user liker ON liker.id_user = l.fk_id_user AND liker.status = 'active' WHERE l.fk_id_owner = $1 AND l.removed_at IS NULL AND l.created_at >= win.since)
+  WHEN 'accounts' THEN (SELECT COUNT(DISTINCT i.provider) FROM iam.tb_user_identity i WHERE i.fk_id_user = $1 AND i.provider IN ('telegram', 'google', 'twitch'))
+  WHEN 'live_coupon' THEN (SELECT COUNT(*) FROM ${S}_stream_redemption r WHERE r.fk_id_user = $1 AND r.status = 'delivered' AND r.coin = 'coupon' AND r.decided_at >= win.since)
+  WHEN 'live_star' THEN (SELECT COUNT(*) FROM ${S}_stream_redemption r WHERE r.fk_id_user = $1 AND r.status = 'delivered' AND r.coin = 'star' AND r.decided_at >= win.since)
+  WHEN 'follow' THEN (SELECT COUNT(*) FROM ${S}_stream_follow f WHERE f.fk_id_user = $1)
   WHEN 'receive' THEN
     (SELECT COALESCE(SUM(1 + CARDINALITY(s.extra_cards)), 0) FROM ${S}_statement s WHERE s.fk_id_user = $1 AND s.origin IN ('card', 'shop') AND s.created_at >= win.since)
     + (SELECT COUNT(*) FROM ${S}_crew_claim c WHERE c.fk_id_user = $1 AND c.created_at >= win.since)
+    + (SELECT COALESCE(SUM(1 + CARDINALITY(r.extra_cards)), 0) FROM ${S}_stream_redemption r WHERE r.fk_id_user = $1 AND r.status = 'delivered' AND r.decided_at >= win.since)
     + (SELECT COALESCE(SUM(v.amount), 0) FROM ${S}_delivery v WHERE v.fk_id_user = $1 AND v.created_at >= win.since)
     + (SELECT COUNT(*) FROM ${S}_trade t JOIN ${S}_trade_item i ON i.fk_id_trade = t.id_trade WHERE t.status = 'done' AND t.finished_at >= win.since AND NOT ${REPEATED_CARD}
          AND ((t.fk_id_user = $1 AND i.side = 'take') OR (t.fk_id_partner = $1 AND i.side = 'give')))

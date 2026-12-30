@@ -2,6 +2,7 @@ import { PoolClient } from 'pg';
 import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { callGateway } from '../../shared/gateway-client';
+import { checkFollows, FollowableChannel, followableChannels } from '../twitch/twitch.follows';
 import { Card, CARD_COLUMNS, CARD_FROM } from './fortcards.cards';
 import { Coin, coinName, COINS, FORTCARDS_BOT } from './fortcards.config';
 import { questOrderSql, readQuestOrder } from './fortcards.site-options';
@@ -24,7 +25,7 @@ const DONE_FROM = 'FROM gamification.tb_fortcards_quest_done d JOIN gamification
 /** O que o bot não conseguiu ver não está em nenhuma das listas. */
 interface Answer { joined: string[]; left?: string[] }
 interface Joined { questId: number; title: string; chat: string; chatName: string; hasLeft: boolean; taken: number; coin: Coin }
-export interface QuestStatus extends Quest { isDone: boolean; hasLeft: boolean; owed: number; /** Quanto já foi feito, até `target`. */ progress: number; /** Quando uma missão que se repete volta a valer. */ renewsAt: Date | null }
+export interface QuestStatus extends Quest { isDone: boolean; hasLeft: boolean; owed: number; /** Quanto já foi feito, até `target`. */ progress: number; /** Quando uma missão que se repete volta a valer. */ renewsAt: Date | null; /** Na missão de seguir, os canais que ainda valem para a pessoa. */ channels?: FollowableChannel[] }
 export interface LockedChat { title: string; chatName: string; chatUrl: string | null }
 export interface LockedCard extends Card { amount: number; chats: LockedChat[] }
 
@@ -107,8 +108,14 @@ async function apply(client: PoolClient, userId: string, { joined, left = [] }: 
   await client.query('UPDATE gamification.tb_fortcards_quest_done SET checked_at = NOW() WHERE fk_id_user = $1', [userId]);
 }
 
-/** Confere os canais no Telegram, pelo gateway, e devolve todas as missões com a situação de cada uma. */
+/** Só pergunta à Twitch a quem ainda pode ganhar alguma missão de seguir. */
+const needsFollows = async (userId: string): Promise<boolean> => Boolean((await pool.query(
+  `SELECT 1 FROM gamification.tb_fortcards_quest q WHERE ${LIVE_QUEST} AND q.kind = 'follow'
+     AND NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_quest_done d WHERE d.fk_id_quest = q.id_quest AND d.fk_id_user = $1) LIMIT 1`, [userId])).rowCount);
+
+/** Confere os canais no Telegram, pelo gateway, e na Twitch, e devolve todas as missões com a situação de cada uma. */
 export async function reviewQuests(botId: string, telegramUserId: number | null, userId: string): Promise<{ completed: Quest[]; quests: QuestStatus[] }> {
+  if (await needsFollows(userId)) await checkFollows(userId);
   const entry = await openAccount(userId);
   const chats = (await pool.query<{ chat: string }>(
     `SELECT q.chat FROM gamification.tb_fortcards_quest q WHERE ${LIVE_QUEST} AND q.kind = 'join'
@@ -128,7 +135,8 @@ export async function reviewQuests(botId: string, telegramUserId: number | null,
      FROM gamification.tb_fortcards_quest q JOIN gamification.tb_fortcards_player p ON p.fk_id_user = $1 ${windowJoin('$3', '$4')}
      LEFT JOIN gamification.tb_fortcards_quest_done d ON d.fk_id_quest = q.id_quest AND d.fk_id_user = $1
      WHERE ${LIVE_QUEST} OR d.left_at IS NOT NULL ORDER BY ${questOrderSql(await readQuestOrder(), 'q.')}`, [userId, answer?.joined ?? [], ...windowValues(windows)]);
-  return { completed, quests: rows.map((quest) => ({ ...quest, progress: quest.isDone ? quest.target : quest.progress, renewsAt: windows.get(quest.id)?.renewsAt ?? null })) };
+  const channels = rows.some((quest) => quest.kind === 'follow' && !quest.isDone) ? await followableChannels(userId) : [];
+  return { completed, quests: rows.map((quest) => ({ ...quest, ...(quest.kind === 'follow' && !quest.isDone ? { channels } : {}), progress: quest.isDone ? quest.target : quest.progress, renewsAt: windows.get(quest.id)?.renewsAt ?? null })) };
 }
 
 /** As que já têm data para começar. O endereço do canal só aparece quando a missão começa. */

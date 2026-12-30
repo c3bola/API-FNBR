@@ -2,12 +2,10 @@ import { PoolClient } from 'pg';
 import { pool } from '../../infra/database/postgres.config';
 import { Queryable, transaction } from '../../infra/database/transaction';
 import { Notice } from '../fortme/fortme.session';
-import { receiverOf } from '../fortcards/fortcards.audiences';
-import { Card } from '../fortcards/fortcards.cards';
-import { drawCard, PackCoin } from '../fortcards/fortcards.draw';
+import type { PackCoin } from '../fortcards/fortcards.draw';
 import { Filter, Page } from '../fortcards/fortcards.filter';
 import { notify } from '../fortcards/fortcards.notices';
-import { addCard, chooseCover, completeAndNotify, lockPlayer, notifyQuests, visit } from '../fortcards/fortcards.wallet';
+import { chooseCover, completeAndNotify, drawPack, keepPack, lockPlayer, notifyQuests, visit } from '../fortcards/fortcards.wallet';
 import { callAsChannel, REVOKED } from './twitch.channel';
 import { TwitchError } from './twitch.client';
 import { minCostOf, quotasOf, syncRewards } from './twitch.rewards';
@@ -18,6 +16,7 @@ const PATH = '/channel_points/custom_rewards/redemptions';
 const FRESH_MS = 2 * 60_000;
 const GIVE_UP_MS = 3 * 24 * 60 * 60_000;
 const BATCH = 4;
+const LIST = new Intl.ListFormat('pt-BR');
 
 /** `unlinked`: não ligou a Twitch. `own`: o próprio streamer. `empty`: sem card liberado. `gone`: já resolvido na Twitch. `account`: conta suspensa. */
 type Refusal = 'unlinked' | 'quota' | 'cost' | 'disabled' | 'own' | 'empty' | 'gone' | 'account';
@@ -76,7 +75,7 @@ async function isStillOpen({ id, streamerId, rewardId }: Redemption, twitchId: s
 const channelId = async (streamerId: string | null): Promise<string | null> =>
   (await pool.query('SELECT twitch_id AS id FROM gamification.tb_fortcards_streamer WHERE fk_id_user = $1', [streamerId])).rows[0]?.id ?? null;
 
-/** Decide o resgate: ou o card, a cota e o aviso do overlay valem juntos, ou nada vale. */
+/** Decide o resgate: ou os cards, a cota e o aviso do overlay valem juntos, ou nada vale. */
 async function decide(redemption: Redemption): Promise<'delivered' | 'refused'> {
   const first = await check(redemption, pool);
   if ('refusal' in first) { await refuse(pool, redemption.id, first.refusal); return 'refused'; }
@@ -96,21 +95,26 @@ async function decide(redemption: Redemption): Promise<'delivered' | 'refused'> 
   });
 }
 
+/** Um resgate é um pacotinho: gasta um da cota do streamer, e o plano do espectador diz quantos cards saem. */
 async function deliver(client: PoolClient, { id, streamerId, channelName, coin, viewerName }: Redemption, viewerId: string): Promise<'delivered' | 'refused'> {
   await lockPlayer(client, viewerId);
-  let card: Card;
+  let pack: Awaited<ReturnType<typeof drawPack>>;
   try {
-    card = await drawCard(coin, await receiverOf(viewerId, client), client);
+    pack = await drawPack(client, viewerId, coin);
   } catch (error) {
     if (!(error instanceof Notice)) throw error;
     await refuse(client, id, 'empty');
     return 'refused';
   }
-  const amount = await addCard(client, viewerId, card.id);
+  const [first, ...extras] = await keepPack(client, viewerId, pack.drawn);
   await client.query(
-    `UPDATE gamification.tb_fortcards_stream_redemption SET status = 'delivered', fk_id_user = $2, fk_id_card = $3, decided_at = NOW() WHERE id_redemption = $1`, [id, viewerId, card.id]);
-  await client.query('INSERT INTO gamification.tb_fortcards_stream_event (fk_id_user, coin, fk_id_card, amount, viewer) VALUES ($1, $2, $3, $4, $5)', [streamerId, coin, card.id, amount, viewerName]);
-  await notify(client, 'bonus', { title: 'Você ganhou um card na live!', body: `${card.name} chegou ao seu álbum pela live de ${channelName}.`, link: `/cards/${card.id}` }, { userId: viewerId });
+    `UPDATE gamification.tb_fortcards_stream_redemption SET status = 'delivered', fk_id_user = $2, fk_id_card = $3, extra_cards = $4, decided_at = NOW() WHERE id_redemption = $1`, [id, viewerId, first.card.id, extras.map(({ card }) => card.id)]);
+  await client.query(
+    'INSERT INTO gamification.tb_fortcards_stream_event (fk_id_user, coin, fk_id_card, amount, viewer, extra_cards, min_cards, max_cards) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+    [streamerId, coin, first.card.id, first.amount, viewerName, JSON.stringify(extras.map(({ card, amount }) => ({ cardId: card.id, amount }))), pack.range.min, pack.range.max]);
+  await notify(client, 'bonus', extras.length
+    ? { title: `Você ganhou ${pack.drawn.length} cards na live!`, body: `${LIST.format(pack.drawn.map(({ name }) => name))} chegaram ao seu álbum pela live de ${channelName}.`, link: '/conta/album' }
+    : { title: 'Você ganhou um card na live!', body: `${first.card.name} chegou ao seu álbum pela live de ${channelName}.`, link: `/cards/${first.card.id}` }, { userId: viewerId });
   await completeAndNotify(client, viewerId);
   return 'delivered';
 }
@@ -184,7 +188,8 @@ export async function recover(userId: string, twitchId: string, rewardIds: strin
 export function listRedemptions({ status, search, streamerId, ...page }: { status?: string; search?: string; streamerId?: string } & Page) {
   return new Filter().add(status, (value) => `x.status = ${value}`).add(streamerId, (value) => `x.fk_id_streamer = ${value}`)
     .add(search?.trim(), (value) => `(POSITION(LOWER(${value}) IN LOWER(x.channel_name)) > 0 OR POSITION(LOWER(${value}) IN LOWER(x.viewer_name)) > 0)`)
-    .page(`x.id_redemption AS id, x.channel_name AS "streamerName", x.viewer_name AS "viewerName", x.coin, x.cost, x.status, x.reason, x.is_settled AS "isSettled", x.fk_id_card AS "cardId", c.name AS "cardName", x.redeemed_at AS "createdAt"`,
+    .page(`x.id_redemption AS id, x.channel_name AS "streamerName", x.viewer_name AS "viewerName", x.coin, x.cost, x.status, x.reason, x.is_settled AS "isSettled", x.fk_id_card AS "cardId", c.name AS "cardName",
+      ARRAY(SELECT o.name FROM UNNEST(x.extra_cards) WITH ORDINALITY e(id, place) JOIN gamification.tb_fortcards_card ek ON ek.id_card = e.id JOIN cosmetics.tb_cosmetic o ON o.id_cosmetic = ek.fk_id_cosmetic ORDER BY e.place) AS "extraCards", x.redeemed_at AS "createdAt"`,
       `FROM gamification.tb_fortcards_stream_redemption x LEFT JOIN gamification.tb_fortcards_card k ON k.id_card = x.fk_id_card LEFT JOIN cosmetics.tb_cosmetic c ON c.id_cosmetic = k.fk_id_cosmetic`,
       'x.redeemed_at DESC, x.id_redemption', page);
 }

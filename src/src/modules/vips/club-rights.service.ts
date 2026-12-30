@@ -14,7 +14,7 @@ export interface ClubRights {
   cycleStart: string; renewsAt: string; benefits: Benefits; group: QuotaBalance; channel: QuotaBalance;
   /** Skins do Clube por mês no FortCards. Zero sem o benefício. */
   cardQuota: number;
-  /** Cards que a pessoa pode dar na live por ciclo (`cycleStart` a `renewsAt`). Zero sem o benefício `cardsLive`. */
+  /** Pacotinhos que a pessoa pode dar na live por ciclo (`cycleStart` a `renewsAt`). Zero sem o benefício `cardsLive`. */
   streamCouponQuota: number; streamStarQuota: number;
   /** Punição em vigor: a assinatura continua, mas nenhum benefício vale. */
   isSuspended: boolean;
