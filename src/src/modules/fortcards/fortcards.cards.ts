@@ -46,6 +46,10 @@ export interface CardFilter {
   chapter?: number;
 }
 
+/** Ordens das listas do site. O valor recebido só escolhe entre elas, então pode compor o SQL. */
+const ORDERS: Record<string, string> = { newest: 'c.added_at DESC NULLS LAST, k.id_card DESC', number: 'k.id_card', name: 'c.name, k.id_card' };
+export const cardOrder = (order?: string): string => ORDERS[order ?? ''] ?? ORDERS.number;
+
 /** Os mesmos filtros no painel, no site e nas ações em lote. */
 export function cardFilter({ search, rarity, source, status, chapter, season, groupId, audienceId, needsReview }: CardFilter): Filter {
   const filter = new Filter()

@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-30",
+  "title": "Trocas mais claras e nível do álbum no FortCards",
+  "summary": "Quem troca vê quantas cópias tem, filtra os cards e é avisado antes de entregar o único. O álbum ganhou níveis.",
+  "version": "1.77.0",
+  "todo": [
+    "Avise a comunidade: para negociar um card fora da oferta, o dono precisa marcá-lo com “Para troca”, mesmo com o álbum público."
+  ],
+  "rules": [
+    {
+      "title": "O que dá para pedir numa contraproposta",
+      "before": "Com o álbum público, qualquer card da pessoa podia ser pedido.",
+      "now": "Só os cards da própria oferta e os que a pessoa marcou para troca. Vale igual para álbum público e privado."
+    }
+  ]
+}

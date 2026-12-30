@@ -3,7 +3,7 @@ import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { Notice } from '../fortme/fortme.session';
 import { canReceive, receiverOf } from './fortcards.audiences';
-import { Card, CARD_COLUMNS, CARD_FROM } from './fortcards.cards';
+import { Card, CARD_COLUMNS, CARD_FROM, cardFilter, CardFilter, cardOrder } from './fortcards.cards';
 import { Filter, Page } from './fortcards.filter';
 import { loadTrade, requirePartner, Trade } from './fortcards.trades';
 import { completeAndNotify } from './fortcards.wallet';
@@ -11,6 +11,14 @@ import { alertMarked } from './fortcards.wishes';
 
 /** Cópias disponíveis para troca de um card do álbum `a`: as que a pessoa escolheu, ou todas, sem passar das que ela tem. */
 export const FOR_TRADE = '(CASE WHEN a.is_for_trade THEN LEAST(COALESCE(a.trade_amount, a.amount), a.amount) ELSE 0 END)';
+
+/** Condição SQL: entregar a cópia que resta do card do álbum `a` tira o card dele. O já evoluído continua registrado, como em `removeCard`. */
+export const LAST_COPY = '(a.amount = 1 AND NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_evolved e WHERE e.fk_id_user = a.fk_id_user AND e.fk_id_card = a.fk_id_card))';
+
+/** Os filtros de quem escolhe cards de outra pessoa numa troca. */
+export type TradeCardQuery = CardFilter & Page & { order?: string };
+/** Card que outra pessoa pode entregar, com as cópias disponíveis. */
+export type TradeCard = Card & { available: number };
 
 /** Trava a pessoa, muda as marcas e só então confere as missões: o que conta é o resultado, e não uma etapa do caminho. */
 function change(userId: string, apply: (client: PoolClient) => Promise<unknown>): Promise<void> {
@@ -68,7 +76,7 @@ export async function clearForTrade(userId: string): Promise<void> {
 }
 
 const ALBUM = `${CARD_FROM} JOIN gamification.tb_fortcards_album a ON a.fk_id_card = k.id_card`;
-interface CardPage { items: Card[]; total: number }
+interface CardPage { items: TradeCard[]; total: number }
 
 /** Quem evoluiu a última cópia fica com o card no álbum, mas sem nada para entregar. */
 export function cardsForTrade(userId: string, page: Page): Promise<{ items: (Card & { forTradeAmount: number })[]; total: number }> {
@@ -76,16 +84,16 @@ export function cardsForTrade(userId: string, page: Page): Promise<{ items: (Car
 }
 
 /** O que a pessoa pode escolher ao atender um pedido: os cards marcados por quem pediu, menos os que ela não pode receber. */
-export async function tradeChoices(tradeId: string, userId: string, page: Page): Promise<CardPage & { trade: Trade }> {
+export async function tradeChoices(tradeId: string, userId: string, query: TradeCardQuery): Promise<CardPage & { trade: Trade }> {
   const trade = await transaction((client) => loadTrade(tradeId, client));
   requirePartner(trade, userId);
   if (!trade.isWanted) throw new Notice('🔁 Nesta troca os cards já estão definidos.');
   const { isClub, plans } = await receiverOf(userId);
-  const { items, total } = await new Filter()
+  const { items, total } = await cardFilter(query)
     .add(trade.owner.userId, (value) => `a.fk_id_user = ${value} AND a.is_for_trade AND a.amount > 0`)
     .add(trade.take.map((card) => card.id), (value) => `NOT k.id_card = ANY(${value}::int[])`)
     .add(userId, (value) => canReceive(`${value}::uuid`, isClub ? 'TRUE' : 'FALSE', `'{${plans.join(',')}}'::int[]`))
-    .page<Card>(CARD_COLUMNS, ALBUM, 'k.id_card', page);
+    .page<TradeCard>(`${CARD_COLUMNS}, ${FOR_TRADE} AS available`, ALBUM, cardOrder(query.order), query);
   return { trade, items, total };
 }
 

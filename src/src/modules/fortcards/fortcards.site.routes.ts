@@ -73,8 +73,8 @@ fortcardsSiteRoutes.get(`${base}/me/evolutions`, me((userId, request) => site.ev
 fortcardsSiteRoutes.post(`${base}/me/evolutions/:cardId`, me((userId, { params, body }) => site.evolve(userId, Number(params.cardId), body.stage), 201));
 fortcardsSiteRoutes.post(`${base}/me/quests/review`, me((userId) => site.quests(userId)));
 fortcardsSiteRoutes.get(`${base}/me/trades`, me((userId, request) => site.myTrades(userId, { open: flag(request, 'open'), ...page(request) })));
-fortcardsSiteRoutes.get(`${base}/me/trades/:tradeId/choices`, me((userId, request) => site.choices(userId, request.params.tradeId, page(request))));
-fortcardsSiteRoutes.get(`${base}/me/trades/:tradeId/cards`, me((userId, request) => site.requestable(userId, request.params.tradeId, { search: text(request, 'search'), ...page(request) })));
+fortcardsSiteRoutes.get(`${base}/me/trades/:tradeId/choices`, me((userId, request) => site.choices(userId, request.params.tradeId, filter(request))));
+fortcardsSiteRoutes.get(`${base}/me/trades/:tradeId/cards`, me((userId, request) => site.requestable(userId, request.params.tradeId, filter(request))));
 fortcardsSiteRoutes.post(`${base}/me/trades/:tradeId/proposals`, me((userId, { params, body }) => site.propose(userId, params.tradeId, body), 201));
 fortcardsSiteRoutes.get(`${base}/me/trade-quota`, me((userId) => tradeQuota(userId)));
 fortcardsSiteRoutes.get(`${base}/me/offers`, me((userId, request) => site.offers({ id: text(request, 'id'), search: text(request, 'search'), gives: request.query.gives === undefined ? undefined : Number(request.query.gives), possible: flag(request, 'possible'), ...page(request) }, userId)));

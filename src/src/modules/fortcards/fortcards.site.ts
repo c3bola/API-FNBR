@@ -6,8 +6,9 @@ import { loginSettings } from '../elementario/member-identity';
 import { Notice } from '../fortme/fortme.session';
 import { clubPlansService } from '../vips/club-plans.service';
 import { clubRightsService, planBadge } from '../vips/club-rights.service';
-import { Card, CARD_COLUMNS, CARD_FROM, cardFilter, CardFilter, cardRarity, cardSeal } from './fortcards.cards';
+import { Card, CARD_COLUMNS, CARD_FROM, cardFilter, CardFilter, cardOrder, cardRarity, cardSeal } from './fortcards.cards';
 import { Coin, COINS, CREW, FORTCARDS_BOT, readSettings, SOURCES } from './fortcards.config';
+import { albumLevel } from './fortcards.album-level';
 import { receiverOf } from './fortcards.audiences';
 import { proposeTrade, requestableCards } from './fortcards.counter';
 import { evolveMoments, fortcardsEffects, receiveMoments } from './fortcards.effects';
@@ -23,19 +24,16 @@ import { lockedCards, reviewQuests, upcomingQuests } from './fortcards.membershi
 import { fortcardsShop } from './fortcards.shop';
 import { acceptTrade, cancelTrade, openTrade, publishOffer } from './fortcards.trades';
 import { missingCards, OPEN_OFFER, tradeFit, tradeGives } from './fortcards.trade-fit';
-import { FOR_TRADE, markFavorite, markForTrade, tradeChoices } from './fortcards.wanted';
+import { FOR_TRADE, LAST_COPY, markFavorite, markForTrade, TradeCardQuery, tradeChoices } from './fortcards.wanted';
 import { isWished, MAX_WISHES, setWishes, wishes } from './fortcards.wishes';
 import { chooseCover, claimCrewCard, credit, crewClaims, findPlayer, lockPlayer, notifyQuests, openPack, PackCard, Quest, todayOf, visit } from './fortcards.wallet';
 
 export interface CardQuery extends Page, CardFilter { order?: string; repeated?: boolean; favorite?: boolean; forTrade?: boolean }
 export interface CollectorQuery extends Page { search?: string; order?: string; notLiked?: boolean }
 
-/** Colunas pelas quais o site ordena. O valor recebido só escolhe entre elas, então pode compor o SQL. */
-const ORDERS: Record<string, string> = { newest: 'c.added_at DESC NULLS LAST, k.id_card DESC', number: 'k.id_card', name: 'c.name, k.id_card' };
 /** Empates seguem quem joga há mais tempo, para as páginas não repetirem nem pularem ninguém. */
 const COLLECTOR_ORDERS: Record<string, string> = {
   likes: 'likes.total DESC, album.cards DESC, p.created_at, p.fk_id_user', cards: 'album.cards DESC, p.created_at, p.fk_id_user', newest: 'p.created_at DESC, p.fk_id_user', name: 'LOWER(COALESCE(config.display_name, u.name)), p.fk_id_user' };
-const orderOf = (order?: string) => ORDERS[order ?? ''] ?? ORDERS.number;
 
 /** Nome e endereço do perfil, que é o mesmo do Elementário. O endereço só aparece para quem deixou o perfil público. */
 const person = (user: string, config: string) => `json_build_object('name', COALESCE(${config}.display_name, ${user}.name),
@@ -81,7 +79,7 @@ class FortcardsSite {
   }
 
   async cards(filter: CardQuery) {
-    const { items, total } = await cardFilter(filter).add('available', (value) => `k.status = ${value}`).page(CARD_COLUMNS, CARD_FROM, orderOf(filter.order), filter);
+    const { items, total } = await cardFilter(filter).add('available', (value) => `k.status = ${value}`).page(CARD_COLUMNS, CARD_FROM, cardOrder(filter.order), filter);
     return { items: (items as Card[]).map(siteCard), total };
   }
 
@@ -194,7 +192,7 @@ class FortcardsSite {
       this.totals(userId), likesOf(userId), this.album(userId, { ...filter, favorite: false, forTrade: false }),
       pool.query('SELECT COUNT(*)::int AS total FROM gamification.tb_elemental_collection WHERE fk_id_user = $1', [userId])]);
     // O que falta para evoluir e as marcas são assunto de quem tem o álbum.
-    const items = album.items.map(({ canEvolve: _canEvolve, isForTrade: _isForTrade, forTradeAmount: _forTrade, isFavorite: _isFavorite, ...card }) => card);
+    const items = album.items.map(({ canEvolve: _canEvolve, isForTrade: _isForTrade, forTradeAmount: _forTrade, isFavorite: _isFavorite, isLastCopy: _isLastCopy, ...card }) => card);
     return { ...profile, ...totals, likes, elementals: elementals.rows[0].total as number, album: { ...album, items } };
   }
 
@@ -225,14 +223,15 @@ class FortcardsSite {
     const { unreadNotifications: _unread, canPublishCombos: _combos, defaultSeasonId: _season, helpEnabled: _help, ...profile } =
       await elementarioMembers.profile(userId);
     const player = await visit(userId);
-    const [totals, today, likes, claimed, rights, cover, config] = await Promise.all([
+    const [totals, today, likes, claimed, rights, cover, config, collection] = await Promise.all([
       this.totals(userId), todayOf(userId), likesOf(userId), crewClaims(userId), clubRightsService.of(userId),
       pool.query('SELECT image_url AS url FROM gamification.tb_fortcards_cover WHERE id_cover = $1', [player.coverId]),
-      pool.query('SELECT bot_notices FROM gamification.tb_fortcards_player WHERE fk_id_user = $1', [userId])]);
+      pool.query('SELECT bot_notices FROM gamification.tb_fortcards_player WHERE fk_id_user = $1', [userId]), this.collected(userId)]);
     const isClubMember = Boolean(rights && !rights.isSuspended);
     const crewQuota = isClubMember ? rights!.cardQuota : 0;
     return {
       ...profile, ...totals, ...today, likes, isClubMember, wallet: { coupons: player.coupons, stars: player.stars, vbucks: player.vbucks }, coverId: player.coverId,
+      albumLevel: { ...albumLevel(totals.cards), ...collection },
       coverUrl: cover.rows[0]?.url ?? null, hasAlbum: player.hasAlbum, crewQuota, crewAvailable: Math.max(0, crewQuota - claimed),
       botNotices: config.rows[0].bot_notices as boolean,
     };
@@ -278,14 +277,14 @@ class FortcardsSite {
     const owned = `${CARD_FROM} JOIN gamification.tb_fortcards_album a ON a.fk_id_card = k.id_card`;
     const { items, total } = await cardFilter(filter).add(userId, (value) => `a.fk_id_user = ${value}`).add(filter.repeated ? 1 : null, (value) => `a.amount > ${value}`)
       .add(filter.favorite || null, (value) => `a.is_favorite = ${value}`).add(filter.forTrade ? 0 : null, (value) => `${FOR_TRADE} > ${value}`)
-      .page(`${CARD_COLUMNS}, a.amount, a.is_for_trade AS "isForTrade", ${FOR_TRADE} AS "forTradeAmount", a.is_favorite AS "isFavorite", ${STAGES('a.fk_id_user')} AS stages`, owned, orderOf(filter.order), filter);
+      .page(`${CARD_COLUMNS}, a.amount, a.is_for_trade AS "isForTrade", ${FOR_TRADE} AS "forTradeAmount", a.is_favorite AS "isFavorite", ${STAGES('a.fk_id_user')} AS stages, ${LAST_COPY} AS "isLastCopy"`, owned, cardOrder(filter.order), filter);
     const { evolutionEnabled, evolutionCopies } = await readSettings();
     return {
-      items: (items as (Card & { amount: number; isForTrade: boolean; forTradeAmount: number; isFavorite: boolean; stages: Stage[] | null })[]).map(({ stages: all, ...card }) => {
+      items: (items as (Card & { amount: number; isForTrade: boolean; forTradeAmount: number; isFavorite: boolean; isLastCopy: boolean; stages: Stage[] | null })[]).map(({ stages: all, ...card }) => {
         const unlocked = (all ?? []).filter((item) => item.isUnlocked).map(({ stage, name, imageUrl }) => ({ stage, name, imageUrl }));
         // O estilo mais avançado representa o card; o primeiro estágio é ele mesmo.
         const evolved = unlocked.length > 1 ? { style: unlocked.at(-1), stages: unlocked } : {};
-        return { ...siteCard(card), amount: card.amount, isForTrade: card.isForTrade, forTradeAmount: card.forTradeAmount, isFavorite: card.isFavorite, ...evolved, canEvolve: Boolean(all && evolutionEnabled && evolutionView(all, evolutionCopies).nextStage) };
+        return { ...siteCard(card), amount: card.amount, isForTrade: card.isForTrade, forTradeAmount: card.forTradeAmount, isFavorite: card.isFavorite, isLastCopy: card.isLastCopy, ...evolved, canEvolve: Boolean(all && evolutionEnabled && evolutionView(all, evolutionCopies).nextStage) };
       }),
       total,
     };
@@ -366,9 +365,9 @@ class FortcardsSite {
     });
   }
 
-  async requestable(userId: string, tradeId: string, query: { search?: string } & Page) {
+  async requestable(userId: string, tradeId: string, query: TradeCardQuery) {
     const { items, total } = await told(() => requestableCards(tradeId, userId, query));
-    return { items: items.map(siteCard), total };
+    return { items: items.map((card) => ({ ...siteCard(card), available: card.available })), total };
   }
 
   /** Quem viu uma oferta pede outros cards a quem publicou. */
@@ -382,9 +381,9 @@ class FortcardsSite {
   }
 
   /** O que a pessoa pode escolher ao atender um pedido em aberto. */
-  async choices(userId: string, tradeId: string, page: Page) {
-    const { items, total } = await told(() => tradeChoices(tradeId, userId, page));
-    return { items: items.map(siteCard), total };
+  async choices(userId: string, tradeId: string, query: TradeCardQuery) {
+    const { items, total } = await told(() => tradeChoices(tradeId, userId, query));
+    return { items: items.map((card) => ({ ...siteCard(card), available: card.available })), total };
   }
 
   async accept(userId: string, tradeId: string, cardIds?: number[]): Promise<void> {
@@ -408,7 +407,10 @@ class FortcardsSite {
     const status = `CASE WHEN t.status IN ('open', 'draft') AND t.expires_at < NOW() THEN 'expired' ELSE t.status END`;
     const viewer = viewerId ? 't.fk_id_user = $1' : 'FALSE';
     const personal = fit ? `, ${fit} AS fit, ${missingCards('$1::uuid')} AS missing,
-       t.fk_id_user <> $1::uuid AND t.status = 'open' AND EXISTS (SELECT 1 FROM gamification.tb_fortcards_wish w WHERE w.fk_id_user = $1::uuid AND ${tradeGives('w.fk_id_card')}) AS "isWished"` : '';
+       t.fk_id_user <> $1::uuid AND t.status = 'open' AND EXISTS (SELECT 1 FROM gamification.tb_fortcards_wish w WHERE w.fk_id_user = $1::uuid AND ${tradeGives('w.fk_id_card')}) AS "isWished",
+       COALESCE((SELECT JSON_AGG(JSON_BUILD_OBJECT('cardId', a.fk_id_card, 'amount', a.amount, 'isLastCopy', ${LAST_COPY}) ORDER BY a.fk_id_card)
+         FROM gamification.tb_fortcards_trade_item i JOIN gamification.tb_fortcards_album a ON a.fk_id_card = i.fk_id_card AND a.fk_id_user = $1::uuid
+         WHERE i.fk_id_trade = t.id_trade AND i.side = CASE WHEN t.fk_id_user = $1::uuid THEN 'give' ELSE 'take' END), '[]') AS "myCopies"` : '';
     const { items, total } = await filter.page(
       `t.id_trade AS id, t.kind, t.is_wanted AS "isWanted", t.give_limit AS "giveLimit", t.fk_id_counter_of IS NOT NULL AS "isCounter", ${status} AS status, t.created_at AS "createdAt", t.expires_at AS "expiresAt", t.finished_at AS "finishedAt", ${viewer} AS "isMine",
        ${person('o', 'oc')} AS owner, CASE WHEN p.id_user IS NULL THEN NULL ELSE ${person('p', 'pc')} END AS partner,
@@ -425,6 +427,13 @@ class FortcardsSite {
   private async totals(userId: string): Promise<{ cards: number; totalCards: number }> {
     return (await pool.query(
       `SELECT COUNT(*)::int AS cards, COALESCE(SUM(amount), 0)::int AS "totalCards" FROM gamification.tb_fortcards_album WHERE fk_id_user = $1`, [userId])).rows[0];
+  }
+
+  /** Quantos dos cards disponíveis hoje a pessoa tem. Os que saíram dos pacotinhos ficam no álbum, mas não contam para completar a coleção. */
+  private async collected(userId: string): Promise<{ owned: number; available: number }> {
+    return (await pool.query(
+      `SELECT COUNT(a.fk_id_card)::int AS owned, COUNT(*)::int AS available FROM gamification.tb_fortcards_card k
+       LEFT JOIN gamification.tb_fortcards_album a ON a.fk_id_card = k.id_card AND a.fk_id_user = $1 WHERE k.status = 'available'`, [userId])).rows[0];
   }
 
   private async received(userId: string, card: Card, amount: number, quests: Quest[], gainedStar: boolean) {

@@ -1981,13 +1981,22 @@ test('who sees an offer can ask for other cards, and an accepted proposal closes
   assert.deepEqual((await call(200, 'GET', `/fortcards-site/offers?id=${offer}`)).items.map((trade) => trade.id), [offer]);
   assert.deepEqual((await site(200, 'GET', `/offers?id=${offer}`, ana)).items.map((trade) => trade.id), [offer]);
 
-  // Álbum privado: só o oferecido e o marcado. Pedir outro não revela se a pessoa tem.
+  // Só o oferecido e o marcado, mesmo num álbum público. Pedir outro não revela se a pessoa tem.
   assert.deepEqual(await ids(ana), [cards[0]]);
   await site(200, 'PUT', `/cards/${cards[1]}/trade`, dono, { isForTrade: true });
   assert.deepEqual(await ids(ana), [cards[0], cards[1]]);
   await site(409, 'POST', `/trades/${offer}/proposals`, ana, { give: [cards[4]], take: [cards[3]] });
   await site(200, 'PATCH', '', dono, { isPublic: true });
-  assert.deepEqual(await ids(ana), [cards[0], cards[1], cards[3]]);
+  assert.deepEqual(await ids(ana), [cards[0], cards[1]]);
+  await site(409, 'POST', `/trades/${offer}/proposals`, ana, { give: [cards[4]], take: [cards[3]] });
+  // Os filtros valem para esta lista, e a quantidade é a que o dono deixou disponível.
+  await pool.query('UPDATE gamification.tb_fortcards_album SET amount = 5 WHERE fk_id_user = $1 AND fk_id_card = ANY($2::int[])', [await idOf(dono), [cards[0], cards[1]]]);
+  await site(200, 'PUT', `/cards/${cards[1]}/trade`, dono, { isForTrade: true, amount: 2 });
+  const listed = async (query) => (await site(200, 'GET', `/trades/${offer}/cards?${query}`, ana)).items.map((card) => [card.id, card.available]);
+  assert.deepEqual(await listed('order=newest'), [[cards[0], 1], [cards[1], 2]], 'os da oferta vêm antes');
+  assert.deepEqual([await listed(`search=%23${cards[1]}`), await listed('source=battlepass')], [[[cards[1], 2]], []]);
+  await pool.query('UPDATE gamification.tb_fortcards_album SET amount = 1 WHERE fk_id_user = $1', [await idOf(dono)]);
+  await site(200, 'PUT', `/cards/${cards[3]}/trade`, dono, { isForTrade: true });
   await site(409, 'GET', `/trades/${offer}/cards`, dono);
   await site(409, 'POST', `/trades/${offer}/proposals`, dono, { give: [cards[3]], take: [cards[0]] });
   await site(409, 'POST', `/trades/${offer}/proposals`, bia, { give: [cards[4]], take: [cards[1]] });
@@ -2011,6 +2020,37 @@ test('who sees an offer can ask for other cards, and an accepted proposal closes
   await site(409, 'POST', `/trades/${other}/accept`, dono);
   assert.deepEqual([(await notices(ana)).at(-1), await notices(bia)], ['Sua troca foi aceita!', ['A negociação terminou']]);
   for (const user of [dono, ana, bia]) assert.equal((await site(200, 'GET', '/trades?open=true', user)).total, 0, 'uma troca feita não fica na tela');
+});
+
+test('a trade tells what the person has of what they hand over, and whether it is the last copy', options, async () => {
+  const site = async (status, method, url, user, body) => call(status, method, `/fortcards-site/me${url}`, body, signSession(await idOf(user)));
+  const [ana, bia] = [await collector('Ana C', [cards[0]]), await collector('Bia C', [cards[2], cards[3]])];
+  const biaId = await idOf(bia);
+  await pool.query('UPDATE gamification.tb_fortcards_album SET amount = 3 WHERE fk_id_user = $1 AND fk_id_card = $2', [biaId, cards[2]]);
+  const { id } = await site(201, 'POST', '/offers', ana, { give: [cards[0]], take: [cards[2], cards[3]] });
+  const copies = async (user) => (await site(200, 'GET', `/offers?id=${id}`, user)).items[0].myCopies;
+  assert.deepEqual(await copies(ana), [{ cardId: cards[0], amount: 1, isLastCopy: true }]);
+  assert.deepEqual(await copies(bia), [{ cardId: cards[2], amount: 3, isLastCopy: false }, { cardId: cards[3], amount: 1, isLastCopy: true }]);
+  assert.equal((await call(200, 'GET', `/fortcards-site/offers?id=${id}`)).items[0].myCopies, undefined);
+  const last = async () => (await site(200, 'GET', '/album', bia)).items.filter((card) => card.isLastCopy).map((card) => card.id);
+  assert.deepEqual(await last(), [cards[3]]);
+  // Evoluído, o card continua registrado no álbum mesmo sem cópias.
+  await pool.query('INSERT INTO gamification.tb_fortcards_style (fk_id_card, stage, code, name, image_url) VALUES ($1, 2, $4, $2, $3)', [cards[3], 'Estilo', 'https://fortnite-api.com/2.png', 'Teste:1']);
+  await pool.query('INSERT INTO gamification.tb_fortcards_evolved (fk_id_user, fk_id_card, stage, amount) VALUES ($1, $2, 2, 1)', [biaId, cards[3]]);
+  assert.deepEqual([await last(), (await copies(bia))[1].isLastCopy], [[], false]);
+  await pool.query('DELETE FROM gamification.tb_fortcards_evolved WHERE fk_id_card = $1', [cards[3]]);
+  await pool.query('DELETE FROM gamification.tb_fortcards_style WHERE fk_id_card = $1', [cards[3]]);
+});
+
+test('the album level follows the different cards, and the collection only counts the available ones', options, async () => {
+  const user = await collector('Nivel', [cards[0], cards[1]]);
+  const me = async () => (await call(200, 'GET', '/fortcards-site/me', undefined, signSession(await idOf(user)))).albumLevel;
+  const before = await me();
+  assert.deepEqual([before.level, before.name, before.from, before.next.at, before.owned], [1, 'Novato', 0, 10, 2]);
+  await pool.query(`UPDATE gamification.tb_fortcards_card SET status = 'hidden' WHERE id_card = $1`, [cards[1]]);
+  const after = await me();
+  await pool.query(`UPDATE gamification.tb_fortcards_card SET status = 'available' WHERE id_card = $1`, [cards[1]]);
+  assert.deepEqual([after.owned, after.available], [1, before.available - 1]);
 });
 
 test('a proposal follows its offer: cancelling the offer ends it, and nobody insists forever', options, async () => {

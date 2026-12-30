@@ -275,3 +275,10 @@ test('the quests are ordered by position or creation, both ways, and nothing els
   assert.equal(questOrderSql(normalizeQuestOrder({ by: 'created', direction: 'desc' })), 'id_quest DESC');
   assert.equal(questOrderSql(normalizeQuestOrder({ by: '1; DROP', direction: 'x' })), 'display_order ASC, id_quest ASC');
 });
+
+test('the album level goes up at each amount and ends in the last one', () => {
+  const { albumLevel } = require('../dist/modules/fortcards/fortcards.album-level.js');
+  assert.deepEqual([0, 9, 10, 99, 100].map((cards) => albumLevel(cards).level), [1, 1, 2, 4, 5]);
+  const last = albumLevel(5000);
+  assert.deepEqual([last.level, last.next], [last.levels, null]);
+});
