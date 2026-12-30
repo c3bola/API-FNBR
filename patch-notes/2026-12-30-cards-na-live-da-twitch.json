@@ -21,7 +21,7 @@
     {
       "title": "Juntar contas criadas pelo Google ou pela Twitch",
       "before": "Só uma conta criada pelo Google podia ser juntada à do Telegram.",
-      "now": "Vale também para a Twitch. Se a conta que seria incorporada tiver uma assinatura ativa do Clubinho, a união é recusada e a pessoa é orientada a falar com a equipe, para a assinatura não se perder."
+      "now": "Vale também para a Twitch."
     }
   ]
 }

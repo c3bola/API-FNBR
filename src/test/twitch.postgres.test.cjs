@@ -204,7 +204,7 @@ test('Twitch creates an account, and links to an existing one', options, async (
   await call(409, 'POST', '/fortcards-site/me/identities/twitch', code(onTwitch('OutraTv')), ana.token);
 });
 
-test('a Twitch account joins the Telegram one with its cards, but not another free account nor one with a subscription', options, async () => {
+test('a Twitch account joins the Telegram one with its cards and its subscription', options, async () => {
   const viewer = onTwitch('Junta');
   const token = await enter(viewer);
   await call(200, 'GET', '/fortcards-site/me', undefined, token);
@@ -216,8 +216,74 @@ test('a Twitch account joins the Telegram one with its cards, but not another fr
   const paying = onTwitch('Paga');
   const paid = idOf(await enter(paying));
   await vips.registerPayment({ months: 1, paymentMethod: 'pix', amount: 3, registeredBy: null, userId: paid, planId: plan.id });
-  await call(409, 'POST', '/fortcards-site/me/identities/twitch', code(paying), (await onTelegram('Sem')).token);
-  assert.equal((await pool.query('SELECT 1 FROM iam.tb_user WHERE id_user = $1', [paid])).rowCount, 1);
+  const ends = async (id) => (await pool.query(`SELECT end_date - (NOW() AT TIME ZONE 'America/Sao_Paulo')::date AS days FROM economy.tb_subscription WHERE fk_id_user = $1 AND status = 'active'`, [id])).rows.map((row) => row.days);
+  const free = await onTelegram('Sem');
+  await call(200, 'POST', '/fortcards-site/me/identities/twitch', code(paying), free.token);
+  assert.deepEqual(await ends(free.id), [30], 'a assinatura foi junto');
+  assert.equal((await vips.payments(free.id)).length, 1);
+  assert.equal((await pool.query('SELECT 1 FROM iam.tb_user WHERE id_user = $1', [paid])).rowCount, 0);
+  // Com as duas assinando, o tempo se soma.
+  const [both, extra] = [await onTelegram('Dupla'), onTwitch('Dupla')];
+  const other = idOf(await enter(extra));
+  const usual = (await call(200, 'GET', '/club-plans')).find((item) => item.id !== plan.id);
+  await vips.registerPayment({ months: 1, paymentMethod: 'pix', amount: 3, registeredBy: null, userId: both.id, planId: plan.id });
+  await vips.registerPayment({ months: 2, paymentMethod: 'pix', amount: 6, registeredBy: null, userId: other, planId: usual.id });
+  await call(200, 'POST', '/fortcards-site/me/identities/twitch', code(extra), both.token);
+  assert.deepEqual(await ends(both.id), [90]);
+  const { rows: [{ schedule }] } = await pool.query(`SELECT plan_schedule AS schedule FROM economy.tb_subscription WHERE fk_id_user = $1 AND status = 'active'`, [both.id]);
+  assert.equal(schedule.length, 2, 'cada parte no plano em que foi paga');
+  assert.equal((await vips.payments(both.id)).length, 2);
+});
+
+test('any two logins become one account, and each one adds its cards once', options, async () => {
+  const give = (id, amount) => pool.query('INSERT INTO gamification.tb_fortcards_album (fk_id_user, fk_id_card, amount) VALUES ($1, $2, $3)', [id, card, amount]);
+  const holds = async (id) => (await pool.query('SELECT provider::text FROM iam.tb_user_identity WHERE fk_id_user = $1 ORDER BY 1', [id])).rows.map((row) => row.provider);
+  /** Conta criada só pelo Google. */
+  const onGoogle = async (name, amount) => {
+    const { rows: [{ id }] } = await pool.query(`INSERT INTO iam.tb_user (fk_id_role, status) SELECT id_role, 'active' FROM iam.tb_role WHERE name = 'Membro' RETURNING id_user AS id`);
+    await pool.query(`INSERT INTO iam.tb_user_identity (fk_id_user, provider, provider_user_id, provider_data) VALUES ($1, 'google', $2, $3)`, [id, unique(), JSON.stringify({ first_name: name })]);
+    const token = jwt.sign({ sub: id, role: 'Membro' }, 'twitch-test');
+    await call(200, 'GET', '/fortcards-site/me', undefined, token);
+    await give(id, amount);
+    return { id, token };
+  };
+  const playing = async (name, amount) => {
+    const user = onTwitch(name);
+    const token = await enter(user);
+    await call(200, 'GET', '/fortcards-site/me', undefined, token);
+    await give(idOf(token), amount);
+    return { user, id: idOf(token), token };
+  };
+  const link = (user, token, status = 200) => call(status, 'POST', '/fortcards-site/me/identities/twitch', code(user), token);
+  const { transaction } = require('../dist/infra/database/transaction.js');
+  const { joinCollections } = require('../dist/modules/fortcards/fortcards.merge.js');
+  const join = (from, into) => transaction(async (client) => {
+    await joinCollections(client, from, into);
+    await client.query('UPDATE iam.tb_user_identity SET fk_id_user = $2 WHERE fk_id_user = $1', [from, into]);
+    await client.query('DELETE FROM iam.tb_user WHERE id_user = $1', [from]);
+  });
+  // Google e Twitch, sem Telegram: fica a conta em uso.
+  const [gil, gilTv] = [await onGoogle('Gil', 1), await playing('Gil', 2)];
+  assert.equal(idOf((await link(gilTv.user, gil.token)).token), gil.id);
+  assert.deepEqual([await holds(gil.id), await albumOf(gil.id)], [['google', 'twitch'], 3]);
+  // A conta já unida ainda soma tudo ao Telegram.
+  const tele = await onTelegram('Gil');
+  await call(200, 'GET', '/fortcards-site/me', undefined, tele.token);
+  await join(gil.id, tele.id);
+  assert.deepEqual([await holds(tele.id), await albumOf(tele.id)], [['google', 'telegram', 'twitch'], 3]);
+  // O Google somado antes não impede a primeira Twitch.
+  const [ana, anaGoogle, anaTv] = [await onTelegram('Lia'), await onGoogle('Lia', 1), await playing('Lia', 2)];
+  await call(200, 'GET', '/fortcards-site/me', undefined, ana.token);
+  await join(anaGoogle.id, ana.id);
+  await link(anaTv.user, ana.token);
+  assert.equal(await albumOf(ana.id), 3);
+  // Soltar a Twitch e entrar com outra não soma de novo: vai para a equipe.
+  await pool.query(`DELETE FROM iam.tb_user_identity WHERE fk_id_user = $1 AND provider = 'twitch'`, [ana.id]);
+  await link((await playing('Farm', 5)).user, ana.token);
+  assert.equal(await albumOf(ana.id), 3);
+  assert.equal((await pool.query(`SELECT 1 FROM gamification.tb_fortcards_merge WHERE fk_id_user = $1 AND status = 'held'`, [ana.id])).rowCount, 1);
+  // Duas contas com o mesmo tipo de login continuam separadas.
+  await link((await playing('Outra', 1)).user, ana.token, 409);
 });
 
 test('only who has the benefit, an affiliate channel and the permission connects a channel', options, async () => {

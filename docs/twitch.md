@@ -36,7 +36,7 @@ Um resgate com mais de 2 minutos é consultado na Twitch antes da entrega, porqu
 - As autorizações ficam cifradas (AES-256-GCM) com uma chave derivada de `TWITCH_CLIENT_SECRET`. Trocá-lo pede que os streamers conectem de novo.
 - O endereço do overlay é `https://fortcards.me/overlay#<chave>`. A chave depois do `#` não chega ao servidor do site; ela dá acesso apenas a esses avisos e pode ser trocada na página do streamer.
 - O login não pede nenhuma permissão. Só conectar o canal pede `channel:manage:redemptions`.
-- União de contas: uma delas precisa ter o Telegram, e a que seria apagada não pode ter assinatura ativa. Valem as regras de `fortcards.merge.ts`.
+- União de contas: igual para Telegram, Google e Twitch, com ou sem Telegram. O Clubinho vai junto (`absorb` em `vips.service.ts`); só não dá quando as duas têm o mesmo tipo de login. Cada Google e cada Twitch soma os cards uma vez (`fortcards.merge.ts`).
 
 ## Testes
 

@@ -7,6 +7,7 @@ import { configuredTelegramClientIds } from '../auth/telegram-identity';
 import { twitchClientId, exchangeCode } from '../twitch/twitch.client';
 import { moveChannel } from '../twitch/twitch.channel';
 import { joinCollections, rememberIdentities } from '../fortcards/fortcards.merge';
+import { vipsService } from '../vips/vips.service';
 import { removeAvatar } from './avatar-store';
 import { mergeMembers } from './elementario.members';
 
@@ -33,11 +34,11 @@ export async function linkTwitch(userId: string, data: { code: string; redirectU
 }
 
 /**
- * Liga o provedor à conta atual. Se ele já for de outra conta e uma das duas não tiver Telegram,
- * as duas viram uma: fica a do Telegram, que é a usada pelos bots, e a sessão passa para ela.
+ * Liga o provedor à conta atual. Se ele já for de outra conta, as duas viram uma, com a coleção e o Clubinho das duas: fica a do Telegram,
+ * que é a usada pelos bots, ou a atual quando nenhuma o tem, e a sessão passa para ela. Só não dá quando as duas têm o mesmo tipo de login.
  */
 async function link(userId: string, provider: Provider, providerUserId: string, data: object): Promise<{ token: string }> {
-  const { account, avatar } = await transaction(async (client) => {
+  const { account, avatar, hasClub } = await transaction(async (client) => {
     const owner = await client.query('SELECT fk_id_user FROM iam.tb_user_identity WHERE provider = $1 AND provider_user_id = $2', [provider, providerUserId]);
     const ownerId = (owner.rows[0]?.fk_id_user ?? null) as string | null;
     const ids = [...new Set([userId, ...(ownerId ? [ownerId] : [])])];
@@ -46,35 +47,30 @@ async function link(userId: string, provider: Provider, providerUserId: string, 
       `SELECT u.id_user, u.status, r.name AS role_name, r.is_admin, ARRAY(SELECT provider::text FROM iam.tb_user_identity WHERE fk_id_user = u.id_user) AS providers
        FROM iam.tb_user u JOIN iam.tb_role r ON r.id_role = u.fk_id_role WHERE u.id_user = ANY($1::uuid[])`, [ids]);
     const current = rows.find((row) => row.id_user === userId)!;
-    if (ownerId === userId) return { account: current, avatar: null };
+    if (ownerId === userId) return { account: current, avatar: null, hasClub: false };
     if (current.providers.includes(provider)) throw new HttpError(409, `Sua conta já está ligada a outro usuário ${PROVIDER_NAMES[provider]}.`);
     if (!ownerId) {
       await client.query('INSERT INTO iam.tb_user_identity (fk_id_user, provider, provider_user_id, provider_data) VALUES ($1, $2, $3, $4)',
         [userId, provider, providerUserId, JSON.stringify(data)]);
       await rememberIdentities(client, userId);
-      return { account: current, avatar: null };
+      return { account: current, avatar: null, hasClub: false };
     }
     const other = rows.find((row) => row.id_user === ownerId)!;
-    const [kept, dropped] = current.providers.includes('telegram') ? [current, other] : [other, current];
-    const canMerge = kept.status === 'active' && dropped.status === 'active' && !dropped.is_admin
-      && kept.providers.includes('telegram') && !dropped.providers.some((item) => item === 'telegram' || kept.providers.includes(item));
-    if (!canMerge) {
-      // Duas contas sem Telegram são grátis e ilimitadas: juntá-las somaria os saldos de boas-vindas de várias.
-      const hint = [kept, dropped].some(({ providers }) => providers.includes('telegram')) ? '' : ' Para juntar as duas, ligue antes o seu Telegram a uma delas.';
-      throw new HttpError(409, `Este usuário ${PROVIDER_NAMES[provider]} já está ligado a outra conta.${hint}`);
-    }
-    // A assinatura seria apagada junto com a conta.
-    if ((await client.query(`SELECT 1 FROM economy.tb_subscription WHERE fk_id_user = $1 AND status = 'active'`, [dropped.id_user])).rowCount) {
-      throw new HttpError(409, 'A conta que seria incorporada tem uma assinatura ativa do Clubinho. Fale com a equipe para juntar as duas.');
-    }
+    const [kept, dropped] = other.providers.includes('telegram') ? [other, current] : [current, other];
+    const repeated = dropped.providers.find((item): item is Provider => item in PROVIDER_NAMES && kept.providers.includes(item));
+    if (repeated) throw new HttpError(409, `Este usuário ${PROVIDER_NAMES[provider]} já está ligado a outra conta, e as duas têm um login ${PROVIDER_NAMES[repeated]}. Cada conta aceita um só.`);
+    if (kept.status !== 'active' || dropped.status !== 'active' || dropped.is_admin) throw new HttpError(409, `Este usuário ${PROVIDER_NAMES[provider]} já está ligado a outra conta.`);
+    const isMember = await vipsService.absorb(client, dropped.id_user, kept.id_user);
     await joinCollections(client, dropped.id_user, kept.id_user);
     await moveChannel(client, dropped.id_user, kept.id_user);
     const unused = await mergeMembers(client, dropped.id_user, kept.id_user);
     await client.query('UPDATE iam.tb_user_identity SET fk_id_user = $2 WHERE fk_id_user = $1', [dropped.id_user, kept.id_user]);
     await client.query('DELETE FROM iam.tb_user WHERE id_user = $1', [dropped.id_user]);
-    return { account: kept, avatar: unused };
+    return { account: kept, avatar: unused, hasClub: isMember };
   });
   await removeAvatar(avatar);
+  // O título e o acesso ao grupo dependem do Telegram, que pode ter entrado agora na conta de quem assina.
+  if (hasClub) void vipsService.get(account.id_user).then((vip) => vipsService.applyOnTelegram(vip, true)).catch((error: unknown) => console.warn('[Contas] Clubinho não aplicado no Telegram:', error));
   return { token: authService.issueToken(account, provider) };
 }
 

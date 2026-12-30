@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-30",
+  "title": "Contas ligadas sem restrição e avisos do grupo de logs",
+  "summary": "Telegram, Google e Twitch se ligam livremente à mesma conta, com o Clubinho junto. O resultado dos deploys sai pelo bot registrador, e botões antigos não geram mais erro.",
+  "version": "1.79.1",
+  "rules": [
+    {
+      "title": "Juntar contas de Telegram, Google e Twitch",
+      "before": "Uma das duas contas precisava ter o Telegram, e a união era recusada quando a conta incorporada assinava o Clubinho.",
+      "now": "Quaisquer duas contas viram uma só. Fica a que tem Telegram ou, sem ele, a que a pessoa está usando. Só não dá quando as duas têm o mesmo tipo de login."
+    },
+    {
+      "title": "O Clubinho vai junto na união",
+      "before": "A assinatura se perderia com a conta incorporada, e por isso a união era recusada.",
+      "now": "Assinatura, pagamentos e contas de Pix passam para a conta que fica. Se as duas assinarem, os dias que faltam se somam, cada um no plano em que foi pago."
+    },
+    {
+      "title": "Quando os cards são somados",
+      "before": "Só a primeira união de cada pessoa somava as coleções.",
+      "now": "Cada Google e cada Twitch soma os cards uma vez. O que entra no lugar de um já somado continua indo para Inconsistências."
+    }
+  ],
+  "fixes": [
+    {
+      "title": "Combos de quem junta as contas",
+      "before": "Os combos feitos na conta incorporada eram apagados.",
+      "now": "Eles passam para a conta que fica."
+    }
+  ]
+}

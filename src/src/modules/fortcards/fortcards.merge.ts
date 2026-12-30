@@ -23,7 +23,7 @@ async function snapshotOf(client: PoolClient, userId: string): Promise<AccountSn
 }
 
 /**
- * Leva o FortCards da conta criada sem o Telegram para a do Telegram, dentro da transação de quem chama.
+ * Leva o FortCards de uma conta para a que fica com ela, dentro da transação de quem chama.
  * O que se ganha uma vez só (boas-vindas, estrela do dia, missão) e já foi pago à outra conta não conta em dobro.
  */
 export async function mergeFortcards(client: PoolClient, from: string, into: string): Promise<void> {
@@ -103,15 +103,19 @@ export async function rememberIdentities(client: PoolClient, userId: string): Pr
 }
 
 /**
- * Junta as coleções uma vez para cada Google, cada Twitch e cada Telegram. Sem isso, apagar os dados do site, entrar de novo com a mesma conta
- * e ligar outra vez daria os cupons de boas-vindas sem fim. O que não é somado fica guardado, e a equipe decide em Inconsistências.
+ * Junta as coleções uma vez para cada Google e cada Twitch, e cada conta recebe um de cada. Sem isso, apagar os dados do site, entrar de novo
+ * com a mesma conta e ligar outra vez daria os cupons de boas-vindas sem fim. O que não é somado fica guardado, e a equipe decide em Inconsistências.
  */
 export async function joinCollections(client: PoolClient, from: string, into: string): Promise<void> {
   const hashes = await freeIdentities(client, from);
   // Duas ligações da mesma conta ao mesmo tempo não passam as duas.
   for (const hash of [...hashes].sort()) await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`fortcards-merge:${hash}`]);
+  // Não conta o que a própria conta já tinha juntado, nem o login que continua na que fica: o Google ligado antes não impede a primeira Twitch.
   const isRepeated = Boolean((await client.query(
-    `SELECT 1 FROM gamification.tb_fortcards_merge WHERE google_hash = ANY($1::text[]) OR (fk_id_user = $2 AND status <> 'linked') LIMIT 1`, [hashes, into])).rowCount);
+    `SELECT 1 FROM gamification.tb_fortcards_merge WHERE (google_hash = ANY($1::text[]) AND fk_id_user <> $2)
+       OR (fk_id_user = $3 AND status <> 'linked' AND google_hash <> ALL($4::text[])) LIMIT 1`, [hashes, from, into, await freeIdentities(client, into)])).rowCount);
+  // As uniões anteriores seguem com a conta: sem elas, o mesmo login poderia ser somado de novo.
+  await client.query('UPDATE gamification.tb_fortcards_merge SET fk_id_user = $2 WHERE fk_id_user = $1', [from, into]);
   const [hash, ...others] = hashes;
   // O item da união leva a primeira identidade; as outras só ficam marcadas como usadas.
   for (const other of others) await client.query(`INSERT INTO gamification.tb_fortcards_merge (google_hash, fk_id_user, status) VALUES ($1, $2, 'linked')`, [other, into]);

@@ -192,6 +192,33 @@ class VipsService {
     return { subscriptionId: subscriptionId!, start: null, end: period.endDate, months: period.months, amount, plan };
   }
 
+  /**
+   * Leva o Clubinho de uma conta para a que fica com ela, na transação da união: assinatura, pagamentos, contas de onde saem os Pix e exceções.
+   * Com as duas assinando, os dias que faltam se somam, cada um no plano em que foi pago. Diz se a assinatura vigente veio da outra conta.
+   */
+  async absorb(client: PoolClient, from: string, into: string): Promise<boolean> {
+    const both = [from, into];
+    await client.query(
+      `UPDATE economy.tb_subscription SET status = 'expired', updated_at = NOW() WHERE fk_id_user = ANY($1::uuid[]) AND status = 'active' AND end_date < ${TODAY}`, [both]);
+    const [brought, own] = [await this.timeline(from, client), await this.timeline(into, client)];
+    if (brought.subscriptionId && own.subscriptionId) {
+      const segments = brought.segments.reduce((list, item) => addPlanDays(list, item, item.days), own.segments);
+      await client.query(`UPDATE economy.tb_subscription SET status = 'cancelled', cancel_reason = 'Somada à assinatura da conta com que foi unida', updated_at = NOW() WHERE id_subscription = $1`, [brought.subscriptionId]);
+      await client.query(`UPDATE economy.tb_subscription SET end_date = ${TODAY} + $2::int, expiry_notified_at = NULL WHERE id_subscription = $1`,
+        [own.subscriptionId, segments.reduce((sum, item) => sum + item.days, 0)]);
+      if (segments.length) await this.saveTimeline(client, own.subscriptionId, segments);
+    }
+    await client.query(
+      `INSERT INTO economy.tb_vip_profile AS mine (fk_id_user, custom_tag, benefits) SELECT $2, custom_tag, benefits FROM economy.tb_vip_profile WHERE fk_id_user = $1
+       ON CONFLICT (fk_id_user) DO UPDATE SET custom_tag = COALESCE(mine.custom_tag, EXCLUDED.custom_tag), benefits = EXCLUDED.benefits || mine.benefits, updated_at = NOW()`, both);
+    // Um pedido de upgrade foi calculado sobre a assinatura de antes.
+    await client.query(`UPDATE economy.tb_club_upgrade_order SET status = 'cancelled', updated_at = NOW() WHERE fk_id_user = ANY($1::uuid[]) AND status = 'pending'`, [brought.subscriptionId ? both : [from]]);
+    for (const table of ['tb_subscription', 'tb_promotion', 'tb_club_change', 'tb_club_upgrade_order', 'tb_mp_pix_payment', 'tb_mp_payer_account']) {
+      await client.query(`UPDATE economy.${table} SET fk_id_user = $2 WHERE fk_id_user = $1`, both);
+    }
+    return Boolean(brought.subscriptionId);
+  }
+
   /** Sem período informado, soma 30 dias por mês pago ao fim da assinatura vigente ou a partir de hoje. */
   async registerPayment(input: NewPayment) {
     return transaction(async (client) => (await this.registerPaymentInTransaction(client, input)).vip);

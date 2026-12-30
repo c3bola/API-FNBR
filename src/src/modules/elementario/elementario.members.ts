@@ -231,7 +231,7 @@ class ElementarioMembers {
 }
 
 /**
- * Junta a conta criada só pelo Google à conta do Telegram, dentro da transação de quem chama.
+ * Leva a coleção, os combos e o perfil de uma conta para a que fica com ela, dentro da transação de quem chama.
  * Devolve a foto que deixou de ser usada, se houver.
  */
 export async function mergeMembers(client: PoolClient, from: string, into: string): Promise<string | null> {
@@ -240,6 +240,7 @@ export async function mergeMembers(client: PoolClient, from: string, into: strin
      SELECT $2, fk_id_season, fk_id_variant, fk_id_comunidade, is_dominated, origin, marked_at FROM gamification.tb_elemental_collection WHERE fk_id_user = $1
      ON CONFLICT (fk_id_user, fk_id_season, fk_id_variant) DO UPDATE
      SET is_dominated = mark.is_dominated OR EXCLUDED.is_dominated, marked_at = LEAST(mark.marked_at, EXCLUDED.marked_at)`, [from, into]);
+  await client.query('UPDATE cosmetics.tb_combo SET fk_id_user = $2 WHERE fk_id_user = $1', [from, into]);
   const { rows: [profile] } = await client.query(
     `DELETE FROM gamification.tb_elemental_user_config WHERE fk_id_user = $1
      RETURNING handle, display_name, avatar_url, is_public, ranking_enabled, fk_id_default_season`, [from]);
