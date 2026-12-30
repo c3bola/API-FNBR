@@ -2053,6 +2053,60 @@ test('the album level follows the different cards, and the collection only count
   assert.deepEqual([after.owned, after.available], [1, before.available - 1]);
 });
 
+test('the panel changes what a proposal may ask for, and the site gets the options', options, async () => {
+  const site = async (status, method, url, user, body) => call(status, method, `/fortcards-site/me${url}`, body, signSession(await idOf(user)));
+  const [dono, ana] = [await collector('Dono O', [cards[0], cards[1], cards[3]]), await collector('Ana O', [cards[1], cards[2]])];
+  await site(200, 'PUT', `/cards/${cards[1]}/trade`, dono, { isForTrade: true });
+  await site(200, 'PATCH', '', dono, { isPublic: true });
+  const offer = (await site(201, 'POST', '/offers', dono, { give: [cards[0]], take: [cards[2]] })).id;
+  const ids = async (query = '') => (await site(200, 'GET', `/trades/${offer}/cards${query}`, ana)).items.map((card) => card.id);
+  const original = await call(200, 'GET', '/fortcards/trade-options');
+  assert.deepEqual(await ids(), [cards[0], cards[1]]);
+  assert.deepEqual(await ids('?missing=true'), [cards[0]], 'só os que ela não tem');
+  await call(200, 'PUT', '/fortcards/trade-options', { ...original, counterOffered: false });
+  assert.deepEqual(await ids(), [cards[1]]);
+  await site(409, 'POST', `/trades/${offer}/proposals`, ana, { give: [cards[2]], take: [cards[0]] });
+  await call(200, 'PUT', '/fortcards/trade-options', { ...original, counterFrom: 'album', showCounts: false });
+  assert.deepEqual(await ids(), [cards[0], cards[1], cards[3]]);
+  assert.equal((await call(200, 'GET', '/fortcards-site/settings')).tradeOptions.showCounts, false);
+  await call(400, 'PUT', '/fortcards/trade-options', { ...original, counterFrom: 'x' });
+  await call(200, 'PUT', '/fortcards/trade-options', original);
+
+  const picks = async (query) => (await site(200, 'GET', `/cards?pageSize=60&search=${tag}${query}`, ana)).items.map((card) => card.id);
+  assert.deepEqual([(await picks('')).includes(cards[1]), (await picks('&missing=true')).filter((id) => [cards[1], cards[2]].includes(id))], [true, []]);
+});
+
+test('the panel manages the levels of the album and, when turned on, of each season', options, async () => {
+  const user = await collector('Niveis', [cards[0], cards[1]]);
+  const site = async (url) => call(200, 'GET', `/fortcards-site/me${url}`, undefined, signSession(await idOf(user)));
+  const { current, original } = await call(200, 'GET', '/fortcards/album-levels');
+  assert.deepEqual([current, await site('/album-seasons')], [original, []]);
+  const save = (status, changes) => call(status, 'PUT', '/fortcards/album-levels', { ...original, ...changes });
+  await save(400, { levels: [{ name: 'A', at: 1 }] });
+  await save(400, { levels: [{ name: 'A', at: 0 }, { name: 'B', at: 5 }, { name: 'C', at: 5 }] });
+  await save(400, { levels: [] });
+  await save(200, { levels: [{ name: 'A', at: 0 }, { name: 'B', at: 2 }] });
+  const { albumLevel } = await site('');
+  assert.deepEqual([albumLevel.level, albumLevel.name, albumLevel.next], [2, 'B', null]);
+
+  const seasons = { ...original.seasons, isEnabled: true };
+  await save(200, { isEnabled: false, seasons });
+  const mine = async () => (await site('/album-seasons')).find((item) => item.chapter === 1 && item.season === '2');
+  const usual = await mine();
+  const { rows: [{ total }] } = await pool.query(`SELECT COUNT(*)::int AS total FROM gamification.tb_fortcards_card k JOIN cosmetics.tb_cosmetic c ON c.id_cosmetic = k.fk_id_cosmetic
+    WHERE k.status = 'available' AND c.intro_chapter = 1 AND c.intro_season = '2'`);
+  assert.deepEqual([usual.owned, usual.available, total], [2, total, 4], 'os ocultos não contam');
+  assert.deepEqual([usual.name, usual.next], ['Prata', { name: 'Ouro', at: 3 }]);
+  const exception = { chapter: 1, season: '2', isHidden: false, levels: [{ name: 'Início', percent: 0 }, { name: 'Quase', percent: 1 }] };
+  await save(400, { seasons: { ...seasons, exceptions: [exception, exception] } });
+  await save(200, { seasons: { ...seasons, exceptions: [exception] } });
+  assert.equal((await mine()).name, 'Quase');
+  await save(200, { seasons: { ...seasons, exceptions: [{ ...exception, isHidden: true }] } });
+  assert.equal(await mine(), undefined);
+  await save(200, {});
+  assert.deepEqual((await call(200, 'GET', '/fortcards/album-levels')).current, original);
+});
+
 test('a proposal follows its offer: cancelling the offer ends it, and nobody insists forever', options, async () => {
   const site = async (status, method, url, user, body) => call(status, method, `/fortcards-site/me${url}`, body, signSession(await idOf(user)));
   const [dono, ana] = [await collector('Dono 2', [cards[0]]), await collector('Ana 2', [cards[2], cards[3]])];

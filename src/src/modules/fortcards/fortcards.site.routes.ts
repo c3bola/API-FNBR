@@ -21,7 +21,7 @@ const flag = (request: Request, name: string) => String(request.query[name]) ===
 const filter = (request: Request): CardQuery => ({
   search: text(request, 'search'), rarity: text(request, 'rarity'), source: text(request, 'source'),
   groupId: request.query.event === undefined ? undefined : Number(request.query.event), order: text(request, 'order'),
-  repeated: flag(request, 'repeated'), favorite: flag(request, 'favorite'), forTrade: flag(request, 'forTrade'), ...page(request) });
+  repeated: flag(request, 'repeated'), favorite: flag(request, 'favorite'), forTrade: flag(request, 'forTrade'), missing: flag(request, 'missing'), ...page(request) });
 const albums = (request: Request): CollectorQuery => ({ search: text(request, 'search'), order: text(request, 'order'), notLiked: flag(request, 'notLiked'), ...page(request) });
 const base = '/fortcards-site';
 
@@ -51,6 +51,8 @@ fortcardsSiteRoutes.post(`${base}/me/session`, route(async (request) => ({ token
 fortcardsSiteRoutes.patch(`${base}/me`, me((userId, { body }) => site.update(userId, body)));
 fortcardsSiteRoutes.delete(`${base}/me/collection`, me((userId) => site.reset(userId)));
 fortcardsSiteRoutes.get(`${base}/me/album`, me((userId, request) => site.album(userId, filter(request))));
+fortcardsSiteRoutes.get(`${base}/me/cards`, me((userId, request) => site.pickCards(userId, filter(request))));
+fortcardsSiteRoutes.get(`${base}/me/album-seasons`, me((userId) => site.seasonLevels(userId)));
 fortcardsSiteRoutes.get(`${base}/me/stories/:code`, me((userId, { params }) => stories.owned(params.code, userId)));
 fortcardsSiteRoutes.get(`${base}/me/stories/:code/book`, me((userId, { params }) => stories.get(params.code, userId)));
 fortcardsSiteRoutes.get(`${base}/me/locked-cards`, me((userId) => site.lockedCards(userId)));

@@ -18,7 +18,9 @@ import { fortcardsGroups } from './fortcards.groups';
 import { membershipChanged } from './fortcards.membership';
 import { fortcardsNotices } from './fortcards.notices';
 import { fortcardsPanel } from './fortcards.panel';
+import { DEFAULT_LEVELS, readLevels, saveLevels } from './fortcards.album-level';
 import { fortcardsTradeLimits } from './fortcards.quota';
+import { readTradeOptions, saveTradeOptions } from './fortcards.trade-options';
 import { fortcardsRarities } from './fortcards.rarities-panel';
 import { audioUpload } from '../../shared/middlewares/image-upload.middleware';
 import { fortcardsSchedules } from './fortcards.schedules';
@@ -53,6 +55,10 @@ fortcardsRoutes.get('/fortcards/quest-order', route(() => fortcardsSiteOptions.q
 fortcardsRoutes.put('/fortcards/quest-order', route((request) => fortcardsSiteOptions.saveQuestOrder(request.body)));
 fortcardsRoutes.get('/fortcards/draw-chances', route(() => fortcardsDraw.get()));
 fortcardsRoutes.put('/fortcards/draw-chances', route((request) => fortcardsDraw.save(request.body)));
+fortcardsRoutes.get('/fortcards/trade-options', route(() => readTradeOptions()));
+fortcardsRoutes.put('/fortcards/trade-options', route((request) => saveTradeOptions(request.body)));
+fortcardsRoutes.get('/fortcards/album-levels', route(async () => ({ current: await readLevels(), original: DEFAULT_LEVELS })));
+fortcardsRoutes.put('/fortcards/album-levels', route((request) => saveLevels(request.body)));
 fortcardsRoutes.get('/fortcards/trade-limits', route(() => fortcardsTradeLimits.get()));
 fortcardsRoutes.put('/fortcards/trade-limits', route((request) => fortcardsTradeLimits.save(request.body)));
 

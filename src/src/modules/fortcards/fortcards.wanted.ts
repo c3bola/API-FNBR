@@ -16,7 +16,10 @@ export const FOR_TRADE = '(CASE WHEN a.is_for_trade THEN LEAST(COALESCE(a.trade_
 export const LAST_COPY = '(a.amount = 1 AND NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_evolved e WHERE e.fk_id_user = a.fk_id_user AND e.fk_id_card = a.fk_id_card))';
 
 /** Os filtros de quem escolhe cards de outra pessoa numa troca. */
-export type TradeCardQuery = CardFilter & Page & { order?: string };
+export type TradeCardQuery = CardFilter & Page & { order?: string; missing?: boolean };
+/** Com `missing`, só os cards que a pessoa não tem no álbum. Um evoluído sem cópias continua sendo dela. */
+export const withMissing = (filter: Filter, { missing }: { missing?: boolean }, userId: string): Filter =>
+  filter.add(missing ? userId : null, (value) => `NOT EXISTS (SELECT 1 FROM gamification.tb_fortcards_album own WHERE own.fk_id_user = ${value}::uuid AND own.fk_id_card = k.id_card)`);
 /** Card que outra pessoa pode entregar, com as cópias disponíveis. */
 export type TradeCard = Card & { available: number };
 
@@ -89,7 +92,7 @@ export async function tradeChoices(tradeId: string, userId: string, query: Trade
   requirePartner(trade, userId);
   if (!trade.isWanted) throw new Notice('🔁 Nesta troca os cards já estão definidos.');
   const { isClub, plans } = await receiverOf(userId);
-  const { items, total } = await cardFilter(query)
+  const { items, total } = await withMissing(cardFilter(query), query, userId)
     .add(trade.owner.userId, (value) => `a.fk_id_user = ${value} AND a.is_for_trade AND a.amount > 0`)
     .add(trade.take.map((card) => card.id), (value) => `NOT k.id_card = ANY(${value}::int[])`)
     .add(userId, (value) => canReceive(`${value}::uuid`, isClub ? 'TRUE' : 'FALSE', `'{${plans.join(',')}}'::int[]`))

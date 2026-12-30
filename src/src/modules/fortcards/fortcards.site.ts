@@ -8,7 +8,7 @@ import { clubPlansService } from '../vips/club-plans.service';
 import { clubRightsService, planBadge } from '../vips/club-rights.service';
 import { Card, CARD_COLUMNS, CARD_FROM, cardFilter, CardFilter, cardOrder, cardRarity, cardSeal } from './fortcards.cards';
 import { Coin, COINS, CREW, FORTCARDS_BOT, readSettings, SOURCES } from './fortcards.config';
-import { albumLevel } from './fortcards.album-level';
+import { albumLevel, readLevels, seasonLevels } from './fortcards.album-level';
 import { receiverOf } from './fortcards.audiences';
 import { proposeTrade, requestableCards } from './fortcards.counter';
 import { evolveMoments, fortcardsEffects, receiveMoments } from './fortcards.effects';
@@ -23,12 +23,13 @@ import { cardGuide } from './fortcards.site-guide';
 import { lockedCards, reviewQuests, upcomingQuests } from './fortcards.membership';
 import { fortcardsShop } from './fortcards.shop';
 import { acceptTrade, cancelTrade, openTrade, publishOffer } from './fortcards.trades';
+import { readTradeOptions } from './fortcards.trade-options';
 import { missingCards, OPEN_OFFER, tradeFit, tradeGives } from './fortcards.trade-fit';
-import { FOR_TRADE, LAST_COPY, markFavorite, markForTrade, TradeCardQuery, tradeChoices } from './fortcards.wanted';
+import { FOR_TRADE, LAST_COPY, markFavorite, markForTrade, TradeCardQuery, tradeChoices, withMissing } from './fortcards.wanted';
 import { isWished, MAX_WISHES, setWishes, wishes } from './fortcards.wishes';
 import { chooseCover, claimCrewCard, credit, crewClaims, findPlayer, lockPlayer, notifyQuests, openPack, PackCard, Quest, todayOf, visit } from './fortcards.wallet';
 
-export interface CardQuery extends Page, CardFilter { order?: string; repeated?: boolean; favorite?: boolean; forTrade?: boolean }
+export interface CardQuery extends Page, CardFilter { order?: string; repeated?: boolean; favorite?: boolean; forTrade?: boolean; missing?: boolean }
 export interface CollectorQuery extends Page { search?: string; order?: string; notLiked?: boolean }
 
 /** Empates seguem quem joga há mais tempo, para as páginas não repetirem nem pularem ninguém. */
@@ -63,8 +64,9 @@ class FortcardsSite {
     const bot = await pool.query('SELECT LTRIM(username, \'@\') AS username FROM bot_engine.tb_bot WHERE id_bot = $1', [FORTCARDS_BOT]);
     const crewPerMonth = Math.max(0, ...(await clubPlansService.list(true)).filter((plan) => plan.benefits.receberCards).map((plan) => plan.cardQuota));
     const { freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, evolutionEnabled, evolutionCopies, homeStatsEnabled } = await readSettings();
+    const [tradeOptions, levels] = await Promise.all([readTradeOptions(), readLevels()]);
     return { ...loginSettings(), botUsername: bot.rows[0]?.username ?? null, freeCouponTimes, couponLimit, couponsPerStar, tradeCards, offerDays, crewPerMonth, evolutionEnabled, evolutionCopies, homeStatsEnabled,
-      coins: fortcardsCoins.list(), menu: await fortcardsSiteOptions.menu() };
+      tradeOptions, albumLevels: { isEnabled: levels.isEnabled, showCollection: levels.showCollection, seasonsEnabled: levels.seasons.isEnabled }, coins: fortcardsCoins.list(), menu: await fortcardsSiteOptions.menu() };
   }
 
   async homeCards() { return (await fortcardsSiteOptions.homeCards()).map(siteCard); }
@@ -82,6 +84,14 @@ class FortcardsSite {
     const { items, total } = await cardFilter(filter).add('available', (value) => `k.status = ${value}`).page(CARD_COLUMNS, CARD_FROM, cardOrder(filter.order), filter);
     return { items: (items as Card[]).map(siteCard), total };
   }
+
+  /** Os mesmos cards para quem monta uma troca, que pode ver só os que ainda não tem. */
+  async pickCards(userId: string, filter: CardQuery) {
+    const { items, total } = await withMissing(cardFilter(filter), filter, userId).add('available', (value) => `k.status = ${value}`).page(CARD_COLUMNS, CARD_FROM, cardOrder(filter.order), filter);
+    return { items: (items as Card[]).map(siteCard), total };
+  }
+
+  seasonLevels(userId: string) { return seasonLevels(userId); }
 
   /** O que a página dos cards explica, sempre com o desenho que está no ar. */
   async guide() {
@@ -223,15 +233,15 @@ class FortcardsSite {
     const { unreadNotifications: _unread, canPublishCombos: _combos, defaultSeasonId: _season, helpEnabled: _help, ...profile } =
       await elementarioMembers.profile(userId);
     const player = await visit(userId);
-    const [totals, today, likes, claimed, rights, cover, config, collection] = await Promise.all([
+    const [totals, today, likes, claimed, rights, cover, config, collection, { levels }] = await Promise.all([
       this.totals(userId), todayOf(userId), likesOf(userId), crewClaims(userId), clubRightsService.of(userId),
       pool.query('SELECT image_url AS url FROM gamification.tb_fortcards_cover WHERE id_cover = $1', [player.coverId]),
-      pool.query('SELECT bot_notices FROM gamification.tb_fortcards_player WHERE fk_id_user = $1', [userId]), this.collected(userId)]);
+      pool.query('SELECT bot_notices FROM gamification.tb_fortcards_player WHERE fk_id_user = $1', [userId]), this.collected(userId), readLevels()]);
     const isClubMember = Boolean(rights && !rights.isSuspended);
     const crewQuota = isClubMember ? rights!.cardQuota : 0;
     return {
       ...profile, ...totals, ...today, likes, isClubMember, wallet: { coupons: player.coupons, stars: player.stars, vbucks: player.vbucks }, coverId: player.coverId,
-      albumLevel: { ...albumLevel(totals.cards), ...collection },
+      albumLevel: { ...albumLevel(totals.cards, levels), ...collection },
       coverUrl: cover.rows[0]?.url ?? null, hasAlbum: player.hasAlbum, crewQuota, crewAvailable: Math.max(0, crewQuota - claimed),
       botNotices: config.rows[0].bot_notices as boolean,
     };

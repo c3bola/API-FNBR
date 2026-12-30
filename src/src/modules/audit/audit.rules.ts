@@ -146,6 +146,7 @@ const PANEL: AuditRule[] = [
     ['POST', '/awards/categories/:categoryId/nominees', 'Adicionou um indicado'], ['PATCH', '/awards/nominees/:nomineeId', 'Alterou um indicado', AW('nominee', 'id_nominee', 't.name', 'nomineeId')], ['DELETE', '/awards/nominees/:nomineeId', 'Excluiu um indicado', AW('nominee', 'id_nominee', 't.name', 'nomineeId')]]),
   ...area('fortcards', [
     ['PUT', '/fortcards/settings', 'Alterou as configurações da coleção', FORTCARDS], ['PUT', '/fortcards/draw-chances', 'Alterou as chances do sorteio', FORTCARDS], ['PUT', '/fortcards/trade-limits', 'Alterou os limites de trocas', FORTCARDS],
+    ['PUT', '/fortcards/trade-options', 'Alterou as opções das trocas', FORTCARDS], ['PUT', '/fortcards/album-levels', 'Alterou os níveis do álbum', FORTCARDS],
     ['PUT', '/fortcards/pack-cards', 'Alterou os cards por pacotinho', FORTCARDS], ['PUT', '/fortcards/pack-animation', 'Alterou a animação do pacotinho', FORTCARDS],
     ['PUT', '/fortcards/coins', 'Alterou as moedas da coleção', FORTCARDS], ['PUT', '/fortcards/site-options', 'Alterou a página inicial ou os menus do site', FORTCARDS], ['PUT', '/fortcards/guide', 'Alterou a página Como jogar', FORTCARDS], ['PUT', '/fortcards/quest-order', 'Mudou a ordem das missões', FORTCARDS],
     ['POST', '/fortcards/cards', 'Criou um card'], ['PUT', '/fortcards/cards/:cardId', 'Alterou um card', CARD], ['POST', '/fortcards/cards/status', 'Mudou a disponibilidade ou a origem de cards'], ['POST', '/fortcards/cards/audience', 'Mudou quem pode receber cards'],

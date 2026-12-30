@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-30",
+  "title": "Trocas e níveis do álbum pelo painel",
+  "summary": "O painel liga e desliga o que aparece nas trocas do FortCards e edita os níveis do álbum, também por temporada. Ao trocar, dá para ver só os cards que faltam.",
+  "version": "1.78.0",
+  "rules": [
+    {
+      "title": "O que dá para pedir numa contraproposta",
+      "before": "Sempre os cards da oferta e os marcados para troca.",
+      "now": "O painel decide: só os marcados ou qualquer card de um álbum público, com ou sem os da própria oferta. Sem mexer em nada, continua como estava.",
+      "link": {
+        "label": "Abrir as opções",
+        "route": "/bots/fortcards/colecao",
+        "query": {
+          "aba": "trade-options"
+        }
+      }
+    }
+  ]
+}

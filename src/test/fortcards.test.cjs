@@ -282,3 +282,9 @@ test('the album level goes up at each amount and ends in the last one', () => {
   const last = albumLevel(5000);
   assert.deepEqual([last.level, last.next], [last.levels, null]);
 });
+
+test('the levels of a small season that ask for the same cards become one', () => {
+  const { DEFAULT_LEVELS, seasonSteps } = require('../dist/modules/fortcards/fortcards.album-level.js');
+  assert.deepEqual(seasonSteps(DEFAULT_LEVELS.seasons.levels, 10).map(({ at }) => at), [0, 3, 5, 8, 10]);
+  assert.deepEqual(seasonSteps(DEFAULT_LEVELS.seasons.levels, 1), [{ name: 'Começando', at: 0 }, { name: 'Completa', at: 1 }]);
+});
