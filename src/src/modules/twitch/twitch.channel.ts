@@ -1,18 +1,20 @@
 import { PoolClient } from 'pg';
 import { pool } from '../../infra/database/postgres.config';
 import { ApiCall, callApi, callAsApp, callbackUrl, refreshTokens, revokeToken, seal, TwitchError, TwitchTokens, unseal, validateToken, webhookSecret } from './twitch.client';
+import { onAir } from './twitch.live';
 
 /** Autorização de cada canal e as assinaturas dele no webhook. Não conhece a coleção. */
 export interface Channel {
   userId: string; twitchId: string; login: string; channelName: string; avatarUrl: string | null; status: 'connected' | 'revoked' | 'disconnected'; isBlocked: boolean;
-  accessToken: string | null; refreshToken: string | null; expiresAt: Date | null; overlayToken: string; overlaySeenAt: Date | null; connectedAt: Date; canReadFollows: boolean;
+  accessToken: string | null; refreshToken: string | null; expiresAt: Date | null; overlayToken: string; overlaySeenAt: Date | null; connectedAt: Date; canReadFollows: boolean; onlyLive: boolean; isOnAir: boolean;
 }
 const MARGIN_MS = 5 * 60_000;
-const EVENTS = ['channel.channel_points_custom_reward_redemption.add', 'channel.channel_points_custom_reward.update', 'channel.channel_points_custom_reward.remove'];
+const EVENTS = ['channel.channel_points_custom_reward_redemption.add', 'channel.channel_points_custom_reward.update', 'channel.channel_points_custom_reward.remove', 'stream.online', 'stream.offline'];
 export const REVOKED = new TwitchError(401, 'A Twitch não aceita mais a autorização deste canal.');
 
 const CHANNEL = `SELECT fk_id_user AS "userId", twitch_id AS "twitchId", login, channel_name AS "channelName", avatar_url AS "avatarUrl", status, is_blocked AS "isBlocked", access_token AS "accessToken",
-  refresh_token AS "refreshToken", token_expires_at AS "expiresAt", overlay_token AS "overlayToken", overlay_seen_at AS "overlaySeenAt", connected_at AS "connectedAt", can_read_follows AS "canReadFollows" FROM gamification.tb_fortcards_streamer`;
+  refresh_token AS "refreshToken", token_expires_at AS "expiresAt", overlay_token AS "overlayToken", overlay_seen_at AS "overlaySeenAt", connected_at AS "connectedAt", can_read_follows AS "canReadFollows",
+  only_live AS "onlyLive", ${onAir('s')} AS "isOnAir" FROM gamification.tb_fortcards_streamer s`;
 
 export const channelOf = async (userId: string): Promise<Channel | null> => (await pool.query<Channel>(`${CHANNEL} WHERE fk_id_user = $1`, [userId])).rows[0] ?? null;
 export const channelByTwitch = async (twitchId: string): Promise<Channel | null> => (await pool.query<Channel>(`${CHANNEL} WHERE twitch_id = $1`, [twitchId])).rows[0] ?? null;

@@ -34,6 +34,6 @@ test('a stored authorization is unreadable without the secret, and any change to
 test('the integration is born off, and an invalid number goes back to the default', () => {
   assert.deepEqual(normalizeStreamerSettings(undefined), DEFAULT_STREAMER_SETTINGS);
   assert.equal(DEFAULT_STREAMER_SETTINGS.isEnabled, false);
-  const { coupon, star, maxPerViewer } = normalizeStreamerSettings({ coupon: { minCost: 0 }, star: { minCost: 2000 }, maxPerViewer: 0 });
-  assert.deepEqual([coupon.minCost, star.minCost, maxPerViewer], [500, 2000, 0]);
+  // O limite por pessoa, de antes, agora é de cada streamer.
+  assert.deepEqual(normalizeStreamerSettings({ coupon: { minCost: 0 }, star: { minCost: 2000 }, maxPerViewer: 0 }), { isEnabled: false, coupon: { minCost: 500 }, star: { minCost: 2000 } });
 });

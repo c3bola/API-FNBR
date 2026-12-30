@@ -11,12 +11,19 @@ const PROMPT = 'Ligue a sua Twitch em fortcards.me antes de resgatar: os cards v
 const COLOR = '#00A99B';
 
 /** O que a Twitch mostra. `applied` guarda a última versão enviada, para só mudar o canal quando algo mudou. */
-interface Applied { title: string; cost: number; prompt: string; background_color: string; is_enabled: boolean; is_paused: boolean; is_max_per_user_per_stream_enabled: boolean; max_per_user_per_stream: number; should_redemptions_skip_request_queue: boolean }
-export interface Reward { coin: PackCoin; isEnabled: boolean; cost: number; title: string; rewardId: string | null; applied: Applied | null; error: string | null }
+interface Applied { title: string; cost: number; prompt: string; background_color: string; is_enabled: boolean; is_paused: boolean; is_max_per_user_per_stream_enabled: boolean; max_per_user_per_stream: number; is_max_per_stream_enabled: boolean; max_per_stream: number; should_redemptions_skip_request_queue: boolean }
+export interface Reward { coin: PackCoin; isEnabled: boolean; cost: number; title: string; /** Resgates da mesma pessoa e de todos numa live, à escolha do streamer. Zero não limita. */ maxPerViewer: number; maxPerStream: number; rewardId: string | null; applied: Applied | null; error: string | null }
+/** Os limites do contrato. */
+const MAX_PER_VIEWER = 1000;
+const MAX_PER_STREAM = 10_000;
+interface RewardNow {
+  title: string; cost: number; is_enabled: boolean; should_redemptions_skip_request_queue: boolean;
+  max_per_user_per_stream_setting?: { is_enabled: boolean; max_per_user_per_stream: number }; max_per_stream_setting?: { is_enabled: boolean; max_per_stream: number };
+}
 export interface StreamQuota { coin: PackCoin; limit: number; used: number; available: number }
 
 export const rewardsOf = async (userId: string): Promise<Reward[]> => (await pool.query<Reward>(
-  `SELECT coin, is_enabled AS "isEnabled", cost, title, twitch_reward_id AS "rewardId", applied, error FROM gamification.tb_fortcards_stream_reward WHERE fk_id_user = $1 ORDER BY coin`, [userId])).rows;
+  `SELECT coin, is_enabled AS "isEnabled", cost, title, max_per_viewer AS "maxPerViewer", max_per_stream AS "maxPerStream", twitch_reward_id AS "rewardId", applied, error FROM gamification.tb_fortcards_stream_reward WHERE fk_id_user = $1 ORDER BY coin`, [userId])).rows;
 
 const LIMITS = { coupon: 'streamCouponQuota', star: 'streamStarQuota' } as const;
 /** Quem tem o benefício em algum dos pacotinhos. Uma cota zerada no plano é o mesmo que não ter. */
@@ -49,7 +56,7 @@ function explain({ status, message }: TwitchError): string {
 }
 
 /**
- * Deixa as recompensas do canal como devem estar agora: escondidas sem o benefício ou com a integração desligada, pausadas com a cota no fim e
+ * Deixa as recompensas do canal como devem estar agora: escondidas sem o benefício ou com a integração desligada, pausadas com a cota no fim ou fora da live, e
  * nunca abaixo do custo mínimo. Pode ser chamada à vontade: sem mudança, não fala com a Twitch.
  */
 export const syncRewards = (userId: string): Promise<void> => inTurn(`rewards:${userId}`, () => apply(userId));
@@ -62,8 +69,9 @@ async function apply(userId: string): Promise<void> {
     const { limit, available } = quotas.find(({ coin }) => coin === reward.coin)!;
     const wanted: Applied = {
       title: reward.title, cost: Math.max(reward.cost, minCostOf(settings, reward.coin)), prompt: PROMPT, background_color: COLOR,
-      is_enabled: reward.isEnabled && settings.isEnabled && !channel.isBlocked && limit > 0, is_paused: available === 0,
-      is_max_per_user_per_stream_enabled: settings.maxPerViewer > 0, max_per_user_per_stream: Math.max(1, settings.maxPerViewer), should_redemptions_skip_request_queue: false,
+      is_enabled: reward.isEnabled && settings.isEnabled && !channel.isBlocked && limit > 0, is_paused: available === 0 || channel.onlyLive && !channel.isOnAir,
+      is_max_per_user_per_stream_enabled: reward.maxPerViewer > 0, max_per_user_per_stream: Math.max(1, reward.maxPerViewer),
+      is_max_per_stream_enabled: reward.maxPerStream > 0, max_per_stream: Math.max(1, reward.maxPerStream), should_redemptions_skip_request_queue: false,
     };
     await applyReward(channel, reward, wanted);
   }
@@ -100,7 +108,7 @@ async function applyReward({ userId, twitchId }: Channel, { coin, ...reward }: R
   }
 }
 
-/** O streamer mexeu na recompensa pela Twitch: o nome, o preço e o desligar valem; um preço abaixo do mínimo volta. */
+/** O streamer mexeu na recompensa pela Twitch: o nome, o preço, os limites e o desligar valem; um preço abaixo do mínimo volta. */
 export async function adoptReward(rewardId: string): Promise<void> {
   const userId = await rewardOwner(rewardId);
   if (!userId) return;
@@ -109,14 +117,20 @@ export async function adoptReward(rewardId: string): Promise<void> {
     const channel = await channelOf(userId);
     if (!reward?.applied || channel?.status !== 'connected') return;
     // Os avisos chegam fora de ordem, também sobre o que nós mesmos mudamos: vale o que a Twitch diz agora.
-    const { data: [now] } = await callAsChannel<{ data: { title: string; cost: number; is_enabled: boolean; should_redemptions_skip_request_queue: boolean }[] }>(
+    const { data: [now] } = await callAsChannel<{ data: RewardNow[] }>(
       userId, PATH, { query: { broadcaster_id: channel.twitchId, id: rewardId } });
     if (!now) return;
     const minimum = minCostOf(await readStreamerSettings(), reward.coin);
-    const applied = { ...reward.applied, title: now.title, cost: now.cost, is_enabled: now.is_enabled, should_redemptions_skip_request_queue: now.should_redemptions_skip_request_queue };
+    const [viewer, stream] = [now.max_per_user_per_stream_setting, now.max_per_stream_setting];
+    const limits = {
+      ...(viewer && { is_max_per_user_per_stream_enabled: viewer.is_enabled, max_per_user_per_stream: viewer.max_per_user_per_stream }),
+      ...(stream && { is_max_per_stream_enabled: stream.is_enabled, max_per_stream: stream.max_per_stream }) };
+    const maxPerViewer = viewer ? Math.min(viewer.is_enabled ? viewer.max_per_user_per_stream : 0, MAX_PER_VIEWER) : reward.maxPerViewer;
+    const maxPerStream = stream ? Math.min(stream.is_enabled ? stream.max_per_stream : 0, MAX_PER_STREAM) : reward.maxPerStream;
+    const applied = { ...reward.applied, ...limits, title: now.title, cost: now.cost, is_enabled: now.is_enabled, should_redemptions_skip_request_queue: now.should_redemptions_skip_request_queue };
     await pool.query(
-      'UPDATE gamification.tb_fortcards_stream_reward SET title = $3, cost = $4, is_enabled = is_enabled AND $5, applied = $6 WHERE fk_id_user = $1 AND coin = $2',
-      [userId, reward.coin, now.title, now.cost < minimum ? Math.max(reward.cost, minimum) : now.cost, now.is_enabled || !reward.applied.is_enabled, JSON.stringify(applied)]);
+      'UPDATE gamification.tb_fortcards_stream_reward SET title = $3, cost = $4, is_enabled = is_enabled AND $5, applied = $6, max_per_viewer = $7, max_per_stream = $8 WHERE fk_id_user = $1 AND coin = $2',
+      [userId, reward.coin, now.title, now.cost < minimum ? Math.max(reward.cost, minimum) : now.cost, now.is_enabled || !reward.applied.is_enabled, JSON.stringify(applied), maxPerViewer, maxPerStream]);
     await apply(userId);
   });
 }

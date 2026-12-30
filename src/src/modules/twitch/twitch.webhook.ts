@@ -4,7 +4,8 @@ import { HttpError } from '../../shared/http';
 import { channelByTwitch, markRevoked } from './twitch.channel';
 import { webhookSecret } from './twitch.client';
 import { IncomingRedemption, processRedemptions, receive } from './twitch.redemptions';
-import { adoptReward, forgetReward } from './twitch.rewards';
+import { liveEnded, liveStarted } from './twitch.live';
+import { adoptReward, forgetReward, syncRewards } from './twitch.rewards';
 
 /** Uma mensagem mais antiga que isto pode ser uma cópia guardada por alguém. */
 const MAX_AGE_MS = 10 * 60_000;
@@ -58,9 +59,16 @@ export async function handleWebhook(request: Request, response: Response): Promi
     }
     case 'channel.channel_points_custom_reward.update': if (isId(event.id)) later(adoptReward(event.id)); return;
     case 'channel.channel_points_custom_reward.remove': if (isId(event.id)) await forgetReward(event.id); return;
+    case 'stream.online':
+      if (isId(event.broadcaster_user_id) && typeof event.started_at === 'string' && !Number.isNaN(Date.parse(event.started_at))) followLive(await liveStarted(event.broadcaster_user_id, event.started_at));
+      return;
+    case 'stream.offline': if (isId(event.broadcaster_user_id)) followLive(await liveEnded(event.broadcaster_user_id)); return;
     case 'user.authorization.revoke': if (isId(event.user_id)) await revoke(event.user_id); return;
   }
 }
+
+/** Os resgates abrem e pausam junto com a live. */
+function followLive(userId: string | null): void { if (userId) later(syncRewards(userId)); }
 
 async function revoke(twitchId: string): Promise<void> {
   const channel = await channelByTwitch(twitchId);

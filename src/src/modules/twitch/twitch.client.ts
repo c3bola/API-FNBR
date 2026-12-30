@@ -100,7 +100,7 @@ export function callApi<T>(accessToken: string, path: string, { method = 'GET', 
     method, headers: { authorization: `Bearer ${accessToken}`, 'client-id': credentials().client_id, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
 }
 
-/** As assinaturas do webhook só aceitam o token do aplicativo. */
+/** Pedido em nome do aplicativo: as assinaturas do webhook só aceitam este, e as lives não pedem a autorização de ninguém. */
 export async function callAsApp<T>(path: string, call: ApiCall = {}): Promise<T> {
   try {
     return await callApi<T>(await appToken(), path, call);

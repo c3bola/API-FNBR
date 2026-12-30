@@ -16,7 +16,7 @@ const unique = () => String(800000000 + crypto.randomInt(90_000_000));
 
 let pool; let server; let fake; let base; let admin; let vips; let streamers; let redemptions; let plan; let card;
 /** O que a Twitch de mentira guarda. */
-const twitch = { users: new Map(), rewards: new Map(), redemptions: new Map(), subscriptions: new Map(), tokens: new Map(), follows: new Set(), codes: new Map(), revoked: [], refreshes: 0, down: false };
+const twitch = { users: new Map(), live: new Map(), rewards: new Map(), redemptions: new Map(), subscriptions: new Map(), tokens: new Map(), follows: new Set(), codes: new Map(), revoked: [], refreshes: 0, down: false };
 
 async function answer(request, url, body) {
   const path = url.pathname;
@@ -48,6 +48,10 @@ async function answer(request, url, body) {
     twitch.subscriptions.set(id, { id, ...data, transport: { method: 'webhook', callback: data.transport.callback }, status: 'enabled' });
     return [202, { data: [{ id }] }];
   }
+  if (path === '/api/streams') {
+    const startedAt = twitch.live.get(query.get('user_id'));
+    return token === 'app' ? [200, { data: startedAt ? [{ type: 'live', started_at: startedAt }] : [] }] : [401, { message: 'app token' }];
+  }
   if (!owner) return [401, { message: 'Invalid OAuth token' }];
   if (path === '/api/users') { const user = twitch.users.get(owner.id); return [200, { data: [user] }]; }
   if (query.get('broadcaster_id') !== owner.id) return [401, { message: 'broadcaster' }];
@@ -65,7 +69,10 @@ async function answer(request, url, body) {
       return [200, { data: [{ id }] }];
     }
     if (!reward) return [404, { message: 'not found' }];
-    if (request.method === 'GET') return [200, { data: [reward] }];
+    if (request.method === 'GET') {
+      return [200, { data: [{ ...reward, max_per_user_per_stream_setting: { is_enabled: reward.is_max_per_user_per_stream_enabled, max_per_user_per_stream: reward.max_per_user_per_stream },
+        max_per_stream_setting: { is_enabled: reward.is_max_per_stream_enabled, max_per_stream: reward.max_per_stream } }] }];
+    }
     if (request.method === 'DELETE') { twitch.rewards.delete(reward.id); return [204]; }
     Object.assign(reward, data);
     return [200, { data: [reward] }];
@@ -114,6 +121,7 @@ async function streamer(name) {
   const account = await onTelegram(name);
   await vips.registerPayment({ months: 1, paymentMethod: 'pix', amount: 3, registeredBy: null, userId: account.id, planId: plan.id });
   const channel = onTwitch(name, 'affiliate');
+  twitch.live.set(channel.id, new Date(Date.now() - 60 * 60_000).toISOString());
   await call(200, 'POST', '/fortcards-site/me/streamer/connection', code(channel, [SCOPE]), account.token);
   const view = await call(200, 'PUT', '/fortcards-site/me/streamer', { rewards: [
     { coin: 'coupon', isEnabled: true, cost: 500, title: `Cupom ${name}` }, { coin: 'star', isEnabled: true, cost: 1500, title: `Estrela ${name}` }] }, account.token);
@@ -189,9 +197,9 @@ test('the panel turns the integration on and sets the minimum costs', options, a
   const settings = await call(200, 'GET', '/streamers/settings');
   assert.equal(settings.isConfigured, true);
   assert.equal(settings.callbackUrl, 'https://api.exemplo.com/api/v1/webhooks/twitch');
-  const saved = await call(200, 'PUT', '/streamers/settings', { isEnabled: true, coupon: { minCost: 500 }, star: { minCost: 1500 }, maxPerViewer: 1 });
+  const saved = await call(200, 'PUT', '/streamers/settings', { isEnabled: true, coupon: { minCost: 500 }, star: { minCost: 1500 } });
   assert.equal(saved.isEnabled, true);
-  await call(400, 'PUT', '/streamers/settings', { isEnabled: true, coupon: { minCost: 0 }, star: { minCost: 1500 }, maxPerViewer: 1 });
+  await call(400, 'PUT', '/streamers/settings', { isEnabled: true, coupon: { minCost: 0 }, star: { minCost: 1500 } });
   assert.equal(plan.streamCouponQuota, 2);
 });
 
@@ -309,7 +317,7 @@ test('the channel gets the two rewards as configured, never below the minimum', 
   assert.deepEqual(view.quotas.map(({ coin, available }) => [coin, available]), [['coupon', 2], ['star', 1]]);
   assert.ok(view.rewards.every(({ isLive, isPaused, error }) => isLive && !isPaused && !error));
   assert.deepEqual([rewards.coupon.cost, rewards.star.cost, rewards.coupon.should_redemptions_skip_request_queue, rewards.coupon.max_per_user_per_stream], [500, 1500, false, 1]);
-  assert.equal([...twitch.subscriptions.values()].filter((item) => item.condition.broadcaster_user_id === channel.id).length, 3);
+  assert.equal([...twitch.subscriptions.values()].filter((item) => item.condition.broadcaster_user_id === channel.id).length, 5);
   await call(400, 'PUT', '/fortcards-site/me/streamer', { rewards: [{ coin: 'star', isEnabled: true, cost: 1499, title: 'Barata' }] }, token);
   await call(400, 'PUT', '/fortcards-site/me/streamer', { rewards: [{ coin: 'star', isEnabled: true, cost: 1500, title: 'cupom bia' }] }, token);
   // Mexida pela Twitch: o nome vale, o preço baixo volta.
@@ -318,10 +326,10 @@ test('the channel gets the two rewards as configured, never below the minimum', 
   for (let tries = 0; rewards.coupon.cost === 1 && tries < 50; tries++) await new Promise((resolve) => setTimeout(resolve, 20));
   assert.deepEqual([rewards.coupon.title, rewards.coupon.cost], ['Meu cupom', 500]);
   // Subir o mínimo sobe o preço no canal.
-  await call(200, 'PUT', '/streamers/settings', { isEnabled: true, coupon: { minCost: 700 }, star: { minCost: 1500 }, maxPerViewer: 1 });
+  await call(200, 'PUT', '/streamers/settings', { isEnabled: true, coupon: { minCost: 700 }, star: { minCost: 1500 } });
   for (let tries = 0; rewards.coupon.cost !== 700 && tries < 100; tries++) await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(rewards.coupon.cost, 700);
-  await call(200, 'PUT', '/streamers/settings', { isEnabled: true, coupon: { minCost: 500 }, star: { minCost: 1500 }, maxPerViewer: 1 });
+  await call(200, 'PUT', '/streamers/settings', { isEnabled: true, coupon: { minCost: 500 }, star: { minCost: 1500 } });
   const { items } = await call(200, 'GET', '/streamers?search=bia');
   assert.equal(items.find((item) => item.id === id).channelName, 'Bia');
   assert.ok(!JSON.stringify(items).includes('overlayToken'));
@@ -442,6 +450,66 @@ test('quests of accounts, of live redemptions and of following a channel', optio
   } finally { for (const quest of quests) await save(quest, { isActive: false }); }
 });
 
+const until = async (done) => { for (let tries = 0; !done() && tries < 100; tries++) await new Promise((resolve) => setTimeout(resolve, 20)); assert.ok(done()); };
+
+test('each streamer chooses the limits of the own stream', options, async () => {
+  const [{ token, rewards, view }, other] = [await streamer('Tati'), await streamer('Ugo')];
+  assert.deepEqual(view.rewards.map(({ maxPerViewer, maxPerStream }) => [maxPerViewer, maxPerStream]), [[1, 0], [1, 0]]);
+  const coupon = { coin: 'coupon', isEnabled: true, cost: 500, title: 'Cupom Tati' };
+  const saved = await call(200, 'PUT', '/fortcards-site/me/streamer', { rewards: [{ ...coupon, maxPerViewer: 0, maxPerStream: 20 }] }, token);
+  assert.deepEqual(saved.rewards.map(({ maxPerViewer, maxPerStream }) => [maxPerViewer, maxPerStream]), [[0, 20], [1, 0]]);
+  const { is_max_per_user_per_stream_enabled: perViewer, is_max_per_stream_enabled: perStream, max_per_stream: most } = rewards.coupon;
+  assert.deepEqual([perViewer, perStream, most], [false, true, 20]);
+  assert.deepEqual([other.rewards.coupon.max_per_user_per_stream, other.rewards.coupon.is_max_per_stream_enabled], [1, false], 'o outro canal não muda');
+  // O site de antes não manda os limites: eles ficam.
+  assert.equal((await call(200, 'PUT', '/fortcards-site/me/streamer', { rewards: [coupon] }, token)).rewards[0].maxPerStream, 20);
+  await call(400, 'PUT', '/fortcards-site/me/streamer', { rewards: [{ ...coupon, maxPerStream: -1 }] }, token);
+  // Mudar pela Twitch também vale.
+  Object.assign(rewards.coupon, { is_max_per_user_per_stream_enabled: true, max_per_user_per_stream: 3, is_max_per_stream_enabled: false });
+  await webhook('channel.channel_points_custom_reward.update', { event: { id: rewards.coupon.id } });
+  let limits;
+  for (let tries = 0; limits?.[0] !== 3 && tries < 50; tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    limits = (({ maxPerViewer, maxPerStream }) => [maxPerViewer, maxPerStream])((await call(200, 'GET', '/fortcards-site/me/streamer', undefined, token)).rewards[0]);
+  }
+  assert.deepEqual(limits, [3, 0]);
+  assert.deepEqual([rewards.coupon.max_per_user_per_stream, rewards.coupon.is_max_per_stream_enabled], [3, false], 'e não volta atrás');
+});
+
+test('packs are given only during the stream, unless the streamer wants otherwise', options, async () => {
+  const { id, token, channel, rewards } = await streamer('Vivi');
+  const viewer = onTwitch('Espectador');
+  await enter(viewer);
+  const event = { broadcaster_user_id: channel.id };
+  const during = new Date().toISOString();
+  // A live termina: os resgates pausam, mas o que foi pedido nela ainda vale.
+  twitch.live.delete(channel.id);
+  await webhook('stream.offline', { event });
+  await until(() => rewards.coupon.is_paused && rewards.star.is_paused);
+  let view = await call(200, 'GET', '/fortcards-site/me/streamer', undefined, token);
+  assert.deepEqual([view.channel.onlyLive, view.channel.isOnAir, view.rewards[0].isPaused], [true, false, true]);
+  assert.deepEqual(await outcome(await redeem(rewards.star, viewer, { redeemedAt: during })), ['delivered', null, 'FULFILLED']);
+  assert.deepEqual(await outcome(await redeem(rewards.coupon, viewer)), ['refused', 'offline', 'CANCELED']);
+  // Começa outra: tudo volta sozinho.
+  const startedAt = new Date(Date.now() - 1000).toISOString();
+  twitch.live.set(channel.id, startedAt);
+  await webhook('stream.online', { event: { ...event, type: 'live', started_at: startedAt } });
+  await until(() => !rewards.coupon.is_paused);
+  assert.equal(rewards.star.is_paused, true, 'a cota da estrela acabou');
+  assert.deepEqual(await outcome(await redeem(rewards.coupon, viewer)), ['delivered', null, 'FULFILLED']);
+  // Um aviso perdido: a Twitch é consultada antes da recusa.
+  await pool.query(`UPDATE gamification.tb_fortcards_streamer SET live_started_at = NOW() - INTERVAL '2 days', live_ended_at = NOW() - INTERVAL '1 day' WHERE fk_id_user = $1`, [id]);
+  assert.equal((await outcome(await redeem(rewards.coupon, viewer)))[0], 'delivered');
+  // Quem prefere dar a qualquer hora.
+  const free = await streamer('Wal');
+  twitch.live.delete(free.channel.id);
+  await webhook('stream.offline', { event: { broadcaster_user_id: free.channel.id } });
+  await until(() => free.rewards.coupon.is_paused);
+  view = await call(200, 'PUT', '/fortcards-site/me/streamer', { onlyLive: false, rewards: [{ coin: 'coupon', isEnabled: true, cost: 500, title: 'Cupom Wal' }] }, free.token);
+  assert.deepEqual([view.channel.onlyLive, free.rewards.coupon.is_paused], [false, false]);
+  assert.equal((await outcome(await redeem(free.rewards.coupon, viewer)))[0], 'delivered');
+});
+
 test('two redemptions at the same time never pass the quota', options, async () => {
   const live = await streamer('Duda');
   const viewers = await Promise.all(['V1', 'V2', 'V3', 'V4'].map(async (name) => { const viewer = onTwitch(name); await enter(viewer); return viewer; }));
@@ -553,7 +621,7 @@ test('disconnecting settles what is pending, clears the channel and keeps the hi
 });
 
 test('the migration can run again without losing anything', options, async () => {
-  await pool.query(require('node:fs').readFileSync('database/migrations/056_twitch.sql', 'utf8'));
+  for (const file of ['056_twitch', '058_stream_strategy']) await pool.query(require('node:fs').readFileSync(`database/migrations/${file}.sql`, 'utf8'));
   const { rows } = await pool.query(`SELECT COUNT(*)::int AS total FROM gamification.tb_fortcards_stream_redemption WHERE status = 'delivered'`);
   assert.ok(rows[0].total > 0);
 });

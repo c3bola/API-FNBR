@@ -9,6 +9,7 @@ import { elementarioMembers } from '../elementario/elementario.members';
 import { Channel, channelOf, checkAuthorization, cleanChannel, ensureRevocationNotice, ensureSubscriptions, inTurn, REVOKED, rewardIdsOf, saveTokens } from './twitch.channel';
 import { exchangeCode, FOLLOWS_SCOPE, isTwitchConfigured, readable, REWARDS_SCOPE, revokeToken, twitchClientId, TwitchError } from './twitch.client';
 import { clearOldEvents } from './twitch.overlay';
+import { refreshLive } from './twitch.live';
 import { twitchLogin } from './twitch.profile';
 import { drainChannel, listRedemptions, processRedemptions, recover } from './twitch.redemptions';
 import { givesCards, minCostOf, quotasOf, Reward, rewardsOf, syncRewards } from './twitch.rewards';
@@ -19,8 +20,8 @@ const BLOCKED = 'Este canal foi bloqueado pela equipe.';
 const RECENT = 10;
 const newOverlayToken = () => randomBytes(24).toString('base64url');
 
-const rewardView = ({ coin, isEnabled, cost, title, rewardId, applied, error }: Reward) => ({
-  coin, isEnabled, cost, title, isLive: Boolean(rewardId && applied?.is_enabled), isPaused: Boolean(rewardId && applied?.is_enabled && applied.is_paused), error });
+const rewardView = ({ coin, isEnabled, cost, title, maxPerViewer, maxPerStream, rewardId, applied, error }: Reward) => ({
+  coin, isEnabled, cost, title, maxPerViewer, maxPerStream, isLive: Boolean(rewardId && applied?.is_enabled), isPaused: Boolean(rewardId && applied?.is_enabled && applied.is_paused), error });
 
 const warn = (what: string) => (error: unknown) => { if (error !== REVOKED) console.warn(`[Twitch] ${what}:`, error instanceof Error ? error.message : error); };
 
@@ -33,7 +34,7 @@ class TwitchStreamers {
     const isAllowed = givesCards(rights);
     return {
       ...profile, isAvailable: settings.isEnabled && isTwitchConfigured(), isAllowed, planName: isAllowed ? rights.planName : null, renewsAt: isAllowed ? rights.renewsAt : null, quotas,
-      channel: isConnected ? { login: channel.login, name: channel.channelName, avatarUrl: channel.avatarUrl, status: channel.status, isBlocked: channel.isBlocked, canReadFollows: channel.canReadFollows } : null,
+      channel: isConnected ? { login: channel.login, name: channel.channelName, avatarUrl: channel.avatarUrl, status: channel.status, isBlocked: channel.isBlocked, canReadFollows: channel.canReadFollows, onlyLive: channel.onlyLive, isOnAir: channel.isOnAir } : null,
       rewards: isConnected ? rewards.map((reward) => ({ ...rewardView(reward), minCost: minCostOf(settings, reward.coin) })) : [],
       overlayToken: isConnected ? channel.overlayToken : null, recent: recent.items,
     };
@@ -79,7 +80,8 @@ class TwitchStreamers {
       await client.query('DELETE FROM gamification.tb_fortcards_streamer WHERE twitch_id = $1 AND fk_id_user <> $2', [user.id, userId]);
       await client.query(
         `INSERT INTO gamification.tb_fortcards_streamer (fk_id_user, twitch_id, login, channel_name, avatar_url, overlay_token, can_read_follows) VALUES ($1, $2, $3, $4, $5, $6, $7)
-         ON CONFLICT (fk_id_user) DO UPDATE SET twitch_id = EXCLUDED.twitch_id, login = EXCLUDED.login, channel_name = EXCLUDED.channel_name, avatar_url = EXCLUDED.avatar_url, can_read_follows = EXCLUDED.can_read_follows, status = 'connected', connected_at = NOW()`,
+         ON CONFLICT (fk_id_user) DO UPDATE SET twitch_id = EXCLUDED.twitch_id, login = EXCLUDED.login, channel_name = EXCLUDED.channel_name, avatar_url = EXCLUDED.avatar_url, can_read_follows = EXCLUDED.can_read_follows, status = 'connected', connected_at = NOW(),
+           live_started_at = NULL, live_ended_at = NULL`,
         [userId, user.id, user.login, user.name, user.photoUrl ?? null, newOverlayToken(), tokens.scopes.includes(FOLLOWS_SCOPE)]);
       for (const coin of STREAM_COINS) {
         await client.query('INSERT INTO gamification.tb_fortcards_stream_reward (fk_id_user, coin, cost, title) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
@@ -89,11 +91,13 @@ class TwitchStreamers {
     await saveTokens(userId, tokens);
     // O que falhar aqui é refeito pela conferência de cada canal.
     await ensureSubscriptions(user.id).catch(warn('Assinaturas do canal'));
+    await refreshLive(user.id).catch(warn('Live do canal'));
     await syncRewards(userId).catch(warn('Recompensas do canal'));
     return this.mine(userId);
   }
 
-  async update(userId: string, { rewards }: { rewards: { coin: PackCoin; isEnabled: boolean; cost: number; title: string }[] }) {
+  /** Sem os limites ou sem `onlyLive`, vale o que já estava. */
+  async update(userId: string, { rewards, onlyLive }: { onlyLive?: boolean; rewards: { coin: PackCoin; isEnabled: boolean; cost: number; title: string; maxPerViewer?: number; maxPerStream?: number }[] }) {
     const channel = await this.connected(userId);
     if (channel.isBlocked) throw new HttpError(403, BLOCKED);
     if (new Set(rewards.map(({ coin }) => coin)).size !== rewards.length) throw new HttpError(400, 'A mesma recompensa apareceu duas vezes.');
@@ -106,10 +110,14 @@ class TwitchStreamers {
     const titles = current.map((reward) => (rewards.find(({ coin }) => coin === reward.coin) ?? reward).title.trim().toLowerCase());
     if (new Set(titles).size !== titles.length) throw new HttpError(400, 'As duas recompensas precisam de nomes diferentes.');
     await transaction(async (client) => {
-      for (const { coin, isEnabled, cost, title } of rewards) {
-        await client.query('UPDATE gamification.tb_fortcards_stream_reward SET is_enabled = $3, cost = $4, title = $5 WHERE fk_id_user = $1 AND coin = $2', [userId, coin, isEnabled, cost, title.trim()]);
+      await client.query('UPDATE gamification.tb_fortcards_streamer SET only_live = COALESCE($2, only_live) WHERE fk_id_user = $1', [userId, onlyLive ?? null]);
+      for (const { coin, isEnabled, cost, title, maxPerViewer, maxPerStream } of rewards) {
+        await client.query(
+          `UPDATE gamification.tb_fortcards_stream_reward SET is_enabled = $3, cost = $4, title = $5, max_per_viewer = COALESCE($6, max_per_viewer), max_per_stream = COALESCE($7, max_per_stream)
+           WHERE fk_id_user = $1 AND coin = $2`, [userId, coin, isEnabled, cost, title.trim(), maxPerViewer ?? null, maxPerStream ?? null]);
       }
     });
+    await refreshLive(channel.twitchId).catch(warn('Live do canal'));
     await syncRewards(userId).catch((error) => { throw error === REVOKED ? new HttpError(409, 'A Twitch não aceita mais a autorização. Conecte o canal de novo.') : readable(error); });
     return this.mine(userId);
   }
@@ -184,7 +192,7 @@ class TwitchStreamers {
   }
 
   // Rotina -----------------------------------------------------------------------------------------------------
-  /** Confere cada canal a cada 10 minutos: autorização, assinaturas, resgates perdidos e a cota, que renova ou acaba com o plano. */
+  /** Confere cada canal a cada 10 minutos: autorização, assinaturas, a live, resgates perdidos e a cota, que renova ou acaba com o plano. */
   async review(): Promise<void> {
     const { rows } = await pool.query<{ id: string; twitchId: string }>(
       `UPDATE gamification.tb_fortcards_streamer SET checked_at = NOW() WHERE fk_id_user IN (
@@ -194,6 +202,7 @@ class TwitchStreamers {
       try {
         await checkAuthorization(id);
         await ensureSubscriptions(twitchId);
+        await refreshLive(twitchId);
         await recover(id, twitchId, await rewardIdsOf(id));
         await syncRewards(id);
       } catch (error) { warn('Conferência de um canal')(error); }

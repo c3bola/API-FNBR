@@ -8,6 +8,7 @@ import { notify } from '../fortcards/fortcards.notices';
 import { chooseCover, completeAndNotify, drawPack, keepPack, lockPlayer, notifyQuests, visit } from '../fortcards/fortcards.wallet';
 import { callAsChannel, REVOKED } from './twitch.channel';
 import { TwitchError } from './twitch.client';
+import { refreshLive } from './twitch.live';
 import { minCostOf, quotasOf, syncRewards } from './twitch.rewards';
 import { readStreamerSettings } from './twitch.settings';
 
@@ -18,8 +19,8 @@ const GIVE_UP_MS = 3 * 24 * 60 * 60_000;
 const BATCH = 4;
 const LIST = new Intl.ListFormat('pt-BR');
 
-/** `unlinked`: não ligou a Twitch. `own`: o próprio streamer. `empty`: sem card liberado. `gone`: já resolvido na Twitch. `account`: conta suspensa. */
-type Refusal = 'unlinked' | 'quota' | 'cost' | 'disabled' | 'own' | 'empty' | 'gone' | 'account';
+/** `unlinked`: não ligou a Twitch. `own`: o próprio streamer. `empty`: sem card liberado. `gone`: já resolvido na Twitch. `account`: conta suspensa. `offline`: fora da live, e o streamer só dá pacotinhos nela. */
+type Refusal = 'unlinked' | 'quota' | 'cost' | 'disabled' | 'own' | 'empty' | 'gone' | 'account' | 'offline';
 interface Redemption {
   id: string; streamerId: string | null; channelName: string; rewardId: string; coin: PackCoin; cost: number; viewerTwitchId: string; viewerName: string;
   status: 'received' | 'delivered' | 'refused'; attempts: number; redeemedAt: Date;
@@ -39,10 +40,13 @@ export async function receive({ id, user_id: viewerId, user_name: viewerName, re
 
 /** Por que este resgate não vale agora. A ordem é a do que a pessoa pode resolver sozinha. */
 async function check(redemption: Redemption, db: Queryable): Promise<{ refusal: Refusal } | { viewerId: string }> {
-  const channel = redemption.streamerId ? (await db.query('SELECT status, is_blocked AS "isBlocked" FROM gamification.tb_fortcards_streamer WHERE fk_id_user = $1', [redemption.streamerId])).rows[0] : null;
+  const channel = redemption.streamerId ? (await db.query(
+    `SELECT status, is_blocked AS "isBlocked", NOT only_live OR COALESCE($2 >= live_started_at AND (live_ended_at IS NULL OR $2 <= live_ended_at), FALSE) AS "isOpen"
+     FROM gamification.tb_fortcards_streamer WHERE fk_id_user = $1`, [redemption.streamerId, redemption.redeemedAt])).rows[0] : null;
   const settings = await readStreamerSettings(db);
   if (!settings.isEnabled || channel?.status !== 'connected' || channel.isBlocked) return { refusal: 'disabled' };
   if (redemption.cost < minCostOf(settings, redemption.coin)) return { refusal: 'cost' };
+  if (!channel.isOpen) return { refusal: 'offline' };
   const viewer = (await db.query(
     `SELECT u.id_user AS id, u.status FROM iam.tb_user_identity i JOIN iam.tb_user u ON u.id_user = i.fk_id_user WHERE i.provider = 'twitch' AND i.provider_user_id = $1`, [redemption.viewerTwitchId])).rows[0];
   if (!viewer) return { refusal: 'unlinked' };
@@ -77,7 +81,12 @@ const channelId = async (streamerId: string | null): Promise<string | null> =>
 
 /** Decide o resgate: ou os cards, a cota e o aviso do overlay valem juntos, ou nada vale. */
 async function decide(redemption: Redemption): Promise<'delivered' | 'refused'> {
-  const first = await check(redemption, pool);
+  let first = await check(redemption, pool);
+  if ('refusal' in first && first.refusal === 'offline') {
+    // O aviso do começo da live pode ter se perdido.
+    await refreshLive((await channelId(redemption.streamerId))!);
+    first = await check(redemption, pool);
+  }
   if ('refusal' in first) { await refuse(pool, redemption.id, first.refusal); return 'refused'; }
   if (Date.now() - redemption.redeemedAt.getTime() > FRESH_MS && !await isStillOpen(redemption, (await channelId(redemption.streamerId))!)) {
     await refuse(pool, redemption.id, 'gone', true);

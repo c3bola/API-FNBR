@@ -9,7 +9,7 @@ Quem assina o Clubinho com o benefício `cardsLive` dá pacotinhos do FortCards 
    - `https://<endereço do Elementário>/twitch/retorno`
    - para desenvolvimento, `http://localhost:4320/twitch/retorno` e `http://localhost:4300/twitch/retorno`
 2. No `.env` da API: `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` e `TWITCH_WEBHOOK_SECRET` (de 10 a 100 caracteres, à sua escolha). `TWITCH_CALLBACK_URL` só é preciso se a API não estiver em `https://api.fortcards.me`. `TWITCH_MIN_POINTS_COST` não é mais lida.
-3. Aplique as migrações `056_twitch.sql` e `057_stream_packs.sql` antes de publicar a API.
+3. Aplique as migrações `056_twitch.sql`, `057_stream_packs.sql` e `058_stream_strategy.sql` antes de publicar a API.
 4. No painel, ligue em Streamers > Twitch e defina as quantidades de cada plano em Clubinho > Planos.
 
 A Twitch só entrega avisos em https na porta 443. Em desenvolvimento, sem um endereço público, a conferência de cada canal (10 minutos) ainda busca os resgates pendentes.
@@ -18,8 +18,10 @@ A Twitch só entrega avisos em https na porta 443. Em desenvolvimento, sem um en
 
 - **Cota.** Conta pacotinhos, não cards. `stream_coupon_quota` e `stream_star_quota` de cada versão de plano, por ciclo (`cycle_days`). É contada nos resgates entregues desde o início do ciclo: não há saldo guardado, por isso não acumula, e desconectar e conectar de novo não a devolve.
 - **Preço.** O streamer escolhe, nunca abaixo do mínimo do painel. Subir o mínimo sobe os preços menores nos canais. Mudanças feitas na própria Twitch são aceitas, menos um preço abaixo do mínimo.
+- **Estratégia de cada streamer** (`058`), em `/conta/streamer` ou na própria Twitch: preço, pacotinhos por live (`max_per_stream`) e resgates por pessoa em cada live (`max_per_viewer`), separados para o cupom e a estrela. Zero deixa sem limite. Quem faz valer é a Twitch. A equipe só decide o preço mínimo e a cota dos planos.
+- **Só com a live no ar** (`only_live`, ligado de início). Fora dela, os resgates ficam pausados. Vale a hora do resgate: o que foi pedido durante a live é entregue mesmo que ela acabe antes. A Twitch avisa o começo e o fim (`stream.online` e `stream.offline`, sem permissão extra), e a API confere de novo a cada 10 minutos e antes de recusar.
 - **Um resgate, um pacotinho.** Gasta 1 da cota do streamer, e quantos cards saem segue o plano de quem resgatou (“Cards por pacotinho”), com as chances de `fortcards.draw.ts`: o sorteio é o mesmo de `/card` (`drawPack` em `fortcards.wallet.ts`). O primeiro card fica em `fk_id_card` e os outros em `extra_cards`. O que o espectador pode receber segue `receiverOf`, como em qualquer pacotinho.
-- **Recusas devolvem os pontos:** `unlinked`, `quota`, `cost`, `disabled`, `own`, `empty`, `account` e `gone` (já resolvido na Twitch).
+- **Recusas devolvem os pontos:** `unlinked`, `quota`, `cost`, `disabled`, `own`, `empty`, `account`, `offline` (fora da live) e `gone` (já resolvido na Twitch).
 - **Quem ainda não jogava** ganha o álbum na primeira entrega.
 
 ## Perfil público e missões

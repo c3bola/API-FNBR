@@ -1,0 +1,17 @@
+{
+  "date": "2026-12-30",
+  "title": "Cada streamer com a própria estratégia",
+  "summary": "O streamer decide quantos pacotinhos dar por live e por pessoa, e os resgates passam a valer só com a live no ar.",
+  "version": "1.81.0",
+  "rules": [
+    {
+      "title": "Resgates só com a live no ar",
+      "before": "Os pacotinhos podiam ser resgatados a qualquer hora, também com o canal fora do ar.",
+      "now": "Os resgates abrem quando a live começa e pausam quando ela termina. O que foi pedido durante a live é entregue. O streamer pode desligar esta regra."
+    }
+  ],
+  "todo": [
+    "Aplique a atualização do banco antes de publicar a API.",
+    "Avise os streamers: a regra “Só com a live no ar” já vem ligada para todos, inclusive para quem já conectou o canal. Eles não precisam conectar de novo."
+  ]
+}

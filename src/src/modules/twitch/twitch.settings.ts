@@ -6,17 +6,18 @@ import type { PackCoin } from '../fortcards/fortcards.draw';
 import { callbackUrl, isTwitchConfigured } from './twitch.client';
 
 export const STREAM_COINS: PackCoin[] = ['coupon', 'star'];
-export interface StreamerSettings { isEnabled: boolean; coupon: { minCost: number }; star: { minCost: number }; /** Resgates da mesma pessoa numa live. Zero não limita. */ maxPerViewer: number }
+/** O que a equipe decide. Os limites por pessoa e por live são de cada streamer (`tb_fortcards_stream_reward`). */
+export interface StreamerSettings { isEnabled: boolean; coupon: { minCost: number }; star: { minCost: number }; }
 
 const MAX_COST = 10_000_000;
-export const DEFAULT_STREAMER_SETTINGS: StreamerSettings = { isEnabled: false, coupon: { minCost: 500 }, star: { minCost: 1500 }, maxPerViewer: 1 };
+export const DEFAULT_STREAMER_SETTINGS: StreamerSettings = { isEnabled: false, coupon: { minCost: 500 }, star: { minCost: 1500 } };
 
 const integer = (value: unknown, min: number, max: number, usual: number) => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : usual;
 
 export function normalizeStreamerSettings(value: unknown): StreamerSettings {
   const input = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
   const rule = (coin: PackCoin) => ({ minCost: integer((input[coin] as { minCost?: unknown } | undefined)?.minCost, 1, MAX_COST, DEFAULT_STREAMER_SETTINGS[coin].minCost) });
-  return { isEnabled: input.isEnabled === true, coupon: rule('coupon'), star: rule('star'), maxPerViewer: integer(input.maxPerViewer, 0, 1000, DEFAULT_STREAMER_SETTINGS.maxPerViewer) };
+  return { isEnabled: input.isEnabled === true, coupon: rule('coupon'), star: rule('star') };
 }
 
 export async function readStreamerSettings(db: Queryable = pool): Promise<StreamerSettings> {
