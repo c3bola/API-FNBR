@@ -148,6 +148,8 @@ O que identifica a origem de um Pix de outro banco é a **conta** (banco, agênc
 - Transferir a conta leva os recebimentos em aberto (30 dias) para a nova pessoa. O que já virou assinatura não muda.
 
 ### Primeiro pagamento: ID do comprovante (verificado em 29/12/2026)
+> Desde 31/12/2026 o bot tem um só comando para depois do pagamento, o `/paguei`: aceita o ID da transação ou a foto do comprovante. `/cadastro` e `/comprovante` são apelidos dele (migração `065`).
+
 O `/cadastro` de nome e CPF não reconhecia ninguém: entre contas do Mercado Pago o CPF também vem genérico (`99999999999`), e nenhum dos 100 Pix de transferência dos últimos 330 dias trouxe o nome. Ele saiu dos sites e do bot; quem o fez ainda pode apagar os dados.
 - **O que se pede é só o ID da transação** (E2E, 32 caracteres começando com `E`), no site ou colado no privado do bot. `claimByPixId` procura o recebimento, conferindo a conta na hora se ele ainda não chegou. Num Pix de outro banco o Mercado Pago grava o ID com `PIX` na frente.
 - Vale uma vez, só para Pix sem dono dos últimos 30 dias, com 10 tentativas por hora. Ao escolher o plano, a conta fica vinculada e os próximos são reconhecidos sozinhos. Com um pedido de upgrade no mesmo valor, o upgrade já é confirmado.

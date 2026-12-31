@@ -113,7 +113,7 @@ const PANEL: AuditRule[] = [
     ['POST', '/announcements', 'Criou um aviso'], ['PUT', '/announcements/:id', 'Alterou um aviso', row('bot_engine.tb_announcement', 'id_announcement', 't.title', 'id')],
     ['DELETE', '/announcements/:id', 'Excluiu um aviso', row('bot_engine.tb_announcement', 'id_announcement', 't.title', 'id')]]),
   ...area('giveaways', [
-    ['POST', '/giveaways', 'Criou um sorteio'], ['PATCH', '/giveaways/:id', 'Alterou um sorteio', GIVEAWAY('id')], ['DELETE', '/giveaways/:id', 'Cancelou um sorteio', GIVEAWAY('id')], ['POST', '/giveaways/:id/draw', 'Sorteou os vencedores', GIVEAWAY('id')]]),
+    ['POST', '/giveaways', 'Criou um sorteio'], ['PUT', '/giveaways/chances', 'Mudou as chances padrão dos sorteios', CASH], ['PATCH', '/giveaways/:id', 'Alterou um sorteio', GIVEAWAY('id')], ['DELETE', '/giveaways/:id', 'Cancelou um sorteio', GIVEAWAY('id')], ['POST', '/giveaways/:id/draw', 'Sorteou os vencedores', GIVEAWAY('id')]]),
   ...area('support', [
     ['POST', '/tickets/invites/revoke', 'Revogou os links do grupo de atendimento'], ['POST', '/tickets/:ticketId/close', 'Fechou um atendimento', TICKET], ['POST', '/tickets/:ticketId/messages', 'Respondeu um atendimento', TICKET],
     ['PUT', '/extras/:keyword', 'Salvou uma resposta rápida', EXTRA], ['DELETE', '/extras/:keyword', 'Excluiu uma resposta rápida', EXTRA]]),
@@ -216,7 +216,7 @@ const BOTS: AuditRule[] = [
 
 /** Escritas do painel que não mudam nada para ninguém: prévias, testes, envio de arquivo e conferências. */
 export const NOT_AUDITED = [
-  'POST /fortcards/issues/scan',
+  'POST /fortcards/issues/scan', 'POST /giveaways/chances/preview',
   'POST /bots/:botId/groups/reconcile', 'POST /bots/:botId/events/test', 'POST /commands/:commandId/preview', 'POST /awards/cards/cosmetic', 'POST /render-templates/:templateId/preview',
   'POST /render-assets', 'POST /render-assets/from-cosmetic', 'POST /render-assets/from-knowledge', 'POST /fortcards/story-pages/:pageId/preview', 'POST /fortcards/story-audio', 'POST /game-audio',
 ];

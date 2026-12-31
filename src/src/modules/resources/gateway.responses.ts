@@ -3,9 +3,9 @@ import { nativeResponse, ResponseVariant } from './command-response';
 /** Textos dos bots de sorteio e de moderação. Quem junta os dados é o gateway, com `respond`. */
 const FIRST_NAME: Record<string, [string, string]> = { first_name: ['Primeiro nome', 'Ana'] };
 const COMMANDS: Record<string, [string, string]> = {
-  commands: ['Comandos que a pessoa pode usar', '📚 <b>Lista de Comandos</b>\n\n👥 <b>COMUNIDADE</b>\n/pix - Dados para pagamento\n/assinatura - Situação da assinatura'],
+  commands: ['Comandos que a pessoa pode usar', '📚 <b>Lista de Comandos</b>\n\n👥 <b>COMUNIDADE</b>\n/plano - Seu plano do Clubinho\n/pix - Planos do Clubinho e a chave Pix'],
 };
-const HOW_TO_JOIN = '🎯 <b>Como participar:</b> toque em "Participar da ação" na mensagem do grupo e aguarde o resultado.';
+const HOW_TO_JOIN = '🎯 <b>Como participar:</b> toque em "Participar da ação" na mensagem do grupo e aguarde o resultado. Veja o que está aberto em /acoes.';
 const ACCOUNTS: Record<string, [string, string]> = {
   accounts: ['Contas já reconhecidas (vazio sem nenhuma)', '✅ <b>Contas já reconhecidas:</b>\n• Banco Exemplo · conta ••••1234'],
 };
@@ -19,11 +19,11 @@ export const SORTEIO_RESPONSES: Record<string, ResponseVariant[]> = {
     nativeResponse('main', 'Ajuda', `{{commands}}\n\n${HOW_TO_JOIN}`, COMMANDS),
     nativeResponse('start', 'Início no privado', [
       '👋 Olá, <b>{{first_name}}</b>!', 'Eu sou o bot de <b>ações promocionais</b> e do <b>Clubinho</b> da comunidade Fortnite Brasil.',
-      '🎁 <b>Ações promocionais:</b> quando houver uma nos grupos, toque em "Participar da ação" e aguarde o resultado.',
+      '🎁 <b>Ações promocionais:</b> quando houver uma nos grupos, toque em "Participar da ação" e aguarde o resultado. Em /acoes você vê as abertas e a sua chance.',
       '⭐ <b>Clubinho:</b> a assinatura que mantém a comunidade e dá benefícios a quem apoia.', '📦 <b>Planos</b>\n{{plans}}',
       '📅 Dá para pagar <b>3, 6 ou 12 meses</b> de uma vez (trimestral, semestral ou anual): é só enviar o valor total no PIX. Use /pix para ver a chave.',
-      '{{automatic}}', '📝 <b>Não achou o ID?</b> Envie o comprovante com /comprovante e aguarde um administrador liberar.',
-      'ℹ️ /help mostra todos os comandos.',
+      '{{automatic}}', '📝 <b>Não achou o ID?</b> Mande aqui a foto ou o PDF do comprovante depois de usar /paguei, e um administrador libera.',
+      '⭐ Já assina? Veja o seu plano em /plano. ℹ️ /help mostra todos os comandos.',
     ].join('\n\n'), {
       ...FIRST_NAME, plans: ['Planos e preços por período', '• <b>Clubinho</b>\n   mensal: R$ 5,00 · trimestral: R$ 15,00 · semestral: R$ 30,00 · anual: R$ 60,00'],
       automatic: ['Situação da liberação automática', '🤖 <b>Liberação automática:</b> depois de pagar, me envie aqui o <b>ID da transação</b> que aparece no comprovante. Só na primeira vez: depois eu reconheço a sua conta.'],
@@ -33,30 +33,29 @@ export const SORTEIO_RESPONSES: Record<string, ResponseVariant[]> = {
   pix: [
     nativeResponse('main', 'Dados para pagamento', '💰 <b>Pagamento via PIX - Clubinho FNBR</b>\n\n💵 <b>Valor mínimo:</b> {{base_value}}/mês\n\n{{plans}}\n\n✨ Valores extras são muito bem-vindos e ajudam a manter o clubinho ativo!\n\n'
       + '📅 <b>Pagamento antecipado:</b>\nVocê pode pagar quantos meses quiser:\n{{months}}\n\n🔑 <b>Chave PIX:</b>\n<code>{{pix_key}}</code>\n<i>(Toque para copiar)</i>\n{{holder}}\n\n'
-      + '🤖 <b>Liberação automática:</b>\nDepois de pagar, me envie no privado o <b>ID da transação</b> do comprovante (começa com E e tem 32 caracteres) e escolha o plano. Só na primeira vez: depois eu reconheço a sua conta.\n\n'
-      + '📝 <b>Não achou o ID?</b>\nEnvie o comprovante com /comprovante e aguarde um administrador liberar.\n\n✅ Use /assinatura para ver a sua situação\n📋 Use /regulamento para ver o regulamento', {
+      + '✅ <b>Depois de pagar:</b>\nToque no botão abaixo ou use /paguei. Com o <b>ID da transação</b> do comprovante a liberação é na hora, e só na primeira vez: depois eu reconheço a sua conta.\n\n⭐ Veja a sua situação em /plano\n📋 Leia o /regulamento', {
       base_value: ['Valor base da assinatura', 'R$ 5,00'], plans: ['Planos com preço (vazio com um só)', '📦 <b>Planos</b>\n• Básico: R$ 5,00/mês\n• Elite: R$ 10,00/mês'],
       months: ['Valor de 3, 6 e 12 meses', '• 3 meses = R$ 15,00\n• 6 meses = R$ 30,00\n• 12 meses = R$ 60,00'], pix_key: ['Chave PIX', 'pix@exemplo.com'],
       holder: ['Titular da chave (pode ficar vazio)', '👤 <b>Titular:</b> Nome do titular'],
     }),
   ],
-  assinatura: [
-    nativeResponse('main', 'Com assinatura',
-      '📋 <b>Sua Assinatura</b>\n\n{{status}}\n📦 <b>Plano:</b> {{plan}}\n📆 <b>Válida até:</b> {{expires}}\n⏰ <b>Dias restantes:</b> {{days}}\n💰 <b>Valor mensal:</b> {{monthly}}\n{{title}}\n{{schedule}}\n{{quotas}}\n\n{{upgrade}}', {
-        status: ['Situação', '✅ <b>Status:</b> Ativa'], plan: ['Nome do plano', 'Clubinho'], expires: ['Validade', '31/12/2026'], days: ['Dias restantes', '30'], monthly: ['Valor mensal', 'R$ 5,00'],
-        title: ['Título escolhido (pode ficar vazio)', '🏷️ <b>Título:</b> Pro Player'], ...QUOTAS, ...SCHEDULE,
-        upgrade: ['Convite para o upgrade ou pedido esperando o PIX (vazio sem plano maior)', '⬆️ Quer um plano maior? Escolha por quantos meses com /upgrade.'],
-      }),
-    nativeResponse('none', 'Sem assinatura', '❌ <b>Você não possui assinatura ativa.</b>\n\n💡 Use /pix para ver os planos e a chave.\n🤖 Depois de pagar, me envie no privado o <b>ID da transação</b> do comprovante. Veja como em /cadastro.'),
-    nativeResponse('admin', 'Super Admin', '🛡️ <b>Você é Super Admin</b>\n\nTem todos os benefícios do Clubinho sem precisar assinar, menos participar das ações promocionais exclusivas.\n\n{{quotas}}', QUOTAS),
-  ],
-  meuplano: [
-    nativeResponse('main', 'Com plano', '⭐ <b>Seu plano: {{plan}}</b>\n{{expires}}\n\n{{benefits}}\n\n💡 Use /assinatura para ver a sua situação e o que ainda pode divulgar.', {
-      plan: ['Nome do plano', 'Elite'], expires: ['Validade (vazio para um Super Admin sem assinatura)', '📆 Válido até 31/12/2026'],
+  plano: [
+    nativeResponse('main', 'Com plano', '⭐ <b>Seu plano: {{plan}}</b>\n{{expires}}\n{{title}}\n{{schedule}}\n\n<b>O que você tem</b>\n{{benefits}}\n\n{{quotas}}\n\n{{upgrade}}', {
+      plan: ['Nome do plano', 'Elite'], expires: ['Validade (vazio para um Super Admin sem assinatura)', '📆 Válido até 31/12/2026 (faltam 30 dias)'],
       benefits: ['O que o plano dá', '📢 3 divulgações nos grupos a cada 30 dias (renovam em 12/01/2027)\n🎁 Sorteios especiais\n🏷 Tag personalizada nos grupos\n⚡️ Sem espera no modo lento\n🔓 Falar mesmo com o grupo fechado\n🗳 Opinar em decisões da comunidade\n🔨 Votar em banimentos\n🎨 Publicar combos no Elementário'],
+      title: ['Título escolhido (pode ficar vazio)', '🏷️ <b>Título:</b> Pro Player'], ...QUOTAS, ...SCHEDULE,
+      upgrade: ['Pedido de upgrade esperando o PIX (vazio sem pedido)', '⏳ Upgrade para Elite esperando o seu PIX de R$ 10,00. Veja em /upgrade.'],
     }),
-    nativeResponse('suspended', 'Benefícios suspensos', '⏸️ <b>Seu plano: {{plan}}</b>\n\nOs benefícios estão suspensos por uma punição em vigor. Use /atendimento no bot de moderação para pedir revisão.', { plan: ['Nome do plano', 'Elite'] }),
-    nativeResponse('none', 'Sem assinatura', '❌ <b>Você ainda não tem um plano do Clubinho.</b>\n\n💡 Use /pix para ver os planos e como assinar.'),
+    nativeResponse('suspended', 'Benefícios suspensos', '⏸️ <b>Seu plano: {{plan}}</b>\n{{expires}}\n\nOs benefícios estão suspensos por uma punição em vigor. Use /atendimento no bot de moderação para pedir revisão.', {
+      plan: ['Nome do plano', 'Elite'], expires: ['Validade', '📆 Válido até 31/12/2026 (faltam 30 dias)'] }),
+    nativeResponse('none', 'Sem assinatura', '⭐ <b>Você ainda não assina o Clubinho.</b>\n\nA assinatura ajuda a manter a comunidade e dá benefícios a quem apoia, como ações promocionais exclusivas e o grupo só de assinantes.\n\n👇 Veja os planos ou, se já pagou, libere a sua assinatura:'),
+  ],
+  acoes: [
+    nativeResponse('main', 'Ações abertas', '🎁 <b>Ações promocionais abertas</b>\n\n{{list}}\n\n{{wins}}', {
+      list: ['Uma por uma, com a situação e a chance da pessoa', '<b>Clube Fortnite de janeiro</b>\n📅 31/01/2027 20:00 · 👥 34 participantes\n✅ Você está participando\n🍀 3 participações sem ganhar: a sua chance vale 1,75×.'],
+      wins: ['O que a pessoa já ganhou (vazio sem vitórias)', '🏆 <b>Você já ganhou:</b> Passe de Batalha (12/06/2026)'],
+    }),
+    nativeResponse('none', 'Nenhuma aberta', '🎁 <b>Nenhuma ação promocional aberta agora.</b>\n\nQuando houver uma, ela é publicada no grupo.\n\n{{wins}}', { wins: ['O que a pessoa já ganhou (vazio sem vitórias)', '🏆 <b>Você já ganhou:</b> Passe de Batalha (12/06/2026)'] }),
   ],
   upgrade: [
     nativeResponse('main', 'Planos maiores',
@@ -83,12 +82,9 @@ export const SORTEIO_RESPONSES: Record<string, ResponseVariant[]> = {
     nativeResponse('main', 'Título definido', '✅ <b>Tag definida!</b>\n\n🏷️ <b>Sua tag:</b> {{title}}\n\n{{result}}', TITLE),
     nativeResponse('usage', 'Como usar', '🏷️ <b>Escolha o seu título</b>\n\n<code>/settag SuaTag</code>\n\n<b>Exemplo:</b> <code>/settag Pro Player</code>'),
   ],
-  cadastro: [
-    nativeResponse('main', 'Como funciona', '🤖 <b>Liberação automática</b>\n\n1️⃣ Faça o PIX pela chave do /pix.\n2️⃣ Copie o <b>ID da transação</b> no comprovante: começa com E e tem 32 caracteres.\n'
-      + '3️⃣ Cole o ID aqui e escolha o plano.\n\nÉ só na primeira vez: depois eu reconheço a conta de onde o PIX saiu.\n\n{{accounts}}', ACCOUNTS),
-  ],
-  comprovante: [
-    nativeResponse('main', 'Pedido do arquivo', '🧾 <b>Envio do comprovante</b>\n\nEnvie agora a <b>foto</b> ou o <b>PDF</b> do comprovante do PIX. Eu passo para um administrador liberar a sua assinatura.'),
+  paguei: [
+    nativeResponse('main', 'Como liberar', '✅ <b>Já fez o PIX? Libere a sua assinatura:</b>\n\n⚡ <b>Na hora:</b> cole aqui o <b>ID da transação</b> do comprovante (começa com E e tem 32 caracteres) e escolha o plano.\n\n'
+      + '🧾 <b>Não achou o ID?</b> Envie aqui a <b>foto</b> ou o <b>PDF</b> do comprovante, e um administrador libera.\n\nÉ só na primeira vez: depois eu reconheço a conta de onde o PIX saiu.\n\n{{accounts}}', ACCOUNTS),
     nativeResponse('sent', 'Comprovante enviado', '✅ <b>Comprovante enviado!</b>\n\nUm administrador vai conferir e liberar a sua assinatura. Você recebe o aviso aqui.\n\n{{tip}}',
       { tip: ['Dica da liberação automática (vazia para quem já a usa)', '💡 <b>Dica:</b> envie o ID da transação do comprovante e a sua assinatura é liberada sem esperar um administrador.'] }),
   ],

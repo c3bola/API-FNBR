@@ -149,6 +149,7 @@ botRuntimeRoutes.post(`${base}/giveaways/import`, bot(async (botId, { body: { ch
   const communityId = await runtime.communityId(chatId);
   return giveawaysService.importDrawn(communityId, await runtime.requireRole(botId, requestedBy, ['owner', 'admin'], communityId), input);
 }, 201));
+botRuntimeRoutes.get(`${base}/members/:telegramUserId/giveaways`, bot(async (_botId, { params }) => giveawaysService.ofPerson(await runtime.userId(Number(params.telegramUserId)))));
 const giveaway = (handler: (id: string, request: ApiRequest) => Promise<unknown>) => bot(async (_botId, request) => handler(
   await giveawaysService.resolve(request.params.reference), request));
 botRuntimeRoutes.get(`${base}/giveaways/:reference`, giveaway((id) => giveawaysService.get(id)));
@@ -227,11 +228,6 @@ botRuntimeRoutes.post(`${base}/ban-votes/:voteId/close`, bot(async (botId, { par
   input.status === 'vetoed' ? await runtime.requireModerator(botId, moderatorId, await banVotesService.communityOf(botId, params.voteId)) : null)));
 botRuntimeRoutes.post(`${base}/ban-votes/:voteId/restored`, bot((botId, { params }) => banVotesService.restored(botId, params.voteId)));
 
-botRuntimeRoutes.get(`${base}/cash`, bot(async (botId, { query }) => {
-  // Sem papel na equipe, a resposta não contém a parte da comunidade nem o total: o gateway não tem o que vazar.
-  const isStaff = query.requestedBy ? await botsService.role(pool, botId, await runtime.userId(Number(query.requestedBy)), null) !== null : false;
-  return isStaff ? { audience: 'staff', ...await vipsService.cash(query.month as string | undefined) } : { audience: 'member', ...await vipsService.publicCash() };
-}));
 botRuntimeRoutes.get(`${base}/cash/config`, bot(() => vipsService.cashConfig()));
 botRuntimeRoutes.patch(`${base}/cash/config`, bot((_botId, { body }) => vipsService.setCashValue(body.field, body.value)));
 

@@ -466,18 +466,6 @@ class VipsService {
    * o que passa do base fica com a comunidade, como um upgrade, cuja base já foi paga na assinatura. O mês corrente é uma previsão: assinantes ativos vezes o valor base.
    * Os custos entram no mês da apuração do sorteio.
    */
-  /** Mês corrente como o assinante o vê: só o caixa de sorteio. Campos da comunidade não existem na resposta. */
-  async publicCash() {
-    const month = (await pool.query(`SELECT TO_CHAR(${TODAY}, 'YYYY-MM') AS month`)).rows[0].month as string;
-    const current = (await this.cash(month)).months[0];
-    return {
-      months: [{
-        month, subscribers: current?.subscribers ?? 0, raffleIncome: current?.raffleIncome ?? 0, raffleCosts: current?.raffleCosts ?? 0,
-        raffleBalance: current?.raffleBalance ?? 0,
-      }],
-    };
-  }
-
   async cash(month?: string) {
     if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError(400, 'Use o mês no formato AAAA-MM.');
     const result = await pool.query(

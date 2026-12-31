@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-31",
+  "title": "Sorteios no Clubinho e bot mais simples",
+  "summary": "Os sorteios agora ficam no Clubinho, com chances que você escolhe em cada um. No bot, os comandos do Clubinho foram simplificados, e o grupo exclusivo só aceita quem está com a assinatura ativa.",
+  "version": "1.88.0",
+  "rules": [
+    {
+      "title": "A chance de quem não ganha cresce",
+      "before": "Todos começavam iguais e cada vitória diminuía a chance da pessoa para sempre. Quem nunca ganhava não tinha nenhuma vantagem.",
+      "now": "No modo Equilibrado, que é o padrão, a chance cresce 25% a cada participação sem ganhar, até 3 vezes. Quem está chegando começa com 1,5 vez nas 3 primeiras, e quem ganhou fica com um quarto da chance nos 2 sorteios seguintes. Vale também para os sorteios já abertos.",
+      "link": {
+        "label": "Abrir as chances",
+        "route": "/vip/sorteios",
+        "query": {
+          "aba": "chances"
+        }
+      }
+    },
+    {
+      "title": "Quem deixou de assinar não ganha sorteio do Clubinho",
+      "before": "Quem entrava num sorteio só para assinantes concorria até o fim, mesmo que a assinatura vencesse antes do resultado.",
+      "now": "Na hora de sortear só concorre quem ainda tem a assinatura ativa e o benefício dos sorteios. Os outros continuam na lista, marcados como “sem assinatura”.",
+      "link": {
+        "label": "Abrir os sorteios",
+        "route": "/vip/sorteios"
+      }
+    }
+  ],
+  "todo": [
+    "Leia o texto do /regulamento: ele precisa explicar as chances novas e que só concorre quem estiver com a assinatura ativa no dia do sorteio.",
+    "Os números das chances são uma sugestão. Veja na aba Chances como fica para cada assinante e ajuste se quiser.",
+    "Se alguém tinha mudado no painel os textos de /assinatura, /cadastro, /comprovante ou /caixa, eles não passaram para os comandos novos. Confira os textos de /plano e /paguei.",
+    "Se já existia um comando criado no painel com o nome /plano, /paguei ou /acoes, ele foi desligado e ganhou “_antigo” no nome."
+  ]
+}

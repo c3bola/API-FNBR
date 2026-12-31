@@ -118,9 +118,9 @@ test('cada imagem escreve os códigos liberados para o grupo, no modo escolhido 
   assert.deepEqual([...drawn].sort(), [`${tag}A`, `${tag}B`]);
 });
 
-test('/comprovante está cadastrado no bot de sorteio e a página dos códigos tem permissão própria', options, async () => {
+test('/comprovante é um atalho do /paguei no bot de sorteio e a página dos códigos tem permissão própria', options, async () => {
   const { rows } = await pool.query(
-    `SELECT c.command_trigger FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module WHERE m.fk_id_bot = 'sorteio' AND c.command_trigger = '/comprovante'`);
+    `SELECT c.command_trigger FROM bot_engine.tb_command c JOIN bot_engine.tb_module m ON m.id_module = c.fk_id_module WHERE m.fk_id_bot = 'sorteio' AND c.command_trigger = '/paguei' AND '/comprovante' = ANY(c.aliases)`);
   assert.equal(rows.length, 1);
   const { rows: [permission] } = await pool.query(`SELECT route FROM iam.tb_permission WHERE code = 'supporters.manage'`);
   assert.equal(permission.route, '/apoiadores');

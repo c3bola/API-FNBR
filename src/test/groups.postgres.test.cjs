@@ -208,15 +208,6 @@ test('the Clubinho group lists only who subscribes now, and people are shown by 
   assert.deepEqual(await groups(), []);
 });
 
-test('members never receive the community share of the cash', options, async () => {
-  const stranger = unique();
-  await context('sorteio', await group(), { id: stranger });
-  const common = await bot(200, 'GET', `/bot-runtime/sorteio/cash?requestedBy=${stranger}`);
-  assert.equal(common.audience, 'member');
-  assert.doesNotMatch(JSON.stringify(common), /community|"income"|"total"/);
-  assert.equal((await bot(200, 'GET', `/bot-runtime/sorteio/cash?requestedBy=${OWNER}`)).audience, 'staff');
-});
-
 test('events are kept without secrets and destinations show what is missing', options, async () => {
   await bot(204, 'POST', '/bot-runtime/guardaoi/events', {
     kind: 'ban', outcome: 'failed', summary: '<b>Ban</b> 123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', delivery: 'failed', deliveryError: 'topic closed' });
@@ -272,20 +263,18 @@ test('/warn uses the group text, then the panel response, then the native text',
   await panel(200, 'PUT', `/commands/${warn}`, { responseConfig: {} });
 });
 
-test('/caixa has one text per audience and an outdated edit is refused', options, async () => {
-  const id = await commandOf('sorteio', '/caixa');
+test('/plano has one text per situation and an outdated edit is refused', options, async () => {
+  const id = await commandOf('sorteio', '/plano');
   const { variants } = await panel(200, 'GET', `/commands/${id}/capabilities`);
-  assert.deepEqual(variants.map((item) => item.code), ['main', 'member']);
-  assert.ok(!variants[1].variables.some((item) => /community|total/.test(item.tag)));
+  assert.deepEqual(variants.map((item) => item.code), ['main', 'suspended', 'none']);
   const opened = await panel(200, 'GET', `/commands/${id}`);
-  await panel(400, 'PUT', `/commands/${id}`, { responseConfig: { variants: { member: '<b>aberto' } } });
-  const responseConfig = { variants: { member: 'Saldo {{raffle_balance}} {{community_income}}' } };
+  await panel(400, 'PUT', `/commands/${id}`, { responseConfig: { variants: { suspended: '<b>aberto' } } });
+  const responseConfig = { variants: { suspended: 'Plano {{plan}} {{benefits}}' } };
   await panel(200, 'PUT', `/commands/${id}`, { responseConfig, expectedUpdatedAt: opened.updatedAt });
   await panel(409, 'PUT', `/commands/${id}`, { responseConfig: {}, expectedUpdatedAt: opened.updatedAt });
-  const member = await bot(200, 'POST', '/bot-runtime/sorteio/commands/caixa/response', { variant: 'member', values: { raffle_balance: 'R$ 1,00' } });
-  assert.equal(member.text, 'Saldo R$ 1,00 {{community_income}}');
-  const staff = await bot(200, 'POST', '/bot-runtime/sorteio/commands/caixa/response', { values: { community_income: 'R$ 2,00' } });
-  assert.equal(staff.origin, 'default');
+  const suspended = await bot(200, 'POST', '/bot-runtime/sorteio/commands/plano/response', { variant: 'suspended', values: { plan: 'Elite' } });
+  assert.equal(suspended.text, 'Plano Elite {{benefits}}');
+  assert.equal((await bot(200, 'POST', '/bot-runtime/sorteio/commands/plano/response', { values: { plan: 'Elite' } })).origin, 'default');
   await panel(200, 'PUT', `/commands/${id}`, { responseConfig: {} });
   const ban = await commandOf('guardaoi', '/ban');
   assert.equal((await panel(200, 'GET', `/commands/${ban}/capabilities`)).text, false);

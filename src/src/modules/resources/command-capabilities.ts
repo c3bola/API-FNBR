@@ -22,42 +22,10 @@ const WARN: ResponseVariant = {
   ],
 };
 
-const RAFFLE = '🎲 <b>Caixa de Ações Promocionais</b>\n📥 Entrada: {{raffle_income}}\n📤 Ações: {{raffle_costs}}\n💵 Saldo: {{raffle_balance}}\n📊 {{subscribers}} assinatura(s) ativa(s)';
-const PERIOD = '📅 <b>Período:</b> {{month}}\n⚙️ <b>Valor base:</b> {{base_value}}/mês';
-const CASH_VARIABLES = [
-  { tag: 'month', name: 'Mês mostrado', example: 'Março/2026' },
-  { tag: 'base_value', name: 'Valor base da assinatura', example: 'R$ 5,00' },
-  { tag: 'raffle_income', name: 'Entrada do caixa de sorteios', example: 'R$ 120,00' },
-  { tag: 'raffle_costs', name: 'Gasto com sorteios', example: 'R$ 80,00' },
-  { tag: 'raffle_balance', name: 'Saldo do caixa de sorteios', example: 'R$ 40,00' },
-  { tag: 'subscribers', name: 'Assinaturas ativas', example: '34' },
-];
-const CASH_SAMPLE = { month: 'Março/2026', base_value: 'R$ 5,00', raffle_income: 'R$ 120,00', raffle_costs: 'R$ 80,00', raffle_balance: 'R$ 40,00', subscribers: 34 };
-const CASH_EMPTY = { ...CASH_SAMPLE, raffle_income: 'R$ 0,00', raffle_costs: 'R$ 0,00', raffle_balance: 'R$ 0,00', subscribers: 0 };
-const CASH: ResponseVariant[] = [
-  {
-    code: 'main', name: 'Equipe',
-    defaultText: `💰 <b>Caixa do Mês</b>\n${PERIOD}\n\n${RAFFLE}\n\n🏘️ <b>Caixa da Comunidade ({{community_percent}}%)</b>\n💵 {{community_income}}\n\n💰 <b>Total arrecadado:</b> {{total_income}}`,
-    variables: [...CASH_VARIABLES,
-      { tag: 'community_percent', name: 'Parte da comunidade, em %', example: '40' },
-      { tag: 'community_income', name: 'Caixa da comunidade', example: 'R$ 80,00' },
-      { tag: 'total_income', name: 'Total arrecadado', example: 'R$ 200,00' }],
-    scenarios: [
-      { code: 'month', name: 'Mês com movimento', values: { ...CASH_SAMPLE, community_percent: 40, community_income: 'R$ 80,00', total_income: 'R$ 200,00' } },
-      { code: 'empty', name: 'Mês sem movimento', values: { ...CASH_EMPTY, community_percent: 40, community_income: 'R$ 0,00', total_income: 'R$ 0,00' } },
-    ],
-  },
-  {
-    // Os valores da comunidade não existem aqui: quem não é da equipe não pode recebê-los nem por um texto personalizado.
-    code: 'member', name: 'Demais membros', defaultText: `💰 <b>Caixa de Ações Promocionais</b>\n${PERIOD}\n\n${RAFFLE}`, variables: CASH_VARIABLES,
-    scenarios: [{ code: 'month', name: 'Mês com movimento', values: CASH_SAMPLE }, { code: 'empty', name: 'Mês sem movimento', values: CASH_EMPTY }],
-  },
-];
-
 const family = (code: string, responses: Record<string, ResponseVariant[]>) => Object.fromEntries(Object.entries(responses).map(([command, variants]) => [`${code}/${command}`, variants]));
 const NATIVE: Record<string, ResponseVariant[]> = {
   ...family('fortme', FORTME_RESPONSES), ...family('fortcards', FORTCARDS_RESPONSES), ...family('lojarl', LOJARL_RESPONSES), ...family('lojafortnite', LOJAFORTNITE_RESPONSES),
-  ...family('sorteio', SORTEIO_RESPONSES), ...family('guardaoi', GUARDAOI_RESPONSES), 'guardaoi/warn': [WARN], 'sorteio/caixa': CASH,
+  ...family('sorteio', SORTEIO_RESPONSES), ...family('guardaoi', GUARDAOI_RESPONSES), 'guardaoi/warn': [WARN],
 };
 
 /** Modelo do Fabric que desenha a imagem nativa do comando. */

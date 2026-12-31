@@ -18,6 +18,7 @@ const LABELS: Record<string, string> = {
   twitch: 'Twitch', minCost: 'custo mínimo em pontos', maxPerViewer: 'resgates por pessoa em cada live', is_blocked: 'bloqueado', stream_coupon_quota: 'pacotinhos de cupom na live', stream_star_quota: 'pacotinhos de estrela na live',
   packAnimation: 'abertura do pacotinho', tiers: 'pacotinho por quantidade', packSize: 'tamanho do pacotinho', leaveMs: 'hora de sair da tela',
   rules: 'regras', rewards: 'recompensas', shop: 'loja', assets: 'imagens e sons', characters: 'personagens', score: 'placar', points: 'pontos', note: 'observação',
+  chances: 'chances', giveaway_chances: 'chances dos sorteios', mode: 'modo', growthPercent: 'aumento por participação (%)', maxWeight: 'chance máxima', newcomerWeight: 'bônus de estreia', newcomerDraws: 'participações com bônus', restDraws: 'apurações de descanso', restPercent: 'chance no descanso (%)', rotationMonths: 'meses do rodízio', counts_in_history: 'conta para as próximas chances', num_winners: 'ganhadores', draw_date: 'data', prize_value: 'valor', cost: 'custo',
   summary: 'resumo', content: 'conteúdo', edited_at: 'corrigido em', user: 'pessoa', userId: 'id da pessoa', firstName: 'nome', lastName: 'sobrenome', username: 'usuário', moderatorId: 'id do moderador',
 };
 const label = (key: string): string => LABELS[key] ?? key;

@@ -265,7 +265,7 @@ test('a giveaway is undone when it cannot be published and is drawn only once', 
   const people = Array.from({ length: 4 }, () => ({ id: unique(), firstName: 'P' }));
   const joins = await Promise.all(people.map((user) => bot(200, 'POST', `${url}/entries`, { user })));
   assert.ok(joins.every(({ result }) => result === 'joined'));
-  assert.deepEqual(await bot(200, 'POST', `${url}/entries`, { user: people[0] }), { result: 'already_joined', total: 4 });
+  assert.deepEqual(await bot(200, 'POST', `${url}/entries`, { user: people[0] }), { result: 'already_joined', total: 4, luck: '🌱 Bônus de estreia: a sua chance vale 1,5×.' });
 
   const draws = await Promise.all([1, 2].map(() => call('POST', `${url}/draw`, {}, process.env.FNBR_API_TOKEN)));
   assert.deepEqual(draws.map(({ status }) => status).sort(), [200, 409]);
@@ -284,12 +284,63 @@ test('a giveaway is undone when it cannot be published and is drawn only once', 
     chatId: Number(place.platformId), requestedBy: OWNER, title: 'Antigo', participants: people, winnerIds: [people[1].id] });
 });
 
-test('winners are unique and previous winners have a smaller chance', { skip: options.skip }, () => {
-  const { pickWinners } = require('../dist/modules/giveaways/giveaways.service.js');
-  assert.deepEqual(pickWinners([{ id: 'a', weight: 1 }, { id: 'b', weight: 1 }], 5).sort(), ['a', 'b']);
-  let heavy = 0;
-  for (let i = 0; i < 4000; i++) if (pickWinners([{ id: 'a', weight: 1 }, { id: 'b', weight: 0.25 }], 1)[0] === 'a') heavy++;
-  assert.ok(heavy > 3000 && heavy < 3400, `peso ignorado: ${heavy}`);
+test('the chance mode of each giveaway decides who can win, and only open ones are edited', options, async () => {
+  let messageId = unique();
+  gatewayReply = (url) => ({ status: 200, body: url.endsWith('/publish') ? { messageId: messageId += 1 } : {} });
+  const defaults = await panel(200, 'GET', '/giveaways/chances');
+  assert.equal(defaults.mode, 'balanced');
+  await panel(400, 'PUT', '/giveaways/chances', { ...defaults, mode: 'outro' });
+  assert.equal((await panel(200, 'PUT', '/giveaways/chances', { ...defaults, growthPercent: 40 })).growthPercent, 40);
+  await panel(200, 'PUT', '/giveaways/chances', defaults);
+
+  const place = await group();
+  const create = (fields) => panel(201, 'POST', '/giveaways', { groupId: place.id, title: `Chance ${unique()}`, ...fields });
+  const people = [1, 2, 3].map((index) => ({ id: unique(), firstName: `P${index}` }));
+  const enter = (giveaway, user) => bot(200, 'POST', `/bot-runtime/sorteio/giveaways/${giveaway.number}/entries`, { user });
+  const first = await create({ chances: { ...defaults, mode: 'random' } });
+  assert.equal(first.chances.mode, 'random');
+  for (const user of people) await enter(first, user);
+  const winner = (await panel(200, 'POST', `/giveaways/${first.id}/draw`, {})).participants.find((person) => person.isWinner);
+
+  // Sem chance no descanso, quem acabou de ganhar só entra se faltar gente.
+  const second = await create({ winnersCount: 2, chances: { ...defaults, restPercent: 0 } });
+  const lucks = [];
+  for (const user of people) lucks.push((await enter(second, user)).luck);
+  assert.equal(lucks.filter((text) => /ganhou há pouco/.test(text)).length, 1);
+  const preview = await panel(200, 'POST', '/giveaways/chances/preview', { giveawayId: second.id, chances: second.chances });
+  assert.equal(preview.source, 'participants');
+  assert.deepEqual(preview.people.map(({ id, chance, reason }) => [id === winner.id, chance, reason]).sort(), [[false, 1, 'newcomer'], [false, 1, 'newcomer'], [true, 0, 'resting']]);
+  const rotation = await panel(200, 'POST', '/giveaways/chances/preview', { giveawayId: second.id, winnersCount: 1, chances: { ...defaults, mode: 'rotation' } });
+  assert.deepEqual(rotation.people.map(({ chance }) => chance), [0.5, 0.5, 0]);
+  const drawn = await panel(200, 'POST', `/giveaways/${second.id}/draw`, {});
+  assert.equal(drawn.participants.find((person) => person.id === winner.id).isWinner, false);
+  assert.equal(drawn.participants.find((person) => person.id === winner.id).weight, 0);
+  await panel(409, 'PATCH', `/giveaways/${second.id}`, { title: 'Tarde demais' });
+
+  const third = await create({ countsInHistory: false });
+  const edited = await panel(200, 'PATCH', `/giveaways/${third.id}`, { title: 'Novo título', value: null, winnersCount: 3, chances: { ...defaults, mode: 'rotation' } });
+  assert.deepEqual([edited.title, edited.winnersCount, edited.chances.mode, edited.countsInHistory], ['Novo título', 3, 'rotation', false]);
+  assert.match(gatewayCalls.at(-1).body.giveaway.chanceText, /menos vezes/);
+  const mine = await bot(200, 'GET', `/bot-runtime/sorteio/members/${people[0].id}/giveaways`);
+  assert.equal(mine.open.find((item) => item.number === third.number).hasJoined, false);
+  assert.ok(mine.wins.length >= 1);
+  await panel(200, 'DELETE', `/giveaways/${third.id}`);
+});
+
+test('who stops subscribing stays in the list but cannot win a Clubinho giveaway', options, async () => {
+  gatewayReply = (url) => ({ status: 200, body: url.endsWith('/publish') ? { messageId: unique() } : {} });
+  const vip = await group({ isVip: true });
+  const giveaway = await panel(201, 'POST', '/giveaways', { groupId: vip.id, title: 'Do Clubinho', winnersCount: 2, requiresSubscription: true });
+  const people = [1, 2].map((index) => ({ id: unique(), firstName: `Assinante ${index}` }));
+  for (const [index, user] of people.entries()) {
+    await bot(201, 'POST', '/bot-runtime/sorteio/subscriptions/payments', { user, requestedBy: OWNER, months: 1, amount: 5, receiptFileId: `g${index}${user.id}`, receiptUniqueId: `g${index}${user.id}` });
+    assert.equal((await bot(200, 'POST', `/bot-runtime/sorteio/giveaways/${giveaway.number}/entries`, { user })).result, 'joined');
+  }
+  await bot(200, 'POST', '/bot-runtime/sorteio/subscriptions/cancel', { userId: people[0].id });
+  const { people: seen } = await panel(200, 'POST', '/giveaways/chances/preview', { giveawayId: giveaway.id, chances: giveaway.chances });
+  assert.deepEqual(seen.map(({ reason }) => reason), ['newcomer', 'not_subscriber']);
+  const drawn = await panel(200, 'POST', `/giveaways/${giveaway.id}/draw`, {});
+  assert.deepEqual(drawn.participants.map(({ telegramId, isWinner }) => [telegramId, isWinner]), [[people[1].id, true], [people[0].id, false]]);
 });
 
 test('announcement deliveries are claimed once, retried and closed', options, async () => {
