@@ -91,6 +91,8 @@ As peças da pista podem ser fixas ou uma tira animada (`config.sprites`, por va
 
 As outras imagens têm um tamanho e os sons um volume (`config.sizes`, em %, só o que difere de 100). `canResize` da vaga diz quais aceitam: ficam de fora as peças com `sprite`, que têm o próprio tamanho, e o que segue o conteúdo (botões, molduras e fundos). No site, os menus usam as variáveis `--<vaga>-size` de `artOf`, e a corrida, `sizeOf` em `view.ts`.
 
+A animação enviada em `effects/<elemental>` aparece centralizada no ponto em que o elemental foi pego, mais o deslocamento de `config.offsets` (em % do tamanho dela). A página “Posição dos efeitos” do painel ajusta os dois eixos, também arrastando na prévia.
+
 O botão “Compactar imagens” do painel (`image-compress.ts`) converte no navegador as imagens enviadas para WebP e reduz as que passam da medida de cada vaga. Botões e molduras só mudam de formato, porque são cortados em pontos fixos.
 
 Os paraquedas (`config.gliders`, compras em `tb_game_glider`) seguem a regra das músicas, e a imagem pode ser a do catálogo do Fortnite. A chegada acontece dentro da contagem do começo e não atrasa a partida; `effects.parachute` a desliga.

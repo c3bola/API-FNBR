@@ -276,3 +276,11 @@ test('the words of the profile are born off and a group saved before them is not
   assert.deepEqual(moderationConfig({ profileCheck: { status: true, words: ['vendo'] } }, { profileCheck: { bio: false } }).profileCheck,
     { status: true, firstName: true, lastName: true, bio: false, words: ['vendo'], action: 'ban' });
 });
+
+test('only a capture animation has a position, and a centred one is not stored', () => {
+  const { offsetProblem } = require('../dist/modules/games/games.assets.js');
+  assert.equal(offsetProblem({ ...DEFAULT_CONFIG, offsets: { 'effects/seta': { x: 12, y: -30 } } }), null);
+  for (const key of ['ui/coin', 'elementals/seta', 'effects/nada']) assert.ok(offsetProblem({ ...DEFAULT_CONFIG, offsets: { [key]: { x: 1, y: 0 } } }), key);
+  assert.deepEqual(normalizeConfig({ offsets: { 'effects/seta': { x: 5 }, 'effects/banana': { x: 0, y: 0 }, 'effects/rocha': 'x' } }).offsets, { 'effects/seta': { x: 5, y: 0 } });
+  assert.deepEqual(normalizeConfig({}).offsets, {});
+});

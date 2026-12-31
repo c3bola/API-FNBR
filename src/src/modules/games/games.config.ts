@@ -49,6 +49,9 @@ export interface GameRewards {
 }
 /** `amount` moedas do FortCards por `price` pontos, até `perDay` vezes por dia. */
 export interface GameShopItem { coin: Coin; isEnabled: boolean; amount: number; price: number; perDay: number }
+export interface GameOffset { x: number; y: number }
+const CENTRED: GameOffset = { x: 0, y: 0 };
+
 export interface GameConfig {
   rules: Omit<GameRules, 'elementals' | 'prizes'> & { elementals: GameElemental[] };
   characters: GameCharacter[];
@@ -65,6 +68,8 @@ export interface GameConfig {
   sprites: Record<string, GameSprite>;
   /** Tamanho de cada imagem e volume de cada som, em % do original e só o que difere de 100, pela vaga de `assets`. */
   sizes: Record<string, number>;
+  /** A distância entre a animação de captura e o elemental, em % do tamanho dela e só o que não está centralizado, pela vaga de `assets`. */
+  offsets: Record<string, GameOffset>;
   /** As camadas do fundo de cada cenário, da mais longe para a mais perto. Sem nenhuma, o jogo desenha o dele. */
   scenes: Record<string, GameLayer[]>;
   /** Só os textos trocados (`games.texts.ts`). */
@@ -105,6 +110,7 @@ export const DEFAULT_CONFIG: GameConfig = {
   assets: {},
   sprites: {},
   sizes: {},
+  offsets: {},
   scenes: {},
   texts: {},
 };
@@ -170,6 +176,7 @@ export function normalizeConfig(value: unknown): GameConfig {
     assets: Object.fromEntries(Object.entries(assets).filter(([key]) => !/^scenes\/\w+\/background$/.test(key))),
     sprites: isObject(saved.sprites) ? Object.fromEntries(Object.entries(saved.sprites).filter(([, item]) => isObject(item)).map(([key, item]) => [key, over(FIXED, item)])) : {},
     sizes: isObject(saved.sizes) ? Object.fromEntries(Object.entries(saved.sizes).filter((entry): entry is [string, number] => Number.isFinite(entry[1]) && entry[1] !== 100)) : {},
+    offsets: isObject(saved.offsets) ? Object.fromEntries(Object.entries(saved.offsets).filter(([, item]) => isObject(item)).map(([key, item]) => [key, over(CENTRED, item)] as const).filter(([, { x, y }]) => x || y)) : {},
     scenes: scenes(saved.scenes, assets),
     texts: strings(saved.texts),
   };

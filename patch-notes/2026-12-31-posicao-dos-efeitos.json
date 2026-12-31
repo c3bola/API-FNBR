@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-31",
+  "title": "Posição dos efeitos do jogo",
+  "summary": "O efeito de cada elemental aparece em cima dele, e o painel tem uma tela para ajustar os dois eixos com prévia.",
+  "version": "1.93.0",
+  "news": [
+    {
+      "title": "Posição dos efeitos na auditoria",
+      "now": "Quem muda a posição ou o tamanho de um efeito aparece na Auditoria, com o antes e o depois."
+    }
+  ]
+}

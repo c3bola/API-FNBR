@@ -149,6 +149,13 @@ export function sizeProblem(config: GameConfig): string | null {
   return null;
 }
 
+/** Nulo quando cada posição é de uma animação de captura. Os limites são do contrato. */
+export function offsetProblem(config: GameConfig): string | null {
+  const slots = slotsOf(config);
+  const stray = Object.keys(config.offsets).find((key) => !key.startsWith('effects/') || !slots.some((slot) => slot.key === key));
+  return stray ? `A vaga ${stray} não aceita outra posição.` : null;
+}
+
 /** Nulo quando todas as trocas são de vagas que existem, com arquivos da própria biblioteca. */
 export function assetProblem(changes: Record<string, string>, config?: GameConfig): string | null {
   const slots = slotsOf(config);

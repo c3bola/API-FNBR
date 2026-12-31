@@ -5,7 +5,7 @@ import { personJson } from '../../shared/person';
 import { supportersService } from '../supporters/supporters.service';
 import { GameRules } from './engine';
 import { COINS } from '../fortcards/fortcards.config';
-import { assetProblem, DEFAULT_COVER, sceneProblem, sizeProblem, slotsOf, TELEGRAM_COVER } from './games.assets';
+import { assetProblem, DEFAULT_COVER, offsetProblem, sceneProblem, sizeProblem, slotsOf, TELEGRAM_COVER } from './games.assets';
 import { configProblem, DEFAULT_CONFIG, GameConfig } from './games.config';
 import { payAndNotify, takeBack } from './games.prizes';
 import { changedTexts, textProblem, textSlots } from './games.texts';
@@ -49,10 +49,10 @@ class GamesPanel {
   async save(code: string, { title, description, imageUrl, isEnabled, isOnSite, config: input, telegram }: GameInput) {
     // Um painel anterior não manda tudo: o que falta fica como estava.
     const { config: old } = await findGame(code);
-    const config: GameConfig = { ...input, gliders: input.gliders ?? old.gliders, sprites: input.sprites ?? old.sprites, sizes: input.sizes ?? old.sizes, scenes: input.scenes ?? old.scenes, texts: input.texts ? changedTexts(input.texts) : old.texts };
+    const config: GameConfig = { ...input, gliders: input.gliders ?? old.gliders, sprites: input.sprites ?? old.sprites, sizes: input.sizes ?? old.sizes, offsets: input.offsets ?? old.offsets, scenes: input.scenes ?? old.scenes, texts: input.texts ? changedTexts(input.texts) : old.texts };
     if (!title.trim()) throw new HttpError(400, 'Dê um título ao jogo.');
     if (imageUrl && !/^(\/uploads\/|https:\/\/)\S+$/.test(imageUrl)) throw new HttpError(400, 'A imagem do jogo precisa ser da biblioteca ou um endereço https.');
-    const problem = configProblem(config) ?? assetProblem(config.assets, config) ?? sceneProblem(config) ?? sizeProblem(config) ?? textProblem(input.texts ?? {});
+    const problem = configProblem(config) ?? assetProblem(config.assets, config) ?? sceneProblem(config) ?? sizeProblem(config) ?? offsetProblem(config) ?? textProblem(input.texts ?? {});
     if (problem) throw new HttpError(400, problem);
     if (telegram) await this.checkNames(code, telegram);
     const saved = await pool.query(
