@@ -89,6 +89,10 @@ python API-FNBR/scripts/pack-infinito-assets.py game/assets
 
 As peças da pista podem ser fixas ou uma tira animada (`config.sprites`, por vaga; uma arte trocada é fixa enquanto o painel não disser o contrário). O fundo de cada cenário é uma lista de camadas (`config.scenes`), cada uma com a própria velocidade; sem nenhuma, o jogo desenha o fundo. O fundo único de antes é lido como a primeira camada. Nada disso entra no motor: só muda o desenho.
 
+As outras imagens têm um tamanho e os sons um volume (`config.sizes`, em %, só o que difere de 100). `canResize` da vaga diz quais aceitam: ficam de fora as peças com `sprite`, que têm o próprio tamanho, e o que segue o conteúdo (botões, molduras e fundos). No site, os menus usam as variáveis `--<vaga>-size` de `artOf`, e a corrida, `sizeOf` em `view.ts`.
+
+O botão “Compactar imagens” do painel (`image-compress.ts`) converte no navegador as imagens enviadas para WebP e reduz as que passam da medida de cada vaga. Botões e molduras só mudam de formato, porque são cortados em pontos fixos.
+
 Os paraquedas (`config.gliders`, compras em `tb_game_glider`) seguem a regra das músicas, e a imagem pode ser a do catálogo do Fortnite. A chegada acontece dentro da contagem do começo e não atrasa a partida; `effects.parachute` a desliga.
 
 Para trocar um arquivo, use o painel (Jogos > Imagens e sons, Cenários ou Paraquedas). As medidas, a ordem dos quadros e os pedidos prontos para as artes que faltam estão em [jogos-artes.md](jogos-artes.md).

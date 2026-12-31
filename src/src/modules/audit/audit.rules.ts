@@ -61,6 +61,7 @@ const RULES: AuditTarget = { sql: `SELECT 'Regulamento' AS name, to_jsonb(t) - '
 const TICKET = row('community.tb_ticket', 'id_ticket', '(SELECT p.name FROM iam.vw_user_profile p WHERE p.id_user = t.fk_id_user)', 'ticketId');
 const EXTRA = row('community.tb_message_extra', 'keyword', 't.keyword', 'keyword');
 const TEMPLATE = row('bot_engine.tb_render_template', 'id_template', `t.name || ' (' || COALESCE(t.fk_id_bot, 'geral') || ')'`, 'templateId');
+const ASSET = row('bot_engine.tb_render_asset', 'id_asset', 't.file_name', 'assetId');
 const CARD: AuditTarget = {
   sql: `SELECT '#' || t.id_card || ' ' || c.name AS name, to_jsonb(t) AS state FROM gamification.tb_fortcards_card t JOIN cosmetics.tb_cosmetic c ON c.id_cosmetic = t.fk_id_cosmetic
         WHERE t.id_card::text = $1`, params: ['cardId'] };
@@ -183,6 +184,7 @@ const PANEL: AuditRule[] = [
   ...area('images', [
     ['POST', '/render-templates', 'Criou um modelo no Fabric'], ['POST', '/render-templates/:templateId/versions', 'Salvou um modelo no Fabric', TEMPLATE], ['POST', '/render-templates/:templateId/publish', 'Publicou um modelo do Fabric', TEMPLATE],
     ['POST', '/render-templates/:templateId/reset-default', 'Voltou um modelo ao padrão', TEMPLATE], ['POST', '/render-templates/:templateId/copy', 'Copiou um modelo do Fabric', TEMPLATE], ['DELETE', '/render-templates/:templateId', 'Excluiu um modelo do Fabric', TEMPLATE],
+    ['PATCH', '/render-assets/:assetId', 'Renomeou uma imagem da biblioteca', ASSET], ['PUT', '/render-assets/:assetId/file', 'Substituiu uma imagem da biblioteca', ASSET], ['DELETE', '/render-assets/:assetId', 'Excluiu uma imagem da biblioteca', ASSET],
     ['PUT', '/site-templates/:place', 'Mudou o modelo usado num site', row('bot_engine.tb_site_template', 'place', 't.place', 'place')], ['PUT', '/app-logos/:app', 'Mudou o logo de um site', row('community.tb_app_logo', 'app', 't.app', 'app')]]),
   ...area('system', [['POST', '/knowledge/sync', 'Sincronizou a base de conhecimento'], ['PUT', '/audit/settings', 'Mudou o que a auditoria envia ao Telegram'],
     ['PUT', '/patch-notes/:noteId', 'Corrigiu um patch note', row('audit.tb_patch_note', 'id_note', 't.title', 'noteId')]]),

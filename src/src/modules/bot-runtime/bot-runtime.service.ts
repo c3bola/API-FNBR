@@ -27,10 +27,11 @@ function mergeDeep(base: JsonObject, changes: JsonObject): JsonObject {
 }
 
 const COMMUNITIES = `
-  SELECT c.id_comunidade AS id, c.platform_id::float8 AS "chatId", c.name, c.type, c.is_forum AS "isForum", c.is_vip AS "isVip",
+  SELECT c.id_comunidade AS id, c.platform_id::float8 AS "chatId", c.name, c.type, c.is_forum AS "isForum", c.is_vip AS "isVip", m.name AS mode,
          s.is_enabled AS "isEnabled", s.config_data AS config, s.state_data AS state, b.category
   FROM bot_engine.tb_comunidade_bot_setting s
   JOIN community.tb_comunidade c ON c.id_comunidade = s.fk_id_comunidade AND c.platform = 'telegram'
+  JOIN community.tb_mode m ON m.id_mode = c.fk_id_mode
   JOIN bot_engine.tb_bot b ON b.id_bot = s.fk_id_bot`;
 
 function toCommunity({ category, ...row }: JsonObject) {

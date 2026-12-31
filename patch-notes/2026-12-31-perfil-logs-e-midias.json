@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-31",
+  "title": "Palavras no perfil, logs mais limpos e controle das mídias",
+  "summary": "O GuardaOi passa a agir por palavras no nome, no sobrenome e na bio. Os logs mostram a equipe só pelo nome e o ID como hashtag. No painel dá para renomear, substituir e excluir imagens, e ajustar o tamanho das imagens e o volume dos sons do jogo.",
+  "version": "1.92.0",
+  "rules": [
+    {
+      "title": "ID nos logs de administradores do FortMe",
+      "before": "O ID aparecia como um número solto.",
+      "now": "Aparece como hashtag, por exemplo #BR1234. O /rmadmin e a busca de Membros aceitam o ID escrito assim."
+    }
+  ]
+}

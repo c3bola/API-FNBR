@@ -30,5 +30,9 @@ renderRoutes.post('/render-assets/from-knowledge', route((request) => renderAsse
   request.body.source, Number(request.body.id), currentUserId(request)), 201));
 renderRoutes.post('/render-assets', imageUpload, route((request) => storeImage(
   request.file!.buffer, request.file!.originalname, currentUserId(request)), 201));
+renderRoutes.get('/render-assets/:assetId/usage', route((request) => renderAssetsService.usage(request.params.assetId)));
+renderRoutes.put('/render-assets/:assetId/file', imageUpload, route((request) => renderAssetsService.replace(request.params.assetId, request.file!.buffer, currentUserId(request))));
+renderRoutes.patch('/render-assets/:assetId', route((request) => renderAssetsService.rename(request.params.assetId, request.body.fileName)));
+renderRoutes.delete('/render-assets/:assetId', route((request) => renderAssetsService.remove(request.params.assetId, String(request.query.force) === 'true')));
 
 export { renderRoutes };

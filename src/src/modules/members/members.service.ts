@@ -40,7 +40,7 @@ class MembersService {
   async list(filters: MemberFilters) {
     const page = filters.page ?? 1;
     const pageSize = filters.pageSize ?? 20;
-    const search = filters.search?.trim().replace(/^@/, '').replace(/[\\%_]/g, '\\$&') || null;
+    const search = filters.search?.trim().replace(/^@/, '').replace(/^#[a-z]{2,5}(\d+)$/i, '$1').replace(/[\\%_]/g, '\\$&') || null;
     const result = await pool.query(
       `WITH filtered AS (
          SELECT * FROM (${MEMBERS}

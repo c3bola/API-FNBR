@@ -258,3 +258,21 @@ test('the names of the coins come from FortCards', () => {
   assert.ok(!Object.values(textsOf({})).some((text) => /v-?bucks/i.test(text)));
   assert.deepEqual(changedTexts({ 'menu.play': 'Jogar', 'menu.shop': 'Feira' }), { 'menu.shop': 'Feira' });
 });
+
+test('each picture has a size and each sound a volume, inside the limits of its kind', () => {
+  const { sizeProblem } = require('../dist/modules/games/games.assets.js');
+  const problem = (sizes) => sizeProblem({ ...DEFAULT_CONFIG, sizes });
+  assert.equal(problem({ 'ui/coin': 150, 'players/jonesy': 30, 'audio/menu': 0, 'elementals/seta': 300 }), null);
+  assert.match(problem({ 'ui/coin': 10 }), /tamanho/);
+  assert.match(problem({ 'audio/menu': 250 }), /volume/);
+  // O que envolve um texto, ou cobre a tela, não muda de tamanho; uma peça da pista tem o próprio.
+  for (const key of ['ui/button-green', 'ui/panel', 'ui/menu-background', 'scenes/gelo/spring', 'nada']) assert.ok(problem({ [key]: 120 }), key);
+  assert.deepEqual(normalizeConfig({ sizes: { 'ui/coin': 100, 'ui/star': 120, 'ui/card': 'x' } }).sizes, { 'ui/star': 120 });
+});
+
+test('the words of the profile are born off and a group saved before them is not changed', () => {
+  const { moderationConfig } = require('../dist/modules/moderation/moderation-config.js');
+  assert.deepEqual(moderationConfig({}).profileCheck, { status: false, firstName: true, lastName: true, bio: true, words: [], action: 'ban' });
+  assert.deepEqual(moderationConfig({ profileCheck: { status: true, words: ['vendo'] } }, { profileCheck: { bio: false } }).profileCheck,
+    { status: true, firstName: true, lastName: true, bio: false, words: ['vendo'], action: 'ban' });
+});

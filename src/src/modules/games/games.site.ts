@@ -56,7 +56,7 @@ class GamesSite {
     return {
       ...card(game), telegramUrl: await telegramUrl(game), engineRevision: ENGINE_REVISION, rules: engineRules(config), elementals: config.rules.elementals.map(({ key, name }) => ({ key, name })),
       characters: forSale(config.characters).map(({ key, name, unlock, amount, animation }) => ({ key, name, unlock, amount, animation })),
-      tracks: forSale(config.tracks).map(({ key, name, unlock, amount }) => ({ key, name, unlock, amount })), gliders: forSale(config.gliders).map(({ key, name, unlock, amount }) => ({ key, name, unlock, amount })), effects: config.effects, prizes: this.prizes(config, assets), supporters: await this.supporters(config), assets, sprites: siteSprites(config), scenes: siteLayers(config), texts, rewards,
+      tracks: forSale(config.tracks).map(({ key, name, unlock, amount }) => ({ key, name, unlock, amount })), gliders: forSale(config.gliders).map(({ key, name, unlock, amount }) => ({ key, name, unlock, amount })), effects: config.effects, prizes: this.prizes(config, assets), supporters: await this.supporters(config), assets, sprites: siteSprites(config), sizes: config.sizes, scenes: siteLayers(config), texts, rewards,
       shop: {
         isEnabled: config.shop.isEnabled,
         // A imagem da moeda no FortCards vale mais que o ícone do jogo, a não ser que o painel tenha trocado o do jogo.

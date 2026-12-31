@@ -63,6 +63,8 @@ export interface GameConfig {
   assets: Record<string, string>;
   /** Só o que o painel trocou, pela vaga de `assets`. */
   sprites: Record<string, GameSprite>;
+  /** Tamanho de cada imagem e volume de cada som, em % do original e só o que difere de 100, pela vaga de `assets`. */
+  sizes: Record<string, number>;
   /** As camadas do fundo de cada cenário, da mais longe para a mais perto. Sem nenhuma, o jogo desenha o dele. */
   scenes: Record<string, GameLayer[]>;
   /** Só os textos trocados (`games.texts.ts`). */
@@ -102,6 +104,7 @@ export const DEFAULT_CONFIG: GameConfig = {
   supporters: { inFooter: true, hasScreen: true, footerMode: 'rotate', rotateMinutes: 1, fixedCodeId: 0, items: [] },
   assets: {},
   sprites: {},
+  sizes: {},
   scenes: {},
   texts: {},
 };
@@ -166,6 +169,7 @@ export function normalizeConfig(value: unknown): GameConfig {
     shop: { isEnabled: typeof shop.isEnabled === 'boolean' ? shop.isEnabled : DEFAULT_CONFIG.shop.isEnabled, items: listed(DEFAULT_CONFIG.shop.items, shop.items, 'coin') },
     assets: Object.fromEntries(Object.entries(assets).filter(([key]) => !/^scenes\/\w+\/background$/.test(key))),
     sprites: isObject(saved.sprites) ? Object.fromEntries(Object.entries(saved.sprites).filter(([, item]) => isObject(item)).map(([key, item]) => [key, over(FIXED, item)])) : {},
+    sizes: isObject(saved.sizes) ? Object.fromEntries(Object.entries(saved.sizes).filter((entry): entry is [string, number] => Number.isFinite(entry[1]) && entry[1] !== 100)) : {},
     scenes: scenes(saved.scenes, assets),
     texts: strings(saved.texts),
   };

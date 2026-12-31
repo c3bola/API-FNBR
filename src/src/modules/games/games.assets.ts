@@ -11,8 +11,9 @@ export const TELEGRAM_COVER = `${BASE}/capa-telegram.jpg`;
 export type AssetKind = 'image' | 'audio';
 /** Uma imagem ou um som que o painel pode trocar. Sem `defaultUrl`, o jogo desenha ou toca algo próprio. */
 export interface AssetSlot { key: string; group: string; label: string; kind: AssetKind; hint: string; defaultUrl: string | null;
-  /** A imagem pode ser fixa ou animada: é assim que a original é desenhada. */ sprite: GameSprite | null; /** Medida recomendada da imagem fixa, ou de cada quadro. */ frame: { width: number; height: number } | null }
-type Slot = Omit<AssetSlot, 'sprite' | 'frame'>;
+  /** A imagem pode ser fixa ou animada: é assim que a original é desenhada. */ sprite: GameSprite | null; /** Medida recomendada da imagem fixa, ou de cada quadro. */ frame: { width: number; height: number } | null;
+  /** Aceita um ajuste em `sizes`. */ canResize: boolean }
+type Slot = Omit<AssetSlot, 'sprite' | 'frame' | 'canResize'>;
 /** Uma peça que pode ser fixa ou animada. */
 type Piece = [slot: string, label: string, width: number, height: number, hint: string];
 
@@ -72,15 +73,17 @@ const WITH_MOVES = ['jonesy'];
 const isBuiltIn = (key: string) => (CHARACTER_KEYS as readonly string[]).includes(key);
 const elementalName = ({ rules }: Pick<GameConfig, 'rules'>, key: string) => rules.elementals.find((item) => item.key === key)!.name;
 
+/** Botões, molduras e fundos seguem o tamanho do que envolvem: esticar um deles tiraria o texto do lugar. */
+const FITTED = /^(scenes\/|ui\/(button-|panel$|card-(gold|blue)$|.*-background$))/;
 /** As vagas do jogo com os personagens e as músicas de agora, e com os nomes que as moedas têm no FortCards. */
 export const slotsOf = (config: Pick<GameConfig, 'characters' | 'tracks' | 'gliders' | 'rules'> = DEFAULT_CONFIG): AssetSlot[] => [
-  ...plainSlots(config).map((slot): AssetSlot => ({ ...slot, sprite: null, frame: null })),
-  { key: 'ui/parachute', group: 'Paraquedas', label: 'O original do jogo', kind: 'image', defaultUrl: null, sprite: FIXED, frame: { width: 512, height: 512 }, hint: `Opcional. ${GLIDER} Sem arquivo, o jogo desenha o dele.` },
-  ...config.gliders.map(({ key, name }): AssetSlot => ({ key: `gliders/${key}`, group: 'Paraquedas', label: name, kind: 'image', defaultUrl: null, sprite: FIXED, frame: { width: 512, height: 512 }, hint: GLIDER })),
+  ...plainSlots(config).map((slot): AssetSlot => ({ ...slot, sprite: null, frame: null, canResize: !FITTED.test(slot.key) })),
+  { key: 'ui/parachute', group: 'Paraquedas', label: 'O original do jogo', kind: 'image', defaultUrl: null, sprite: FIXED, frame: { width: 512, height: 512 }, canResize: false, hint: `Opcional. ${GLIDER} Sem arquivo, o jogo desenha o dele.` },
+  ...config.gliders.map(({ key, name }): AssetSlot => ({ key: `gliders/${key}`, group: 'Paraquedas', label: name, kind: 'image', defaultUrl: null, sprite: FIXED, frame: { width: 512, height: 512 }, canResize: false, hint: GLIDER })),
   ...BIOME_KEYS.flatMap((biome) => [...PIECES, ...EXTRAS].map(([slot, label, width, height, hint]): AssetSlot => {
     const isDrawn = EXTRAS.some(([key]) => key === slot);
     const own = ANIMATED[slot];
-    return { key: `scenes/${biome}/${slot}`, group: `Cenário: ${BIOME_NAMES[biome]}`, label, kind: 'image', defaultUrl: own?.url ?? (isDrawn ? null : `${BASE}/scenes/${biome}/${slot}.webp`), sprite: own?.sprite ?? FIXED, frame: { width, height },
+    return { key: `scenes/${biome}/${slot}`, group: `Cenário: ${BIOME_NAMES[biome]}`, label, kind: 'image', defaultUrl: own?.url ?? (isDrawn ? null : `${BASE}/scenes/${biome}/${slot}.webp`), sprite: own?.sprite ?? FIXED, frame: { width, height }, canResize: false,
       hint: isDrawn && !own ? `Opcional. ${hint} Sem arquivo, o jogo desenha o dele.` : hint };
   })),
 ];
@@ -130,6 +133,18 @@ export function sceneProblem(config: GameConfig): string | null {
     if (new Set(layers.map(({ key }) => key)).size !== layers.length) return `Há uma camada repetida no fundo do cenário ${BIOME_NAMES[biome]}.`;
     const wrong = layers.find(({ name, imageUrl }) => !name.trim() || !imageUrl.startsWith('/uploads/'));
     if (wrong) return `Envie a imagem e dê um nome a cada camada do cenário ${BIOME_NAMES[biome]}.`;
+  }
+  return null;
+}
+
+/** Nulo quando cada tamanho e cada volume é de uma vaga que aceita um, dentro do limite dela. */
+export function sizeProblem(config: GameConfig): string | null {
+  const slots = slotsOf(config);
+  for (const [key, size] of Object.entries(config.sizes)) {
+    const slot = slots.find((item) => item.key === key);
+    if (!slot?.canResize) return `A vaga ${key} não aceita outro tamanho.`;
+    const [min, max, what] = slot.kind === 'audio' ? [0, 200, 'o volume'] : [30, 300, 'o tamanho'];
+    if (size < min || size > max) return `${slot.label}: ${what} vai de ${min}% a ${max}%.`;
   }
   return null;
 }

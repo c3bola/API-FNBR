@@ -140,3 +140,56 @@ test('a layer without a pair in the other bot becomes fixed text, and an image l
     { type: 'Textbox', customName: 'Nome', bindField: 'card.name' }, { type: 'Textbox', customName: 'Votos (sem campo)', bindField: null },
     { type: 'Group', objects: [{ type: 'Image', bindField: 'card.image' }] }, { type: 'Rect' }]);
 });
+
+test('an image says where it is used, is renamed, replaced everywhere and only deleted in use when forced', options, async () => {
+  // Um PNG de verdade para o começo do arquivo; os bytes do fim só o tornam outro.
+  const upload = async (extra, name, method = 'POST', url = '/render-assets', status = 201) => {
+    const form = new FormData();
+    form.append('file', new Blob([Buffer.concat([PNG, Buffer.from(extra)])], { type: 'image/png' }), name);
+    return call(status, method, url, form);
+  };
+  const first = await upload(`a${process.pid}`, 'capa.png');
+  const missing = '00000000-0000-4000-8000-000000000000';
+  await call(404, 'GET', `/render-assets/${missing}/usage`);
+  assert.deepEqual(await call(200, 'GET', `/render-assets/${first.id}/usage`), { total: 0, places: [] });
+
+  const { rows: [season] } = await pool.query(`INSERT INTO gamification.tb_elemental_season (code, name, image_url) VALUES ('midia-' || $1, 'Temporada da mídia', $2) RETURNING id_season AS id`, [String(process.pid), first.url]);
+  const { rows: [content] } = await pool.query(
+    `INSERT INTO gamification.tb_fortme_content (fk_id_feature, name, source_url, telegram_file_id) SELECT id_feature, 'Skin da mídia', $1, 'arquivo-velho' FROM gamification.tb_fortme_feature LIMIT 1 RETURNING id_content AS id`, [first.url]);
+  const origin = await template('garden_cover');
+  const copy = await call(201, 'POST', `/render-templates/${origin.id}/copy`, { name: 'Com imagem', source: 'latest' });
+  const canvas = { objects: [{ type: 'Image', src: first.reference, left: 0, top: 0, width: 1, height: 1 }] };
+  await call(201, 'POST', `/render-templates/${copy.id}/versions`, { width: 100, height: 100, fabricVersion: '7.4.0', canvas });
+  await call(200, 'POST', `/render-templates/${copy.id}/publish`, { version: 2 });
+
+  const usage = await call(200, 'GET', `/render-assets/${first.id}/usage`);
+  assert.equal(usage.total, 3);
+  assert.deepEqual(usage.places.map(({ kind }) => kind).sort(), ['Conteúdo do FortMe', 'Modelo do Fabric', 'Temporada de elementais']);
+  assert.match((await call(409, 'DELETE', `/render-assets/${first.id}`)).message, /3 lugares/);
+
+  await call(400, 'PATCH', `/render-assets/${first.id}`, { fileName: '   ' });
+  assert.deepEqual([(await call(200, 'PATCH', `/render-assets/${first.id}`, { fileName: 'Capa nova.png' })).fileName], ['Capa nova.png']);
+
+  await upload(`a${process.pid}`, 'igual.png', 'PUT', `/render-assets/${first.id}/file`, 409);
+  const second = await upload(`b${process.pid}`, 'outra.png', 'PUT', `/render-assets/${first.id}/file`, 200);
+  assert.notEqual(second.id, first.id);
+  assert.equal(second.fileName, 'Capa nova.png');
+  await call(404, 'GET', `/render-assets/${first.id}/usage`);
+  const state = async () => ({
+    season: (await pool.query('SELECT image_url AS url FROM gamification.tb_elemental_season WHERE id_season = $1', [season.id])).rows[0].url,
+    content: (await pool.query('SELECT source_url AS url, telegram_file_id AS file FROM gamification.tb_fortme_content WHERE id_content = $1', [content.id])).rows[0] });
+  assert.deepEqual(await state(), { season: second.url, content: { url: second.url, file: null } });
+  // Uma versão nova no ar é o que faz as imagens prontas serem desenhadas de novo.
+  const renewed = await call(200, 'GET', `/render-templates/${copy.id}`);
+  assert.deepEqual([renewed.publishedVersion, renewed.latest.canvas.objects[0].src], [3, second.reference]);
+  const after = await call(200, 'GET', `/render-assets/${second.id}/usage`);
+  assert.deepEqual([after.total, after.places.filter(({ isOld }) => isOld).length], [4, 1]);
+
+  await call(204, 'DELETE', `/render-assets/${second.id}?force=true`);
+  assert.deepEqual(await state(), { season: null, content: { url: null, file: null } });
+  await call(404, 'DELETE', `/render-assets/${second.id}?force=true`);
+
+  await call(204, 'DELETE', `/render-templates/${copy.id}`);
+  await pool.query('DELETE FROM gamification.tb_elemental_season WHERE id_season = $1', [season.id]);
+  await pool.query('DELETE FROM gamification.tb_fortme_content WHERE id_content = $1', [content.id]);
+});

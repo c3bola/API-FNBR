@@ -49,7 +49,9 @@ const RULES: [methods: string, path: RegExp, allowed: string[]][] = [
   ['*', /^\/(contents|elemental-[a-z]+)(\/|$)/, ['elementario.catalog', 'elementario.manage']],
   ['GET', /^\/render-templates(\/|$)/, ['tools.fabric', '@bots']],
   ['*', /^\/render-templates(\/|$)/, ['tools.fabric']],
-  ['*', /^\/render-assets(\/|$)/, ['@any']],
+  // Enviar e escolher uma imagem serve a várias telas; renomear, trocar e excluir mexe no que é dos outros.
+  ['*', /^\/render-assets(\/from-[a-z]+)?$/, ['@any']],
+  ['*', /^\/render-assets\//, ['tools.media']],
   ['GET', /^\/cosmetics(\/|$)/, ['@any']],
   ['*', /^\/tickets(\/|$)/, ['support.view']],
   ['*', /^\/extras(\/|$)/, ['support.view', '@Moderação']],

@@ -8,6 +8,8 @@ export interface ModerationConfig {
   rulesCheck: { status: boolean; action: 'mute' | 'none' };
   gifs: { status: boolean; count: number; time: number };
   autoDetection: { russian: { status: boolean }; arabic: { status: boolean }; oriental: { status: boolean }; globalAction: 'ban' | 'mute' | 'delete' };
+  /** Palavras barradas no perfil da pessoa: ao entrar e a cada mensagem. `notify` só avisa no log. */
+  profileCheck: { status: boolean; firstName: boolean; lastName: boolean; bio: boolean; words: string[]; action: 'ban' | 'mute' | 'notify' };
   permissions: Record<'general' | 'newMembers' | 'nightMode' | 'restricted', MemberPermissions>;
   punishments: {
     warnLimit: number; banType: 'permanente' | 'temporario'; banTimeHours: number;
@@ -33,6 +35,7 @@ export const DEFAULT_MODERATION_CONFIG: ModerationConfig = {
   rulesCheck: { status: false, action: 'mute' },
   gifs: { status: false, count: 3, time: 5 },
   autoDetection: { russian: { status: true }, arabic: { status: true }, oriental: { status: true }, globalAction: 'ban' },
+  profileCheck: { status: false, firstName: true, lastName: true, bio: true, words: [], action: 'ban' },
   permissions: {
     general: permissions({ sendMessages: true, sendMedia: true, sendStickers: true, sendPolls: true, embedLinks: true }),
     newMembers: permissions({ sendMessages: true }),

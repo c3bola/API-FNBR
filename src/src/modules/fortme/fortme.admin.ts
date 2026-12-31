@@ -89,7 +89,7 @@ export class FortmeAdmin {
 
   async removeAdmin(session: Session): Promise<Reply> {
     const { context, argument } = session;
-    const id = context.repliedUserId ?? (/^\d{1,15}$/.test(argument) ? Number(argument) : null);
+    const id = context.repliedUserId ?? (/^(#[a-z]{2,5})?\d{1,15}$/i.test(argument) ? Number(argument.replace(/\D/g, '')) : null);
     if (!id) {
       return text('📋 <b>Como remover um administrador:</b>\n\n<b>Formato 1:</b> <code>/rmadmin id</code>\n'
         + `<b>Formato 2:</b> responda a mensagem da pessoa com <code>/rmadmin</code>\n\n${await this.adminList(session)}`);
@@ -102,7 +102,7 @@ export class FortmeAdmin {
   }
 
   private async staffChange(session: Session, title: string, name: string, telegramId: number): Promise<Reply> {
-    const summary = `${title}\n\n👤 <b>Nome:</b> ${html(name)}\n🆔 <b>ID:</b> <code>${telegramId}</code>`;
+    const summary = `${title}\n\n👤 <b>Nome:</b> ${html(name)}\n🆔 <b>ID:</b> #BR${telegramId}`;
     return text(summary, undefined, { directMessages: await logMessage(session.context.botId, 'configuracao', `${summary}\n🛠️ <b>Por:</b> ${session.name}`) });
   }
 
