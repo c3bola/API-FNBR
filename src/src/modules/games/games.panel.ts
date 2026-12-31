@@ -3,16 +3,19 @@ import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { personJson } from '../../shared/person';
 import { GameRules } from './engine';
-import { assetProblem, ASSET_SLOTS, DEFAULT_COVER } from './games.assets';
+import { assetProblem, ASSET_SLOTS, DEFAULT_COVER, TELEGRAM_COVER } from './games.assets';
 import { configProblem, DEFAULT_CONFIG, GameConfig } from './games.config';
+import { publishSoon } from './games.telegram';
 import { DAY, findGame, listGames, lockGamePlayer, playUrl, RunStatus } from './games.store';
 
-export interface GameInput { title: string; description: string; imageUrl: string | null; isEnabled: boolean; config: GameConfig }
+export interface GameInput { title: string; description: string; imageUrl: string | null; isEnabled: boolean; config: GameConfig; telegram?: Record<string, string> }
 
 const RUN = `r.id_run AS id, r.fk_game AS game, r.status, r.score, r.claimed_score AS "claimedScore", r.metres, r.coins, r.captured, r.ticks, r.points, r.reasons, r.note, r.started_at AS "startedAt",
-  r.finished_at AS "finishedAt", r.decided_at AS "decidedAt", a.name AS author, COALESCE(g.is_blocked, FALSE) AS "isBlocked", ${personJson('p')} AS "user", r.inputs IS NOT NULL AS "hasReplay"`;
+  r.finished_at AS "finishedAt", r.decided_at AS "decidedAt", a.name AS author, COALESCE(g.is_blocked, FALSE) AS "isBlocked", ${personJson('p')} AS "user", r.inputs IS NOT NULL AS "hasReplay",
+  CASE WHEN r.fk_launch IS NULL THEN 'site' ELSE 'telegram' END AS origin, place.name AS "groupName"`;
 const FROM = `FROM gamification.tb_game_run r JOIN iam.vw_user_profile p ON p.id_user = r.fk_id_user LEFT JOIN gamification.tb_game_player g ON g.fk_id_user = r.fk_id_user
-  LEFT JOIN iam.vw_user_profile a ON a.id_user = r.fk_id_author`;
+  LEFT JOIN iam.vw_user_profile a ON a.id_user = r.fk_id_author LEFT JOIN gamification.tb_game_launch l ON l.id_launch = r.fk_launch
+  LEFT JOIN community.tb_comunidade place ON place.platform = 'telegram' AND place.platform_id = l.chat_id::text`;
 const FINISHED = `r.status IN ('approved', 'review', 'rejected')`;
 
 /** Jogos no painel: ajustes, arquivos e a conferência das partidas. */
@@ -23,23 +26,42 @@ class GamesPanel {
   }
 
   async get(code: string) {
-    const [game, stats] = await Promise.all([findGame(code), pool.query(
+    const [game, bots, stats] = await Promise.all([findGame(code), this.bots(), pool.query(
       `SELECT COUNT(*) FILTER (WHERE today)::int AS "runsToday", COUNT(DISTINCT fk_id_user) FILTER (WHERE today)::int AS "playersToday", COALESCE(SUM(points) FILTER (WHERE today AND status = 'approved'), 0)::int AS "pointsToday",
               COUNT(*) FILTER (WHERE status = 'review')::int AS "inReview", COUNT(*) FILTER (WHERE status = 'rejected' AND finished_at > NOW() - INTERVAL '7 days')::int AS "rejectedWeek"
        FROM (SELECT *, ${DAY('finished_at')} = ${DAY('NOW()')} AS today FROM gamification.tb_game_run WHERE fk_game = $1 AND status IN ('approved', 'review', 'rejected')) r`, [code])]);
-    return { ...game, playUrl: playUrl(code), defaults: { ...DEFAULT_CONFIG, imageUrl: DEFAULT_COVER }, slots: ASSET_SLOTS, stats: stats.rows[0] };
+    const { telegram, ...shown } = game;
+    return { ...shown, playUrl: playUrl(code), telegramCoverUrl: TELEGRAM_COVER, bots: bots.map((bot) => ({ ...bot, shortName: telegram[bot.id] ?? null })), defaults: { ...DEFAULT_CONFIG, imageUrl: DEFAULT_COVER }, slots: ASSET_SLOTS, stats: stats.rows[0] };
   }
 
-  async save(code: string, { title, description, imageUrl, isEnabled, config }: GameInput) {
+  /** Os bots que respondem ao /games: o FortMe e as cópias dele. */
+  private async bots() {
+    return (await pool.query<{ id: string; name: string; username: string }>(
+      `SELECT id_bot AS id, name, username FROM bot_engine.tb_bot WHERE category = 'Engajamento' AND is_active ORDER BY fk_id_source_bot IS NOT NULL, sort_order, name`)).rows;
+  }
+
+  async save(code: string, { title, description, imageUrl, isEnabled, config, telegram }: GameInput) {
     if (!title.trim()) throw new HttpError(400, 'Dê um título ao jogo.');
     if (imageUrl && !/^(\/uploads\/|https:\/\/)\S+$/.test(imageUrl)) throw new HttpError(400, 'A imagem do jogo precisa ser da biblioteca ou um endereço https.');
     const problem = configProblem(config) ?? assetProblem(config.assets);
     if (problem) throw new HttpError(400, problem);
+    if (telegram) await this.checkNames(code, telegram);
     const saved = await pool.query(
-      'UPDATE gamification.tb_game SET title = $2, description = $3, image_url = $4, is_enabled = $5, config = $6, updated_at = NOW() WHERE code = $1',
-      [code, title.trim(), description.trim(), imageUrl === DEFAULT_COVER ? null : imageUrl, isEnabled, JSON.stringify(config)]);
+      'UPDATE gamification.tb_game SET title = $2, description = $3, image_url = $4, is_enabled = $5, config = $6, telegram = COALESCE($7::jsonb, telegram), updated_at = NOW() WHERE code = $1',
+      [code, title.trim(), description.trim(), imageUrl === DEFAULT_COVER ? null : imageUrl, isEnabled, JSON.stringify(config), telegram ? JSON.stringify(telegram) : null]);
     if (!saved.rowCount) throw new HttpError(404, 'Jogo não encontrado.');
     return this.get(code);
+  }
+
+  /** Dois jogos do mesmo bot com um nome só abririam o jogo errado. */
+  private async checkNames(code: string, telegram: Record<string, string>) {
+    const known = (await this.bots()).map(({ id }) => id);
+    const others = (await listGames()).filter((game) => game.code !== code);
+    for (const [botId, name] of Object.entries(telegram)) {
+      if (!known.includes(botId)) throw new HttpError(400, `O bot ${botId} não tem jogos.`);
+      const other = others.find((game) => game.telegram[botId]?.toLowerCase() === name.toLowerCase());
+      if (other) throw new HttpError(409, `O nome curto ${name} já é do jogo ${other.title} neste bot.`);
+    }
   }
 
   async runs({ status, search, page = 1, pageSize = 20 }: { status?: string; search?: string; page?: number; pageSize?: number }) {
@@ -69,6 +91,7 @@ class GamesPanel {
 
   /** Aprovar paga os pontos guardados na partida; recusar uma já aprovada os retira, mesmo que o saldo fique negativo. */
   async decide(runId: string, { action, note }: { action: 'approve' | 'reject'; note?: string | null }, authorId: string) {
+    const place = `fk_launch IS NOT NULL AND (status = 'approved' OR score_sent_at IS NOT NULL)`;
     await transaction(async (client) => {
       const run = (await client.query<{ status: RunStatus; points: number; userId: string }>('SELECT status, points, fk_id_user AS "userId" FROM gamification.tb_game_run WHERE id_run = $1 FOR UPDATE', [runId])).rows[0];
       if (!run || !['approved', 'review', 'rejected'].includes(run.status)) throw new HttpError(404, 'Partida não encontrada.');
@@ -78,7 +101,10 @@ class GamesPanel {
       await lockGamePlayer(client, run.userId);
       if (change) await client.query('UPDATE gamification.tb_game_player SET points = points + $2 WHERE fk_id_user = $1', [run.userId, change]);
       await client.query('UPDATE gamification.tb_game_run SET status = $2, note = $3, fk_id_author = $4, decided_at = NOW() WHERE id_run = $1', [runId, status, note?.trim() || null, authorId]);
+      // O placar do grupo acompanha a decisão: entra com a aprovação e sai com a recusa do que já tinha ido.
+      await client.query(`UPDATE gamification.tb_game_run SET score_next_at = CASE WHEN ${place} THEN NOW() END, score_attempts = 0 WHERE id_run = $1`, [runId]);
     });
+    publishSoon(runId);
     return this.run(runId);
   }
 

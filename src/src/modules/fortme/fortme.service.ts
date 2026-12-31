@@ -19,6 +19,8 @@ import { SkinFeature, SkinService } from './skins/skin.service';
 import { UserConfig } from './elementals/elemental.catalog';
 import { DuelMove, X1Service } from './x1/x1.service';
 
+const GAME = '([a-z0-9-]{1,30})';
+
 /** Liga cada comando e botão do FortMe ao seu domínio. A validação e o acesso ficam no CommandDispatcher. */
 @Injectable()
 export class FortmeService {
@@ -122,6 +124,8 @@ export class FortmeService {
       on(`aw_x${OWNER}`, () => awards.close(), 'owner'),
       // Jogos
       on(`gm_n_${ID}${OWNER}`, (session, [index]) => games.show(session, Number(index)), 'owner'),
+      on(`gm_p_${GAME}${OWNER}`, (session, [code]) => games.play(session, code), 'owner'),
+      on(`gm_r_${GAME}`, (session, [code]) => games.ranking(session, code)),
       on(`gm_x${OWNER}`, () => close(), 'owner'),
     ];
     this.dispatcher = new CommandDispatcher({ commands, callbacks: this.callbacks, commandsOf, isMenuOfReply: (data) => data.startsWith('el_'), responses: FORTME_RESPONSES });

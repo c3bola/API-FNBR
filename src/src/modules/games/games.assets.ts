@@ -4,6 +4,8 @@ import { CHARACTER_KEYS, DEFAULT_CONFIG } from './games.config';
 /** Arquivos que vêm com a API (`public/games`), recortados por `scripts/pack-infinito-assets.py`. */
 const BASE = '/uploads/games/infinito';
 export const DEFAULT_COVER = `${BASE}/capa.jpg`;
+/** Na medida que o BotFather exige. */
+export const TELEGRAM_COVER = `${BASE}/capa-telegram.jpg`;
 
 export type AssetKind = 'image' | 'audio';
 /** Uma imagem ou um som que o painel pode trocar. Sem `defaultUrl`, o jogo desenha ou toca algo próprio. */
@@ -12,11 +14,13 @@ export interface AssetSlot { key: string; group: string; label: string; kind: As
 export const BIOME_NAMES: Record<string, string> = { floresta: 'Floresta', deserto: 'Deserto', gelo: 'Gelo', vazio: 'Vazio', tecnologia: 'Tecnologia' };
 const PLATFORM = 'Fundo transparente. A linha em que se pisa fica a 44 px do topo.';
 const SCENE: [slot: string, label: string, hint: string][] = [
-  ['platform-s', 'Plataforma pequena', `104 × 156 px. ${PLATFORM}`], ['platform-m', 'Plataforma média', `134 × 156 px. ${PLATFORM}`], ['platform-l', 'Plataforma grande', `241 × 156 px. ${PLATFORM}`],
+  ['platform-s', 'Plataforma pequena', `104 × 156 px. ${PLATFORM} Só aparece quando a velocidade é baixa.`], ['platform-m', 'Plataforma média', `134 × 156 px. ${PLATFORM} Só aparece quando a velocidade é baixa.`],
+  ['platform-l', 'Plataforma', `241 × 156 px. ${PLATFORM} É a mais usada: o meio se repete espelhado até o comprimento da ilha.`],
   ['hazard-low', 'Obstáculo baixo', 'Cerca de 70 × 50 px, transparente, apoiado na borda de baixo.'], ['hazard-tall', 'Obstáculo alto', 'Cerca de 55 × 85 px, transparente, apoiado na borda de baixo.'],
   ['decor-1', 'Enfeite 1', 'Até 160 px de altura, transparente, apoiado na borda de baixo. Não machuca.'], ['decor-2', 'Enfeite 2', 'Até 160 px de altura, transparente, apoiado na borda de baixo. Não machuca.'],
 ];
-const UI: [key: string, label: string][] = [['coin', 'Moeda da corrida'], ['coupon', 'Cupom na loja'], ['star', 'Estrela na loja'], ['vbuck', 'V-Bucks na loja']];
+const UI: [key: string, label: string][] = [['coin', 'Moeda da corrida'], ['coupon', 'Cupom na loja'], ['star', 'Estrela na loja'], ['vbuck', 'V-Bucks na loja'],
+  ['medal-1', 'Medalha do 1º lugar'], ['medal-2', 'Medalha do 2º lugar'], ['medal-3', 'Medalha do 3º lugar']];
 const SOUNDS: [key: string, label: string, file: string | null, hint: string][] = [
   ['menu', 'Música do menu', 'menu', 'Repete enquanto o menu está aberto.'], ['corrida', 'Música da corrida', null, 'Repete durante a partida. Sem arquivo, continua a do menu.'],
   ['elemental', 'Elemental capturado', 'elemental', 'Até 2 segundos.'], ['poder', 'Poder ativado', 'poder', 'Até 2 segundos.'], ['fim', 'Fim da partida', 'fim', 'Até 3 segundos.'],

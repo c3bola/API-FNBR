@@ -1,0 +1,54 @@
+{
+  "date": "2026-12-31",
+  "title": "Jogos dentro do Telegram",
+  "summary": "A Corrida Infinita agora roda dentro do Telegram: o /games envia o jogo, a pessoa joga ali mesmo e cada grupo tem o próprio ranking. O site do Elementário continua como segunda opção.",
+  "version": "1.85.0",
+  "news": [
+    {
+      "title": "Ranking de cada grupo",
+      "now": "Quem joga pela mensagem enviada num grupo entra no ranking daquele grupo. Um grupo não vê o placar do outro."
+    },
+    {
+      "title": "O acesso do Telegram só abre o jogo",
+      "now": "O botão Jogar entra na conta certa sem pedir login, por 12 horas. Esse acesso não abre o perfil, a coleção nem o painel."
+    },
+    {
+      "title": "Medalhas e capa para o Telegram",
+      "now": "As medalhas de 1º, 2º e 3º lugar saíram da sua arte da interface e podem ser trocadas. A de 3º veio cinza-escura e ganhou a cor de bronze.",
+      "link": {
+        "label": "Abrir Imagens e sons",
+        "route": "/jogos",
+        "query": {
+          "aba": "files"
+        }
+      }
+    }
+  ],
+  "rules": [
+    {
+      "title": "Só placar conferido vai para o grupo",
+      "before": "O placar aparecia apenas no ranking do site.",
+      "now": "O placar vai para o Telegram depois da conferência. Uma partida suspeita só aparece se a equipe aprovar, e some se a equipe recusar depois.",
+      "link": {
+        "label": "Abrir as partidas suspeitas",
+        "route": "/jogos",
+        "query": {
+          "aba": "runs"
+        }
+      }
+    },
+    {
+      "title": "Buracos maiores entre as plataformas",
+      "before": "Os menores buracos eram um terço do alcance de um pulo e quase não se viam.",
+      "now": "Começam na metade do alcance e vão até 80%, sempre dentro de um pulo simples.",
+      "link": {
+        "label": "Abrir os Jogos",
+        "route": "/jogos"
+      }
+    }
+  ],
+  "todo": [
+    "Antes de publicar a API, aplique a atualização do banco.",
+    "As partidas suspeitas de antes desta versão não podem mais ser assistidas, porque a pista mudou. Decida pelas informações da lista."
+  ]
+}

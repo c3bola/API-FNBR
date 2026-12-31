@@ -10,7 +10,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
 SOURCE = Path(sys.argv[1])
 OUT = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parents[1] / 'src/public/games/infinito'
@@ -168,6 +168,18 @@ def icon(image, box, name, size):
     save(rgba, f'ui/{name}')
 
 
+def medal(ui, box, name, tint=None):
+    icon(ui, box, name, 128)
+    if tint is None:
+        return
+    # A terceira medalha da folha e cinza-escura, igual a uma apagada: aqui ela ganha a cor de bronze.
+    image = np.array(Image.open(OUT / 'ui' / f'{name}.webp').convert('RGBA'))
+    light = np.clip((image[..., :3].max(axis=2).astype(np.float32) - 24) / 110, 0, 1)[..., None]
+    dark, mid, bright = (np.array(colour, np.float32) for colour in tint)
+    image[..., :3] = np.where(light < .5, dark + (mid - dark) * light * 2, mid + (bright - mid) * (light * 2 - 1)).astype(np.uint8)
+    save(image, f'ui/{name}')
+
+
 def coin():
     """A moeda da corrida e feita aqui: a da folha tem 30 pixels e fundo de JPEG."""
     size, big = 72, 288
@@ -189,7 +201,13 @@ def screens():
     icon(ui, (576, 554, 76, 72), 'coupon', 128)
     icon(ui, (410, 554, 78, 74), 'star', 128)
     icon(ui, (662, 558, 66, 68), 'vbuck', 128)
-    Image.open(SOURCE / 'screens/thumb.jpeg').convert('RGB').save(OUT / 'capa.jpg', quality=88, optimize=True)
+    medal(ui, (1161, 453, 46, 58), 'medal-1')
+    medal(ui, (1214, 453, 46, 58), 'medal-2')
+    medal(ui, (1267, 453, 46, 58), 'medal-3', ((58, 26, 14), (176, 98, 48), (244, 176, 112)))
+    cover = Image.open(SOURCE / 'screens/thumb.jpeg').convert('RGB')
+    cover.save(OUT / 'capa.jpg', quality=88, optimize=True)
+    # O BotFather só aceita 640 x 360.
+    ImageOps.fit(cover, (640, 360), Image.LANCZOS).save(OUT / 'capa-telegram.jpg', quality=90, optimize=True)
 
 
 def sounds():

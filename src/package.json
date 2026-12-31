@@ -1,6 +1,6 @@
 {
   "name": "fnbr-api",
-  "version": "1.84.0",
+  "version": "1.85.0",
   "description": "Backend API for Fortnite Brasil Admin Dashboard",
   "main": "dist/server.js",
   "scripts": {

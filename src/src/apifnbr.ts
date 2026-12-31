@@ -56,7 +56,7 @@ export const PANEL_PREFIXES = [
   '/fortcards', '/app-logos', '/site-templates', '/lojarl', '/lojafortnite', '/audit', '/metrics', '/patch-notes', '/streamers', '/games', '/game-runs', '/game-players', '/game-audio',
 ];
 /** Operações do bot_gateway e do deploy (`/deploy-notes`), com o token de serviço. */
-export const SERVICE_PREFIXES = ['/deploy-notes', '/bot-runtime', '/bot-deliveries', '/fortcards-bot', '/lojarl-bot', '/lojafortnite-bot'];
+export const SERVICE_PREFIXES = ['/deploy-notes', '/bot-runtime', '/bot-deliveries', '/fortcards-bot', '/lojarl-bot', '/lojafortnite-bot', '/bot-games'];
 /** Site Elementário: a leitura é pública; só o que está em `/me` exige login, de qualquer conta ativa. */
 export const SITE_PREFIX = '/elementario';
 /** Site FNBR Awards: a leitura é pública; só `/me` exige login, de qualquer conta ativa. */

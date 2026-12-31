@@ -189,7 +189,7 @@ const ESSENTIAL = /^(x1_(attack|defend|flee)_|cb_|aw_|gm_|fc_|rl_|lf_|\w+_(heart
 export function resolveCommandKeyboard(defaultKeyboard: Keyboard | undefined, session: Session): Keyboard | undefined {
   const cfg = session.responseConfig;
   if (!cfg) return defaultKeyboard;
-  const essential = (defaultKeyboard ?? []).filter((row) => row.some((item) => ESSENTIAL.test(item.callback_data ?? '')));
+  const essential = (defaultKeyboard ?? []).filter((row) => row.some((item) => item.callback_game || ESSENTIAL.test(item.callback_data ?? '')));
   if (cfg.buttonsEnabled === false) return essential.length ? essential : undefined;
   const inline = (cfg.textEnabled === false ? [] : session.said?.buttons ?? (session.texts ? [] : extractButtons(cfg.text ?? '').buttons)) as Keyboard;
   const extra = [...inline, ...configuredButtonsKeyboard(cfg.buttons)];
@@ -208,6 +208,8 @@ export function applyCommandResponseConfig(reply: Reply, session: Session): Repl
   const nextKeyboard = resolveCommandKeyboard(currentKeyboard, session);
   if (nextKeyboard?.length) response.replyMarkup = markup(nextKeyboard);
   else delete response.replyMarkup;
+  // O texto e a imagem da mensagem de um jogo são os do BotFather.
+  if (response.type === 'game') return { ...reply, response };
 
   if (response.type === 'text') {
     const withImage = cfg.imageEnabled === true && cfg.imageMode === 'fixed' && cfg.mediaUrl;

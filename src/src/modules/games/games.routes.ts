@@ -5,8 +5,12 @@ import { audioUpload } from '../../shared/middlewares/image-upload.middleware';
 import { storeAudio } from '../fortcards/fortcards.story';
 import { gamesPanel as panel } from './games.panel';
 import { gamesSite as site } from './games.site';
+import { gamesTelegram as telegram } from './games.telegram';
 
 const text = (request: Request, name: string) => request.query[name] as string | undefined;
+
+/** Só existe em quem abriu o jogo pelo Telegram. */
+const launchOf = (request: Request): string | undefined => Reflect.get(request, 'user')?.launch;
 
 export const gamesRoutes = Router();
 // Painel
@@ -19,13 +23,18 @@ gamesRoutes.get('/game-runs', route((request) => panel.runs({
 gamesRoutes.get('/game-runs/:runId/replay', route((request) => panel.replay(request.params.runId)));
 gamesRoutes.post('/game-runs/:runId/decision', route((request) => panel.decide(request.params.runId, request.body, currentUserId(request))));
 gamesRoutes.patch('/game-players/:userId', route((request) => panel.setBlocked(request.params.userId, request.body.isBlocked)));
+// Gateway
+gamesRoutes.post('/bot-games/launch', route((request) => telegram.launch(request.body)));
+gamesRoutes.get('/bot-games/:botId', route((request) => telegram.list(request.params.botId)));
 // Site
 const base = '/elementario';
 gamesRoutes.get(`${base}/games`, route(() => site.list()));
 gamesRoutes.get(`${base}/games/:code`, route((request) => site.detail(request.params.code)));
 gamesRoutes.get(`${base}/games/:code/ranking`, route((request) => site.ranking(request.params.code, text(request, 'period'))));
 gamesRoutes.get(`${base}/me/games/:code`, route((request) => site.mine(currentUserId(request), request.params.code)));
-gamesRoutes.post(`${base}/me/games/:code/runs`, route((request) => site.start(currentUserId(request), request.params.code, request.body.engineRevision), 201));
+gamesRoutes.post(`${base}/me/games/:code/runs`, route((request) => site.start(currentUserId(request), request.params.code, request.body.engineRevision, launchOf(request)), 201));
+gamesRoutes.get(`${base}/me/games/:code/chat-ranking`, route((request) => telegram.chatRanking(currentUserId(request), request.params.code, launchOf(request))));
+gamesRoutes.post(`${base}/me/games/:code/characters`, route((request) => site.buyCharacter(currentUserId(request), request.params.code, request.body.character)));
 gamesRoutes.post(`${base}/me/games/:code/purchases`, route((request) => site.buy(currentUserId(request), request.params.code, request.body.coin)));
 gamesRoutes.post(`${base}/me/game-runs/:runId/checkpoints`, route((request) => site.checkpoint(currentUserId(request), request.params.runId, request.body)));
 gamesRoutes.post(`${base}/me/game-runs/:runId/finish`, route((request) => site.finish(currentUserId(request), request.params.runId, request.body)));

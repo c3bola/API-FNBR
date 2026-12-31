@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { once } = require('node:events');
+const http = require('node:http');
 const jwt = require('jsonwebtoken');
 const { after, before, test } = require('node:test');
 const { playAs } = require('./games-player.cjs');
@@ -12,7 +13,10 @@ const enabled = Boolean(process.env.CORE_TEST_DATABASE) && process.env.CORE_TEST
 const options = { skip: !enabled && 'CORE_TEST_DATABASE não configurado' };
 
 const GAME = '/elementario/me/games/infinito';
-let server; let base; let pool; let admin;
+let server; let base; let pool; let admin; let gateway;
+/** O que o gateway recebeu para pôr no placar do Telegram, e o que ele responde. */
+const scores = [];
+let gatewayAnswer = { status: 200, body: { status: 'done' } };
 const session = (userId) => jwt.sign({ sub: userId, role: 'Membro' }, 'games-test');
 
 async function call(status, method, url, body, token = admin) {
@@ -33,7 +37,7 @@ const bot = (user, extra) => ({ botId: 'fortme', correlationId: crypto.randomUUI
 
 /** Joga e envia como o site. `clock` adianta o começo da partida, para o teste não esperar. */
 async function race(person, { error = 2, maxTicks = 60 * 90, clock, changes = {}, checkpoints = true } = {}) {
-  const run = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 1 }, person.token);
+  const run = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 2 }, person.token);
   const { inputs, result } = playAs(run.rules, run.seed, error, maxTicks);
   await pool.query(`UPDATE gamification.tb_game_run SET started_at = NOW() - $2 * INTERVAL '1 second' WHERE id_run = $1`, [run.id, clock ?? result.ticks / 60 + 2]);
   let from = 0;
@@ -50,10 +54,20 @@ const mine = (person) => call(200, 'GET', GAME, undefined, person.token);
 
 before(async () => {
   if (!enabled) return;
-  Object.assign(process.env, { NODE_ENV: 'development', JWT_SECRET: 'games-test', FNBR_API_TOKEN: 'service-test', OPENAPI_VALIDATE_RESPONSES: '1' });
+  Object.assign(process.env, { NODE_ENV: 'development', JWT_SECRET: 'games-test', FNBR_API_TOKEN: 'service-test', OPENAPI_VALIDATE_RESPONSES: '1', GATEWAY_SECRET: 'games-gateway' });
+  gateway = http.createServer(async (request, response) => {
+    let body = '';
+    for await (const part of request) body += part;
+    if (request.url.endsWith('/game-score')) scores.push({ url: request.url, ...JSON.parse(body) });
+    response.writeHead(gatewayAnswer.status, { 'content-type': 'application/json' }).end(JSON.stringify(gatewayAnswer.body));
+  }).listen(0, '127.0.0.1');
+  await once(gateway, 'listening');
+  process.env.GATEWAY_URL = `http://127.0.0.1:${gateway.address().port}`;
   ({ pool } = require('../dist/infra/database/postgres.config.js'));
   await pool.query(`UPDATE bot_engine.tb_bot SET status = 'online', is_active = TRUE WHERE id_bot = 'fortme'`);
-  await pool.query(`UPDATE gamification.tb_game SET is_enabled = FALSE, config = '{}'`);
+  await pool.query(`UPDATE gamification.tb_game SET is_enabled = FALSE, config = '{}', telegram = '{}'`);
+  // Placares que outra execução deixou na fila entrariam nas contas desta.
+  await pool.query('UPDATE gamification.tb_game_run SET score_next_at = NULL');
   const app = require('../dist/apifnbr.js').default;
   await require('../dist/modules/replays/replays.bootstrap.js').registerReplayIngestion(app);
   server = app.listen(0, '127.0.0.1');
@@ -61,18 +75,18 @@ before(async () => {
   base = `http://127.0.0.1:${server.address().port}/api/v1`;
   admin = (await (await fetch(`${base}/auth/mock`, { method: 'POST' })).json()).token;
 });
-after(async () => { if (!enabled) return; await new Promise((resolve) => server.close(resolve)); await pool.end(); });
+after(async () => { if (!enabled) return; await new Promise((resolve) => server.close(resolve)); await new Promise((resolve) => gateway.close(resolve)); await pool.end(); });
 
 test('the game is born closed: only the team plays, and everybody can see it', options, async () => {
   const visitor = await call(200, 'GET', '/elementario/games/infinito', undefined, null);
   assert.deepEqual([visitor.isOpen, visitor.elementals.length, visitor.characters.length, 'reviewAbove' in visitor.rewards], [false, 6, 6, false]);
   assert.deepEqual((await call(200, 'GET', '/elementario/games', undefined, null)).map(({ code }) => code), ['infinito']);
   await call(404, 'GET', '/elementario/games/outro', undefined, null);
-  await call(401, 'POST', `${GAME}/runs`, { engineRevision: 1 }, null);
+  await call(401, 'POST', `${GAME}/runs`, { engineRevision: 2 }, null);
   const ana = await newPerson('Ana');
   assert.equal((await mine(ana)).canPlay, false);
-  await call(409, 'POST', `${GAME}/runs`, { engineRevision: 1 }, ana.token);
-  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 1 });
+  await call(409, 'POST', `${GAME}/runs`, { engineRevision: 2 }, ana.token);
+  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 2 });
   await call(403, 'GET', '/games', undefined, ana.token);
   await save();
   await call(409, 'POST', `${GAME}/runs`, { engineRevision: 999 }, ana.token);
@@ -153,7 +167,7 @@ test('a robot waits for the team, and a blocked person does not play', options, 
   assert.ok((await mine(edu)).pendingPoints >= 0);
   assert.deepEqual(await call(200, 'PATCH', `/game-players/${edu.userId}`, { isBlocked: true }), { userId: edu.userId, isBlocked: true });
   assert.equal((await mine(edu)).canPlay, false);
-  await call(409, 'POST', `${GAME}/runs`, { engineRevision: 1 }, edu.token);
+  await call(409, 'POST', `${GAME}/runs`, { engineRevision: 2 }, edu.token);
   await call(409, 'POST', `${GAME}/purchases`, { coin: 'vbuck' }, edu.token);
   // O registro da auditoria é gravado depois da resposta.
   const isAudited = async () => (await pool.query(`SELECT 1 FROM audit.tb_event WHERE area = 'games'`)).rowCount > 0;
@@ -163,7 +177,7 @@ test('a robot waits for the team, and a blocked person does not play', options, 
 
 test('checkpoints survive repeated answers, and nobody touches the run of another person', options, async () => {
   const [fabi, gui] = [await newPerson('Fabi'), await newPerson('Gui')];
-  const { id } = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 1 }, fabi.token);
+  const { id } = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 2 }, fabi.token);
   const path = `/elementario/me/game-runs/${id}`;
   await call(204, 'POST', `${path}/checkpoints`, { from: 0, tick: 600, inputs: [10, 20] }, fabi.token);
   await call(204, 'POST', `${path}/checkpoints`, { from: 0, tick: 1200, inputs: [10, 20, 700, 710] }, fabi.token);
@@ -172,8 +186,11 @@ test('checkpoints survive repeated answers, and nobody touches the run of anothe
   await call(409, 'POST', `${path}/checkpoints`, { from: 4, tick: 1800, inputs: [] }, gui.token);
   await call(404, 'POST', `${path}/finish`, { ticks: 1, score: 0, inputs: [], pausedMs: 0, pauses: 0 }, gui.token);
   await call(400, 'POST', `${path}/finish`, { ticks: -1, score: 0, inputs: [], pausedMs: 0, pauses: 0 }, fabi.token);
+  // Uma pista publicada no meio da corrida não vira acusação de trapaça.
+  await pool.query('UPDATE gamification.tb_game_run SET engine_revision = 1 WHERE id_run = $1', [id]);
+  await call(409, 'POST', `${path}/finish`, { ticks: 1, score: 0, inputs: [], pausedMs: 0, pauses: 0 }, fabi.token);
   // Uma partida nova encerra a que estava aberta.
-  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 1 }, fabi.token);
+  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 2 }, fabi.token);
   await call(409, 'POST', `${path}/finish`, { ticks: 1, score: 0, inputs: [], pausedMs: 0, pauses: 0 }, fabi.token);
 });
 
@@ -225,4 +242,157 @@ test('joining two accounts joins the points, and leaving the Elementário erases
   await pool.query(`UPDATE gamification.tb_game_run SET started_at = NOW() - INTERVAL '3 days' WHERE fk_id_user = $1`, [joao.userId]);
   await cleanGames();
   assert.equal((await pool.query('SELECT 1 FROM gamification.tb_game_run WHERE fk_id_user = $1', [joao.userId])).rowCount, 0);
+});
+
+// Telegram -----------------------------------------------------------------------------------------------------------
+
+const useTelegram = (telegram = { fortme: 'infinito' }) => save((input) => { input.telegram = telegram; input.config.characters.forEach((item) => { item.isEnabled = true; }); input.config.rewards = { scorePerPoint: 1, maxPointsPerRun: 200, maxPointsPerDay: 5000, reviewAbove: 0 }; });
+const groupOf = (id = -(1_000_000_000_000 + crypto.randomInt(900_000_000))) => ({ chat: { id, type: 'supergroup', title: 'Grupo do jogo' }, chatId: id, messageId: 55, chatInstance: `i${id}` });
+const launch = (person, place, extra) => call(200, 'POST', '/bot-games/launch', { botId: 'fortme', gameShortName: 'Infinito', user: { id: person.telegramUserId, firstName: person.displayName, username: person.username }, ...place, ...extra }, 'service-test');
+/** Abre o jogo pela mensagem e devolve a pessoa com o acesso que só vale para os jogos. */
+async function open(person, place) {
+  const { url, message } = await launch(person, place);
+  assert.equal(message, null);
+  assert.match(url, /\/telegram\/jogo\/infinito#acesso=/);
+  return { ...person, token: url.split('#acesso=')[1] };
+}
+const until = async (check, text) => { for (let index = 0; index < 50; index += 1) { if (await check()) return; await new Promise((resolve) => setTimeout(resolve, 100)); } assert.fail(text); };
+const chatRanking = (person) => call(200, 'GET', `${GAME}/chat-ranking`, undefined, person.token);
+
+test('the game message opens the game, and each group has its own ranking', options, async () => {
+  await useTelegram();
+  const { response } = await call(200, 'POST', '/fortme/commands/games', bot(await newPerson('Lia')), 'service-test');
+  assert.deepEqual([response.type, response.gameShortName, 'callback_game' in response.replyMarkup.inline_keyboard[0][0]], ['game', 'infinito', true]);
+  assert.deepEqual(await call(200, 'GET', '/bot-games/fortme', undefined, 'service-test'), [{ code: 'infinito', title: 'Corrida Infinita', shortName: 'infinito' }]);
+
+  const [kim, leo] = [await newPerson('Kim'), await newPerson('Leo')];
+  const [north, south] = [groupOf(), groupOf()];
+  const [kimNorth, leoNorth, kimSouth] = [await open(kim, north), await open(leo, north), await open(kim, south)];
+  assert.deepEqual(await chatRanking(kimNorth), { kind: 'group', isHidden: false, entries: [] });
+  const before = scores.length;
+  const [one, two] = [await race(kimNorth), await race(leoNorth)];
+  const { entries } = await chatRanking(kimNorth);
+  const order = [[kim, one], [leo, two]].sort((a, b) => b[1].result.score - a[1].result.score);
+  assert.deepEqual(entries.map(({ position, score, isMe }) => [position, score, isMe]), order.map(([person, { result }], index) => [index + 1, result.score, person === kim]));
+  assert.deepEqual((await chatRanking(kimSouth)).entries, [], 'o placar de um grupo não aparece no outro');
+  // No site, a mesma pessoa vê o da semana.
+  const site = await chatRanking(kim);
+  assert.deepEqual([site.kind, site.entries.some(({ isMe }) => isMe)], ['site', true]);
+
+  await until(() => scores.length === before + 2, 'os placares não chegaram ao gateway');
+  const sent = scores.slice(before).find(({ userId }) => userId === kim.telegramUserId);
+  assert.deepEqual(sent, { url: '/internal/bots/fortme/game-score', userId: kim.telegramUserId, score: one.result.score, force: false, chatId: north.chatId, messageId: 55 });
+  const listed = (await call(200, 'GET', `/game-runs?status=approved&search=${kim.username}`)).items[0];
+  assert.equal(listed.origin, 'telegram');
+  // O botão da mensagem também mostra o placar do grupo.
+  const button = await call(200, 'POST', '/fortme/callbacks', bot(leo, { telegramChatId: north.chatId, chatType: 'supergroup', callbackData: 'gm_r_infinito' }), 'service-test');
+  assert.ok(JSON.stringify(button).includes('1. '), JSON.stringify(button));
+});
+
+test('the ranking always brings the person and who is around them', options, async () => {
+  const place = groupOf();
+  const me = await open(await newPerson('Eu'), place);
+  const people = (await pool.query(`WITH u AS (INSERT INTO iam.tb_user (fk_id_role, status) SELECT fk_id_role, status FROM iam.tb_user, GENERATE_SERIES(1, 40) WHERE id_user = $1 RETURNING id_user) SELECT id_user AS id FROM u`, [me.userId])).rows;
+  const rules = (await pool.query('SELECT hash FROM gamification.tb_game_rules LIMIT 1')).rows[0].hash;
+  const enter = (userId, score) => pool.query(
+    `WITH l AS (INSERT INTO gamification.tb_game_launch (fk_game, fk_id_user, fk_id_bot, telegram_user_id, chat_id, message_id, chat_instance) VALUES ('infinito', $1, 'fortme', 1, $2, 55, $3) RETURNING id_launch)
+     INSERT INTO gamification.tb_game_run (fk_game, fk_id_user, seed, fk_rules, engine_revision, status, score, metres, started_at, finished_at, fk_launch) SELECT 'infinito', $1, 1, $4, 2, 'approved', $5, 10, NOW(), NOW(), id_launch FROM l`, [userId, place.chatId, place.chatInstance, rules, score]);
+  await Promise.all(people.map(({ id }, index) => enter(id, 5000 - index * 10)));
+  await enter(me.userId, 5000 - 34 * 10 - 5);
+  const { entries } = await chatRanking(me);
+  assert.deepEqual(entries.map(({ position }) => position), [...Array.from({ length: 20 }, (_, index) => index + 1), 33, 34, 35, 36, 37, 38, 39]);
+  assert.equal(entries.find(({ isMe }) => isMe).position, 36);
+  await pool.query('DELETE FROM gamification.tb_game_launch WHERE chat_instance = $1', [place.chatInstance]);
+  await pool.query('DELETE FROM gamification.tb_game_run WHERE fk_id_user = ANY($1)', [[me.userId, ...people.map(({ id }) => id)]]);
+});
+
+test('the access of the game opens nothing else', options, async () => {
+  const mia = await open(await newPerson('Mia'), groupOf());
+  await call(200, 'GET', GAME, undefined, mia.token);
+  for (const [method, url] of [['GET', '/elementario/me'], ['DELETE', '/elementario/me'], ['GET', '/fortcards-site/me'], ['GET', '/games'], ['GET', '/clubinho/me']]) {
+    const { status } = await fetch(base + url, { method, headers: { authorization: `Bearer ${mia.token}` } });
+    assert.ok([401, 403].includes(status), `${method} ${url}: ${status}`);
+  }
+  // Sem o jogo no bot, ou com ele fechado, o toque explica em vez de abrir.
+  assert.equal((await launch(mia, groupOf(), { gameShortName: 'outro' })).url, null);
+  await pool.query('UPDATE gamification.tb_game SET is_enabled = FALSE');
+  assert.match((await launch(mia, groupOf())).message, /teste/);
+  await pool.query('UPDATE gamification.tb_game SET is_enabled = TRUE');
+});
+
+test('the score of the group follows the team, the retries and the choice of the person', options, async () => {
+  const { publishScores } = require('../dist/modules/games/games.telegram.js');
+  const nina = await open(await newPerson('Nina'), groupOf());
+  gatewayAnswer = { status: 502, body: { message: 'fora do ar' } };
+  let before = scores.length;
+  const run = await race(nina);
+  await until(async () => scores.length > before && (await pool.query('SELECT score_attempts AS n FROM gamification.tb_game_run WHERE id_run = $1', [run.id])).rows[0].n === 1, 'a primeira tentativa não aconteceu');
+  gatewayAnswer = { status: 200, body: { status: 'done' } };
+  await publishScores();
+  assert.equal(scores.length, before + 1, 'a próxima tentativa espera um minuto');
+  await pool.query(`UPDATE gamification.tb_game_run SET score_next_at = NOW() - INTERVAL '1 second' WHERE id_run = $1`, [run.id]);
+  await publishScores();
+  assert.equal(scores.at(-1).score, run.result.score);
+  const state = (await pool.query('SELECT score_next_at AS next, score_sent_at AS sent FROM gamification.tb_game_run WHERE id_run = $1', [run.id])).rows[0];
+  assert.deepEqual([state.next, state.sent !== null], [null, true]);
+
+  // Trapaça não vai ao grupo; aprovada pela equipe, vai; recusada depois, sai.
+  before = scores.length;
+  const cheat = await race(nina, { changes: { score: 999999 } });
+  assert.equal(cheat.outcome.status, 'rejected');
+  await publishScores();
+  assert.equal(scores.length, before);
+  await pool.query('DELETE FROM gamification.tb_game_run WHERE id_run = $1', [run.id]);
+  await call(200, 'POST', `/game-runs/${cheat.id}/decision`, { action: 'approve' });
+  await until(() => scores.length === before + 1, 'a aprovação não chegou ao grupo');
+  assert.deepEqual([scores.at(-1).score, scores.at(-1).force], [cheat.result.score, false]);
+  await until(async () => (await pool.query('SELECT score_next_at AS next FROM gamification.tb_game_run WHERE id_run = $1', [cheat.id])).rows[0].next === null, 'envio não concluído');
+  await call(200, 'POST', `/game-runs/${cheat.id}/decision`, { action: 'reject' });
+  await until(() => scores.length === before + 2, 'a recusa não chegou ao grupo');
+  assert.deepEqual([scores.at(-1).score, scores.at(-1).force], [0, true]);
+
+  // Quem saiu dos rankings joga, ganha pontos e não aparece no grupo.
+  const omar = await newPerson('Omar');
+  await call(200, 'PATCH', '/elementario/me', { isPublic: false, handle: `omar_${omar.telegramUserId}`, rankingEnabled: false }, omar.token);
+  const place = groupOf();
+  const hidden = await open(omar, place);
+  before = scores.length;
+  assert.equal((await race(hidden)).outcome.status, 'approved');
+  await publishScores();
+  assert.equal(scores.length, before);
+  assert.deepEqual(await chatRanking(hidden), { kind: 'group', isHidden: true, entries: [] });
+});
+
+test('characters open with the total of points or are bought once', options, async () => {
+  const setUnlock = (key, unlock, amount) => save(({ config }) => Object.assign(config.characters.find((item) => item.key === key), { unlock, amount }));
+  await setUnlock('demi', 'price', 100);
+  await setUnlock('acorde', 'total', 150);
+  const site = await call(200, 'GET', '/elementario/games/infinito', undefined, null);
+  assert.deepEqual(site.characters.filter(({ unlock }) => unlock !== 'free').map(({ key, unlock, amount }) => [key, unlock, amount]), [['acorde', 'total', 150], ['demi', 'price', 100]]);
+  const pia = await newPerson('Pia');
+  assert.deepEqual((await mine(pia)).characters.sort(), ['abraco', 'embananado', 'heroina', 'jonesy']);
+  await call(409, 'POST', `${GAME}/characters`, { character: 'demi' }, pia.token);
+  await call(409, 'POST', `${GAME}/characters`, { character: 'acorde' }, pia.token);
+  for (let index = 0; index < 8 && (await mine(pia)).earnedPoints < 150; index += 1) await race(pia);
+  const { points } = await mine(pia);
+  const bought = await call(200, 'POST', `${GAME}/characters`, { character: 'demi' }, pia.token);
+  assert.equal(bought.points, points - 100);
+  // Gastar não tranca de novo o que o total liberou.
+  assert.ok(bought.earnedPoints >= 150 && bought.characters.includes('acorde') && bought.characters.includes('demi'));
+  await call(409, 'POST', `${GAME}/characters`, { character: 'demi' }, pia.token);
+  await setUnlock('demi', 'price', 5000);
+  assert.ok((await mine(pia)).characters.includes('demi'));
+
+  // Duas contas da mesma pessoa com o mesmo personagem: a segunda compra volta em pontos.
+  const { transaction } = require('../dist/infra/database/transaction.js');
+  const { mergeGames } = require('../dist/modules/games/games.store.js');
+  const other = await newPerson('Pia 2');
+  await pool.query('INSERT INTO gamification.tb_game_player (fk_id_user, points) VALUES ($1, 7)', [other.userId]);
+  await pool.query(`INSERT INTO gamification.tb_game_character (fk_game, fk_id_user, character_key, price) VALUES ('infinito', $1, 'demi', 100), ('infinito', $1, 'abraco', 30)`, [other.userId]);
+  await transaction((client) => mergeGames(client, other.userId, pia.userId));
+  assert.equal((await mine(pia)).points, bought.points + 7 + 100);
+  const { title, description, config } = structuredClone(await call(200, 'GET', '/games/infinito'));
+  config.characters.forEach((item) => { item.unlock = 'price'; });
+  await call(400, 'PUT', '/games/infinito', { title, description, imageUrl: null, isEnabled: true, config });
+  await call(400, 'PUT', '/games/infinito', { title, description, imageUrl: null, isEnabled: true, config: (await call(200, 'GET', '/games/infinito')).config, telegram: { guardaoi: 'x_y' } });
 });

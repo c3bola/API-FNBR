@@ -5,7 +5,9 @@ export const CHARACTER_KEYS = ['jonesy', 'heroina', 'embananado', 'abraco', 'aco
 export type CharacterKey = (typeof CHARACTER_KEYS)[number];
 
 export interface GameElemental extends ElementalRule { name: string }
-export interface GameCharacter { key: CharacterKey; name: string; isEnabled: boolean }
+/** `total`: quem já ganhou `amount` pontos no jogo, mesmo que os tenha gastado. `price`: comprado por `amount` pontos. */
+export type CharacterUnlock = 'free' | 'total' | 'price';
+export interface GameCharacter { key: CharacterKey; name: string; isEnabled: boolean; unlock: CharacterUnlock; amount: number }
 export interface GameRewards {
   /** Quantos pontos do placar valem um ponto da loja. */
   scorePerPoint: number; maxPointsPerRun: number; maxPointsPerDay: number;
@@ -24,6 +26,7 @@ export interface GameConfig {
 }
 
 const elemental = (key: ElementalKey, name: string, weight: number, points: number, seconds: number): GameElemental => ({ key, name, weight, points, seconds });
+const character = (key: CharacterKey, name: string): GameCharacter => ({ key, name, isEnabled: true, unlock: 'free', amount: 300 });
 
 export const DEFAULT_CONFIG: GameConfig = {
   rules: {
@@ -34,8 +37,7 @@ export const DEFAULT_CONFIG: GameConfig = {
     ],
   },
   characters: [
-    { key: 'jonesy', name: 'Jonesy', isEnabled: true }, { key: 'heroina', name: 'Heroína', isEnabled: true }, { key: 'embananado', name: 'Embananado', isEnabled: true },
-    { key: 'abraco', name: 'Abraço', isEnabled: true }, { key: 'acorde', name: 'Acorde', isEnabled: true }, { key: 'demi', name: 'Demi', isEnabled: true },
+    character('jonesy', 'Jonesy'), character('heroina', 'Heroína'), character('embananado', 'Embananado'), character('abraco', 'Abraço'), character('acorde', 'Acorde'), character('demi', 'Demi'),
   ],
   rewards: { scorePerPoint: 50, maxPointsPerRun: 150, maxPointsPerDay: 300, reviewAbove: 12000 },
   shop: {
@@ -71,6 +73,10 @@ export function normalizeConfig(value: unknown): GameConfig {
   };
 }
 
+/** Os personagens que a pessoa pode usar. */
+export const openCharacters = ({ characters }: GameConfig, earned: number, bought: string[]): CharacterKey[] =>
+  characters.filter(({ key, isEnabled, unlock, amount }) => isEnabled && (unlock === 'free' || bought.includes(key) || (unlock === 'total' && earned >= amount))).map(({ key }) => key);
+
 /** Só o que o motor usa, sempre na mesma ordem: é o que fica guardado com a partida. */
 export function engineRules({ rules }: GameConfig): GameRules {
   const { elementals, ...numbers } = rules;
@@ -82,6 +88,8 @@ export function configProblem({ rules, characters, shop, rewards }: GameConfig):
   if (rules.maxSpeed < rules.startSpeed) return 'A velocidade máxima precisa ser maior ou igual à inicial.';
   if (!rules.elementals.some(({ weight }) => weight > 0)) return 'Pelo menos um elemental precisa ter chance de aparecer.';
   if (!characters.some(({ isEnabled }) => isEnabled)) return 'Deixe pelo menos um personagem liberado.';
+  // Sem um grátis, quem chega agora não teria com quem jogar.
+  if (!characters.some(({ isEnabled, unlock }) => isEnabled && unlock === 'free')) return 'Deixe pelo menos um personagem ligado de graça.';
   if ([...characters, ...rules.elementals].some(({ name }) => !name.trim())) return 'Dê um nome a cada personagem e a cada elemental.';
   if (new Set(characters.map(({ key }) => key)).size !== CHARACTER_KEYS.length || new Set(rules.elementals.map(({ key }) => key)).size !== ELEMENTAL_KEYS.length || new Set(shop.items.map(({ coin }) => coin)).size !== 3) return 'Envie cada personagem, elemental e moeda uma vez.';
   if (rewards.maxPointsPerRun > rewards.maxPointsPerDay) return 'O limite de pontos por partida não pode passar do limite do dia.';

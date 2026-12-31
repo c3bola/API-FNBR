@@ -1,6 +1,22 @@
-# Jogos do Elementário
+# Jogos
 
-O primeiro jogo é a **Corrida Infinita** (`infinito`). A pessoa joga em `/jogos/infinito` do Elementário, ganha pontos e troca por cupons, estrelas e V-Bucks do FortCards. O `/games` do FortMe mostra a capa, o título e a descrição, com o botão que abre a página.
+O primeiro jogo é a **Corrida Infinita** (`infinito`). O lugar principal é o Telegram: o `/games` do FortMe envia a mensagem do jogo, e a partida roda ali dentro. O site do Elementário (`/jogos/infinito`) é a segunda opção. Nos dois a pessoa ganha pontos e troca por cupons, estrelas e V-Bucks do FortCards.
+
+## No Telegram
+
+É a plataforma de jogos do Telegram, a mesma do GameBot. Para cada bot:
+
+1. No BotFather, `/newgame`: aceitar as regras, escolher o bot, mandar título, descrição, a capa de 640 × 360 (`capa-telegram.jpg`, na aba Telegram do painel) e `/empty` no lugar do GIF. O último passo é o nome curto.
+2. Escrever o mesmo nome curto em Comunidade > Jogos > Telegram. Bot sem nome curto mostra só o link do site.
+3. No BotFather, `/setinline`, para o botão “Desafiar amigos”.
+
+O toque em Jogar passa por `POST /bot-games/launch`, que guarda a conversa (`tb_game_launch`) e devolve o endereço da página `/telegram/jogo/{code}#acesso=<token>`. O token vale 12 horas e só abre as rotas `/elementario/me/games` e `/elementario/me/game-runs`.
+
+O ranking de cada grupo sai das partidas abertas naquela conversa, reconhecida pelo `chat_instance` do Telegram. `GET /elementario/me/games/{code}/chat-ranking` devolve os 20 primeiros e quem está em volta da pessoa. Partida aprovada vai para o placar do Telegram (`games.telegram.ts`), em segundo plano, com até 8 tentativas. Recusada depois pela equipe, o placar volta ao melhor que restou. Quem saiu dos rankings do Elementário joga, mas não aparece no grupo.
+
+## Personagens
+
+Cada um é grátis, liberado pelo total de pontos já ganhos (`total`, mesmo que gastos) ou comprado uma vez (`price`, guardado em `tb_game_character`). É só aparência. Pelo menos um ligado precisa ser grátis.
 
 ## Do começo ao fim de uma partida
 

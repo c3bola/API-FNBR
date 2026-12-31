@@ -6,7 +6,7 @@
  * Só usa soma, subtração, multiplicação, divisão e raiz: são as contas que dão o mesmo resultado em qualquer navegador. Nada de seno, potência,
  * relógio ou Math.random aqui.
  */
-export const ENGINE_REVISION = 1;
+export const ENGINE_REVISION = 2;
 export const TICKS_PER_SECOND = 60;
 /** Uma partida acaba aqui, mesmo sem erro: 30 minutos. */
 export const MAX_TICKS = 30 * 60 * TICKS_PER_SECOND;
@@ -342,7 +342,7 @@ export class GameRun {
     const target = Math.max(y, last.y - climb);
     // Até onde vai um pulo simples que termina nesta altura. O pulo duplo é a folga de quem joga.
     const reach = speed * (this.jumpSpeed + Math.sqrt(this.jumpSpeed * this.jumpSpeed + 2 * GRAVITY * (target - last.y))) / GRAVITY;
-    const gap = Math.min(reach * 0.82, reach * (0.32 + 0.36 * random()) * rules.gapSize / 100);
+    const gap = Math.min(reach * 0.86, reach * (0.5 + 0.3 * random()) * rules.gapSize / 100);
     const platform = this.platform(edge + gap, target, speed * (55 + random() * 75));
     this.obstacles(platform, speed);
     this.treasures(last, platform, gap);
