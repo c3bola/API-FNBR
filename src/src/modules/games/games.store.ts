@@ -35,12 +35,14 @@ export const isTeam = async (userId: string): Promise<boolean> =>
   Boolean((await pool.query('SELECT 1 FROM iam.tb_user u JOIN iam.tb_role r ON r.id_role = u.fk_id_role WHERE u.id_user = $1 AND r.is_admin', [userId])).rowCount);
 
 export interface Rank { position: number; name: string; avatarUrl: string | null; handle: string | null; score: number; metres: number; isMe?: boolean }
+/** Quem aparece nos rankings dos jogos: a escolha feita no jogo ou, sem ela, a dos rankings do Elementário (`c`). */
+export const isVisible = (user: string, config = 'c'): string => `COALESCE((SELECT v.show_in_ranking FROM gamification.tb_game_player v WHERE v.fk_id_user = ${user}), ${config}.ranking_enabled, TRUE)`;
 /** Quantas pessoas aparecem de cada lado de quem está vendo. */
 const AROUND = 3;
 /** A semana de agora, de segunda a domingo, em Brasília. */
 export const THIS_WEEK = `finished_at >= DATE_TRUNC('week', NOW() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo'`;
 /**
- * Melhor partida de cada pessoa. Quem saiu dos rankings do Elementário não aparece. `where` começa em $4. Com `me`, vão os primeiros lugares e
+ * Melhor partida de cada pessoa. Quem escolheu não aparecer fica de fora. `where` começa em $4. Com `me`, vão os primeiros lugares e
  * também a vizinhança da pessoa, onde quer que ela esteja.
  */
 export async function bestRuns(code: string, where: string, values: unknown[], limit: number, me: string | null = null): Promise<Rank[]> {
@@ -52,7 +54,7 @@ export async function bestRuns(code: string, where: string, values: unknown[], l
            ORDER BY fk_id_user, score DESC, finished_at) best
      JOIN iam.vw_user_profile p ON p.id_user = best.fk_id_user AND p.status = 'active'
      LEFT JOIN gamification.tb_elemental_user_config c ON c.fk_id_user = best.fk_id_user
-     WHERE COALESCE(c.ranking_enabled, TRUE))
+     WHERE ${isVisible('best.fk_id_user')})
      SELECT * FROM ranking WHERE position <= $2 OR ABS(position - (SELECT position FROM ranking WHERE "isMe")) <= ${AROUND} ORDER BY position`, [code, limit, me, ...values]);
   return me ? rows : rows.map(({ isMe: _isMe, ...row }) => row);
 }
@@ -85,9 +87,10 @@ export async function mergeGames(client: PoolClient, from: string, into: string)
   await client.query('UPDATE gamification.tb_game_run SET fk_id_user = $2 WHERE fk_id_user = $1', [from, into]);
   await client.query('UPDATE gamification.tb_game_purchase SET fk_id_user = $2 WHERE fk_id_user = $1', [from, into]);
   await client.query(
-    `INSERT INTO gamification.tb_game_player AS p (fk_id_user, points, is_blocked, blocked_at)
-     SELECT $2, points, is_blocked, blocked_at FROM gamification.tb_game_player WHERE fk_id_user = $1
-     ON CONFLICT (fk_id_user) DO UPDATE SET points = p.points + EXCLUDED.points, is_blocked = p.is_blocked OR EXCLUDED.is_blocked, blocked_at = COALESCE(p.blocked_at, EXCLUDED.blocked_at)`, [from, into]);
+    `INSERT INTO gamification.tb_game_player AS p (fk_id_user, points, is_blocked, blocked_at, show_in_ranking)
+     SELECT $2, points, is_blocked, blocked_at, show_in_ranking FROM gamification.tb_game_player WHERE fk_id_user = $1
+     ON CONFLICT (fk_id_user) DO UPDATE SET points = p.points + EXCLUDED.points, is_blocked = p.is_blocked OR EXCLUDED.is_blocked, blocked_at = COALESCE(p.blocked_at, EXCLUDED.blocked_at),
+       show_in_ranking = COALESCE(p.show_in_ranking, EXCLUDED.show_in_ranking)`, [from, into]);
   // O personagem que as duas contas compraram é um só: a segunda compra volta em pontos.
   await client.query(
     `WITH moved AS (INSERT INTO gamification.tb_game_character (fk_game, fk_id_user, character_key, price, created_at)
@@ -108,7 +111,7 @@ export async function eraseGames(client: PoolClient, userId: string): Promise<vo
   await client.query('DELETE FROM gamification.tb_game_launch WHERE fk_id_user = $1', [userId]);
   await client.query(`DELETE FROM gamification.tb_game_purchase WHERE fk_id_user = $1 AND created_at < NOW() - INTERVAL '1 day'`, [userId]);
   await client.query('DELETE FROM gamification.tb_game_player WHERE fk_id_user = $1 AND NOT is_blocked', [userId]);
-  await client.query('UPDATE gamification.tb_game_player SET points = 0 WHERE fk_id_user = $1', [userId]);
+  await client.query('UPDATE gamification.tb_game_player SET points = 0, show_in_ranking = NULL WHERE fk_id_user = $1', [userId]);
 }
 
 /** Os toques ocupam espaço e só servem para conferir: saem depois de 30 dias. O que não terminou sai em dois. */

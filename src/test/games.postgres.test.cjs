@@ -361,6 +361,39 @@ test('the score of the group follows the team, the retries and the choice of the
   await publishScores();
   assert.equal(scores.length, before);
   assert.deepEqual(await chatRanking(hidden), { kind: 'group', isHidden: true, entries: [] });
+
+  // Quem quer aparecer só no jogo escolhe ali mesmo, e o melhor placar vai ao grupo na hora.
+  const best = (await mine(hidden)).best;
+  const shown = await call(200, 'PUT', `${GAME}/visibility`, { isVisible: true }, hidden.token);
+  assert.deepEqual([shown.isHidden, shown.entries.map(({ isMe, score }) => [isMe, score])], [false, [[true, best]]]);
+  await until(() => scores.length === before + 1, 'o placar não chegou ao grupo');
+  assert.deepEqual([scores.at(-1).score, scores.at(-1).force], [best, false]);
+  assert.equal((await call(200, 'GET', '/elementario/me', undefined, omar.token)).rankingEnabled, false);
+  await until(async () => (await pool.query('SELECT 1 FROM gamification.tb_game_run WHERE fk_id_user = $1 AND score_sent_at IS NOT NULL', [hidden.userId])).rowCount === 1, 'envio não concluído');
+  assert.deepEqual(await call(200, 'PUT', `${GAME}/visibility`, { isVisible: false }, hidden.token), { kind: 'group', isHidden: true, entries: [] });
+  await until(() => scores.length === before + 2, 'o placar não saiu do grupo');
+  assert.deepEqual([scores.at(-1).score, scores.at(-1).force], [0, true]);
+  await call(400, 'PUT', `${GAME}/visibility`, {}, hidden.token);
+});
+
+test('the team writes the texts of the game', options, async () => {
+  const site = () => call(200, 'GET', '/elementario/games/infinito', undefined, null);
+  assert.equal((await site()).texts['rarity.rocha'], 'Lendário');
+  await save(({ config }) => { config.texts = { 'rarity.rocha': 'Mítico', 'menu.play': 'Jogar', 'shop.star': 'Estrelinha' }; });
+  const { config, textSlots } = await call(200, 'GET', '/games/infinito');
+  // Um texto igual ao original não é guardado.
+  assert.deepEqual(config.texts, { 'rarity.rocha': 'Mítico', 'shop.star': 'Estrelinha' });
+  assert.ok(textSlots.some(({ key }) => key === 'power.rocha'));
+  assert.deepEqual([(await site()).texts['rarity.rocha'], (await site()).texts['menu.play']], ['Mítico', 'Jogar']);
+  const { title, description } = await call(200, 'GET', '/games/infinito');
+  const put = (status, texts) => call(status, 'PUT', '/games/infinito', { title, description, imageUrl: null, isEnabled: true, config: { ...config, texts } });
+  await put(400, { 'nao.existe': 'x' });
+  await put(400, { 'menu.play': 'x'.repeat(60) });
+  // O painel de antes não conhece os textos: salvar por ele não os apaga.
+  await put(200, undefined);
+  assert.equal((await site()).texts['rarity.rocha'], 'Mítico');
+  await put(200, {});
+  assert.equal((await site()).texts['rarity.rocha'], 'Lendário');
 });
 
 test('characters open with the total of points or are bought once', options, async () => {

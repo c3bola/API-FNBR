@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-31",
+  "title": "Corrida Infinita com cara de jogo",
+  "summary": "O personagem ficou bem maior, tudo ganhou animação, e o menu, a loja, os elementais e o ranking viraram telas de jogo. Os nomes e as frases agora são editados no painel.",
+  "version": "1.86.0",
+  "news": [
+    {
+      "title": "Aparecer só no ranking dos jogos",
+      "now": "Quem saiu dos rankings do Elementário tem no jogo o botão “Aparecer no ranking”. O melhor placar vai para o grupo na hora, e sair de novo o tira de lá. A escolha não mexe nos rankings do Elementário."
+    },
+    {
+      "title": "Botões, molduras e ícones da sua arte",
+      "now": "Foram recortados da folha de interface e entram no jogo como arquivos que podem ser trocados.",
+      "link": {
+        "label": "Abrir Imagens e sons",
+        "route": "/jogos",
+        "query": {
+          "aba": "files"
+        }
+      }
+    }
+  ],
+  "todo": [
+    "Antes de publicar a API, aplique a atualização do banco.",
+    "Para o “Fulano marcou X” sair no grupo, a pessoa precisa aparecer no ranking e passar do próprio recorde naquele grupo: é o Telegram que escreve essa mensagem. Se você tinha saído dos rankings, toque em “Aparecer no ranking” no jogo e confira."
+  ]
+}

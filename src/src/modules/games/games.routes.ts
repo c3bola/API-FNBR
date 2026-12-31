@@ -34,6 +34,7 @@ gamesRoutes.get(`${base}/games/:code/ranking`, route((request) => site.ranking(r
 gamesRoutes.get(`${base}/me/games/:code`, route((request) => site.mine(currentUserId(request), request.params.code)));
 gamesRoutes.post(`${base}/me/games/:code/runs`, route((request) => site.start(currentUserId(request), request.params.code, request.body.engineRevision, launchOf(request)), 201));
 gamesRoutes.get(`${base}/me/games/:code/chat-ranking`, route((request) => telegram.chatRanking(currentUserId(request), request.params.code, launchOf(request))));
+gamesRoutes.put(`${base}/me/games/:code/visibility`, route((request) => telegram.setVisibility(currentUserId(request), request.params.code, request.body.isVisible, launchOf(request))));
 gamesRoutes.post(`${base}/me/games/:code/characters`, route((request) => site.buyCharacter(currentUserId(request), request.params.code, request.body.character)));
 gamesRoutes.post(`${base}/me/games/:code/purchases`, route((request) => site.buy(currentUserId(request), request.params.code, request.body.coin)));
 gamesRoutes.post(`${base}/me/game-runs/:runId/checkpoints`, route((request) => site.checkpoint(currentUserId(request), request.params.runId, request.body)));

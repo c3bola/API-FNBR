@@ -12,7 +12,11 @@ O primeiro jogo é a **Corrida Infinita** (`infinito`). O lugar principal é o T
 
 O toque em Jogar passa por `POST /bot-games/launch`, que guarda a conversa (`tb_game_launch`) e devolve o endereço da página `/telegram/jogo/{code}#acesso=<token>`. O token vale 12 horas e só abre as rotas `/elementario/me/games` e `/elementario/me/game-runs`.
 
-O ranking de cada grupo sai das partidas abertas naquela conversa, reconhecida pelo `chat_instance` do Telegram. `GET /elementario/me/games/{code}/chat-ranking` devolve os 20 primeiros e quem está em volta da pessoa. Partida aprovada vai para o placar do Telegram (`games.telegram.ts`), em segundo plano, com até 8 tentativas. Recusada depois pela equipe, o placar volta ao melhor que restou. Quem saiu dos rankings do Elementário joga, mas não aparece no grupo.
+O ranking de cada grupo sai das partidas abertas naquela conversa, reconhecida pelo `chat_instance` do Telegram. `GET /elementario/me/games/{code}/chat-ranking` devolve os 20 primeiros e quem está em volta da pessoa. Partida aprovada vai para o placar do Telegram (`games.telegram.ts`), em segundo plano, com até 8 tentativas. Recusada depois pela equipe, o placar volta ao melhor que restou. 
+
+Quem saiu dos rankings do Elementário joga, mas não aparece no grupo, a não ser que escolha aparecer nos jogos: a escolha feita no jogo (`show_in_ranking`, `PUT /elementario/me/games/{code}/visibility`) vale mais que a do Elementário, e só para os jogos. Ao aparecer, o melhor placar de cada conversa vai para o Telegram; ao sair, o placar é zerado lá.
+
+A mensagem “Fulano marcou X” é do próprio Telegram, quando a pessoa passa do recorde dela naquela conversa. O bot não manda outra.
 
 ## Personagens
 
@@ -58,6 +62,10 @@ python API-FNBR/scripts/pack-infinito-assets.py game/assets
 ```
 
 Para trocar um arquivo, use o painel (Comunidade > Jogos > Imagens e sons).
+
+## Textos
+
+`games.texts.ts` tem os nomes e as frases que o painel pode trocar, com o texto original e o tamanho máximo. Só o que difere é guardado (`config.texts`), e o site recebe todos prontos em `texts`. Os nomes das moedas em branco seguem o FortCards. O nome de cada elemental e personagem continua nos ajustes deles.
 
 ## Prazos
 

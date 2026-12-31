@@ -23,6 +23,8 @@ export interface GameConfig {
   shop: { isEnabled: boolean; items: GameShopItem[] };
   /** Só o que o painel trocou: vaga (`games.assets.ts`) e endereço. */
   assets: Record<string, string>;
+  /** Só os textos trocados (`games.texts.ts`). */
+  texts: Record<string, string>;
 }
 
 const elemental = (key: ElementalKey, name: string, weight: number, points: number, seconds: number): GameElemental => ({ key, name, weight, points, seconds });
@@ -48,6 +50,7 @@ export const DEFAULT_CONFIG: GameConfig = {
     ],
   },
   assets: {},
+  texts: {},
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -59,6 +62,8 @@ function over<T extends object>(usual: T, saved: unknown): T {
 }
 const listed = <T extends object>(usual: T[], saved: unknown, id: keyof T): T[] => usual.map((item) => over(item, Array.isArray(saved) ? saved.find((other) => isObject(other) && other[id as string] === item[id]) : null));
 
+const strings = (value: unknown): Record<string, string> => (isObject(value) ? Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) : {});
+
 export function normalizeConfig(value: unknown): GameConfig {
   const saved = isObject(value) ? value : {};
   const rules = isObject(saved.rules) ? saved.rules : {};
@@ -69,7 +74,8 @@ export function normalizeConfig(value: unknown): GameConfig {
     characters: listed(DEFAULT_CONFIG.characters, saved.characters, 'key'),
     rewards: over(DEFAULT_CONFIG.rewards, saved.rewards),
     shop: { isEnabled: typeof shop.isEnabled === 'boolean' ? shop.isEnabled : DEFAULT_CONFIG.shop.isEnabled, items: listed(DEFAULT_CONFIG.shop.items, shop.items, 'coin') },
-    assets: isObject(saved.assets) ? Object.fromEntries(Object.entries(saved.assets).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) : {},
+    assets: strings(saved.assets),
+    texts: strings(saved.texts),
   };
 }
 

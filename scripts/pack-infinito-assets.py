@@ -180,6 +180,38 @@ def medal(ui, box, name, tint=None):
     save(image, f'ui/{name}')
 
 
+# Recortes da folha de interface: caixa (x, y, largura, altura) de cada um.
+KIT = {
+    'button-green': (28, 278, 135, 45), 'button-blue': (177, 278, 135, 45), 'button-gold': (327, 278, 134, 45), 'button-purple': (327, 335, 134, 45),
+    'panel': (28, 27, 126, 223), 'card-gold': (312, 536, 82, 108), 'card-blue': (122, 536, 82, 108), 'ribbon': (28, 676, 188, 50), 'ribbon-gold': (1158, 410, 158, 38),
+    'icon-back': (484, 280, 42, 44), 'icon-next': (539, 280, 42, 44), 'icon-play': (682, 280, 42, 44), 'icon-pause': (737, 280, 42, 44), 'icon-trophy': (792, 280, 42, 44),
+    'icon-podium': (848, 280, 42, 44), 'icon-close': (959, 280, 42, 44), 'icon-home': (626, 336, 42, 46), 'icon-shop': (737, 336, 42, 46), 'icon-sound': (848, 336, 42, 46),
+    'points': (1000, 563, 62, 58),
+}
+
+
+def kit(ui):
+    """Molduras, botoes e icones. O fundo so entra pelos cantos: as molduras tem o miolo quase da mesma cor."""
+    for name, (x, y, w, h) in KIT.items():
+        x, y, w, h = x - 3, y - 3, w + 6, h + 6
+        crop = ui[y:y + h, x:x + w].copy()
+        mask = np.zeros((h + 2, w + 2), np.uint8)
+        for seed in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]:
+            if not mask[seed[1] + 1, seed[0] + 1]:
+                cv2.floodFill(crop.copy(), mask, seed, 0, (16,) * 3, (16,) * 3, 8 | cv2.FLOODFILL_MASK_ONLY | cv2.FLOODFILL_FIXED_RANGE | (255 << 8))
+        solid = cv2.erode(255 - mask[1:-1, 1:-1], np.ones((2, 2)))
+        # O JPEG deixa ciscos em volta: ficam so as partes grandes.
+        _, labels, stats, _ = cv2.connectedComponentsWithStats(solid, connectivity=4)
+        alpha = np.isin(labels, [index for index in range(1, len(stats)) if stats[index][4] > 60]).astype(np.uint8) * 255
+        alpha = cv2.morphologyEx(alpha, cv2.MORPH_OPEN, np.ones((5, 5)))
+        _, labels, stats, _ = cv2.connectedComponentsWithStats(alpha, connectivity=4)
+        largest = max(stats[1:, 4])
+        alpha = np.isin(labels, [index for index in range(1, len(stats)) if stats[index][4] > largest * 0.1]).astype(np.uint8) * 255
+        ys, xs = np.where(alpha > 0)
+        rgba = np.dstack([crop, alpha])[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+        save(cv2.resize(rgba, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC), f'ui/{name}')
+
+
 def coin():
     """A moeda da corrida e feita aqui: a da folha tem 30 pixels e fundo de JPEG."""
     size, big = 72, 288
@@ -204,6 +236,7 @@ def screens():
     medal(ui, (1161, 453, 46, 58), 'medal-1')
     medal(ui, (1214, 453, 46, 58), 'medal-2')
     medal(ui, (1267, 453, 46, 58), 'medal-3', ((58, 26, 14), (176, 98, 48), (244, 176, 112)))
+    kit(ui)
     cover = Image.open(SOURCE / 'screens/thumb.jpeg').convert('RGB')
     cover.save(OUT / 'capa.jpg', quality=88, optimize=True)
     # O BotFather só aceita 640 x 360.

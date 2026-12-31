@@ -8,6 +8,7 @@ import { ENGINE_REVISION, GameRules, MAX_TICKS } from './engine';
 import { assetUrls } from './games.assets';
 import { CharacterKey, engineRules, GameRewards, openCharacters } from './games.config';
 import { Checkpoint, FinishedRun, review } from './games.review';
+import { textsOf } from './games.texts';
 import { publishSoon } from './games.telegram';
 import { bestRuns, DAY, findGame, Game, isTeam, keepRules, listGames, lockGamePlayer, pointsOfDay, RunStatus, THIS_WEEK } from './games.store';
 
@@ -39,14 +40,15 @@ class GamesSite {
     const { config } = game;
     const { reviewAbove: _hidden, ...rewards } = config.rewards;
     const assets = assetUrls(config.assets);
+    const texts = textsOf(config.texts);
     return {
       ...card(game), telegramUrl: await this.telegramUrl(game), engineRevision: ENGINE_REVISION, rules: engineRules(config), elementals: config.rules.elementals.map(({ key, name }) => ({ key, name })),
-      characters: config.characters.filter(({ isEnabled }) => isEnabled).map(({ key, name, unlock, amount }) => ({ key, name, unlock, amount })), assets, rewards,
+      characters: config.characters.filter(({ isEnabled }) => isEnabled).map(({ key, name, unlock, amount }) => ({ key, name, unlock, amount })), assets, texts, rewards,
       shop: {
         isEnabled: config.shop.isEnabled,
         // A imagem da moeda no FortCards vale mais que o ícone do jogo, a não ser que o painel tenha trocado o do jogo.
         items: config.shop.items.filter(({ isEnabled }) => isEnabled).map(({ coin, amount, price, perDay }) => ({
-          coin, amount, price, perDay, name: amount === 1 ? COINS[coin].label : COINS[coin].plural, imageUrl: config.assets[UI_ICON[coin]] ?? COINS[coin].imageUrl ?? assets[UI_ICON[coin]] ?? null })),
+          coin, amount, price, perDay, name: texts[`shop.${coin}`] || (amount === 1 ? COINS[coin].label : COINS[coin].plural), imageUrl: config.assets[UI_ICON[coin]] ?? COINS[coin].imageUrl ?? assets[UI_ICON[coin]] ?? null })),
       },
     };
   }
@@ -59,7 +61,7 @@ class GamesSite {
     return bot ? `https://t.me/${bot.username.replace(/^@/, '')}?game=${telegram[bot.id]}` : null;
   }
 
-  /** Melhor partida de cada pessoa. Quem saiu dos rankings do Elementário não aparece. */
+  /** Melhor partida de cada pessoa. Quem escolheu não aparecer fica de fora. */
   async ranking(code: string, period: string = 'week') {
     await findGame(code);
     return bestRuns(code, `($4 = 'all' OR ${THIS_WEEK})`, [period], 50);
