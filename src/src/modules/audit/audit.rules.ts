@@ -143,6 +143,7 @@ const PANEL: AuditRule[] = [
     ['PUT', '/contents/combos/:comboId', 'Alterou um combo', row('cosmetics.tb_combo', 'id_combo', 't.name', 'comboId')]]),
   ...area('games', [
     ['PUT', '/games/:code', 'Alterou um jogo', row('gamification.tb_game', 'code', 't.title', 'code')],
+    ['POST', '/games/:code/release', 'Mandou atualizar um jogo aberto', row('gamification.tb_game', 'code', 't.title', 'code')],
     ['POST', '/game-runs/:runId/decision', 'Decidiu uma partida suspeita', {
       sql: `SELECT p.name, jsonb_build_object('status', t.status, 'score', t.score, 'points', t.points, 'note', t.note) AS state FROM gamification.tb_game_run t JOIN iam.vw_user_profile p ON p.id_user = t.fk_id_user WHERE t.id_run::text = $1`, params: ['runId'] }],
     ['PATCH', '/game-players/:userId', 'Bloqueou ou liberou alguém nos jogos', { sql: `SELECT p.name, jsonb_build_object('is_blocked', COALESCE(t.is_blocked, FALSE)) AS state FROM iam.vw_user_profile p

@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-31",
+  "title": "Corrida Infinita: palavra FORTCARDS, invasões e placar novo",
+  "summary": "A corrida ganhou as letras de FORTCARDS, que abrem um voo e a invasão da corrida de outro jogador. O placar passou a premiar quem coleta, o jogo trava menos perto dos portais, e você pode mandar os jogos abertos atualizarem.",
+  "version": "1.94.0",
+  "news": [
+    {
+      "title": "Invasão da corrida de outro jogador",
+      "now": "Depois do voo da palavra, a pessoa cai 50 metros atrás de outro jogador, mais rápida e sem poder cair por 15 segundos. Se ultrapassar, ganha 250 no placar. O rival é a gravação de uma corrida de verdade, de alguém do mesmo grupo quando houver. Ele não perde nada, e vê no menu quem o invadiu. Quem saiu dos rankings nunca aparece.",
+      "link": {
+        "label": "Abrir Corrida e fases",
+        "route": "/jogos/infinito/corrida"
+      }
+    }
+  ],
+  "rules": [
+    {
+      "title": "O placar premia quem coleta",
+      "before": "Quase todo o placar vinha dos metros. Moedas e elementais mudavam pouco a posição.",
+      "now": "O placar soma distância, coleta e estilo. Pegar coisas em seguida multiplica a coleta em até 4 vezes, e pular um obstáculo por pouco vale 10. Os placares antigos continuam no ranking.",
+      "link": {
+        "label": "Ajustar o placar",
+        "route": "/jogos/infinito/corrida"
+      }
+    },
+    {
+      "title": "O que a pessoa usou fica com ela",
+      "before": "Um personagem grátis, ou liberado por pontos, sumia para todos quando era desligado.",
+      "now": "Quem comprou ou já usou um personagem, uma música ou um paraquedas continua com ele depois de desligado. Os outros deixam de ver.",
+      "link": {
+        "label": "Abrir os personagens",
+        "route": "/jogos/infinito/personagens"
+      }
+    }
+  ],
+  "todo": [
+    "Acompanhe os pontos pagos por dia na Visão geral do jogo. Com o placar maior, as corridas rendem mais pontos. O máximo por corrida e por dia continua o mesmo; se quiser compensar, aumente o placar por ponto em Pontos e loja.",
+    "Nos primeiros dias há poucas corridas gravadas para invadir. Sem rival, completar a palavra dá só o voo. Isso também acontece sempre que você muda os números de Corrida e fases.",
+    "Personagens grátis desligados antes desta versão não voltam para quem os usava, porque isso não ficava registrado. Para devolver, ligue o personagem por alguns dias: quem correr com ele fica com ele."
+  ]
+}

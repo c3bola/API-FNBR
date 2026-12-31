@@ -60,6 +60,8 @@ const SOUNDS: [key: string, label: string, file: string | null, hint: string][] 
   ['recorde', 'Novo recorde', null, 'Até 3 segundos. Sem arquivo, o jogo toca um som simples.'],
   ['dano', 'Escudo quebrado', null, 'Até 1 segundo. Sem arquivo, o jogo toca um som simples.'],
   ['trampolim', 'Trampolim', null, 'Até 1 segundo. Sem arquivo, o jogo toca um som simples.'], ['turbo', 'Turbo', null, 'Até 1 segundo. Sem arquivo, o jogo toca um som simples.'],
+  ['letra', 'Letra da palavra', null, 'Menos de meio segundo. Sem arquivo, o jogo toca um som simples, mais agudo a cada letra.'], ['palavra', 'Palavra completa', null, 'Até 3 segundos. Sem arquivo, o jogo toca um som simples.'],
+  ['invasao', 'Invasão', null, 'Até 2 segundos. Sem arquivo, o jogo toca um som simples.'], ['passou', 'Passou o rival', null, 'Até 2 segundos. Sem arquivo, o jogo toca um som simples.'],
   ['portal', 'Fase nova', null, 'Até 2 segundos. Sem arquivo, o jogo toca um som simples.'], ['premio', 'Prêmio achado', null, 'Até 2 segundos. Sem arquivo, o jogo toca um som simples.'],
 ];
 
@@ -79,6 +81,8 @@ const FITTED = /^(scenes\/|ui\/(button-|panel$|card-(gold|blue)$|.*-background$)
 export const slotsOf = (config: Pick<GameConfig, 'characters' | 'tracks' | 'gliders' | 'rules'> = DEFAULT_CONFIG): AssetSlot[] => [
   ...plainSlots(config).map((slot): AssetSlot => ({ ...slot, sprite: null, frame: null, canResize: !FITTED.test(slot.key) })),
   { key: 'ui/parachute', group: 'Paraquedas', label: 'O original do jogo', kind: 'image', defaultUrl: null, sprite: FIXED, frame: { width: 512, height: 512 }, canResize: false, hint: `Opcional. ${GLIDER} Sem arquivo, o jogo desenha o dele.` },
+  { key: 'ui/letter', group: 'Palavra FORTCARDS', label: 'Moldura das letras', kind: 'image', defaultUrl: null, sprite: FIXED, frame: { width: 176, height: 224 }, canResize: false, hint: 'Opcional. O fundo de cada letra da pista, em fundo transparente e sem letra: o jogo escreve por cima. Sem arquivo, o jogo desenha o dele.' },
+  { key: 'ui/ride', group: 'Palavra FORTCARDS', label: 'Card em que se voa', kind: 'image', defaultUrl: null, sprite: FIXED, frame: { width: 680, height: 200 }, canResize: false, hint: 'Opcional. O card deitado, visto de lado, em fundo transparente, com o personagem em pé no meio. Sem arquivo, o jogo desenha o dele.' },
   ...config.gliders.map(({ key, name }): AssetSlot => ({ key: `gliders/${key}`, group: 'Paraquedas', label: name, kind: 'image', defaultUrl: null, sprite: FIXED, frame: { width: 512, height: 512 }, canResize: false, hint: GLIDER })),
   ...BIOME_KEYS.flatMap((biome) => [...PIECES, ...EXTRAS].map(([slot, label, width, height, hint]): AssetSlot => {
     const isDrawn = EXTRAS.some(([key]) => key === slot);

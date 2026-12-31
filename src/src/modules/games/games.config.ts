@@ -83,6 +83,7 @@ export const DEFAULT_CONFIG: GameConfig = {
   rules: {
     startSpeed: 330, maxSpeed: 660, secondsToMax: 180, jumpHeight: 150, gapSize: 100, hazardRate: 38, coinRate: 65, coinPoints: 5, pointsPerMetre: 1, elementalEvery: 7,
     stageMetres: 200, difficulty: 100, speedGrowth: 3, stageBonus: 50,
+    comboMax: 4, comboSeconds: 5, closeCall: 10, letterEvery: 18, letterPoints: 20, wordBonus: 300, flightSeconds: 6, invasionSeconds: 15, invasionBonus: 250,
     elementals: [
       elemental('seta', 'Setinha', 40, 20, 8), elemental('galaxia', 'Galáxia', 26, 40, 9), elemental('pimentao', 'Pimentão', 16, 70, 7),
       elemental('doutor', 'Doutor', 10, 120, 0), elemental('banana', 'Embananado', 6, 200, 12), elemental('rocha', 'Rocha do Vazio', 2, 400, 9),
@@ -182,9 +183,9 @@ export function normalizeConfig(value: unknown): GameConfig {
   };
 }
 
-/** Os personagens, ou as músicas, que a pessoa pode usar. */
-export const openItems = (items: Unlockable[], earned: number, bought: string[]): string[] =>
-  items.filter(({ key, isEnabled, unlock, amount }) => isEnabled && (unlock === 'free' || bought.includes(key) || (unlock === 'total' && earned >= amount))).map(({ key }) => key);
+/** Os personagens, ou as músicas, que a pessoa pode usar. O que já é dela (`owned`) continua valendo depois de sair do jogo ou de mudar de preço. */
+export const openItems = (items: Unlockable[], earned: number, owned: string[]): string[] =>
+  items.filter(({ key, isEnabled, unlock, amount }) => owned.includes(key) || (isEnabled && (unlock === 'free' || (unlock === 'total' && earned >= amount)))).map(({ key }) => key);
 
 /** Só o que o motor usa, sempre na mesma ordem: é o que fica guardado com a partida. `prizes` diz quais prêmios a pessoa ainda pode achar hoje. */
 export function engineRules({ rules, prizes }: GameConfig, available: readonly PrizeKey[] = []): GameRules {

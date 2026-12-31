@@ -1,9 +1,9 @@
-import { GameRules, MAX_TICKS, simulate, RunResult, TICKS_PER_SECOND } from './engine';
+import { GameRules, MAX_TICKS, Rival, simulate, RunResult, TICKS_PER_SECOND } from './engine';
 
 /** O site manda os toques enquanto a pessoa joga: `count` é quantos já tinham chegado e `at`, a hora da API. */
 export interface Checkpoint { tick: number; count: number; at: string }
 export interface FinishedRun { ticks: number; score: number; inputs: number[]; pausedMs: number; pauses: number }
-export interface RunEvidence { rules: GameRules; seed: number; startedAt: Date; checkpoints: Checkpoint[]; /** Toques que já tinham chegado. */ received: number[] }
+export interface RunEvidence { /** Os trechos de outras pessoas que foram com a partida. */ rivals?: Rival[]; rules: GameRules; seed: number; startedAt: Date; checkpoints: Checkpoint[]; /** Toques que já tinham chegado. */ received: number[] }
 
 /**
  * Provas: a partida não pode ter acontecido assim, e nada é pago.
@@ -50,12 +50,12 @@ export function pace(checkpoints: Checkpoint[]): number {
 }
 
 /** Refaz a partida e compara com o que o navegador disse e com o relógio da API. */
-export function review({ rules, seed, startedAt, checkpoints, received }: RunEvidence, run: FinishedRun, reviewAbove: number, now = new Date()): Review {
+export function review({ rules, seed, startedAt, checkpoints, received, rivals = [] }: RunEvidence, run: FinishedRun, reviewAbove: number, now = new Date()): Review {
   const reasons: ReviewItem[] = [];
   const add = (reason: ReviewReason, detail: string) => reasons.push({ reason, detail });
   const seconds = (value: number) => `${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s`;
   const isPossible = run.ticks <= MAX_TICKS && isOrdered(run.inputs, run.ticks);
-  const game = simulate(rules, seed, isPossible ? run.inputs : [], isPossible ? run.ticks : 0);
+  const game = simulate(rules, seed, isPossible ? run.inputs : [], isPossible ? run.ticks : 0, rivals);
   const result = game.result();
   if (!isPossible) add('desync', 'A lista de toques está fora de ordem ou passa do fim da partida.');
   else if (result.ticks < run.ticks) add('desync', `Refeita, a partida acaba em ${seconds(result.ticks / TICKS_PER_SECOND)}, e o navegador disse ${seconds(run.ticks / TICKS_PER_SECOND)}.`);

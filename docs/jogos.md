@@ -24,6 +24,35 @@ A cada `stageMetres` metros um portal leva à fase seguinte, com outro cenário 
 
 O motor conta a fase pela distância, e o portal entra no trecho seguinte, em média 26 metros depois. O desenho usa o portal como divisa (`sky` e `dressed` em `view.ts` do Elementário): o cenário novo só aparece do lado de lá dele. A velocidade e a gravidade da fase continuam mudando no metro exato.
 
+## Placar e ranking
+
+O placar tem três partes, e a API as guarda em `tb_game_run`: distância (metros e portais), coleta (`haul`) e estilo (`style`). Quem coleta em seguida sobe a sequência até `comboMax`, que multiplica só a coleta; sem pegar nada por `comboSeconds`, ela cai um nível. Pular um obstáculo por pouco vale `closeCall`. O ranking é um só, pelo placar, e mostra metros, moedas, elementais e palavras de cada corrida. Placares de antes desta regra continuam valendo.
+
+## A palavra FORTCARDS
+
+As letras entram na ordem, uma a cada `letterEvery` metros (zero desliga). A que passou volta mais à frente. Elas não usam o sorteio da pista: ficam fora do caminho dos perigos e longe das bordas. Completar vale `wordBonus` e abre um voo de `flightSeconds`, em que nada derruba, sobre uma trilha de cards. Depois começa outra palavra.
+
+## Invasão
+
+Depois do voo, a pessoa cai na pista de outra, 50 metros atrás, com a fúria: por `invasionSeconds` corre 30% mais e nada a derruba. O que o rival pegou antes some da pista, menos as letras, que são dos dois. Ultrapassar vale `invasionBonus`.
+
+O rival não está jogando naquele instante: é o maior trecho de uma corrida aprovada (`tb_game_ghost`, a semente e a posição a cada 6 instantes, a partir de 400 metros). Ao vivo, seria preciso uma conexão aberta entre os dois celulares, e tirar itens de alguém mudaria uma pista que a API precisa refazer igual.
+
+- `pickRivals` (`games.rivals.ts`) escolhe até 3 ao começar a corrida: gente do mesmo chat primeiro, depois as mais recentes, de até 14 dias, e só quem aparece nos rankings. Vão com a partida, para a conferência usar os mesmos.
+- Só servem corridas feitas com os mesmos números da pista: mudar Corrida e fases recomeça a lista. Sem rival, fica só o voo.
+- Quem foi invadido vê no menu quem passou por ele (`tb_game_invasion`), e não perde nada.
+
+## Atualizar o jogo aberto
+
+`GET /elementario/games/{code}/version` diz a versão dos ajustes, do motor e da atualização forçada. O jogo pergunta a cada minuto fora da corrida e ao perder. Ajustes salvos são buscados sem recarregar. “Forçar atualização”, na Visão geral do painel, ou um motor novo, recarrega a página: sozinha no menu, e pelo botão “Atualizar e jogar” na tela de derrota. Nunca no meio de uma corrida, e uma vez só por versão (`version.ts` do Elementário).
+
+## Desenho e desempenho
+
+- O fundo é desenhado nas medidas da vista parada (`atRest` em `view.ts`): afastar a vista com a velocidade não o empurra. Isso fazia os cenários correrem para a frente e voltarem perto do portal, onde a velocidade muda.
+- O portal corta também a plataforma: um lado em cada cenário.
+- `cache.ts` guarda céus e brilhos prontos. As camadas do fundo são decodificadas e reduzidas ao tamanho da tela em `layers.worker.ts`, fora do caminho do jogo, e as do próximo cenário ficam prontas antes de ele aparecer.
+- `Pace` baixa a definição num aparelho que não acompanha.
+
 ## Prêmios na pista
 
 Um cupom, uma estrela ou um card podem aparecer no alto, a partir da segunda fase. Cada fase sorteia cada prêmio pela chance do painel, no máximo um de cada por corrida e `perDay` por dia. O sorteio usa a semente, e a API só entrega o que a partida refeita pegou (`tb_game_prize`), depois de aprovada. O card segue as chances do pacotinho e conta como a origem `game`.
@@ -33,6 +62,8 @@ Um cupom, uma estrela ou um card podem aparecer no alto, a partir da segunda fas
 Cada um é grátis, liberado pelo total de pontos já ganhos (`total`, mesmo que gastos) ou comprado uma vez (`price`, guardado em `tb_game_character`). É só aparência. Pelo menos um ligado precisa ser grátis. A equipe pode criar outros no painel: a chave nasce do nome, começa com `x-` e não muda. Os seis originais podem ser desligados, não excluídos. A ordem da lista é a do jogo, e `animation` é o movimento nos menus.
 
 As músicas seguem as mesmas regras (`tb_game_track`); a original do jogo é sempre grátis.
+
+O que a pessoa comprou ou já usou fica com ela, também o que era grátis (preço zero nessas tabelas). Desligado, some para os outros e continua para ela (`kept` da conta). Só vale do uso feito depois da migração `069`: antes, o que era grátis não ficava registrado. Excluir tira de todos.
 
 Os códigos de apoiador aparecem no rodapé dos menus e numa tela própria, cada um com um personagem e uma fala. Quais entram vem do lugar “Jogos” (`games`) em Códigos de apoiador, que só aceita todos ou um grupo (migração `066`); sem regra salva, são todos os ativos. Um código sem configuração já entra, com a fala padrão. O rodapé troca de código a cada `rotateMinutes` (1 a 1440, pelo relógio, igual para todos) ou mostra o `fixedCodeId`; com o fixo desligado, vale o primeiro.
 

@@ -9,14 +9,14 @@ function chance(seed) {
 }
 
 /** `error` em instantes de 1/60 s. */
-module.exports.playAs = function playAs(rules, seed, error, maxTicks) {
-  const { run, inputs } = play(new GameRun(rules, seed), maxTicks, { error, random: chance((seed % 2147483646) + 1) });
+module.exports.playAs = function playAs(rules, seed, error, maxTicks, rivals = []) {
+  const { run, inputs } = play(new GameRun(rules, seed, undefined, rivals), maxTicks, { error, random: chance((seed % 2147483646) + 1) });
   return { inputs, result: run.result(), run };
 };
 
 /** Um robô simples: pula sempre à mesma distância do perigo e usa o segundo pulo quando vai cair no vazio. */
-module.exports.robot = function robot(rules, seed, maxTicks) {
-  const run = new GameRun(rules, seed);
+module.exports.robot = function robot(rules, seed, maxTicks, rivals = []) {
+  const run = new GameRun(rules, seed, undefined, rivals);
   const inputs = [];
   const toggle = () => { inputs.push(run.tick); run.toggle(); };
   let releaseAt = 0;

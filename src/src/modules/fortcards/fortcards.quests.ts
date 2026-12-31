@@ -118,7 +118,7 @@ export const PROGRESS = `(CASE q.kind
   WHEN 'game_elemental' THEN ${races('COALESCE(SUM((SELECT SUM(c) FROM UNNEST(g.captured) c)), 0)')}
   WHEN 'game_legend' THEN ${races('COALESCE(SUM(g.captured[6]), 0)')}
   WHEN 'game_prize' THEN (SELECT COUNT(*) FROM gamification.tb_game_prize z WHERE z.fk_id_user = $1 AND z.taken_at IS NULL AND z.paid_at >= win.since)
-  WHEN 'game_skin' THEN (SELECT COUNT(*) FROM gamification.tb_game_character x WHERE x.fk_id_user = $1 AND x.created_at >= win.since)
+  WHEN 'game_skin' THEN (SELECT COUNT(*) FROM gamification.tb_game_character x WHERE x.fk_id_user = $1 AND x.price > 0 AND x.created_at >= win.since)
   WHEN 'follow' THEN CASE WHEN q.chat IS NULL THEN (SELECT COUNT(*) FROM ${S}_stream_follow f WHERE f.fk_id_user = $1) ELSE COALESCE(q.chat = ANY($2::text[]), FALSE)::int END
   WHEN 'receive' THEN
     (SELECT COALESCE(SUM(1 + CARDINALITY(s.extra_cards)), 0) FROM ${S}_statement s WHERE s.fk_id_user = $1 AND s.origin IN ('card', 'shop') AND s.created_at >= win.since)

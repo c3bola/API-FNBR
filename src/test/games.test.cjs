@@ -5,13 +5,14 @@ const { test } = require('node:test');
 
 process.env.JWT_SECRET ??= 'games-test';
 process.env.FNBR_API_TOKEN ??= 'games-test';
-const { GameRun, PIECE_WIDTH, SECTIONS, simulate } = require('../dist/modules/games/engine.js');
+const { GameRun, ghostOf, PIECE_WIDTH, SECTIONS, simulate } = require('../dist/modules/games/engine.js');
 const { configProblem, DEFAULT_CONFIG, engineRules, normalizeConfig, openItems } = require('../dist/modules/games/games.config.js');
 const { assetProblem, assetUrls, sceneProblem, siteLayers, siteSprites, slotsOf } = require('../dist/modules/games/games.assets.js');
 const { CHECKPOINT_TICKS, review } = require('../dist/modules/games/games.review.js');
 const { pointsFor } = require('../dist/modules/games/games.site.js');
 const { changedTexts, textsOf, withCoins } = require('../dist/modules/games/games.texts.js');
 const { COINS } = require('../dist/modules/fortcards/fortcards.config.js');
+const { trackOf } = require('../dist/modules/games/games.rivals.js');
 const { play } = require('./game-bot.cjs');
 const { playAs, robot } = require('./games-player.cjs');
 
@@ -283,4 +284,40 @@ test('only a capture animation has a position, and a centred one is not stored',
   for (const key of ['ui/coin', 'elementals/seta', 'effects/nada']) assert.ok(offsetProblem({ ...DEFAULT_CONFIG, offsets: { [key]: { x: 1, y: 0 } } }), key);
   assert.deepEqual(normalizeConfig({ offsets: { 'effects/seta': { x: 5 }, 'effects/banana': { x: 0, y: 0 }, 'effects/rocha': 'x' } }).offsets, { 'effects/seta': { x: 5, y: 0 } });
   assert.deepEqual(normalizeConfig({}).offsets, {});
+});
+
+test('letters stay out of holes and dangers, do not change the track, and the word opens the flight', () => {
+  const build = (every) => { const run = new GameRun({ ...rules, letterEvery: every }, 77); while (run.edge < 60_000) run.section(); return run; };
+  const [off, on] = [build(0), build(18)];
+  assert.deepEqual([on.platforms, on.hazards, on.coins, on.elementals], [off.platforms, off.hazards, off.coins, off.elementals]);
+  assert.equal(off.letters.length, 0);
+  assert.ok(on.letters.length > 25);
+  for (const { x, y } of on.letters) assert.ok(on.platforms.some((item) => x > item.x && x < item.x + item.width && y < item.home && item.home - y < 200));
+  const run = new GameRun(rules, 77);
+  run.letters = Array.from({ length: 9 }, () => ({ x: run.x + 5, y: run.y - 44, isGone: false }));
+  run.step();
+  assert.deepEqual([run.words, run.letterCount, run.flight > 0], [1, 9, true]);
+  const speed = run.speedAt(run.x);
+  while (run.flight > 0) { run.step(); assert.equal(run.isDead, false); }
+  assert.ok(speed > run.speedAt(run.x) / 1.35 - 1);
+  assert.equal(run.result().distance + run.result().haul + run.result().style, run.result().score);
+});
+
+test('an invasion plays the same twice, takes the rival from behind and gives the letters to both', () => {
+  const rival = playAs({ ...rules, letterEvery: 0 }, 501, 0, 60 * 70);
+  const ghost = ghostOf({ ...rules, letterEvery: 0 }, 501, rival.inputs, rival.result.ticks, [], 7500, 5400);
+  assert.ok(ghost && ghost.path[ghost.path.length - 2] > 20_000);
+  const quick = { ...rules, letterEvery: 6, flightSeconds: 3 };
+  let met = 0;
+  for (let seed = 1; seed <= 12 && met < 2; seed += 1) {
+    const { inputs, result } = playAs(quick, seed, 0, 60 * 45, [ghost]);
+    assert.deepEqual(simulate(quick, seed, inputs, result.ticks, [ghost]).result(), result);
+    if (!result.invaded[0]) continue;
+    met += 1;
+    // Sem o rival, a mesma lista de toques é outra partida: a API precisa guardar quem foi com ela.
+    assert.notDeepEqual(simulate(quick, seed, inputs, result.ticks).result(), result);
+  }
+  assert.ok(met > 0);
+  assert.equal(trackOf(rules), trackOf({ ...rules, coinPoints: 99, prizes: [1, 2, 3], invasionBonus: 0 }));
+  assert.notEqual(trackOf(rules), trackOf({ ...rules, gapSize: rules.gapSize + 1 }));
 });

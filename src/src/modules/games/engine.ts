@@ -6,7 +6,7 @@
  * Só usa soma, subtração, multiplicação, divisão e raiz: são as contas que dão o mesmo resultado em qualquer navegador. Nada de seno, potência,
  * relógio ou Math.random aqui.
  */
-export const ENGINE_REVISION = 3;
+export const ENGINE_REVISION = 4;
 export const TICKS_PER_SECOND = 60;
 /** Uma partida acaba aqui, mesmo sem erro: 30 minutos. */
 export const MAX_TICKS = 30 * 60 * TICKS_PER_SECOND;
@@ -47,7 +47,37 @@ export interface GameRules {
   stageBonus: number;
   /** Chance, em % por fase, de cada prêmio de `PRIZE_KEYS` aparecer. No máximo um de cada por corrida. */
   prizes: number[];
+  // Os de baixo chegaram na revisão 4: uma partida gravada antes não tem, e vale o que desliga cada um.
+  /** Até quanto a sequência multiplica o que é coletado. Em 1, não há sequência. */
+  comboMax?: number;
+  /** Segundos sem coletar nada até a sequência cair um nível. */
+  comboSeconds?: number;
+  /** Placar por passar raspando em um perigo. */
+  closeCall?: number;
+  /** Metros entre uma letra de `WORD` e a próxima. Zero tira as letras da pista. */
+  letterEvery?: number;
+  /** Placar por letra. */
+  letterPoints?: number;
+  /** Placar por completar a palavra. */
+  wordBonus?: number;
+  /** Duração do voo que a palavra completa abre. */
+  flightSeconds?: number;
+  /** Quanto dura a fúria de quem cai na corrida de outra pessoa. Zero desliga as invasões, e a palavra só abre o voo. */
+  invasionSeconds?: number;
+  /** Placar por passar o rival. */
+  invasionBonus?: number;
 }
+
+/** Um trecho gravado da corrida de outra pessoa: a pista dela e por onde ela passou, a cada `GHOST_STEP` instantes, em pares de x e y. */
+export interface Rival { seed: number; path: number[] }
+export const GHOST_STEP = 6;
+/** Um trecho corrido numa pista só, em instantes: é o que serve de rival para os outros. */
+export interface Stretch { seed: number; from: number; to: number }
+/** O rival da invasão de agora. `index` é o lugar dele na lista da partida. */
+export interface Chase { index: number; x: number; y: number; vy: number; tick: number; /** A gravação acabou: foi ali que ele parou. */ isOver: boolean; isPassed: boolean }
+
+/** As letras aparecem uma de cada vez, na ordem. A que passou volta mais à frente: ninguém perde a palavra por um pulo. */
+export const WORD = 'FORTCARDS';
 
 /** O que dá para achar na pista e levar para o FortCards. A posição é a mesma em `rules.prizes` e em `prizes` do resultado. */
 export const PRIZE_KEYS = ['coupon', 'star', 'card'] as const;
@@ -66,8 +96,11 @@ export interface Platform {
 }
 /** `air` fica no alto, e quem pula bate; `drone` sobe e desce; `roller` vem rolando ao encontro de quem corre. */
 export type HazardKind = 'low' | 'tall' | 'air' | 'drone' | 'roller';
-export interface Hazard { x: number; y: number; width: number; height: number; kind: HazardKind; biome: number; isGone: boolean; homeX: number; homeY: number; phase: number }
-export interface Coin { x: number; y: number; isGone: boolean }
+export interface Hazard { x: number; y: number; width: number; height: number; kind: HazardKind; biome: number; isGone: boolean; homeX: number; homeY: number; phase: number; /** A menor folga com que a pessoa passou por ele, no ar. */ gap?: number }
+/** `isCard` é o card que chove durante o voo, e vale `CARD_WORTH` moedas no placar. */
+export interface Coin { x: number; y: number; isGone: boolean; isCard?: boolean }
+/** Qual letra ela é depende de quantas a pessoa já tem: ver `letter`. */
+export interface Letter { x: number; y: number; isGone: boolean }
 export interface Elemental { x: number; y: number; kind: number; isGone: boolean }
 export interface Prize { x: number; y: number; kind: number; isGone: boolean }
 /** Trampolins e esteiras de turbo: basta passar correndo por cima. */
@@ -75,9 +108,12 @@ export interface Prop { x: number; y: number; kind: 'spring' | 'pad'; biome: num
 /** O portal que abre uma fase. */
 export interface Gate { x: number; y: number; stage: number; isGone: boolean }
 /** O que aconteceu neste instante, para o site tocar sons e efeitos. */
-export type GameEvent = { type: 'jump' | 'doubleJump' | 'land' | 'coin' | 'burn' | 'hurt' | 'rescue' | 'dead' | 'spring' | 'boost' | 'crumble'; x: number; y: number }
-  | { type: 'elemental' | 'prize'; x: number; y: number; kind: number } | { type: 'stage'; x: number; y: number; stage: number };
-export interface RunResult { ticks: number; score: number; metres: number; coins: number; captured: number[]; stage: number; prizes: number[]; isDead: boolean; cause: 'fall' | 'hazard' | null }
+export type GameEvent = { type: 'jump' | 'doubleJump' | 'land' | 'coin' | 'burn' | 'hurt' | 'rescue' | 'dead' | 'spring' | 'boost' | 'crumble' | 'word' | 'landing' | 'invasion' | 'overtake'; x: number; y: number }
+  | { type: 'elemental' | 'prize'; x: number; y: number; kind: number } | { type: 'stage'; x: number; y: number; stage: number }
+  | { type: 'letter'; x: number; y: number; letter: number } | { type: 'close'; x: number; y: number; points: number } | { type: 'combo'; x: number; y: number; level: number };
+export interface RunResult { ticks: number; score: number; metres: number; coins: number; captured: number[]; stage: number; prizes: number[]; isDead: boolean; cause: 'fall' | 'hazard' | null;
+  /** Do que o placar é feito: o caminho e os portais, o que foi coletado e os perigos passados raspando. Somam o placar. */
+  distance: number; haul: number; style: number; /** O maior nível da sequência. */ combo: number; /** Letras pegas e palavras completas. */ letters: number; words: number; /** De cada rival: 0 não foi invadido, 1 foi, e 2 foi passado. */ invaded: number[] }
 
 export const PLAYER = { width: 40, height: 88 };
 /** Altura do chão da fenda, que segura quem cairia. */
@@ -113,6 +149,17 @@ const MAGNET = 230;
 const MAX_SHIELDS = 2;
 const BURN_POINTS = 25;
 const SAFE_TICKS = 100;
+/** Quantas coisas seguidas sobem um nível da sequência. */
+export const COMBO_STEP = 10;
+/** Folga, em pixels, que ainda é raspar. */
+const CLOSE_GAP = 26;
+export const CARD_WORTH = 5;
+/** O voo: segurar sobe, soltar desce, e nada machuca. */
+const FLIGHT = { speed: 0.35, up: 0.85, down: 0.6, fastest: 8, high: 235, low: 520, gap: 95, period: 1500 };
+/** Quem volta do voo não cai no primeiro buraco. */
+const LANDING_TICKS = 150;
+/** A invasão: a que distância do rival se cai, quanto a fúria acelera e o mínimo de corrida que ele ainda precisa ter. */
+const INVASION = { behind: 2500, speed: 0.3, least: 2500 };
 
 /** mulberry32: a mesma sequência para a mesma semente. */
 function randomizer(seed: number): () => number {
@@ -167,16 +214,37 @@ export class GameRun {
   /** Instantes que restam do turbo. */
   boost = 0;
   readonly found: number[] = PRIZE_KEYS.map(() => 0);
+  letters: Letter[] = [];
+  /** Letras pegas e palavras completas na partida inteira. */
+  letterCount = 0;
+  words = 0;
+  /** Instantes que restam do voo. */
+  flight = 0;
+  /** Instantes que restam da fúria: mais rápido, e nada derruba. */
+  fury = 0;
+  chase: Chase | null = null;
+  readonly invaded: number[];
+  readonly stretches: Stretch[] = [];
+  private stretch: Stretch | null;
+  /** Coisas coletadas em sequência, e quanto falta para ela cair. */
+  chain = 0;
+  chainTicks = 0;
+  bestCombo = 1;
   events: GameEvent[] = [];
   /** Em quantos instantes a pessoa chegaria ao próximo perigo quando pulou do chão. Quem joga varia; um robô, quase nada. */
   readonly leads: number[] = [];
 
   private points = 0;
+  private haul = 0;
+  private style = 0;
+  private landing = 0;
+  private nextLetter: number;
+  private isHigh = false;
   private jumps = 0;
   private airTicks = 0;
   private buffered = 0;
   private isHolding = false;
-  private readonly random: () => number;
+  private random: () => number;
   private readonly jumpSpeed: number;
   private readonly start: number;
   private readonly top: number;
@@ -199,7 +267,9 @@ export class GameRun {
   private due: number[] = [];
 
   /** Com `only`, a pista tem só um tipo de trecho: é o que o guia mostra e o que os testes conferem um a um. */
-  constructor(readonly rules: GameRules, seed: number, private readonly only?: SectionName) {
+  constructor(readonly rules: GameRules, seed: number, private readonly only?: SectionName, private readonly rivals: readonly Rival[] = []) {
+    this.invaded = rivals.map(() => 0);
+    this.stretch = { seed, from: 0, to: 0 };
     this.random = randomizer(seed);
     this.luck = randomizer(seed ^ 0x5bd1e995);
     this.stageLength = Math.max(20, rules.stageMetres) * METRE;
@@ -209,11 +279,12 @@ export class GameRun {
     this.rampLength = Math.max(1, (rules.startSpeed + Math.max(rules.startSpeed, rules.maxSpeed)) / 2 * rules.secondsToMax);
     this.jumpSpeed = Math.sqrt(2 * GRAVITY * rules.jumpHeight);
     this.nextElemental = FIRST_PLATFORM * 0.75;
+    this.nextLetter = rules.letterEvery ? FIRST_PLATFORM * 0.75 : Infinity;
     this.append(this.platform(0, this.y, only ? FIRST_PLATFORM / 2 : FIRST_PLATFORM));
     this.fill();
   }
 
-  get score(): number { return Math.floor(this.points); }
+  get score(): number { return Math.floor(this.points + this.haul + this.style); }
   get metres(): number { return Math.floor((this.x - 200) / METRE); }
   stageAt(x: number): number { return Math.floor(Math.max(0, x) / this.stageLength); }
   biomeAt(x: number): number { return this.stageAt(x) % BIOMES; }
@@ -232,10 +303,15 @@ export class GameRun {
     return base * growth * breath * (stage % BIOMES === ICE ? ICE_SPEED : 1);
   }
   get multiplier(): number { return (this.power[BANANA] ? 2 : 1) * (this.power[ROCHA] ? 3 : 1); }
+  /** O nível da sequência multiplica só o que é coletado, e não o caminho. */
+  get combo(): number { return Math.min(Math.max(1, this.rules.comboMax ?? 1), 1 + Math.floor(this.chain / COMBO_STEP)); }
+  /** Quantas letras da palavra atual a pessoa já tem. A próxima é `WORD[letter]`. */
+  get letter(): number { return this.letterCount % WORD.length; }
   has(kind: number): boolean { return this.power[kind] > 0; }
 
   press(): void {
     this.isHolding = true;
+    if (this.flight > 0) return;
     if (!this.jump()) this.buffered = BUFFER;
   }
 
@@ -279,15 +355,18 @@ export class GameRun {
   step(): void {
     if (this.isDead) return;
     this.tick += 1;
-    const speed = this.speedAt(this.x) * (1 + BOOST_SPEED * Math.min(1, this.boost / 15));
+    const speed = this.speedAt(this.x) * (1 + BOOST_SPEED * Math.min(1, this.boost / 15)) * (this.flight > 0 ? 1 + FLIGHT.speed : 1 + INVASION.speed * Math.min(1, this.fury / 30));
     if (this.boost > 0) this.boost -= 1;
     this.x += speed;
     this.move();
     const before = this.y;
     this.points += speed / METRE * this.rules.pointsPerMetre * this.multiplier;
-    this.vy += this.gravityAt(this.x);
-    this.y += this.vy;
-    this.land(before);
+    if (this.flight > 0) this.fly();
+    else {
+      this.vy += this.gravityAt(this.x);
+      this.y += this.vy;
+      this.land(before);
+    }
     if (this.buffered > 0) {
       this.buffered -= 1;
       if (this.isGrounded) {
@@ -302,7 +381,142 @@ export class GameRun {
     if (this.isDead) return;
     this.expire();
     if (this.safe > 0) this.safe -= 1;
+    if (this.landing > 0) this.landing -= 1;
+    if (this.fury > 0) { this.fury -= 1; if (!this.fury) this.safe = SAFE_TICKS; }
+    this.pursue();
+    this.cool();
     this.fill();
+  }
+
+  /** Soma ao que foi coletado, com a sequência, e a faz andar `steps`. */
+  private collect(points: number, steps = 1): void {
+    this.haul += points * this.multiplier * this.combo;
+    this.extend(steps);
+  }
+  private extend(steps: number): void {
+    if ((this.rules.comboMax ?? 1) <= 1) return;
+    const before = this.combo;
+    this.chain = Math.min(this.chain + steps, COMBO_STEP * this.rules.comboMax!);
+    this.chainTicks = Math.round((this.rules.comboSeconds ?? 5) * TICKS_PER_SECOND);
+    if (this.combo <= before) return;
+    if (this.combo > this.bestCombo) this.bestCombo = this.combo;
+    this.events.push({ type: 'combo', x: this.x, y: this.y, level: this.combo });
+  }
+  /** Sem coletar, a sequência cai um nível de cada vez. No voo, ela espera. */
+  private cool(): void {
+    if (!this.chain || this.flight > 0) return;
+    this.chainTicks -= 1;
+    if (this.chainTicks > 0) return;
+    this.chain = Math.max(0, (this.combo - 2) * COMBO_STEP);
+    this.chainTicks = Math.round((this.rules.comboSeconds ?? 5) * TICKS_PER_SECOND);
+  }
+
+  // Voo --------------------------------------------------------------------------------------------------------
+
+  /** A palavra completa: quem corre sobe em um card e voa, com cards pelo caminho. */
+  private takeOff(): void {
+    this.words += 1;
+    this.haul += (this.rules.wordBonus ?? 0) * this.multiplier;
+    this.events.push({ type: 'word', x: this.x, y: this.y });
+    const ticks = Math.round((this.rules.flightSeconds ?? 0) * TICKS_PER_SECOND);
+    if (!ticks) return;
+    this.fury = 0;
+    this.invade();
+    this.flight = ticks;
+    this.vy = -FLIGHT.fastest;
+    this.isGrounded = false;
+    this.floor = null;
+    this.canCut = false;
+    this.buffered = 0;
+    this.boost = 0;
+    const from = this.x + this.speedAt(this.x) * 45;
+    const end = this.x + this.speedAt(this.x) * (1 + FLIGHT.speed) * (ticks - 30);
+    const [middle, range] = [(FLIGHT.high + FLIGHT.low) / 2 - PLAYER.height / 2, (FLIGHT.low - FLIGHT.high) / 2 - 25];
+    for (let at = from; at < end; at += FLIGHT.gap) this.coins.push({ x: at, y: middle + range * sway((at - from) / FLIGHT.period + 0.25), isGone: false, isCard: true });
+  }
+
+  private fly(): void {
+    this.vy = Math.max(-FLIGHT.fastest, Math.min(FLIGHT.fastest, this.vy + (this.isHolding ? -FLIGHT.up : FLIGHT.down)));
+    this.y += this.vy;
+    if (this.y < FLIGHT.high) { this.y = FLIGHT.high; this.vy = Math.max(0, this.vy); }
+    if (this.y > FLIGHT.low) { this.y = FLIGHT.low; this.vy = Math.min(0, this.vy); }
+    this.flight -= 1;
+    if (this.flight > 0) return;
+    this.launch(110);
+    this.landing = LANDING_TICKS;
+    if (this.chase && !this.chase.isPassed) this.fury = Math.round((this.rules.invasionSeconds ?? 0) * TICKS_PER_SECOND);
+    this.events.push({ type: this.fury ? 'invasion' : 'landing', x: this.x, y: this.y });
+  }
+
+  // Invasão ----------------------------------------------------------------------------------------------------
+
+  private closeStretch(): void {
+    if (this.stretch) this.stretches.push({ ...this.stretch, to: this.tick });
+    this.stretch = null;
+  }
+
+  /** Troca a pista pela do primeiro rival que ainda corre além daqui. A fase, a velocidade e a gravidade dependem só da distância, e continuam as mesmas. */
+  private invade(): void {
+    this.chase = null;
+    if (!this.rules.invasionSeconds || this.only) return;
+    const far = this.x + this.speedAt(this.x) * (1 + FLIGHT.speed) * this.flightTicks() + INVASION.behind + INVASION.least;
+    const index = this.rivals.findIndex(({ path }, at) => !this.invaded[at] && path.length > 3 && path[0] <= this.x && path[path.length - 2] >= far);
+    if (index < 0) return;
+    const { seed, path } = this.rivals[index];
+    this.invaded[index] = 1;
+    this.adopt(seed);
+    let tick = 0;
+    while (path[(tick / GHOST_STEP + 1) * 2] < this.x) tick += GHOST_STEP;
+    this.chase = { index, x: path[0], y: path[1], vy: 0, tick, isOver: false, isPassed: false };
+  }
+  private flightTicks(): number { return Math.round((this.rules.flightSeconds ?? 0) * TICKS_PER_SECOND); }
+
+  /** Constrói a pista de outra semente até aqui e segue nela. Os prêmios continuam sendo os desta partida. */
+  private adopt(seed: number): void {
+    const other = new GameRun(this.rules, seed);
+    while (other.edge < this.x + AHEAD) other.section();
+    for (const gate of other.gates) {
+      if (gate.stage <= this.stage) gate.isGone = true;
+      else if (gate.x <= this.x) this.enter(gate);
+    }
+    this.closeStretch();
+    this.stretch = { seed, from: this.tick, to: 0 };
+    this.random = other.random;
+    this.platforms = other.platforms; this.hazards = other.hazards; this.coins = other.coins; this.elementals = other.elementals;
+    this.letters = other.letters; this.props = other.props; this.gates = other.gates;
+    this.prizes = [];
+    this.edge = other.edge; this.level = other.level; this.leap = other.leap; this.effort = other.effort;
+    this.lastStage = other.lastStage; this.lastSection = other.lastSection;
+    this.nextElemental = other.nextElemental; this.nextLetter = other.nextLetter; this.isHigh = other.isHigh;
+    this.trim();
+  }
+
+  /** O rival repete o que correu e leva o que estiver no caminho. As letras são dos dois. No voo, ele abre a distância em que a pessoa vai cair. */
+  private pursue(): void {
+    const { chase } = this;
+    if (!chase) return;
+    if (this.flight > 0) { for (let steps = 0; steps < 240 && !chase.isOver && chase.x < this.x + INVASION.behind; steps += 1) this.haunt(chase); return; }
+    this.haunt(chase);
+    if (chase.isPassed || this.x <= chase.x + 30) return;
+    chase.isPassed = true;
+    this.invaded[chase.index] = 2;
+    this.style += (this.rules.invasionBonus ?? 0) * this.multiplier;
+    this.events.push({ type: 'overtake', x: this.x, y: this.y });
+  }
+  private haunt(chase: Chase): void {
+    if (chase.isOver) return;
+    const { path } = this.rivals[chase.index];
+    chase.tick += 1;
+    const at = Math.floor(chase.tick / GHOST_STEP) * 2;
+    if (at + 3 >= path.length) { chase.isOver = true; return; }
+    const part = chase.tick % GHOST_STEP / GHOST_STEP;
+    chase.x = path[at] + (path[at + 2] - path[at]) * part;
+    chase.y = path[at + 1] + (path[at + 3] - path[at + 1]) * part;
+    chase.vy = (path[at + 3] - path[at + 1]) / GHOST_STEP;
+    const centre = chase.y - PLAYER.height / 2;
+    for (const list of [this.coins, this.elementals]) for (const item of list) {
+      if (!item.isGone && !('isCard' in item) && item.x > chase.x - 40 && item.x < chase.x + 40 && item.y > centre - 66 && item.y < centre + 66) item.isGone = true;
+    }
   }
 
   /** O que se mexe segue a posição de quem corre, e não o relógio: a pista continua a mesma para todos. */
@@ -328,10 +542,7 @@ export class GameRun {
   private pass(): void {
     for (const gate of this.gates) {
       if (gate.isGone || gate.x > this.x) continue;
-      gate.isGone = true;
-      this.stage = gate.stage;
-      this.points += this.rules.stageBonus * this.multiplier;
-      this.events.push({ type: 'stage', x: gate.x, y: gate.y, stage: gate.stage });
+      this.enter(gate);
     }
     if (!this.isGrounded) return;
     for (const prop of this.props) {
@@ -347,6 +558,13 @@ export class GameRun {
       }
       this.events.push({ type: prop.kind === 'pad' ? 'boost' : 'spring', x: prop.x, y: prop.y });
     }
+  }
+
+  private enter(gate: Gate): void {
+    gate.isGone = true;
+    this.stage = gate.stage;
+    this.points += this.rules.stageBonus * this.multiplier;
+    this.events.push({ type: 'stage', x: gate.x, y: gate.y, stage: gate.stage });
   }
 
   /** Quanto o trampolim sobe. No Vazio o mesmo impulso já levaria longe demais. */
@@ -378,13 +596,15 @@ export class GameRun {
   }
 
   private fall(): void {
-    if (this.shields > 0) this.rescue();
+    if (this.landing > 0 || this.fury > 0) this.launch(DEATH_Y - TOP_Y + 130);
+    else if (this.shields > 0) this.rescue();
     else this.die('fall');
   }
 
   /** Gasta um escudo e joga a pessoa de volta para cima. */
   private rescue(): void {
     this.shields -= 1;
+    this.chain = 0;
     this.launch(DEATH_Y - TOP_Y + 130);
     this.events.push({ type: 'rescue', x: this.x, y: this.y });
   }
@@ -399,6 +619,7 @@ export class GameRun {
   }
 
   private die(cause: 'fall' | 'hazard'): void {
+    this.closeStretch();
     this.isDead = true;
     this.cause = cause;
     this.events.push({ type: 'dead', x: this.x, y: this.y });
@@ -406,15 +627,17 @@ export class GameRun {
 
   private touch(): void {
     const [left, right, top] = [this.x - PLAYER.width / 2, this.x + PLAYER.width / 2, this.y - PLAYER.height];
-    const isProtected = this.safe > 0 || this.power[PIMENTAO] > 0 || this.power[ROCHA] > 0;
+    const isProtected = this.safe > 0 || this.power[PIMENTAO] > 0 || this.power[ROCHA] > 0 || this.flight > 0 || this.fury > 0;
     for (const hazard of this.hazards) {
+      if (!hazard.isGone && !isProtected) this.brush(hazard, left, right, top);
       if (hazard.isGone || hazard.x >= right || hazard.x + hazard.width <= left || hazard.y - hazard.height >= this.y || hazard.y <= top) continue;
-      if (this.power[PIMENTAO] || this.power[ROCHA]) {
+      if (this.power[PIMENTAO] || this.power[ROCHA] || this.flight > 0 || this.fury > 0) {
         hazard.isGone = true;
-        this.points += BURN_POINTS * this.multiplier;
+        this.collect(BURN_POINTS);
         this.events.push({ type: 'burn', x: hazard.x + hazard.width / 2, y: hazard.y });
       } else if (!isProtected && this.shields > 0) {
         this.shields -= 1;
+        this.chain = 0;
         this.safe = SAFE_TICKS;
         hazard.isGone = true;
         this.events.push({ type: 'hurt', x: this.x, y: this.y });
@@ -424,12 +647,12 @@ export class GameRun {
       }
     }
     const centre = this.y - PLAYER.height / 2;
-    const reach = this.power[GALAXIA] || this.power[ROCHA] ? MAGNET : 0;
+    const reach = this.power[GALAXIA] || this.power[ROCHA] ? MAGNET : this.flight > 0 ? 75 : 0;
     for (const coin of this.coins) {
       if (coin.isGone || !this.isNear(coin.x, coin.y, centre, reach || 40, reach || 60)) continue;
       coin.isGone = true;
       this.coinCount += 1;
-      this.points += this.rules.coinPoints * this.multiplier;
+      this.collect(this.rules.coinPoints * (coin.isCard ? CARD_WORTH : 1));
       this.events.push({ type: 'coin', x: coin.x, y: coin.y });
     }
     for (const elemental of this.elementals) {
@@ -443,6 +666,33 @@ export class GameRun {
       this.found[prize.kind] += 1;
       this.events.push({ type: 'prize', x: prize.x, y: prize.y, kind: prize.kind });
     }
+    for (const letter of this.letters) {
+      // No voo a palavra seguinte espera: uma não começa em cima da outra.
+      if (letter.isGone || this.flight > 0 || !this.isNear(letter.x, letter.y, centre, 50, 74)) continue;
+      letter.isGone = true;
+      this.events.push({ type: 'letter', x: letter.x, y: letter.y, letter: this.letter });
+      this.collect(this.rules.letterPoints ?? 0, 3);
+      this.letterCount += 1;
+      if (!this.letter) this.takeOff();
+    }
+  }
+
+  /** Mede a folga enquanto a pessoa passa pelo perigo, e paga quando ele fica para trás. Correr embaixo de uma mina não conta: é preciso estar no ar. */
+  private brush(hazard: Hazard, left: number, right: number, top: number): void {
+    if (hazard.x >= right || !this.rules.closeCall) return;
+    if (hazard.x + hazard.width > left) {
+      if (this.isGrounded) return;
+      const gap = hazard.y - hazard.height >= this.y ? hazard.y - hazard.height - this.y : top - hazard.y;
+      if (gap >= 0 && gap < (hazard.gap ?? Infinity)) hazard.gap = gap;
+    } else if (hazard.gap !== undefined) {
+      const points = this.rules.closeCall * this.combo;
+      if (hazard.gap <= CLOSE_GAP) {
+        this.style += points;
+        this.events.push({ type: 'close', x: this.x, y: this.y, points });
+        this.extend(2);
+      }
+      hazard.gap = undefined;
+    }
   }
 
   private isNear(x: number, y: number, centre: number, width: number, height: number): boolean {
@@ -452,7 +702,7 @@ export class GameRun {
   private capture({ x, y, kind }: Elemental): void {
     const rule = this.rules.elementals[kind];
     this.captured[kind] += 1;
-    this.points += rule.points * this.multiplier;
+    this.collect(rule.points, 5);
     if (kind === DOUTOR) this.shields = Math.min(MAX_SHIELDS, this.shields + 1);
     else this.power[kind] = Math.max(this.power[kind], Math.round(rule.seconds * TICKS_PER_SECOND));
     this.events.push({ type: 'elemental', x, y, kind });
@@ -470,6 +720,7 @@ export class GameRun {
 
   // Caminho ----------------------------------------------------------------------------------------------------
 
+  /** O cenário só muda no portal: o trecho que passa da divisa antes dele ainda é da fase que está acabando. */
   private platform(x: number, y: number, length: number, kind: PlatformKind = 'solid', phase = 0): Platform {
     const pieces: PieceSize[] = [];
     let width = 0;
@@ -481,7 +732,7 @@ export class GameRun {
     }
     const decor: Platform['decor'] = [];
     if (width > 400 && this.random() < 0.6) decor.push({ x: x + width * (0.2 + this.random() * 0.6), kind: this.random() < 0.6 ? 1 : 2 });
-    return { x, y, width, pieces, biome: this.biomeAt(x), decor, kind, before: y, home: y, phase, age: 0, fall: 0 };
+    return { x, y, width, pieces, biome: this.only ? this.biomeAt(x) : this.lastStage % BIOMES, decor, kind, before: y, home: y, phase, age: 0, fall: 0 };
   }
 
   private append(platform: Platform): Platform {
@@ -494,6 +745,9 @@ export class GameRun {
 
   private fill(): void {
     while (this.edge < this.x + AHEAD) this.section();
+    this.trim();
+  }
+  private trim(): void {
     const gone = this.x - BEHIND;
     if (this.platforms[0].x + this.platforms[0].width >= gone) return;
     this.platforms = this.platforms.filter(({ x, width, y }) => x + width >= gone && y < DEATH_Y + 900);
@@ -501,6 +755,7 @@ export class GameRun {
     this.coins = this.coins.filter(({ x }) => x >= gone);
     this.elementals = this.elementals.filter(({ x }) => x >= gone);
     this.prizes = this.prizes.filter(({ x }) => x >= gone);
+    this.letters = this.letters.filter(({ x }) => x >= gone);
     this.props = this.props.filter(({ x }) => x >= gone);
     this.gates = this.gates.filter(({ x }) => x >= gone);
   }
@@ -537,6 +792,12 @@ export class GameRun {
   // Trechos ----------------------------------------------------------------------------------------------------
 
   private section(): void {
+    const from = this.platforms.length;
+    this.lay();
+    this.spell(from);
+  }
+
+  private lay(): void {
     const stage = this.stageAt(this.edge);
     const hard = this.hardness(this.edge);
     if (stage > this.lastStage && !this.only) { this.lastStage = stage; this.gate(stage); return; }
@@ -793,6 +1054,24 @@ export class GameRun {
     this.elementals.push({ x: platform.x + platform.width * (0.25 + random() * 0.5), y: platform.y - 60 - rules.jumpHeight * (0.35 + kind * 0.2), kind, isGone: false });
   }
 
+  /** As letras do trecho que acabou de ser feito: uma no caminho de quem corre, a outra ao alcance de um pulo simples. Não usa sorteio: ligar as letras não muda a pista. */
+  private spell(from: number): void {
+    const every = (this.rules.letterEvery ?? 0) * METRE;
+    const isNear = (at: number, range: number) => (item: { x: number }) => item.x > at - range && item.x < at + range;
+    for (const { x, home, width, kind } of this.platforms.slice(from)) {
+      if (kind === 'moving') continue;
+      // Longe das pontas, onde a pessoa está pulando. Num chão comprido cabe mais de uma.
+      for (let at = Math.max(this.nextLetter, x + width * 0.4); at <= x + width * 0.8; at += every) {
+        if (this.elementals.some(isNear(at, 170)) || this.prizes.some(isNear(at, 170)) || this.gates.some(isNear(at, 170))) continue;
+        // Em cima de um perigo ela só serviria a quem se machuca.
+        const isHigh = this.isHigh || this.hazards.some(isNear(at, 130));
+        this.letters.push({ x: at, y: home - 60 - (isHigh ? this.rules.jumpHeight * 0.5 : 0), isGone: false });
+        this.isHigh = !this.isHigh;
+        this.nextLetter = at + every;
+      }
+    }
+  }
+
   private pick(): number {
     let total = 0;
     for (const { weight } of this.rules.elementals) total += weight;
@@ -804,8 +1083,12 @@ export class GameRun {
     return -1;
   }
 
+  get openStretch(): Stretch[] { return this.stretch ? [{ ...this.stretch, to: this.tick }] : []; }
+
   result(): RunResult {
-    return { ticks: this.tick, score: this.score, metres: this.metres, coins: this.coinCount, captured: [...this.captured], stage: this.stage, prizes: [...this.found], isDead: this.isDead, cause: this.cause };
+    const { score } = this;
+    const [haul, style] = [Math.floor(this.haul), Math.floor(this.style)];
+    return { distance: score - haul - style, haul, style, combo: this.bestCombo, letters: this.letterCount, words: this.words, invaded: [...this.invaded], ticks: this.tick, score, metres: this.metres, coins: this.coinCount, captured: [...this.captured], stage: this.stage, prizes: [...this.found], isDead: this.isDead, cause: this.cause };
   }
 }
 
@@ -813,14 +1096,28 @@ export class GameRun {
  * Refaz uma partida. `inputs` são os instantes em que o toque mudou: aperta, solta, aperta... O toque do instante 10 vale antes do décimo
  * primeiro passo. Para no fim da partida ou em `ticks`, o que vier antes.
  */
-export function simulate(rules: GameRules, seed: number, inputs: readonly number[], ticks: number): GameRun {
-  const run = new GameRun(rules, seed);
+export function simulate(rules: GameRules, seed: number, inputs: readonly number[], ticks: number, rivals: readonly Rival[] = [], each?: (run: GameRun) => void): GameRun {
+  const run = new GameRun(rules, seed, undefined, rivals);
   const end = Math.min(ticks, MAX_TICKS);
   let next = 0;
   while (run.tick < end && !run.isDead) {
     while (next < inputs.length && inputs[next] <= run.tick) { run.toggle(); next += 1; }
     run.step();
     run.events.length = 0;
+    each?.(run);
   }
   return run;
+}
+
+/** O maior trecho corrido numa pista só, para os outros invadirem. Nulo quando não há nenhum com pelo menos `least` pixels. */
+export function ghostOf(rules: GameRules, seed: number, inputs: readonly number[], ticks: number, rivals: readonly Rival[], least: number, longest: number): Rival | null {
+  const path: number[] = [];
+  const run = simulate(rules, seed, inputs, ticks, rivals, ({ x, y }) => { path.push(Math.round(x), Math.round(y)); });
+  const stretches = run.isDead ? run.stretches : [...run.stretches, ...run.openStretch];
+  const long = ({ from, to }: Stretch) => (to > from ? path[(to - 1) * 2] - path[from * 2] : 0);
+  const best = stretches.map((item) => ({ ...item, to: Math.min(item.to, item.from + longest) })).sort((a, b) => long(b) - long(a))[0];
+  if (!best || long(best) < least) return null;
+  const kept: number[] = [];
+  for (let tick = best.from; tick < best.to; tick += GHOST_STEP) kept.push(path[tick * 2], path[tick * 2 + 1]);
+  return { seed: best.seed, path: kept };
 }

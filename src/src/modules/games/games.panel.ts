@@ -3,7 +3,8 @@ import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { personJson } from '../../shared/person';
 import { supportersService } from '../supporters/supporters.service';
-import { GameRules } from './engine';
+import { GameRules, Rival } from './engine';
+import { rivalsOf } from './games.rivals';
 import { COINS } from '../fortcards/fortcards.config';
 import { assetProblem, DEFAULT_COVER, offsetProblem, sceneProblem, sizeProblem, slotsOf, TELEGRAM_COVER } from './games.assets';
 import { configProblem, DEFAULT_CONFIG, GameConfig } from './games.config';
@@ -34,7 +35,7 @@ class GamesPanel {
       `SELECT COUNT(*) FILTER (WHERE today)::int AS "runsToday", COUNT(DISTINCT fk_id_user) FILTER (WHERE today)::int AS "playersToday", COALESCE(SUM(points) FILTER (WHERE today AND status = 'approved'), 0)::int AS "pointsToday",
               COUNT(*) FILTER (WHERE status = 'review')::int AS "inReview", COUNT(*) FILTER (WHERE status = 'rejected' AND finished_at > NOW() - INTERVAL '7 days')::int AS "rejectedWeek"
        FROM (SELECT *, ${DAY('finished_at')} = ${DAY('NOW()')} AS today FROM gamification.tb_game_run WHERE fk_game = $1 AND status IN ('approved', 'review', 'rejected')) r`, [code])]);
-    const { telegram, ...shown } = game;
+    const { telegram, updatedAt: _updatedAt, ...shown } = game;
     const { texts: _none, ...defaults } = DEFAULT_CONFIG;
     return { ...shown, playUrl: playUrl(code), telegramCoverUrl: TELEGRAM_COVER, bots: bots.map((bot) => ({ ...bot, shortName: telegram[bot.id] ?? null })), defaults: { ...defaults, imageUrl: DEFAULT_COVER }, slots: slotsOf(game.config), textSlots: textSlots(),
       coinNames: { coupon: COINS.coupon.plural, star: COINS.star.plural, vbuck: COINS.vbuck.plural }, supporterCodes: codes.map(({ id, code: name, ownerName }) => ({ id, code: name, ownerName })), stats: stats.rows[0] };
@@ -49,7 +50,7 @@ class GamesPanel {
   async save(code: string, { title, description, imageUrl, isEnabled, isOnSite, config: input, telegram }: GameInput) {
     // Um painel anterior não manda tudo: o que falta fica como estava.
     const { config: old } = await findGame(code);
-    const config: GameConfig = { ...input, gliders: input.gliders ?? old.gliders, sprites: input.sprites ?? old.sprites, sizes: input.sizes ?? old.sizes, offsets: input.offsets ?? old.offsets, scenes: input.scenes ?? old.scenes, texts: input.texts ? changedTexts(input.texts) : old.texts };
+    const config: GameConfig = { ...input, rules: { ...old.rules, ...input.rules }, gliders: input.gliders ?? old.gliders, sprites: input.sprites ?? old.sprites, sizes: input.sizes ?? old.sizes, offsets: input.offsets ?? old.offsets, scenes: input.scenes ?? old.scenes, texts: input.texts ? changedTexts(input.texts) : old.texts };
     if (!title.trim()) throw new HttpError(400, 'Dê um título ao jogo.');
     if (imageUrl && !/^(\/uploads\/|https:\/\/)\S+$/.test(imageUrl)) throw new HttpError(400, 'A imagem do jogo precisa ser da biblioteca ou um endereço https.');
     const problem = configProblem(config) ?? assetProblem(config.assets, config) ?? sceneProblem(config) ?? sizeProblem(config) ?? offsetProblem(config) ?? textProblem(input.texts ?? {});
@@ -59,6 +60,12 @@ class GamesPanel {
       'UPDATE gamification.tb_game SET title = $2, description = $3, image_url = $4, is_enabled = $5, config = $6, telegram = COALESCE($7::jsonb, telegram), is_on_site = COALESCE($8, is_on_site), updated_at = NOW() WHERE code = $1',
       [code, title.trim(), description.trim(), imageUrl === DEFAULT_COVER ? null : imageUrl, isEnabled, JSON.stringify(config), telegram ? JSON.stringify(telegram) : null, isOnSite ?? null]);
     if (!saved.rowCount) throw new HttpError(404, 'Jogo não encontrado.');
+    return this.get(code);
+  }
+
+  /** Os jogos abertos recarregam na próxima vez que saírem de uma corrida. O que foi salvo já chega sem isto: serve para uma versão nova do site. */
+  async release(code: string) {
+    if (!(await pool.query('UPDATE gamification.tb_game SET release = release + 1, released_at = NOW() WHERE code = $1', [code])).rowCount) throw new HttpError(404, 'Jogo não encontrado.');
     return this.get(code);
   }
 
@@ -89,13 +96,13 @@ class GamesPanel {
   }
 
   /** O que a página do jogo precisa para refazer a partida na tela. */
-  async replay(runId: string): Promise<{ seed: number; rules: GameRules; inputs: number[]; ticks: number; engineRevision: number }> {
+  async replay(runId: string): Promise<{ seed: number; rules: GameRules; inputs: number[]; ticks: number; engineRevision: number; rivals: Rival[] }> {
     const run = (await pool.query(
-      `SELECT r.seed::float8 AS seed, k.rules, r.inputs, r.ticks, r.engine_revision AS "engineRevision" FROM gamification.tb_game_run r JOIN gamification.tb_game_rules k ON k.hash = r.fk_rules
+      `SELECT r.seed::float8 AS seed, k.rules, r.inputs, r.ticks, r.engine_revision AS "engineRevision", r.rivals FROM gamification.tb_game_run r JOIN gamification.tb_game_rules k ON k.hash = r.fk_rules
        WHERE r.id_run = $1 AND ${FINISHED}`, [runId])).rows[0];
     if (!run) throw new HttpError(404, 'Partida não encontrada.');
     if (!run.inputs) throw new HttpError(409, 'Os toques desta partida já foram apagados.');
-    return run;
+    return { ...run, rivals: await rivalsOf(run.rivals) };
   }
 
   /** Aprovar paga os pontos guardados na partida; recusar uma já aprovada os retira, mesmo que o saldo fique negativo. */

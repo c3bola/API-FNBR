@@ -144,6 +144,8 @@ Cada cenário aceita até 8 camadas; de 3 a 5 já ficam bonitas e leves no celul
 - A borda esquerda precisa continuar exatamente de onde a direita parou. O painel avisa quando não se encaixam e oferece “Encaixar com o espelho”, que junta a imagem com o reflexo dela. Serve para paisagens, mas não para algo com texto.
 - Nas camadas da frente, o desenho fica na metade de baixo, e a borda de baixo é cheia, sem buraco.
 - Quanto mais longe, mais clara e com menos contraste. Nada forte no centro, para não esconder a pista.
+- A borda de baixo de uma camada não pode ficar à vista. Se aparecer uma linha reta atravessando o fundo, diminua a “Distância do chão” dela ou aumente a camada da frente.
+- Cada camada até 300 KB, depois de “Compactar imagens”. Mais larga que 2560 px não melhora em nada e demora a abrir no celular.
 - Num celular em pé aparece só um pedaço da largura: não dependa de um detalhe único. Use “Ver no celular” na prévia.
 - Com alguma camada ligada, as montanhas e nuvens desenhadas pelo jogo saem. O céu dele fica atrás de tudo, então a camada 1 é opcional.
 
@@ -164,6 +166,23 @@ O personagem chega de paraquedas durante a contagem do começo. Em Jogos > Paraq
 
 > Paraquedas de jogo em estilo cartoon, 512 × 512 px, contorno escuro grosso, cores vivas: [ideia]. Aberto, visto de frente, com as cordas se juntando no centro da borda de baixo. Sem personagem, sem texto, fundo totalmente transparente.
 
+## Palavra FORTCARDS e invasão
+
+O jogo já desenha tudo isto sozinho: estas artes são **opcionais**, no grupo “Palavra FORTCARDS” de Jogos > Imagens e sons.
+
+| Arte | Fixa | Animada, 6 quadros | Lugar |
+|---|---|---|---|
+| Moldura das letras | 176 × 224 px | 1056 × 224 px | Em pé, com o meio liso: o jogo escreve a letra por cima |
+| Card em que se voa | 680 × 200 px | 4080 × 200 px | Deitado, de lado, com espaço para os pés no meio da borda de cima |
+
+- A mesma moldura serve para as nove letras. Não escreva nada nela: a letra sai do jogo, sempre legível.
+- Os cards da trilha do voo usam a arte “Card achado na pista”, quando houver uma.
+- O rival da invasão usa a folha do personagem com que ele correu. Não precisa de arte própria.
+
+> Moldura de letra para jogo 2D em estilo cartoon, 176 × 224 px, em pé: um card brilhante com contorno escuro grosso, cantos arredondados, ciano e verde-menta. O centro liso e claro, vazio, para receber uma letra. Sem texto, fundo totalmente transparente.
+
+> Card colecionável deitado, visto de lado e um pouco de cima, como uma prancha voadora, 680 × 200 px, estilo cartoon, contorno escuro grosso, ciano e verde-menta, com um brilho embaixo. Superfície de cima plana e livre. Sem personagem, sem texto, fundo totalmente transparente.
+
 ## Interface e telas
 
 | Arte | Medida |
@@ -178,6 +197,7 @@ O personagem chega de paraquedas durante a contagem do começo. Em Jogos > Paraq
 - **Música:** de 1 a 3 minutos, em M4A, MP3 ou OGG, que recomece sem emenda e sem silêncio no começo. Use só o que a comunidade pode publicar.
 - **Elemental:** até 2 segundos, um para cada. Sem arquivo, cada um já toca a própria melodia.
 - **Trampolim e turbo:** até 1 segundo. **Fase nova e prêmio achado:** até 2 segundos.
+- **Letra:** menos de meio segundo; toca nove vezes por palavra. **Palavra completa:** até 3 segundos. **Invasão** e **rival ultrapassado:** até 2 segundos. Sem arquivo, o jogo toca um som simples.
 - Deixe os sons com volume parecido, sem estourar.
 
 **Como adicionar uma música:** em Jogos > Músicas, escreva o nome, adicione, envie o arquivo, escolha se é grátis, liberada ao juntar pontos ou comprada, e salve.
