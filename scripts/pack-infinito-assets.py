@@ -70,8 +70,9 @@ def centre(crop):
     return int(round((np.arange(len(weights)) * weights).sum() / weights.sum()))
 
 
-def sheet(image, columns, rows, cell, smallest, aligned_rows=(), picks=None):
-    """Remonta a folha numa grade, com os pes na mesma linha. Nas `aligned_rows` cada quadro pisa na linha; nas outras vale a altura do desenho."""
+def sheet(image, columns, rows, cell, smallest, aligned_rows=(), picks=None, body=None):
+    """Remonta a folha numa grade, com os pes na mesma linha. Nas `aligned_rows` cada quadro pisa na linha; nas outras vale a altura do desenho.
+    Com `body`, a folha toda muda de tamanho para o corpo da primeira linha ter essa altura."""
     height, width = image.shape[:2]
     grid = {}
     for box, crop, area in pieces(image, smallest):
@@ -80,6 +81,12 @@ def sheet(image, columns, rows, cell, smallest, aligned_rows=(), picks=None):
         if (column, row) not in grid or grid[column, row][2] < area:
             grid[column, row] = (box, crop, area)
     assert len(grid) == columns * rows, f'faltam quadros: {len(grid)} de {columns * rows}'
+    if body:
+        scale = min(body / float(np.median([grid[column, 0][0][3] for column in range(columns)])), *((cell[0] - 4) / box[2] for box, _, _ in grid.values()), *((cell[1] - 8) / box[3] for box, _, _ in grid.values()))
+        for key, (box, crop, area) in grid.items():
+            size = (round(box[2] * scale), round(box[3] * scale))
+            top = round((box[1] + box[3]) * scale) - size[1]
+            grid[key] = ((box[0], top, *size), cv2.resize(crop, size, interpolation=cv2.INTER_CUBIC), area)
     canvas = np.zeros((cell[1] * rows, cell[0] * columns, 4), np.uint8)
     for row in range(rows):
         base = max(grid[column, row][0][1] + grid[column, row][0][3] for column in range(columns))
@@ -113,6 +120,13 @@ def players():
     for file in sorted((SOURCE / 'players').glob('*.png')):
         print(file.stem)
         save(sheet(load(f'players/{file.name}'), 6, 3, PLAYER_CELL, 2500, aligned_rows=(1,)), f'players/{file.stem}')
+
+
+def moves():
+    """Movimentos extras: a IA entrega a folha larga (16:9), e sem remontar o personagem sai amassado."""
+    for file in sorted((SOURCE / 'moves').glob('*.png')):
+        print('movimentos:', file.stem)
+        save(sheet(load(f'moves/{file.name}'), 6, 5, PLAYER_CELL, 2500, body=200), f'moves/{file.stem}')
 
 
 ELEMENTALS = ['seta', 'galaxia', 'pimentao', 'doutor', 'banana', 'rocha']
@@ -237,6 +251,8 @@ def screens():
     medal(ui, (1214, 453, 46, 58), 'medal-2')
     medal(ui, (1267, 453, 46, 58), 'medal-3', ((58, 26, 14), (176, 98, 48), (244, 176, 112)))
     kit(ui)
+    # Na folha, as duas setas tem cores diferentes: a de voltar e a de avancar espelhada.
+    save(np.array(Image.open(OUT / 'ui/icon-next.webp').convert('RGBA'))[:, ::-1].copy(), 'ui/icon-back')
     cover = Image.open(SOURCE / 'screens/thumb.jpeg').convert('RGB')
     cover.save(OUT / 'capa.jpg', quality=88, optimize=True)
     # O BotFather só aceita 640 x 360.
@@ -252,6 +268,7 @@ def sounds():
 
 OUT.mkdir(parents=True, exist_ok=True)
 players()
+moves()
 elementals()
 scenery()
 coin()

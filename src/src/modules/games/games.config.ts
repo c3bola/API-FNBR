@@ -27,7 +27,8 @@ export interface GamePrize { key: PrizeKey; isEnabled: boolean; chance: number; 
 export interface GameEffects { particles: number; shake: number; flash: number; bursts: boolean; trails: boolean; speedLines: boolean; confetti: boolean; vibration: boolean }
 /** Os códigos de apoiador no jogo: no rodapé dos menus e numa tela em que um personagem fala de cada um. A ordem da lista é a da tela. */
 export interface GameSupporter { codeId: number; isEnabled: boolean; character: CharacterKey; animation: CharacterAnimation; /** Em branco, vale a fala dos textos do jogo. */ message: string }
-export interface GameSupporters { inFooter: boolean; hasScreen: boolean; items: GameSupporter[] }
+/** No rodapé, um código por vez: `rotate` troca a cada `rotateMinutes`, e `fixed` mostra sempre `fixedCodeId` (zero: o primeiro). */
+export interface GameSupporters { inFooter: boolean; hasScreen: boolean; footerMode: 'rotate' | 'fixed'; rotateMinutes: number; fixedCodeId: number; items: GameSupporter[] }
 export interface GameRewards {
   /** Quantos pontos do placar valem um ponto da loja. */
   scorePerPoint: number; maxPointsPerRun: number; maxPointsPerDay: number;
@@ -80,7 +81,7 @@ export const DEFAULT_CONFIG: GameConfig = {
     items: [{ key: 'coupon', isEnabled: true, chance: 10, amount: 1, perDay: 1 }, { key: 'star', isEnabled: true, chance: 4, amount: 1, perDay: 1 }, { key: 'card', isEnabled: true, chance: 2, amount: 1, perDay: 1 }],
   },
   effects: { particles: 100, shake: 100, flash: 100, bursts: true, trails: true, speedLines: true, confetti: true, vibration: true },
-  supporters: { inFooter: true, hasScreen: true, items: [] },
+  supporters: { inFooter: true, hasScreen: true, footerMode: 'rotate', rotateMinutes: 1, fixedCodeId: 0, items: [] },
   assets: {},
   texts: {},
 };
@@ -109,7 +110,9 @@ function supporters(value: unknown): GameSupporters {
   const saved = isObject(value) ? value : {};
   const items = (Array.isArray(saved.items) ? saved.items : []).filter((item): item is Record<string, unknown> => isObject(item) && Number.isInteger(item.codeId))
     .map((item) => over({ codeId: 0, isEnabled: true, character: '', animation: 'idle' as CharacterAnimation, message: '' }, item)).map((item) => ({ ...item, animation: isAnimation(item.animation) ? item.animation : 'idle' as const }));
-  return { ...over({ inFooter: true, hasScreen: true }, { inFooter: saved.inFooter, hasScreen: saved.hasScreen }), items: [...new Map(items.map((item) => [item.codeId, item])).values()] };
+  const { items: _none, ...usual } = DEFAULT_CONFIG.supporters;
+  const options = over(usual, saved);
+  return { ...options, footerMode: options.footerMode === 'fixed' ? 'fixed' : 'rotate', rotateMinutes: Math.max(1, options.rotateMinutes), items: [...new Map(items.map((item) => [item.codeId, item])).values()] };
 }
 
 export function normalizeConfig(value: unknown): GameConfig {

@@ -30,7 +30,7 @@ class GamesPanel {
   }
 
   async get(code: string) {
-    const [game, bots, codes, stats] = await Promise.all([findGame(code), this.bots(), supportersService.active(), pool.query(
+    const [game, bots, codes, stats] = await Promise.all([findGame(code), this.bots(), supportersService.forGames(), pool.query(
       `SELECT COUNT(*) FILTER (WHERE today)::int AS "runsToday", COUNT(DISTINCT fk_id_user) FILTER (WHERE today)::int AS "playersToday", COALESCE(SUM(points) FILTER (WHERE today AND status = 'approved'), 0)::int AS "pointsToday",
               COUNT(*) FILTER (WHERE status = 'review')::int AS "inReview", COUNT(*) FILTER (WHERE status = 'rejected' AND finished_at > NOW() - INTERVAL '7 days')::int AS "rejectedWeek"
        FROM (SELECT *, ${DAY('finished_at')} = ${DAY('NOW()')} AS today FROM gamification.tb_game_run WHERE fk_game = $1 AND status IN ('approved', 'review', 'rejected')) r`, [code])]);

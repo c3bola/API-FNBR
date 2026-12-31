@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-31",
+  "title": "Jogos: códigos de apoiador, menu e portais",
+  "summary": "Os códigos de apoiador dos jogos agora são escolhidos em Códigos de apoiador, o menu está pronto para mais de um jogo, os personagens não ficam mais amassados e a passagem pelo portal ficou clara.",
+  "version": "1.89.0",
+  "rules": [
+    {
+      "title": "Os códigos dos jogos têm o próprio lugar",
+      "before": "Todo código ativo aparecia nos jogos.",
+      "now": "Em Códigos de apoiador há o quadro “Jogos”: todos os códigos ou só um grupo deles. Enquanto ninguém mexer, continuam todos.",
+      "link": {
+        "label": "Abrir os Códigos de apoiador",
+        "route": "/apoiadores"
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "title": "Movimentos extras do Jonesy",
+      "before": "O jogo não trazia essa folha pronta.",
+      "now": "A folha que vocês fizeram virou a original do Jonesy, já na medida certa. Uma folha enviada no painel continua valendo no lugar dela."
+    }
+  ],
+  "todo": [
+    "Confira no quadro “Jogos” de Códigos de apoiador se quer mostrar todos os códigos ou só alguns."
+  ]
+}

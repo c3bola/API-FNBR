@@ -19,6 +19,7 @@ O que vale a pena fazer para o jogo, na ordem de quanto muda para quem joga. Nad
 - PNG ou WebP com fundo transparente de verdade. Um xadrez desenhado na imagem aparece no jogo.
 - Até 10 MB por arquivo. WebP carrega mais rápido no celular.
 - O mesmo estilo dos seis personagens atuais: contorno escuro, cores fortes, luz vinda de cima.
+- Uma folha de personagem em outra proporção (16:9, por exemplo) é remontada pelo painel, desde que o fundo seja transparente, os desenhos não se encostem e nenhum quadro falte.
 - Nas folhas, todos os quadros têm o mesmo tamanho, sem margem nem linha entre eles, e nada passa de um quadro para o outro.
 
 ## Personagem novo

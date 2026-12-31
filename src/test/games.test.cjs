@@ -206,7 +206,7 @@ test('settings saved before a new option keep working, and wrong ones are refuse
   assert.equal(configProblem({ ...DEFAULT_CONFIG, tracks, assets: { 'music/rock': '/uploads/audio/a.mp3' } }), null);
   assert.deepEqual(openItems([{ ...own }, { ...own, key: 'b', unlock: 'total' }, { ...own, key: 'c', unlock: 'free' }, { ...own, key: 'd', unlock: 'free', isEnabled: false }], 90, ['gato']), ['gato', 'b', 'c']);
   const { supporters } = normalizeConfig({ supporters: { hasScreen: false, items: [{ codeId: 4, character: 'demi' }, { codeId: 'x' }, { codeId: 4, message: 'a' }] } });
-  assert.deepEqual(supporters, { inFooter: true, hasScreen: false, items: [{ codeId: 4, isEnabled: true, character: '', animation: 'idle', message: 'a' }] });
+  assert.deepEqual(supporters, { inFooter: true, hasScreen: false, footerMode: 'rotate', rotateMinutes: 1, fixedCodeId: 0, items: [{ codeId: 4, isEnabled: true, character: '', animation: 'idle', message: 'a' }] });
   // Os prêmios só entram nas regras para quem ainda pode achar hoje.
   assert.deepEqual([engineRules(DEFAULT_CONFIG).prizes, engineRules(DEFAULT_CONFIG, ['star']).prizes], [[0, 0, 0], [0, 4, 0]]);
   assert.ok(configProblem({ ...DEFAULT_CONFIG, characters: DEFAULT_CONFIG.characters.map((item) => ({ ...item, isEnabled: false })) }));

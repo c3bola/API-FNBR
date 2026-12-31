@@ -56,6 +56,8 @@ const SOUNDS: [key: string, label: string, file: string | null, hint: string][] 
   ['portal', 'Fase nova', null, 'Até 2 segundos. Sem arquivo, o jogo toca um som simples.'], ['premio', 'Prêmio achado', null, 'Até 2 segundos. Sem arquivo, o jogo toca um som simples.'],
 ];
 
+/** Personagens que já vêm com a folha de movimentos extras. */
+const WITH_MOVES = ['jonesy'];
 const isBuiltIn = (key: string) => (CHARACTER_KEYS as readonly string[]).includes(key);
 const elementalName = ({ rules }: Pick<GameConfig, 'rules'>, key: string) => rules.elementals.find((item) => item.key === key)!.name;
 
@@ -65,7 +67,7 @@ export const slotsOf = (config: Pick<GameConfig, 'characters' | 'tracks' | 'rule
     key: `players/${key}`, group: 'Personagens', label: name, kind: 'image', defaultUrl: isBuiltIn(key) ? `${BASE}/players/${key}.webp` : null,
     hint: 'Folha de 1200 × 750 px, 6 colunas por 3 linhas: corrida, pulo e queda. Cada quadro tem 200 × 250 px, com os pés a 4 px da borda de baixo, virado para a direita.' })),
   ...config.characters.map(({ key, name }): AssetSlot => ({
-    key: `moves/${key}`, group: 'Movimentos extras', label: name, kind: 'image', defaultUrl: null,
+    key: `moves/${key}`, group: 'Movimentos extras', label: name, kind: 'image', defaultUrl: WITH_MOVES.includes(key) ? `${BASE}/moves/${key}.webp` : null,
     hint: 'Opcional. Folha de 1200 × 1250 px, 6 colunas por 5 linhas de 200 × 250 px: parado, pulo duplo, comemoração, turbo e dano. Sem ela, o jogo usa a corrida e o pulo.' })),
   ...config.tracks.map(({ key, name }): AssetSlot => ({ key: `music/${key}`, group: 'Músicas', label: name, kind: 'audio', defaultUrl: null, hint: 'M4A, MP3 ou OGG de 1 a 3 minutos, que recomece sem emenda. Até 10 MB.' })),
   ...ELEMENTAL_KEYS.map((key): AssetSlot => ({

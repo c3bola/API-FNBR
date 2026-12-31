@@ -536,7 +536,7 @@ test('a game out of the site is only played in Telegram', options, async () => {
   assert.equal((await call(200, 'GET', '/elementario/games', undefined, null)).length, 1);
 });
 
-test('every active supporter code gets a character, with what the panel chose first', options, async () => {
+test('every supporter code of the games gets a character, with what the panel chose first', options, async () => {
   const [one, two] = [await call(201, 'POST', '/contents/supporter-codes', { code: `UM${crypto.randomInt(1e9)}`, ownerName: 'Um' }), await call(201, 'POST', '/contents/supporter-codes', { code: `DOIS${crypto.randomInt(1e9)}`, ownerName: 'Dois' })];
   await save(({ config }) => { config.supporters = { inFooter: true, hasScreen: true, items: [{ codeId: two.id, isEnabled: true, character: 'demi', animation: 'celebrate', message: 'Vem de {{codigo}}!' }] }; });
   const panel = await call(200, 'GET', '/games/infinito');
@@ -544,6 +544,19 @@ test('every active supporter code gets a character, with what the panel chose fi
   const { supporters } = await call(200, 'GET', '/elementario/games/infinito', undefined, null);
   assert.deepEqual([supporters.codes[0].code, supporters.codes[0].character, supporters.codes[0].message], [two.code, 'demi', 'Vem de {{codigo}}!']);
   assert.ok(supporters.codes.some(({ code, character }) => code === one.code && character));
+  // No rodapé: trocando a cada tantos minutos, ou um fixo.
+  assert.deepEqual([supporters.rotateMinutes, supporters.fixedCode], [1, null]);
+  const footer = async (changes) => { await save(({ config }) => { Object.assign(config.supporters, changes); }); const { supporters: shown } = await call(200, 'GET', '/elementario/games/infinito', undefined, null); return [shown.rotateMinutes, shown.fixedCode]; };
+  assert.deepEqual(await footer({ footerMode: 'rotate', rotateMinutes: 15 }), [15, null]);
+  assert.deepEqual(await footer({ footerMode: 'fixed', fixedCodeId: one.id }), [15, one.code]);
+  assert.deepEqual(await footer({ fixedCodeId: 0 }), [15, two.code]);
+  // Só os liberados para os jogos em Comunidade > Códigos de apoiador, no jogo e no painel.
+  await call(400, 'PUT', '/contents/supporter-placements/games', { mode: 'fixed', codeIds: [one.id] });
+  await call(200, 'PUT', '/contents/supporter-placements/games', { mode: 'group', codeIds: [one.id] });
+  assert.deepEqual((await call(200, 'GET', '/games/infinito')).supporterCodes.map(({ id }) => id), [one.id]);
+  assert.deepEqual((await call(200, 'GET', '/elementario/games/infinito', undefined, null)).supporters.codes.map(({ code }) => code), [one.code]);
+  assert.equal((await call(200, 'GET', '/contents/supporter-placements')).find(({ placement }) => placement === 'games').mode, 'group');
+  await call(200, 'PUT', '/contents/supporter-placements/games', { mode: 'all' });
   await save(({ config }) => { config.supporters.items = [{ ...config.supporters.items[0], isEnabled: false }]; });
   assert.ok(!(await call(200, 'GET', '/elementario/games/infinito', undefined, null)).supporters.codes.some(({ code }) => code === two.code));
   await save(({ config }) => { config.supporters = { inFooter: false, hasScreen: false, items: [] }; });

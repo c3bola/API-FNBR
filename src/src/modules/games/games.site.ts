@@ -65,17 +65,19 @@ class GamesSite {
     };
   }
 
-  /** Os códigos ativos, na ordem do painel. Um código novo entra no fim, com um dos personagens, sem ninguém configurar. */
-  private async supporters({ supporters: { inFooter, hasScreen, items }, characters }: GameConfig) {
-    if (!inFooter && !hasScreen) return { inFooter, hasScreen, codes: [] };
+  /** Os códigos liberados para os jogos, na ordem do painel. Um código novo entra no fim, com um dos personagens, sem ninguém configurar. */
+  private async supporters({ supporters: { inFooter, hasScreen, footerMode, rotateMinutes, fixedCodeId, items }, characters }: GameConfig) {
+    if (!inFooter && !hasScreen) return { inFooter, hasScreen, rotateMinutes, fixedCode: null, codes: [] };
     const people = characters.filter(({ isEnabled }) => isEnabled);
     const order = (id: number) => { const at = items.findIndex(({ codeId }) => codeId === id); return at < 0 ? items.length : at; };
-    const codes = (await supportersService.active()).sort((a, b) => order(a.id) - order(b.id)).flatMap(({ id, code, ownerName, imageUrl, linkUrl }, index) => {
+    const codes = (await supportersService.forGames()).sort((a, b) => order(a.id) - order(b.id)).flatMap(({ id, code, ownerName, imageUrl, linkUrl }, index) => {
       const own = items.find(({ codeId }) => codeId === id);
       const character = people.some(({ key }) => key === own?.character) ? own!.character : people[index % people.length].key;
-      return own && !own.isEnabled ? [] : [{ code, ownerName, imageUrl, linkUrl, character, animation: own?.animation ?? 'idle', message: own?.message ?? '' }];
+      return own && !own.isEnabled ? [] : [{ id, code, ownerName, imageUrl, linkUrl, character, animation: own?.animation ?? 'idle', message: own?.message ?? '' }];
     });
-    return { inFooter, hasScreen, codes };
+    // O fixo que foi desligado dá lugar ao primeiro da lista.
+    const fixed = footerMode === 'fixed' ? codes.find(({ id }) => id === fixedCodeId) ?? codes[0] : null;
+    return { inFooter, hasScreen, rotateMinutes, fixedCode: fixed?.code ?? null, codes: codes.map(({ id: _id, ...code }) => code) };
   }
 
   /** O que dá para achar na pista, para o guia e para a loja. */

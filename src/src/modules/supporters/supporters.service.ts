@@ -15,8 +15,8 @@ export interface SupporterCodeInput {
   communityIds?: string[];
 }
 
-/** Lugares onde os códigos aparecem: três no site e as imagens dos bots (camada do código no Fabric). */
-export const PLACEMENTS = ['supporters', 'footer', 'combos', 'card'] as const;
+/** Lugares onde os códigos aparecem: três no site, as imagens dos bots (camada do código no Fabric) e os jogos. */
+export const PLACEMENTS = ['supporters', 'footer', 'combos', 'card', 'games'] as const;
 export type Placement = typeof PLACEMENTS[number];
 /** Regra de um lugar: todos os ativos, um fixo, um sorteado (do grupo escolhido ou de todos) ou o grupo escolhido. */
 export const PLACEMENT_MODES = ['all', 'fixed', 'random', 'group'] as const;
@@ -73,7 +73,7 @@ class SupportersService {
 
   /**
    * Códigos do site. Com um lugar, só os que a regra dele mostra agora (o sorteio é refeito a cada pedido);
-   * sem lugar, todos os ativos, cada um com os lugares onde pode aparecer.
+   * sem lugar, todos os ativos, cada um com os lugares onde pode aparecer. Os dos jogos chegam com cada jogo.
    */
   async activeCodes(placement?: string) {
     if (placement !== undefined) {
@@ -81,7 +81,7 @@ class SupportersService {
       return (await this.resolve(placement)).map((row) => ({ ...row, placements: [placement] }));
     }
     const [rules, rows] = await Promise.all([this.rules(), pool.query<CodeRow>(`SELECT ${PUBLIC} FROM economy.tb_supporter_code WHERE is_active ${ORDER}`)]);
-    return rows.rows.map((row) => ({ ...row, placements: rules.filter((rule) => mayShow(rule, row.id)).map((rule) => rule.placement) }))
+    return rows.rows.map((row) => ({ ...row, placements: rules.filter((rule) => rule.placement !== 'games' && mayShow(rule, row.id)).map((rule) => rule.placement) }))
       .filter((row) => row.placements.length);
   }
 
@@ -103,14 +103,13 @@ class SupportersService {
     return eligible.slice(0, 1);
   }
 
-  /** Todos os ativos, para quem tem a própria regra de onde e como mostrar, como os jogos. */
-  async active() {
-    return (await pool.query<{ id: number; code: string; ownerName: string; imageUrl: string | null; linkUrl: string | null }>(
-      `SELECT id_supporter_code AS id, code, owner_name AS "ownerName", image_url AS "imageUrl", link_url AS "linkUrl" FROM economy.tb_supporter_code WHERE is_active ${ORDER}`)).rows;
+  /** Os liberados para os jogos. Personagem, fala, ordem e troca de cada um ficam nos ajustes do jogo. */
+  async forGames() {
+    return await this.resolve('games') as { id: number; code: string; ownerName: string; imageUrl: string | null; linkUrl: string | null }[];
   }
 
   // Regras dos lugares ------------------------------------------------------------------------------------------
-  /** Os quatro lugares, sempre. Um lugar sem linha (banco anterior à migração 012) mostra todos. */
+  /** Todos os lugares, sempre. Um lugar sem linha (banco anterior à migração 012) mostra todos. */
   async rules(): Promise<PlacementRule[]> {
     const rows = (await pool.query<PlacementRule>('SELECT placement, mode, code_ids AS "codeIds" FROM economy.tb_supporter_placement')).rows;
     return PLACEMENTS.map((placement) => rows.find((row) => row.placement === placement) ?? { placement, mode: 'all', codeIds: [] });
@@ -118,6 +117,7 @@ class SupportersService {
 
   async saveRule(placement: string, input: { mode: string; codeIds?: number[] }, userId: string): Promise<PlacementRule> {
     if (!isPlacement(placement)) throw new HttpError(404, 'Lugar não encontrado.');
+    if (placement === 'games' && !['all', 'group'].includes(input.mode)) throw new HttpError(400, 'Nos jogos, escolha todos ou um grupo. O código fixo é escolhido em cada jogo.');
     const { mode, codeIds } = await this.checkRule(input);
     await pool.query(
       `INSERT INTO economy.tb_supporter_placement (placement, mode, code_ids, fk_id_updated_by) VALUES ($1, $2, $3, $4)

@@ -22,6 +22,8 @@ A mensagem “Fulano marcou X” é do próprio Telegram, quando a pessoa passa 
 
 A cada `stageMetres` metros um portal leva à fase seguinte, com outro cenário e o que é dele: trampolins, esteiras de turbo, ventos, ilhas que se movem ou caem e perigos próprios. `difficulty` diz quanto a pista aperta de uma para a outra, `speedGrowth` continua acelerando depois da velocidade máxima (até 35% a mais) e `stageBonus` vale no placar. Tudo sai da semente da partida: não muda a conferência.
 
+O motor conta a fase pela distância, e o portal entra no trecho seguinte, em média 26 metros depois. O desenho usa o portal como divisa (`sky` e `dressed` em `view.ts` do Elementário): o cenário novo só aparece do lado de lá dele. A velocidade e a gravidade da fase continuam mudando no metro exato.
+
 ## Prêmios na pista
 
 Um cupom, uma estrela ou um card podem aparecer no alto, a partir da segunda fase. Cada fase sorteia cada prêmio pela chance do painel, no máximo um de cada por corrida e `perDay` por dia. O sorteio usa a semente, e a API só entrega o que a partida refeita pegou (`tb_game_prize`), depois de aprovada. O card segue as chances do pacotinho e conta como a origem `game`.
@@ -32,7 +34,13 @@ Cada um é grátis, liberado pelo total de pontos já ganhos (`total`, mesmo que
 
 As músicas seguem as mesmas regras (`tb_game_track`); a original do jogo é sempre grátis.
 
-Os códigos de apoiador ativos aparecem no rodapé dos menus e numa tela própria, cada um com um personagem e uma fala. Um código sem configuração já entra, com a fala padrão.
+Os códigos de apoiador aparecem no rodapé dos menus e numa tela própria, cada um com um personagem e uma fala. Quais entram vem do lugar “Jogos” (`games`) em Códigos de apoiador, que só aceita todos ou um grupo (migração `066`); sem regra salva, são todos os ativos. Um código sem configuração já entra, com a fala padrão. O rodapé troca de código a cada `rotateMinutes` (1 a 1440, pelo relógio, igual para todos) ou mostra o `fixedCodeId`; com o fixo desligado, vale o primeiro.
+
+## No painel
+
+`/jogos` lista os jogos e cada um tem as próprias páginas em `/jogos/<código>/<página>`. O menu lateral vem de `GET /games`: um jogo novo aparece sozinho. Os endereços antigos (`/jogos/corrida`, `/jogos?aba=files`) abrem os da Corrida Infinita.
+
+Uma folha de personagem fora da medida é remontada no navegador ao ser enviada (`sprite-sheet.ts`): os desenhos são achados pela transparência, mudam de tamanho juntos e são realinhados. Precisa de fundo transparente e de todos os quadros separados.
 
 ## Missões do FortCards
 
