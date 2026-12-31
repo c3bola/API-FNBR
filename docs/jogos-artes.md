@@ -168,15 +168,18 @@ O personagem chega de paraquedas durante a contagem do começo. Em Jogos > Paraq
 
 ## Palavra FORTCARDS e invasão
 
-O jogo já desenha tudo isto sozinho: estas artes são **opcionais**, no grupo “Palavra FORTCARDS” de Jogos > Imagens e sons.
+O jogo já desenha tudo isto sozinho: estas artes são **opcionais**, nos grupos “Palavra FORTCARDS” e “Invasão” de Jogos > Imagens e sons.
 
 | Arte | Fixa | Animada, 6 quadros | Lugar |
 |---|---|---|---|
 | Moldura das letras | 176 × 224 px | 1056 × 224 px | Em pé, com o meio liso: o jogo escreve a letra por cima |
-| Card em que se voa | 680 × 200 px | 4080 × 200 px | Deitado, de lado, com espaço para os pés no meio da borda de cima |
+| Card em que se sobe | 680 × 200 px | 4080 × 200 px | Deitado, de lado, com espaço para os pés no meio da borda de cima |
+| O infinito | 960 × 336 px | 5760 × 336 px | Centralizado. Já vem com a arte `infinito.png` |
+| Item que acelera | 256 × 256 px | 1536 × 256 px | Centralizado, com uma seta para a frente ou um raio, em verde |
+| Item que atrasa | 256 × 256 px | 1536 × 256 px | Centralizado, com uma seta para trás ou uma âncora, em vermelho |
 
 - A mesma moldura serve para as nove letras. Não escreva nada nela: a letra sai do jogo, sempre legível.
-- Os cards da trilha do voo usam a arte “Card achado na pista”, quando houver uma.
+- Os dois itens de velocidade precisam ser diferentes também na forma: nem todos distinguem verde de vermelho.
 - O rival da invasão usa a folha do personagem com que ele correu. Não precisa de arte própria.
 
 > Moldura de letra para jogo 2D em estilo cartoon, 176 × 224 px, em pé: um card brilhante com contorno escuro grosso, cantos arredondados, ciano e verde-menta. O centro liso e claro, vazio, para receber uma letra. Sem texto, fundo totalmente transparente.
@@ -197,7 +200,7 @@ O jogo já desenha tudo isto sozinho: estas artes são **opcionais**, no grupo �
 - **Música:** de 1 a 3 minutos, em M4A, MP3 ou OGG, que recomece sem emenda e sem silêncio no começo. Use só o que a comunidade pode publicar.
 - **Elemental:** até 2 segundos, um para cada. Sem arquivo, cada um já toca a própria melodia.
 - **Trampolim e turbo:** até 1 segundo. **Fase nova e prêmio achado:** até 2 segundos.
-- **Letra:** menos de meio segundo; toca nove vezes por palavra. **Palavra completa:** até 3 segundos. **Invasão** e **rival ultrapassado:** até 2 segundos. Sem arquivo, o jogo toca um som simples.
+- **Letra:** menos de meio segundo; toca nove vezes por palavra. **Palavra completa:** até 3 segundos. **Invasão**, **rival ultrapassado** e **vitória:** até 2 segundos. **Contagem**, **acelerar** e **atrasar:** menos de meio segundo. Sem arquivo, o jogo toca um som simples.
 - Deixe os sons com volume parecido, sem estourar.
 
 **Como adicionar uma música:** em Jogos > Músicas, escreva o nome, adicione, envie o arquivo, escolha se é grátis, liberada ao juntar pontos ou comprada, e salve.

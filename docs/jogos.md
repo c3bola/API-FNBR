@@ -30,17 +30,35 @@ O placar tem três partes, e a API as guarda em `tb_game_run`: distância (metro
 
 ## A palavra FORTCARDS
 
-As letras entram na ordem, uma a cada `letterEvery` metros (zero desliga). A que passou volta mais à frente. Elas não usam o sorteio da pista: ficam fora do caminho dos perigos e longe das bordas. Completar vale `wordBonus` e abre um voo de `flightSeconds`, em que nada derruba, sobre uma trilha de cards. Depois começa outra palavra.
+As letras entram na ordem, uma a cada `letterEvery` metros (zero desliga). A que passou volta mais à frente. Elas não usam o sorteio da pista: ficam fora do caminho dos perigos e longe das bordas. A cada palavra a distância cresce `letterGrowth` por cento, até a quarta (18, 27, 40 e 60 metros). Completar vale `wordBonus`, sem multiplicar, e leva a uma invasão. Sem rival, a pessoa volta para a própria pista.
 
 ## Invasão
 
-Depois do voo, a pessoa cai na pista de outra, 50 metros atrás, com a fúria: por `invasionSeconds` corre 30% mais e nada a derruba. O que o rival pegou antes some da pista, menos as letras, que são dos dois. Ultrapassar vale `invasionBonus`.
+1. **Subida** (`phase: 'rise'`): a pessoa sobe num card até a tela clarear. Não há controle, moeda, metro nem placar.
+2. **Encontro** (`phase: 'arena'`): o infinito se abre sobre o rival, com uma luz até ele, e a pessoa cai ao lado. É uma plataforma reta, sem perigos, em que os dois correm a `arenaSpeed` da velocidade. Depois do 3, 2, 1 (`countSeconds` cada), seguem com a mesma velocidade.
+3. **Corrida**: vai até um cair ou a pessoa completar outra palavra. O rival cai onde caiu de verdade, `rivalSeconds` depois do encontro.
 
-O rival não está jogando naquele instante: é o maior trecho de uma corrida aprovada (`tb_game_ghost`, a semente e a posição a cada 6 instantes, a partir de 400 metros). Ao vivo, seria preciso uma conexão aberta entre os dois celulares, e tirar itens de alguém mudaria uma pista que a API precisa refazer igual.
+O que faz um passar o outro são os itens de velocidade (`gearEvery`, `gearPower`, `gearSeconds`): um acelera e o outro atrasa só quem pega. São da pista, e a gravação do rival também passou por eles.
 
-- `pickRivals` (`games.rivals.ts`) escolhe até 3 ao começar a corrida: gente do mesmo chat primeiro, depois as mais recentes, de até 14 dias, e só quem aparece nos rankings. Vão com a partida, para a conferência usar os mesmos.
-- Só servem corridas feitas com os mesmos números da pista: mudar Corrida e fases recomeça a lista. Sem rival, fica só o voo.
+| Placar | Quanto | Limite |
+|---|---|---|
+| Cair à frente | `entryRate` % dos metros pulados | `entryMax` por invasão e `entryTotal` por corrida |
+| Ultrapassar | `overtakeBonus` | Uma vez por invasão |
+| Vencer | `invasionBonus` | Uma vez por invasão |
+
+Nada disso multiplica, e os metros pulados não contam como corridos. O rival pode estar até `entryReach` metros à frente ou atrás. A sequência e os elementais, juntos, multiplicam no máximo `multiplierMax`. Todos estes números estão em Corrida e fases, no painel.
+
+O rival não está jogando naquele instante: é o último minuto de uma corrida aprovada (`tb_game_ghost`, a semente e a posição a cada 6 instantes). O motor só lê uma lista de posições (`Rival`), então uma corrida ao vivo poderia entrar por ali um dia, com a conferência refeita a partir do que os dois enviaram.
+
+- `pickRivals` (`games.rivals.ts`) escolhe até 4 pessoas ao começar a corrida, do mesmo chat primeiro, de até 14 dias, e só quem aparece nos rankings. Vão com a partida, para a conferência usar os mesmos.
+- **Corridas de treino** (`games.training.ts`): a API joga e grava até 5 corridas por pista, de 450 a 2200 metros, e refaz a lista em até um minuto quando a pista muda. Entram depois das pessoas, com o nome “Treino”. `trainingRivals` diz quantas; zero desliga.
+- Só servem corridas feitas com os mesmos números da pista: mudar Corrida e fases recomeça a lista. O que só muda pontos e tempos não recomeça.
+- `invaded` guarda, de cada rival, a soma de encontrou (1), passou (2) e venceu (4).
 - Quem foi invadido vê no menu quem passou por ele (`tb_game_invasion`), e não perde nada.
+
+## Correção dos placares da revisão 4
+
+Na primeira versão o voo e os multiplicadores davam placar demais. `npm run db:fix-game-scores` refaz essas corridas com os mesmos toques e o motor da época, só com a conta corrigida (`database/game-scores-r4/engine.cjs`), e mostra o antes e o depois. Com `-- --confirm=<banco>` grava, numa transação: placar, pontos, saldo e placar do Telegram. O valor antigo fica em `original_score` e `original_points`, e repetir não corrige de novo. Se alguém já tiver gastado pontos que sairiam, nada é gravado e o nome aparece. As que esperam a equipe continuam esperando. Precisa da migração `070`.
 
 ## Atualizar o jogo aberto
 
@@ -75,7 +93,7 @@ Uma folha de personagem fora da medida é remontada no navegador ao ser enviada 
 
 ## Missões do FortCards
 
-Os tipos `game_*` contam corridas aprovadas de 100 metros ou mais, direto das partidas guardadas. `game_prize` conta os prêmios entregues, e `game_skin`, os personagens comprados. A migração `064` traz cinco exemplos desligados.
+Os tipos `game_*` contam corridas aprovadas de 100 metros ou mais, direto das partidas guardadas. `game_prize` conta os prêmios entregues, e `game_skin`, os personagens comprados. `game_word` conta palavras, e `game_invade`, `game_overtake` e `game_win`, rivais encontrados, ultrapassados e vencidos: a mesma pessoa conta uma vez por dia, e cada corrida de treino também. A migração `064` traz cinco exemplos desligados, e a `070`, três de invasão.
 
 ## Do começo ao fim de uma partida
 

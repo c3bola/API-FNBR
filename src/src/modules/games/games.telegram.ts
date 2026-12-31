@@ -90,13 +90,13 @@ const POLL_MS = 30_000;
 const MAX_ATTEMPTS = 8;
 interface PendingScore {
   id: string; claimedAt: Date; attempts: number; status: string; game: string; userId: string; botId: string; telegramUserId: number; chatId: number | null; messageId: number | null;
-  inlineMessageId: string | null; chatInstance: string; isHidden: boolean; wasSent: boolean;
+  inlineMessageId: string | null; chatInstance: string; isHidden: boolean; wasSent: boolean; /** O placar foi corrigido (`db:fix-game-scores`). */ isFixed: boolean;
 }
 type ScoreAnswer = { status: 'done' | 'unchanged' | 'refused'; error?: string };
 
 /**
  * Manda ao Telegram o placar das partidas aprovadas. Vai sempre o melhor da pessoa naquela conversa, então repetir não muda nada. Só a partida que a equipe
- * recusou depois de aprovada pode baixar o placar (`force`).
+ * recusou depois de aprovada, ou a que teve o placar corrigido, pode baixá-lo (`force`).
  */
 export async function publishScores(runId?: string): Promise<number> {
   // Quem pega a partida já marca a próxima tentativa: a API cair no meio não perde o placar.
@@ -106,7 +106,7 @@ export async function publishScores(runId?: string): Promise<number> {
                       FROM due WHERE r.id_run = due.id_run RETURNING r.*)
      SELECT r.id_run AS id, r.score_next_at AS "claimedAt", r.score_attempts AS attempts, r.status, r.fk_game AS game, r.fk_id_user AS "userId", l.fk_id_bot AS "botId", l.telegram_user_id::float8 AS "telegramUserId",
             l.chat_id::float8 AS "chatId", l.message_id::float8 AS "messageId", l.inline_message_id AS "inlineMessageId", l.chat_instance AS "chatInstance",
-            COALESCE(l.chat_id, 0) <= 0 AND NOT ${isVisible('r.fk_id_user')} AS "isHidden", r.score_sent_at IS NOT NULL AS "wasSent"
+            COALESCE(l.chat_id, 0) <= 0 AND NOT ${isVisible('r.fk_id_user')} AS "isHidden", r.score_sent_at IS NOT NULL AS "wasSent", r.original_score IS NOT NULL AS "isFixed"
      FROM claimed r JOIN gamification.tb_game_launch l ON l.id_launch = r.fk_launch LEFT JOIN gamification.tb_elemental_user_config c ON c.fk_id_user = r.fk_id_user`, [runId ?? null]);
   for (const item of rows) {
     // A decisão da equipe pode ter mudado enquanto o Telegram respondia: aí `score_next_at` é outro e vale o novo.
@@ -118,7 +118,7 @@ export async function publishScores(runId?: string): Promise<number> {
       `SELECT COALESCE(MAX(score), 0)::int AS score FROM gamification.tb_game_run WHERE fk_id_user = $5 AND fk_game = $1 AND status = $2 AND ${inChat(3)}`, [item.game, 'approved', item.botId, item.chatInstance, item.userId])).rows[0].score;
     const place = item.inlineMessageId ? { inlineMessageId: item.inlineMessageId } : { chatId: item.chatId, messageId: item.messageId };
     try {
-      const { status, error } = await callGateway<ScoreAnswer>(`/internal/bots/${encodeURIComponent(item.botId)}/game-score`, { userId: item.telegramUserId, score: best, force: item.isHidden || item.status === 'rejected', ...place });
+      const { status, error } = await callGateway<ScoreAnswer>(`/internal/bots/${encodeURIComponent(item.botId)}/game-score`, { userId: item.telegramUserId, score: best, force: item.isHidden || item.isFixed || item.status === 'rejected', ...place });
       if (status === 'refused') console.warn(`[Jogos] O Telegram não aceitou o placar da partida ${item.id}: ${error}`);
       await settle(status !== 'refused');
     } catch (error) {

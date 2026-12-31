@@ -1,6 +1,6 @@
 {
   "name": "fnbr-api",
-  "version": "1.94.0",
+  "version": "1.95.0",
   "description": "Backend API for Fortnite Brasil Admin Dashboard",
   "main": "dist/server.js",
   "scripts": {
@@ -10,6 +10,7 @@
     "db:import-legacy": "node database/import-legacy.cjs",
     "db:migrate": "node database/migrate.cjs",
     "db:import-guardaoi": "node database/import-guardaoi.cjs",
+    "db:fix-game-scores": "node database/fix-game-scores.cjs",
     "db:recover-origins": "node database/recover-origins.cjs",
     "db:import-cosmetics": "node database/import-cosmetics.cjs",
     "predev": "npm run generate:api",

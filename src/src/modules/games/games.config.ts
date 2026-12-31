@@ -83,7 +83,9 @@ export const DEFAULT_CONFIG: GameConfig = {
   rules: {
     startSpeed: 330, maxSpeed: 660, secondsToMax: 180, jumpHeight: 150, gapSize: 100, hazardRate: 38, coinRate: 65, coinPoints: 5, pointsPerMetre: 1, elementalEvery: 7,
     stageMetres: 200, difficulty: 100, speedGrowth: 3, stageBonus: 50,
-    comboMax: 4, comboSeconds: 5, closeCall: 10, letterEvery: 18, letterPoints: 20, wordBonus: 300, flightSeconds: 6, invasionSeconds: 15, invasionBonus: 250,
+    comboMax: 4, comboSeconds: 5, closeCall: 10, multiplierMax: 6, letterEvery: 18, letterPoints: 20, letterGrowth: 50, wordBonus: 300,
+    rivalSeconds: 30, trainingRivals: 5, overtakeBonus: 50, invasionBonus: 250, entryReach: 500, entryRate: 30, entryMax: 150, entryTotal: 300, countSeconds: 0.75, arenaSpeed: 35,
+    gearEvery: 70, gearPower: 15, gearSeconds: 3,
     elementals: [
       elemental('seta', 'Setinha', 40, 20, 8), elemental('galaxia', 'Galáxia', 26, 40, 9), elemental('pimentao', 'Pimentão', 16, 70, 7),
       elemental('doutor', 'Doutor', 10, 120, 0), elemental('banana', 'Embananado', 6, 200, 12), elemental('rocha', 'Rocha do Vazio', 2, 400, 9),

@@ -5,7 +5,7 @@ const { test } = require('node:test');
 
 process.env.JWT_SECRET ??= 'games-test';
 process.env.FNBR_API_TOKEN ??= 'games-test';
-const { GameRun, ghostOf, PIECE_WIDTH, SECTIONS, simulate } = require('../dist/modules/games/engine.js');
+const { ARENA, GameRun, ghostOf, INVADED, PIECE_WIDTH, RISE_TICKS, SECTIONS, simulate } = require('../dist/modules/games/engine.js');
 const { configProblem, DEFAULT_CONFIG, engineRules, normalizeConfig, openItems } = require('../dist/modules/games/games.config.js');
 const { assetProblem, assetUrls, sceneProblem, siteLayers, siteSprites, slotsOf } = require('../dist/modules/games/games.assets.js');
 const { CHECKPOINT_TICKS, review } = require('../dist/modules/games/games.review.js');
@@ -286,38 +286,121 @@ test('only a capture animation has a position, and a centred one is not stored',
   assert.deepEqual(normalizeConfig({}).offsets, {});
 });
 
-test('letters stay out of holes and dangers, do not change the track, and the word opens the flight', () => {
+test('letters stay out of holes and dangers, do not change the track, and get further apart after each word', () => {
   const build = (every) => { const run = new GameRun({ ...rules, letterEvery: every }, 77); while (run.edge < 60_000) run.section(); return run; };
   const [off, on] = [build(0), build(18)];
   assert.deepEqual([on.platforms, on.hazards, on.coins, on.elementals], [off.platforms, off.hazards, off.coins, off.elementals]);
   assert.equal(off.letters.length, 0);
   assert.ok(on.letters.length > 25);
   for (const { x, y } of on.letters) assert.ok(on.platforms.some((item) => x > item.x && x < item.x + item.width && y < item.home && item.home - y < 200));
+  const lettersWith = (words) => { const run = new GameRun(rules, 77); run.words = words; while (run.edge < 60_000) run.section(); return run.letters.length; };
+  const amounts = [0, 1, 2, 3].map(lettersWith);
+  assert.ok(amounts.every((amount, index) => !index || amount < amounts[index - 1]), amounts.join());
+  assert.equal(lettersWith(9), amounts[3], 'depois da quarta palavra, a distância não cresce mais');
+});
+
+/** Põe a palavra inteira na frente de quem corre. */
+const spell = (run) => { run.letters = Array.from({ length: 9 }, () => ({ x: run.x + 5, y: run.y - 44, isGone: false })); };
+
+test('without a rival the word gives a fixed score and the climb gives nothing', () => {
   const run = new GameRun(rules, 77);
-  run.letters = Array.from({ length: 9 }, () => ({ x: run.x + 5, y: run.y - 44, isGone: false }));
+  run.chain = 999;
+  const before = run.result();
+  spell(run);
   run.step();
-  assert.deepEqual([run.words, run.letterCount, run.flight > 0], [1, 9, true]);
-  const speed = run.speedAt(run.x);
-  while (run.flight > 0) { run.step(); assert.equal(run.isDead, false); }
-  assert.ok(speed > run.speedAt(run.x) / 1.35 - 1);
+  assert.deepEqual([run.words, run.letterCount, run.phase], [1, 9, 'rise']);
+  const { score, metres } = run.result();
+  assert.ok(score - before.score <= rules.wordBonus + 9 * rules.letterPoints * rules.multiplierMax + 5, `${score - before.score}`);
+  for (let tick = 0; tick < RISE_TICKS; tick += 1) { run.press(); run.step(); assert.equal(run.isDead, false); }
+  assert.deepEqual([run.phase, run.result().score, run.result().metres], [null, score, metres]);
   assert.equal(run.result().distance + run.result().haul + run.result().style, run.result().score);
 });
 
-test('an invasion plays the same twice, takes the rival from behind and gives the letters to both', () => {
-  const rival = playAs({ ...rules, letterEvery: 0 }, 501, 0, 60 * 70);
-  const ghost = ghostOf({ ...rules, letterEvery: 0 }, 501, rival.inputs, rival.result.ticks, [], 7500, 5400);
-  assert.ok(ghost && ghost.path[ghost.path.length - 2] > 20_000);
-  const quick = { ...rules, letterEvery: 6, flightSeconds: 3 };
-  let met = 0;
-  for (let seed = 1; seed <= 12 && met < 2; seed += 1) {
-    const { inputs, result } = playAs(quick, seed, 0, 60 * 45, [ghost]);
-    assert.deepEqual(simulate(quick, seed, inputs, result.ticks, [ghost]).result(), result);
-    if (!result.invaded[0]) continue;
+test('the multiplier has a ceiling, whatever the sequence', () => {
+  const worth = (combo, power) => { const run = new GameRun(rules, 1); run.chain = combo; if (power) run.power = run.power.map(() => 600); return run.worth; };
+  assert.ok(worth(1, false) < worth(30, false));
+  assert.ok(worth(999, true) <= rules.multiplierMax);
+});
+
+const training = (async () => {
+  const { train } = require('../dist/modules/games/games.training.js');
+  const runs = [];
+  for (const metres of [450, 700, 1000]) runs.push({ seed: metres * 31, ...await train(rules, metres * 31, metres) });
+  return runs;
+})();
+
+test('the training rivals run on the real track, go as far as asked and fall', async () => {
+  for (const [index, { path: seen, metres, isDead }] of (await training).entries()) {
+    assert.ok(metres >= [450, 700, 1000][index] && metres < [450, 700, 1000][index] + 150, String(metres));
+    assert.deepEqual([isDead, seen.length % 2, seen.every(Number.isInteger)], [true, 0, true]);
+  }
+});
+
+test('an invasion puts both on a safe floor, counts down, and plays the same twice', async () => {
+  const rivals = (await training).map(({ seed, path: seen, isDead }) => ({ seed, path: seen, isDead }));
+  const quick = { ...rules, letterEvery: 12, rivalSeconds: 12 };
+  const meet = (own) => {
+    const run = new GameRun(own, 5, undefined, rivals);
+    while (run.metres < 30 && !run.isDead) run.step();
+    spell(run);
+    return run;
+  };
+  const run = meet(rules);
+  const [metres, seen, scores] = [run.result().metres, [], new Set()];
+  while (run.phase !== null || !run.words) {
+    if (run.phase === 'arena') { run.press(); run.release(); scores.add(run.result().metres); }
+    run.step(); seen.push(...run.events.splice(0));
+    assert.equal(run.isDead, false, 'ninguém cai antes do Já');
+  }
+  assert.deepEqual(seen.filter(({ type }) => type === 'count').map(({ left }) => left), [3, 2, 1]);
+  for (const type of ['invasion', 'entry', 'go']) assert.equal(seen.filter((event) => event.type === type).length, 1, type);
+  assert.deepEqual([[...scores].length, run.result().metres - metres <= 1], [1, true]);
+  assert.ok(Math.abs(run.chase.x - run.x) <= ARENA.beside + 1, 'o invasor cai ao lado');
+  const { points } = seen.find(({ type }) => type === 'entry');
+  assert.ok(points > 0 && points <= rules.entryMax);
+  // Os limites do bônus: por invasão, por corrida, e desligado.
+  const entryOf = (changes) => { const other = meet({ ...rules, ...changes }); let found = null; while (other.phase !== null || !other.words) { other.step(); found ??= other.events.splice(0).find(({ type }) => type === 'entry') ?? null; } return found?.points ?? 0; };
+  assert.equal(entryOf({ entryRate: 100, entryMax: 40 }), 40);
+  assert.equal(entryOf({ entryRate: 100, entryMax: 900, entryTotal: 70 }), 70);
+  assert.equal(entryOf({ entryRate: 0 }), 0);
+  // Um salto maior do que o permitido não acontece.
+  const near = meet({ ...rules, entryReach: 100 });
+  while (near.phase === 'rise') near.step();
+  assert.equal(near.chase, null);
+  let [met, won] = [0, 0];
+  for (let seed = 1; seed <= 6; seed += 1) {
+    const { inputs, result } = playAs(quick, seed, 0, 60 * 60, rivals);
+    assert.deepEqual(simulate(quick, seed, inputs, result.ticks, rivals).result(), result);
+    if (!result.invaded.some(Boolean)) continue;
     met += 1;
+    won += result.invaded.filter((how) => how & INVADED.won).length;
     // Sem o rival, a mesma lista de toques é outra partida: a API precisa guardar quem foi com ela.
     assert.notDeepEqual(simulate(quick, seed, inputs, result.ticks).result(), result);
   }
-  assert.ok(met > 0);
-  assert.equal(trackOf(rules), trackOf({ ...rules, coinPoints: 99, prizes: [1, 2, 3], invasionBonus: 0 }));
-  assert.notEqual(trackOf(rules), trackOf({ ...rules, gapSize: rules.gapSize + 1 }));
+  assert.ok(met > 1 && won > 0, `${met} encontros, ${won} vitórias`);
+  assert.equal(trackOf(rules), trackOf({ ...rules, coinPoints: 99, prizes: [1, 2, 3], invasionBonus: 0, entryMax: 1 }));
+  for (const key of ['gapSize', 'gearEvery', 'gearPower']) assert.notEqual(trackOf(rules), trackOf({ ...rules, [key]: rules[key] + 1 }), key);
+});
+
+test('the speed items change who catches them for a while and nobody else', () => {
+  const quiet = { ...rules, letterEvery: 0, hazardRate: 0, gearEvery: 0 };
+  const after = (kind) => {
+    const run = new GameRun(quiet, 3);
+    run.gears = kind === null ? [] : [{ x: run.x + 20, y: run.y - 40, kind, isGone: false }];
+    const seen = [];
+    for (let tick = 0; tick < 60; tick += 1) { run.step(); seen.push(...run.events.splice(0).map(({ type }) => type)); }
+    return { x: run.x, seen };
+  };
+  const [plain, fast, slow] = [after(null), after(0), after(1)];
+  assert.ok(slow.x < plain.x && plain.x < fast.x, `${slow.x} ${plain.x} ${fast.x}`);
+  assert.deepEqual([fast.seen.includes('fast'), slow.seen.includes('slow')], [true, true]);
+});
+
+test('the corrected engine of revision 4 only changes the score', () => {
+  const old = require('../database/game-scores-r4/engine.cjs');
+  const run = new old.GameRun({ ...rules, flightSeconds: 7, invasionSeconds: 12 }, 9);
+  for (let tick = 0; tick < 200 && !run.isDead; tick += 1) run.step();
+  const result = run.result();
+  assert.deepEqual(old.simulate({ ...rules, flightSeconds: 7, invasionSeconds: 12 }, 9, [], result.ticks).result(), result);
+  assert.ok(result.score > 0);
 });

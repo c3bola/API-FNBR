@@ -8,7 +8,7 @@ const { play } = require('../src/test/game-bot.cjs');
 
 const base = engineRules(DEFAULT_CONFIG);
 /** Sem elementais nem prêmios: a demonstração mostra um assunto por vez. */
-const common = { ...base, letterEvery: 0, prizes: [0, 0, 0], hazardRate: 45, coinRate: 80, elementals: base.elementals.map((item) => ({ ...item, weight: 0 })) };
+const common = { ...base, letterEvery: 0, gearEvery: 0, prizes: [0, 0, 0], hazardRate: 45, coinRate: 80, elementals: base.elementals.map((item) => ({ ...item, weight: 0 })) };
 const WINDOW = 340;
 const biome = (wanted, only, ticks, value, rules = {}) => ({ only, ticks, rules: { stageMetres: 60, ...rules }, value: (seen) => (seen.biome[wanted] > WINDOW * 0.75 ? value(seen) : 0) });
 /** `value` diz o quanto um trecho serve, com o que aconteceu nele. Um assunto pode ter mais de uma, que se revezam. */
@@ -19,7 +19,7 @@ const DEMOS = [
   { key: 'spring', ...biome(4, 'boostway', 2600, ({ boost }) => Math.min(boost, 2) * 5) },
   { key: 'ground', ...biome(1, 'crumble', 1300, ({ crumble }) => Math.min(crumble, 9)) },
   { key: 'ground', ...biome(2, 'movers', 1800, ({ moving }) => Math.min(moving, 5)) },
-  { key: 'letters', rules: { stageMetres: 400, letterEvery: 6, flightSeconds: 3, difficulty: 40 }, ticks: 1900, value: ({ letter, word, landing, at }) => (word && landing && at.word > 110 ? 20 + Math.min(letter, 4) : 0) },
+  { key: 'letters', rules: { stageMetres: 400, letterEvery: 6, difficulty: 40 }, ticks: 1900, value: ({ letter, word, landing, at }) => (word && landing && at.word > 110 ? 20 + Math.min(letter, 4) : 0) },
   { key: 'routes', only: 'routes', rules: { stageMetres: 400 }, ticks: 1100, value: ({ high, coin }) => Math.min(high, 120) / 10 + coin / 4 },
   { key: 'dangers', ...biome(0, 'mines', 900, ({ air, low }) => Math.min(air, 4) * 3 + Math.min(low, 1) * 4, { hazardRate: 60, stageMetres: 400 }) },
   { key: 'dangers', ...biome(4, 'drones', 2500, ({ drone }) => Math.min(drone, 5) * 3, { hazardRate: 60 }) },

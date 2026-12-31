@@ -5,11 +5,12 @@ const LOOK = 130;
 /** Cópia para experimentar. Ela nunca constrói pista nova: o sorteio é do original. */
 function copy(run) {
   const other = Object.assign(Object.create(Object.getPrototypeOf(run)), run);
-  for (const key of ['platforms', 'hazards', 'coins', 'elementals', 'prizes', 'letters', 'props', 'gates']) if (run[key]) other[key] = run[key].map((item) => ({ ...item }));
+  for (const key of ['platforms', 'hazards', 'coins', 'elementals', 'prizes', 'letters', 'props', 'gates', 'gears']) if (run[key]) other[key] = run[key].map((item) => ({ ...item }));
   other.floor = run.floor ? other.platforms[run.platforms.indexOf(run.floor)] ?? null : null;
   // As partidas de antes das letras não têm estes.
   if (run.invaded) { other.invaded = [...run.invaded]; other.stretches = [...run.stretches]; other.chase = run.chase && { ...run.chase }; }
   other.power = [...run.power]; other.captured = [...run.captured]; if (run.found) other.found = [...run.found]; other.leads = [];
+  if (run.gear) other.gear = { ...run.gear };
   other.events = [];
   other.fill = () => {};
   return other;

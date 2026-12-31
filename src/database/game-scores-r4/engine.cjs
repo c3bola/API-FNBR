@@ -1,0 +1,1130 @@
+// Cópia congelada do motor na revisão 4, com a mesma pista e os mesmos movimentos: só a conta do placar mudou. Serve apenas a `../fix-game-scores.cjs`.
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.GameRun = exports.SECTIONS = exports.CARD_WORTH = exports.COMBO_STEP = exports.BRIDGE_Y = exports.PLAYER = exports.BIOMES = exports.PIECE_WIDTH = exports.PRIZE_KEYS = exports.WORD = exports.GHOST_STEP = exports.ELEMENTAL_KEYS = exports.METRE = exports.MAX_TICKS = exports.TICKS_PER_SECOND = exports.ENGINE_REVISION = void 0;
+exports.simulate = simulate;
+exports.ghostOf = ghostOf;
+/**
+ * Motor da corrida infinita. Este arquivo existe igual na API (`modules/games/engine.ts`) e no Elementário (`src/games/engine.ts`): o site joga
+ * com ele, e a API refaz a partida com os mesmos toques para saber a pontuação de verdade. Uma mudança em um precisa ser copiada para o outro,
+ * com `ENGINE_REVISION` maior, e os testes dos dois conferem isso.
+ *
+ * Só usa soma, subtração, multiplicação, divisão e raiz: são as contas que dão o mesmo resultado em qualquer navegador. Nada de seno, potência,
+ * relógio ou Math.random aqui.
+ */
+exports.ENGINE_REVISION = 4;
+exports.TICKS_PER_SECOND = 60;
+/** Uma partida acaba aqui, mesmo sem erro: 30 minutos. */
+exports.MAX_TICKS = 30 * 60 * exports.TICKS_PER_SECOND;
+/** Pixels do mundo em um metro do placar. */
+exports.METRE = 50;
+/** Em ordem de raridade e de força. A posição é a mesma em `rules.elementals` e em `captured`. */
+exports.ELEMENTAL_KEYS = ['seta', 'galaxia', 'pimentao', 'doutor', 'banana', 'rocha'];
+const [SETA, GALAXIA, PIMENTAO, DOUTOR, BANANA, ROCHA] = [0, 1, 2, 3, 4, 5];
+exports.GHOST_STEP = 6;
+/** As letras aparecem uma de cada vez, na ordem. A que passou volta mais à frente: ninguém perde a palavra por um pulo. */
+exports.WORD = 'FORTCARDS';
+/** O que dá para achar na pista e levar para o FortCards. A posição é a mesma em `rules.prizes` e em `prizes` do resultado. */
+exports.PRIZE_KEYS = ['coupon', 'star', 'card'];
+exports.PIECE_WIDTH = { s: 130, m: 168, l: 301 };
+exports.BIOMES = 5;
+exports.PLAYER = { width: 40, height: 88 };
+/** Altura do chão da fenda, que segura quem cairia. */
+exports.BRIDGE_Y = 560;
+const DEATH_Y = 700;
+const GRAVITY = 0.75;
+/** No Vazio tudo cai devagar. */
+const VOID_GRAVITY = 0.56;
+const [FOREST, DESERT, ICE, VOID, TECH] = [0, 1, 2, 3, 4];
+/** O gelo escorrega. */
+const ICE_SPEED = 1.08;
+/** O quanto a velocidade ainda passa da máxima, no fim. */
+const MAX_GROWTH = 0.35;
+const TOP_Y = 330;
+const BOTTOM_Y = 510;
+const FIRST_PLATFORM = 1600;
+const AHEAD = 2600;
+const BEHIND = 700;
+const SPRING_HEIGHT = 1.9;
+const BOOST_TICKS = 50;
+const BOOST_SPEED = 0.45;
+const CRUMBLE_TICKS = 16;
+const MOVE = { height: 40, period: 900 };
+const DRONE = { height: 130, period: 900 };
+const ROLL = { from: 900, speed: 0.35 };
+/** Em qual fase a pista já está no máximo da dificuldade, com 100%. */
+const HARDEST_STAGE = 9;
+/** Prêmios só depois da primeira fase: recomeçar até achar um não compensa. */
+const FIRST_PRIZE_STAGE = 1;
+const COYOTE = 6;
+const BUFFER = 8;
+const MAGNET = 230;
+const MAX_SHIELDS = 2;
+const BURN_POINTS = 25;
+const SAFE_TICKS = 100;
+/** Quantas coisas seguidas sobem um nível da sequência. */
+exports.COMBO_STEP = 10;
+/** Folga, em pixels, que ainda é raspar. */
+const CLOSE_GAP = 26;
+exports.CARD_WORTH = 5;
+/** O voo: segurar sobe, soltar desce, e nada machuca. */
+const FLIGHT = { speed: 0.35, up: 0.85, down: 0.6, fastest: 8, high: 235, low: 520, gap: 95, period: 1500 };
+/** Quem volta do voo não cai no primeiro buraco. */
+const LANDING_TICKS = 150;
+/** A invasão: a que distância do rival se cai, quanto a fúria acelera e o mínimo de corrida que ele ainda precisa ter. */
+const INVASION = { behind: 2500, speed: 0.3, least: 2500 };
+/** mulberry32: a mesma sequência para a mesma semente. */
+function randomizer(seed) {
+    let state = seed >>> 0;
+    return () => {
+        state = (state + 0x6d2b79f5) >>> 0;
+        let value = Math.imul(state ^ (state >>> 15), state | 1);
+        value = (value + Math.imul(value ^ (value >>> 7), value | 61)) ^ value;
+        return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+    };
+}
+/** Vaivém de -1 a 1, em linha reta: o motor não usa seno. */
+function sway(value) {
+    const part = value - Math.floor(value);
+    return part < 0.5 ? 4 * part - 1 : 3 - 4 * part;
+}
+/** Os trechos da pista. `from` é a fase em que passam a aparecer; no cenário `home` aparecem desde sempre, e mais. */
+exports.SECTIONS = [
+    { name: 'plain', from: 0, weight: 3, home: -1 }, { name: 'stairs', from: 0, weight: 2, home: FOREST }, { name: 'routes', from: 0, weight: 2, home: FOREST }, { name: 'spring', from: 0, weight: 2, home: FOREST },
+    { name: 'stones', from: 1, weight: 2, home: VOID }, { name: 'rollers', from: 2, weight: 1.5, home: DESERT }, { name: 'crumble', from: 2, weight: 1.5, home: DESERT }, { name: 'boostway', from: 1, weight: 1.2, home: TECH },
+    { name: 'movers', from: 3, weight: 1.5, home: ICE }, { name: 'gauntlet', from: 3, weight: 1.5, home: ICE }, { name: 'mines', from: 4, weight: 1.5, home: VOID }, { name: 'drones', from: 5, weight: 1.5, home: TECH },
+];
+class GameRun {
+    rules;
+    only;
+    rivals;
+    tick = 0;
+    /** Meio do personagem e linha dos pés. */
+    x = 200;
+    y = TOP_Y + 90;
+    vy = 0;
+    isGrounded = true;
+    shields = 0;
+    /** Instantes que restam do poder de cada elemental. */
+    power = exports.ELEMENTAL_KEYS.map(() => 0);
+    /** Sem dano logo depois de um resgate. */
+    safe = 0;
+    isDead = false;
+    cause = null;
+    coinCount = 0;
+    captured = exports.ELEMENTAL_KEYS.map(() => 0);
+    platforms = [];
+    hazards = [];
+    coins = [];
+    elementals = [];
+    prizes = [];
+    props = [];
+    gates = [];
+    /** A fase em que a pessoa está. A primeira é a zero. */
+    stage = 0;
+    /** Instantes que restam do turbo. */
+    boost = 0;
+    found = exports.PRIZE_KEYS.map(() => 0);
+    letters = [];
+    /** Letras pegas e palavras completas na partida inteira. */
+    letterCount = 0;
+    words = 0;
+    /** Instantes que restam do voo. */
+    flight = 0;
+    /** Instantes que restam da fúria: mais rápido, e nada derruba. */
+    fury = 0;
+    chase = null;
+    invaded;
+    stretches = [];
+    stretch;
+    /** Coisas coletadas em sequência, e quanto falta para ela cair. */
+    chain = 0;
+    chainTicks = 0;
+    bestCombo = 1;
+    events = [];
+    /** Em quantos instantes a pessoa chegaria ao próximo perigo quando pulou do chão. Quem joga varia; um robô, quase nada. */
+    leads = [];
+    points = 0;
+    haul = 0;
+    style = 0;
+    landing = 0;
+    nextLetter;
+    isHigh = false;
+    jumps = 0;
+    airTicks = 0;
+    buffered = 0;
+    isHolding = false;
+    random;
+    jumpSpeed;
+    start;
+    top;
+    rampLength;
+    stageLength;
+    nextElemental;
+    /** Só um pulo da pessoa é encurtado ao soltar: o do trampolim e o do escudo, não. */
+    canCut = false;
+    floor = null;
+    // O que já foi construído da pista: onde ela acaba, em que altura e de onde se pula para o próximo pedaço.
+    edge = 0;
+    level;
+    leap = { x: 0, y: 0 };
+    lastStage = 0;
+    lastSection = 'plain';
+    effort = 0;
+    /** Os prêmios têm um sorteio à parte: mudar as chances não muda a pista. */
+    luck;
+    drawn = exports.PRIZE_KEYS.map(() => false);
+    due = [];
+    /** Com `only`, a pista tem só um tipo de trecho: é o que o guia mostra e o que os testes conferem um a um. */
+    constructor(rules, seed, only, rivals = []) {
+        this.rules = rules;
+        this.only = only;
+        this.rivals = rivals;
+        this.invaded = rivals.map(() => 0);
+        this.stretch = { seed, from: 0, to: 0 };
+        this.random = randomizer(seed);
+        this.luck = randomizer(seed ^ 0x5bd1e995);
+        this.stageLength = Math.max(20, rules.stageMetres) * exports.METRE;
+        this.level = this.y;
+        this.start = rules.startSpeed / exports.TICKS_PER_SECOND;
+        this.top = Math.max(rules.startSpeed, rules.maxSpeed) / exports.TICKS_PER_SECOND;
+        this.rampLength = Math.max(1, (rules.startSpeed + Math.max(rules.startSpeed, rules.maxSpeed)) / 2 * rules.secondsToMax);
+        this.jumpSpeed = Math.sqrt(2 * GRAVITY * rules.jumpHeight);
+        this.nextElemental = FIRST_PLATFORM * 0.75;
+        this.nextLetter = rules.letterEvery ? FIRST_PLATFORM * 0.75 : Infinity;
+        this.append(this.platform(0, this.y, only ? FIRST_PLATFORM / 2 : FIRST_PLATFORM));
+        this.fill();
+    }
+    get score() { return Math.floor(this.points + this.haul + this.style); }
+    get metres() { return Math.floor((this.x - 200) / exports.METRE); }
+    stageAt(x) { return Math.floor(Math.max(0, x) / this.stageLength); }
+    biomeAt(x) { return this.stageAt(x) % exports.BIOMES; }
+    gravityAt(x) { return this.biomeAt(x) === VOID ? VOID_GRAVITY : GRAVITY; }
+    /**
+     * Pixels por instante, sem o turbo. Depende só da distância: o caminho é o mesmo para a mesma semente, jogue como jogar.
+     * Cada fase começa com um respiro e acelera até o portal seguinte, e o conjunto continua subindo depois da velocidade máxima.
+     */
+    speedAt(x) {
+        const at = Math.max(0, x);
+        const base = this.start + (this.top - this.start) * Math.min(1, at / this.rampLength);
+        const growth = 1 + Math.min(MAX_GROWTH, Math.max(0, at - this.rampLength) / this.stageLength * this.rules.speedGrowth / 100);
+        const stage = this.stageAt(at);
+        const part = at / this.stageLength - stage;
+        const breath = stage > 0 && part < 0.1 ? 1.05 - part : 0.95 + part * 0.1;
+        return base * growth * breath * (stage % exports.BIOMES === ICE ? ICE_SPEED : 1);
+    }
+    get multiplier() { return (this.power[BANANA] ? 2 : 1) * (this.power[ROCHA] ? 3 : 1); }
+    /** O nível da sequência multiplica só o que é coletado, e não o caminho. */
+    get combo() { return Math.min(Math.max(1, this.rules.comboMax ?? 1), 1 + Math.floor(this.chain / exports.COMBO_STEP)); }
+    /** Quantas letras da palavra atual a pessoa já tem. A próxima é `WORD[letter]`. */
+    get letter() { return this.letterCount % exports.WORD.length; }
+    has(kind) { return this.power[kind] > 0; }
+    press() {
+        this.isHolding = true;
+        if (this.flight > 0)
+            return;
+        if (!this.jump())
+            this.buffered = BUFFER;
+    }
+    release() {
+        this.isHolding = false;
+        // Soltar cedo encurta o pulo.
+        if (this.canCut && this.vy < -this.jumpSpeed * 0.45)
+            this.vy = -this.jumpSpeed * 0.45;
+    }
+    toggle() { if (this.isHolding)
+        this.release();
+    else
+        this.press(); }
+    jump() {
+        if (this.isDead)
+            return true;
+        const boost = this.power[SETA] ? 1.18 : 1;
+        if (this.isGrounded || (this.jumps === 0 && this.airTicks <= COYOTE)) {
+            this.leads.push(this.lead());
+            this.vy = -this.jumpSpeed * boost;
+            this.jumps = 1;
+            this.events.push({ type: 'jump', x: this.x, y: this.y });
+        }
+        else {
+            // Quem caiu sem pular só tem o pulo do ar.
+            if (this.jumps === 0)
+                this.jumps = 1;
+            if (this.jumps >= (this.power[SETA] ? 3 : 2))
+                return false;
+            this.vy = -this.jumpSpeed * 0.92 * boost;
+            this.jumps += 1;
+            this.events.push({ type: 'doubleJump', x: this.x, y: this.y });
+        }
+        this.isGrounded = false;
+        this.canCut = true;
+        this.buffered = 0;
+        return true;
+    }
+    lead() {
+        let near = this.x + 100000;
+        for (const { x, width } of this.platforms)
+            if (x <= this.x && x + width > this.x)
+                near = x + width;
+        for (const { x, isGone } of this.hazards)
+            if (!isGone && x > this.x && x < near)
+                near = x;
+        return (near - this.x) / this.speedAt(this.x);
+    }
+    step() {
+        if (this.isDead)
+            return;
+        this.tick += 1;
+        const speed = this.speedAt(this.x) * (1 + BOOST_SPEED * Math.min(1, this.boost / 15)) * (this.flight > 0 ? 1 + FLIGHT.speed : 1 + INVASION.speed * Math.min(1, this.fury / 30));
+        if (this.boost > 0)
+            this.boost -= 1;
+        this.x += speed;
+        this.move();
+        const before = this.y;
+        if (!this.flight) this.points += speed / exports.METRE * this.rules.pointsPerMetre * this.multiplier;
+        if (this.flight > 0)
+            this.fly();
+        else {
+            this.vy += this.gravityAt(this.x);
+            this.y += this.vy;
+            this.land(before);
+        }
+        if (this.buffered > 0) {
+            this.buffered -= 1;
+            if (this.isGrounded) {
+                this.jump();
+                if (!this.isHolding)
+                    this.release();
+            }
+        }
+        if (this.y > DEATH_Y)
+            this.fall();
+        if (this.isDead)
+            return;
+        this.pass();
+        this.touch();
+        if (this.isDead)
+            return;
+        this.expire();
+        if (this.safe > 0)
+            this.safe -= 1;
+        if (this.landing > 0)
+            this.landing -= 1;
+        if (this.fury > 0) {
+            this.fury -= 1;
+            if (!this.fury)
+                this.safe = SAFE_TICKS;
+        }
+        this.pursue();
+        this.cool();
+        this.fill();
+    }
+    /** Soma ao que foi coletado, com a sequência, e a faz andar `steps`. */
+    collect(points, steps = 1) {
+        if (!this.flight) this.haul += points * Math.min(6, this.multiplier * this.combo);
+        this.extend(steps);
+    }
+    extend(steps) {
+        if ((this.rules.comboMax ?? 1) <= 1)
+            return;
+        const before = this.combo;
+        this.chain = Math.min(this.chain + steps, exports.COMBO_STEP * this.rules.comboMax);
+        this.chainTicks = Math.round((this.rules.comboSeconds ?? 5) * exports.TICKS_PER_SECOND);
+        if (this.combo <= before)
+            return;
+        if (this.combo > this.bestCombo)
+            this.bestCombo = this.combo;
+        this.events.push({ type: 'combo', x: this.x, y: this.y, level: this.combo });
+    }
+    /** Sem coletar, a sequência cai um nível de cada vez. No voo, ela espera. */
+    cool() {
+        if (!this.chain || this.flight > 0)
+            return;
+        this.chainTicks -= 1;
+        if (this.chainTicks > 0)
+            return;
+        this.chain = Math.max(0, (this.combo - 2) * exports.COMBO_STEP);
+        this.chainTicks = Math.round((this.rules.comboSeconds ?? 5) * exports.TICKS_PER_SECOND);
+    }
+    // Voo --------------------------------------------------------------------------------------------------------
+    /** A palavra completa: quem corre sobe em um card e voa, com cards pelo caminho. */
+    takeOff() {
+        this.words += 1;
+        this.haul += this.rules.wordBonus ?? 0;
+        this.events.push({ type: 'word', x: this.x, y: this.y });
+        const ticks = Math.round((this.rules.flightSeconds ?? 0) * exports.TICKS_PER_SECOND);
+        if (!ticks)
+            return;
+        this.fury = 0;
+        this.invade();
+        this.flight = ticks;
+        this.vy = -FLIGHT.fastest;
+        this.isGrounded = false;
+        this.floor = null;
+        this.canCut = false;
+        this.buffered = 0;
+        this.boost = 0;
+        const from = this.x + this.speedAt(this.x) * 45;
+        const end = this.x + this.speedAt(this.x) * (1 + FLIGHT.speed) * (ticks - 30);
+        const [middle, range] = [(FLIGHT.high + FLIGHT.low) / 2 - exports.PLAYER.height / 2, (FLIGHT.low - FLIGHT.high) / 2 - 25];
+        for (let at = from; at < end; at += FLIGHT.gap)
+            this.coins.push({ x: at, y: middle + range * sway((at - from) / FLIGHT.period + 0.25), isGone: false, isCard: true });
+    }
+    fly() {
+        this.vy = Math.max(-FLIGHT.fastest, Math.min(FLIGHT.fastest, this.vy + (this.isHolding ? -FLIGHT.up : FLIGHT.down)));
+        this.y += this.vy;
+        if (this.y < FLIGHT.high) {
+            this.y = FLIGHT.high;
+            this.vy = Math.max(0, this.vy);
+        }
+        if (this.y > FLIGHT.low) {
+            this.y = FLIGHT.low;
+            this.vy = Math.min(0, this.vy);
+        }
+        this.flight -= 1;
+        if (this.flight > 0)
+            return;
+        this.launch(110);
+        this.landing = LANDING_TICKS;
+        if (this.chase && !this.chase.isPassed)
+            this.fury = Math.round((this.rules.invasionSeconds ?? 0) * exports.TICKS_PER_SECOND);
+        this.events.push({ type: this.fury ? 'invasion' : 'landing', x: this.x, y: this.y });
+    }
+    // Invasão ----------------------------------------------------------------------------------------------------
+    closeStretch() {
+        if (this.stretch)
+            this.stretches.push({ ...this.stretch, to: this.tick });
+        this.stretch = null;
+    }
+    /** Troca a pista pela do primeiro rival que ainda corre além daqui. A fase, a velocidade e a gravidade dependem só da distância, e continuam as mesmas. */
+    invade() {
+        this.chase = null;
+        if (!this.rules.invasionSeconds || this.only)
+            return;
+        const far = this.x + this.speedAt(this.x) * (1 + FLIGHT.speed) * this.flightTicks() + INVASION.behind + INVASION.least;
+        const index = this.rivals.findIndex(({ path }, at) => !this.invaded[at] && path.length > 3 && path[0] <= this.x && path[path.length - 2] >= far);
+        if (index < 0)
+            return;
+        const { seed, path } = this.rivals[index];
+        this.invaded[index] = 1;
+        this.adopt(seed);
+        let tick = 0;
+        while (path[(tick / exports.GHOST_STEP + 1) * 2] < this.x)
+            tick += exports.GHOST_STEP;
+        this.chase = { index, x: path[0], y: path[1], vy: 0, tick, isOver: false, isPassed: false };
+    }
+    flightTicks() { return Math.round((this.rules.flightSeconds ?? 0) * exports.TICKS_PER_SECOND); }
+    /** Constrói a pista de outra semente até aqui e segue nela. Os prêmios continuam sendo os desta partida. */
+    adopt(seed) {
+        const other = new GameRun(this.rules, seed);
+        while (other.edge < this.x + AHEAD)
+            other.section();
+        for (const gate of other.gates) {
+            if (gate.stage <= this.stage)
+                gate.isGone = true;
+            else if (gate.x <= this.x)
+                this.enter(gate);
+        }
+        this.closeStretch();
+        this.stretch = { seed, from: this.tick, to: 0 };
+        this.random = other.random;
+        this.platforms = other.platforms;
+        this.hazards = other.hazards;
+        this.coins = other.coins;
+        this.elementals = other.elementals;
+        this.letters = other.letters;
+        this.props = other.props;
+        this.gates = other.gates;
+        this.prizes = [];
+        this.edge = other.edge;
+        this.level = other.level;
+        this.leap = other.leap;
+        this.effort = other.effort;
+        this.lastStage = other.lastStage;
+        this.lastSection = other.lastSection;
+        this.nextElemental = other.nextElemental;
+        this.nextLetter = other.nextLetter;
+        this.isHigh = other.isHigh;
+        this.trim();
+    }
+    /** O rival repete o que correu e leva o que estiver no caminho. As letras são dos dois. No voo, ele abre a distância em que a pessoa vai cair. */
+    pursue() {
+        const { chase } = this;
+        if (!chase)
+            return;
+        if (this.flight > 0) {
+            for (let steps = 0; steps < 240 && !chase.isOver && chase.x < this.x + INVASION.behind; steps += 1)
+                this.haunt(chase);
+            return;
+        }
+        this.haunt(chase);
+        if (chase.isPassed || this.x <= chase.x + 30)
+            return;
+        chase.isPassed = true;
+        this.invaded[chase.index] = 2;
+        this.style += this.rules.invasionBonus ?? 0;
+        this.events.push({ type: 'overtake', x: this.x, y: this.y });
+    }
+    haunt(chase) {
+        if (chase.isOver)
+            return;
+        const { path } = this.rivals[chase.index];
+        chase.tick += 1;
+        const at = Math.floor(chase.tick / exports.GHOST_STEP) * 2;
+        if (at + 3 >= path.length) {
+            chase.isOver = true;
+            return;
+        }
+        const part = chase.tick % exports.GHOST_STEP / exports.GHOST_STEP;
+        chase.x = path[at] + (path[at + 2] - path[at]) * part;
+        chase.y = path[at + 1] + (path[at + 3] - path[at + 1]) * part;
+        chase.vy = (path[at + 3] - path[at + 1]) / exports.GHOST_STEP;
+        const centre = chase.y - exports.PLAYER.height / 2;
+        for (const list of [this.coins, this.elementals])
+            for (const item of list) {
+                if (!item.isGone && !('isCard' in item) && item.x > chase.x - 40 && item.x < chase.x + 40 && item.y > centre - 66 && item.y < centre + 66)
+                    item.isGone = true;
+            }
+    }
+    /** O que se mexe segue a posição de quem corre, e não o relógio: a pista continua a mesma para todos. */
+    move() {
+        for (const item of this.platforms) {
+            item.before = item.y;
+            if (item.kind === 'moving') {
+                item.y = item.home + MOVE.height * sway((this.x - item.x) / MOVE.period + item.phase);
+                // Quem está em cima vai junto.
+                if (this.isGrounded && this.floor === item)
+                    this.y += item.y - item.before;
+            }
+            else if (item.age > 0) {
+                item.age += 1;
+                if (item.age > CRUMBLE_TICKS) {
+                    item.fall += 0.7;
+                    item.y += item.fall;
+                }
+            }
+        }
+        for (const item of this.hazards) {
+            if (item.kind === 'drone')
+                item.y = item.homeY - DRONE.height * (sway((this.x - item.homeX) / DRONE.period + item.phase) + 1) / 2;
+            else if (item.kind === 'roller')
+                item.x = item.homeX - ROLL.speed * Math.max(0, this.x - item.homeX + ROLL.from);
+        }
+    }
+    /** Portais, trampolins e esteiras: agem em quem passa. */
+    pass() {
+        for (const gate of this.gates) {
+            if (gate.isGone || gate.x > this.x)
+                continue;
+            this.enter(gate);
+        }
+        if (!this.isGrounded)
+            return;
+        for (const prop of this.props) {
+            if (prop.isGone || prop.x < this.x - 40 || prop.x > this.x + 34 || prop.y < this.y - 2 || prop.y > this.y + 2)
+                continue;
+            prop.isGone = true;
+            if (prop.kind === 'pad')
+                this.boost = BOOST_TICKS;
+            else {
+                this.vy = -Math.sqrt(2 * this.gravityAt(this.x) * this.springHeight(this.x));
+                this.isGrounded = false;
+                this.jumps = 1;
+                this.canCut = false;
+                this.buffered = 0;
+            }
+            this.events.push({ type: prop.kind === 'pad' ? 'boost' : 'spring', x: prop.x, y: prop.y });
+        }
+    }
+    enter(gate) {
+        gate.isGone = true;
+        this.stage = gate.stage;
+        if (!this.flight) this.points += this.rules.stageBonus * this.multiplier;
+        this.events.push({ type: 'stage', x: gate.x, y: gate.y, stage: gate.stage });
+    }
+    /** Quanto o trampolim sobe. No Vazio o mesmo impulso já levaria longe demais. */
+    springHeight(x) { return this.rules.jumpHeight * SPRING_HEIGHT * GRAVITY / this.gravityAt(x); }
+    land(before) {
+        const wasGrounded = this.isGrounded;
+        this.isGrounded = false;
+        this.floor = null;
+        if (this.vy >= 0) {
+            const reach = exports.PLAYER.width / 2;
+            let floor = this.power[ROCHA] && before <= exports.BRIDGE_Y + 0.01 ? exports.BRIDGE_Y : Infinity;
+            let under = null;
+            for (const item of this.platforms) {
+                if (item.x < this.x + reach && item.x + item.width > this.x - reach && before <= Math.max(item.before, item.y) + 0.01 && item.y < floor) {
+                    floor = item.y;
+                    under = item;
+                }
+            }
+            if (this.y >= floor) {
+                this.y = floor;
+                this.vy = 0;
+                this.isGrounded = true;
+                this.floor = under;
+                this.jumps = 0;
+                this.airTicks = 0;
+                if (under?.kind === 'crumble' && !under.age) {
+                    under.age = 1;
+                    this.events.push({ type: 'crumble', x: under.x + under.width / 2, y: under.y });
+                }
+                if (!wasGrounded)
+                    this.events.push({ type: 'land', x: this.x, y: this.y });
+            }
+        }
+        if (!this.isGrounded)
+            this.airTicks += 1;
+    }
+    fall() {
+        if (this.landing > 0 || this.fury > 0)
+            this.launch(DEATH_Y - TOP_Y + 130);
+        else if (this.shields > 0)
+            this.rescue();
+        else
+            this.die('fall');
+    }
+    /** Gasta um escudo e joga a pessoa de volta para cima. */
+    rescue() {
+        this.shields -= 1;
+        this.chain = 0;
+        this.launch(DEATH_Y - TOP_Y + 130);
+        this.events.push({ type: 'rescue', x: this.x, y: this.y });
+    }
+    launch(height) {
+        this.vy = -Math.sqrt(2 * this.gravityAt(this.x) * height);
+        this.canCut = false;
+        this.jumps = 0;
+        this.airTicks = COYOTE + 1;
+        this.isGrounded = false;
+        this.safe = SAFE_TICKS;
+    }
+    die(cause) {
+        this.closeStretch();
+        this.isDead = true;
+        this.cause = cause;
+        this.events.push({ type: 'dead', x: this.x, y: this.y });
+    }
+    touch() {
+        const [left, right, top] = [this.x - exports.PLAYER.width / 2, this.x + exports.PLAYER.width / 2, this.y - exports.PLAYER.height];
+        const isProtected = this.safe > 0 || this.power[PIMENTAO] > 0 || this.power[ROCHA] > 0 || this.flight > 0 || this.fury > 0;
+        for (const hazard of this.hazards) {
+            if (!hazard.isGone && !isProtected)
+                this.brush(hazard, left, right, top);
+            if (hazard.isGone || hazard.x >= right || hazard.x + hazard.width <= left || hazard.y - hazard.height >= this.y || hazard.y <= top)
+                continue;
+            if (this.power[PIMENTAO] || this.power[ROCHA] || this.flight > 0 || this.fury > 0) {
+                hazard.isGone = true;
+                this.collect(this.fury > 0 ? 0 : BURN_POINTS);
+                this.events.push({ type: 'burn', x: hazard.x + hazard.width / 2, y: hazard.y });
+            }
+            else if (!isProtected && this.shields > 0) {
+                this.shields -= 1;
+                this.chain = 0;
+                this.safe = SAFE_TICKS;
+                hazard.isGone = true;
+                this.events.push({ type: 'hurt', x: this.x, y: this.y });
+            }
+            else if (!isProtected) {
+                this.die('hazard');
+                return;
+            }
+        }
+        const centre = this.y - exports.PLAYER.height / 2;
+        const reach = this.power[GALAXIA] || this.power[ROCHA] ? MAGNET : this.flight > 0 ? 75 : 0;
+        for (const coin of this.coins) {
+            if (coin.isGone || !this.isNear(coin.x, coin.y, centre, reach || 40, reach || 60))
+                continue;
+            coin.isGone = true;
+            this.coinCount += 1;
+            this.collect(this.rules.coinPoints * (coin.isCard ? exports.CARD_WORTH : 1));
+            this.events.push({ type: 'coin', x: coin.x, y: coin.y });
+        }
+        for (const elemental of this.elementals) {
+            if (elemental.isGone || !this.isNear(elemental.x, elemental.y, centre, 48, 72))
+                continue;
+            elemental.isGone = true;
+            this.capture(elemental);
+        }
+        for (const prize of this.prizes) {
+            if (prize.isGone || !this.isNear(prize.x, prize.y, centre, 46, 70))
+                continue;
+            prize.isGone = true;
+            this.found[prize.kind] += 1;
+            this.events.push({ type: 'prize', x: prize.x, y: prize.y, kind: prize.kind });
+        }
+        for (const letter of this.letters) {
+            // No voo a palavra seguinte espera: uma não começa em cima da outra.
+            if (letter.isGone || this.flight > 0 || !this.isNear(letter.x, letter.y, centre, 50, 74))
+                continue;
+            letter.isGone = true;
+            this.events.push({ type: 'letter', x: letter.x, y: letter.y, letter: this.letter });
+            this.collect(this.rules.letterPoints ?? 0, 3);
+            this.letterCount += 1;
+            if (!this.letter)
+                this.takeOff();
+        }
+    }
+    /** Mede a folga enquanto a pessoa passa pelo perigo, e paga quando ele fica para trás. Correr embaixo de uma mina não conta: é preciso estar no ar. */
+    brush(hazard, left, right, top) {
+        if (hazard.x >= right || !this.rules.closeCall)
+            return;
+        if (hazard.x + hazard.width > left) {
+            if (this.isGrounded)
+                return;
+            const gap = hazard.y - hazard.height >= this.y ? hazard.y - hazard.height - this.y : top - hazard.y;
+            if (gap >= 0 && gap < (hazard.gap ?? Infinity))
+                hazard.gap = gap;
+        }
+        else if (hazard.gap !== undefined) {
+            const points = this.rules.closeCall * this.combo;
+            if (hazard.gap <= CLOSE_GAP) {
+                this.style += points;
+                this.events.push({ type: 'close', x: this.x, y: this.y, points });
+                this.extend(2);
+            }
+            hazard.gap = undefined;
+        }
+    }
+    isNear(x, y, centre, width, height) {
+        return x > this.x - width && x < this.x + width && y > centre - height && y < centre + height;
+    }
+    capture({ x, y, kind }) {
+        const rule = this.rules.elementals[kind];
+        this.captured[kind] += 1;
+        this.collect(rule.points, 5);
+        if (kind === DOUTOR)
+            this.shields = Math.min(MAX_SHIELDS, this.shields + 1);
+        else
+            this.power[kind] = Math.max(this.power[kind], Math.round(rule.seconds * exports.TICKS_PER_SECOND));
+        this.events.push({ type: 'elemental', x, y, kind });
+    }
+    expire() {
+        for (let kind = 0; kind < this.power.length; kind += 1) {
+            if (!this.power[kind])
+                continue;
+            this.power[kind] -= 1;
+            // A fenda se fecha: quem estava no chão dela, ou no buraco, volta para o alto.
+            if (kind === ROCHA && !this.power[kind] && this.y > BOTTOM_Y)
+                this.launch(exports.BRIDGE_Y - TOP_Y + 110);
+            else if (kind === ROCHA && !this.power[kind])
+                this.safe = SAFE_TICKS;
+        }
+    }
+    // Caminho ----------------------------------------------------------------------------------------------------
+    /** O cenário só muda no portal: o trecho que passa da divisa antes dele ainda é da fase que está acabando. */
+    platform(x, y, length, kind = 'solid', phase = 0) {
+        const pieces = [];
+        let width = 0;
+        while (width < length) {
+            const left = length - width;
+            const size = left > exports.PIECE_WIDTH.l * 0.8 ? 'l' : left > exports.PIECE_WIDTH.m * 0.8 ? 'm' : 's';
+            pieces.push(size);
+            width += exports.PIECE_WIDTH[size];
+        }
+        const decor = [];
+        if (width > 400 && this.random() < 0.6)
+            decor.push({ x: x + width * (0.2 + this.random() * 0.6), kind: this.random() < 0.6 ? 1 : 2 });
+        return { x, y, width, pieces, biome: this.only ? this.biomeAt(x) : this.lastStage % exports.BIOMES, decor, kind, before: y, home: y, phase, age: 0, fall: 0 };
+    }
+    append(platform) {
+        this.platforms.push(platform);
+        this.edge = platform.x + platform.width;
+        // Numa que se mexe, o pulo seguinte é medido do ponto mais baixo.
+        this.level = platform.home + (platform.kind === 'moving' ? MOVE.height : 0);
+        return platform;
+    }
+    fill() {
+        while (this.edge < this.x + AHEAD)
+            this.section();
+        this.trim();
+    }
+    trim() {
+        const gone = this.x - BEHIND;
+        if (this.platforms[0].x + this.platforms[0].width >= gone)
+            return;
+        this.platforms = this.platforms.filter(({ x, width, y }) => x + width >= gone && y < DEATH_Y + 900);
+        this.hazards = this.hazards.filter(({ x }) => x >= gone);
+        this.coins = this.coins.filter(({ x }) => x >= gone);
+        this.elementals = this.elementals.filter(({ x }) => x >= gone);
+        this.prizes = this.prizes.filter(({ x }) => x >= gone);
+        this.letters = this.letters.filter(({ x }) => x >= gone);
+        this.props = this.props.filter(({ x }) => x >= gone);
+        this.gates = this.gates.filter(({ x }) => x >= gone);
+    }
+    // Medidas. Perto de uma fase nova a velocidade e a gravidade mudam no meio do pulo: vale sempre o pior dos dois lados.
+    /** De zero, na primeira fase, a um. */
+    hardness(x) { return Math.min(1, this.stageAt(x) / HARDEST_STAGE * this.rules.difficulty / 100); }
+    slowest(x) { return Math.min(this.speedAt(x), this.speedAt(x + 700)); }
+    fastest(x) { return Math.max(this.speedAt(x), this.speedAt(x + 700)); }
+    /** Quantos instantes dura um pulo inteiro no plano. */
+    airTime(x) { return 2 * this.jumpSpeed / Math.min(this.gravityAt(x), this.gravityAt(x + 700)); }
+    /** Até onde vai um pulo simples que termina `rise` pixels acima. O pulo duplo é a folga de quem joga. */
+    reach(rise, height = this.rules.jumpHeight) {
+        const gravity = Math.max(this.gravityAt(this.edge), this.gravityAt(this.edge + 700));
+        const speed = Math.sqrt(2 * GRAVITY * height);
+        return this.slowest(this.edge) * (speed + Math.sqrt(Math.max(0, speed * speed - 2 * gravity * rise))) / gravity;
+    }
+    /** Um pedaço novo depois de um buraco. `part` é o tamanho do buraco, em relação ao que um pulo simples alcança. */
+    hop(y, ticks, part, kind = 'solid', phase = 0) {
+        const swing = kind === 'moving' ? MOVE.height : 0;
+        const wanted = Math.min(BOTTOM_Y, Math.max(TOP_Y, y));
+        const target = Math.max(wanted, this.level - this.rules.jumpHeight * 0.6 + swing);
+        const reach = this.reach(this.level - target + swing);
+        const gap = Math.min(reach * 0.84, reach * part * this.rules.gapSize / 100);
+        this.leap = { x: this.edge, y: this.level };
+        return this.append(this.platform(this.edge + gap, target, this.fastest(this.edge) * ticks, kind, phase));
+    }
+    gapPart(hard) { return 0.44 + 0.14 * hard + 0.22 * this.random(); }
+    near(y, range) { return y + Math.round((this.random() * 2 - 1) * range); }
+    // Trechos ----------------------------------------------------------------------------------------------------
+    section() {
+        const from = this.platforms.length;
+        this.lay();
+        this.spell(from);
+    }
+    lay() {
+        const stage = this.stageAt(this.edge);
+        const hard = this.hardness(this.edge);
+        if (stage > this.lastStage && !this.only) {
+            this.lastStage = stage;
+            this.gate(stage);
+            return;
+        }
+        // Depois de três trechos puxados, um respiro.
+        if (this.effort >= (this.only ? 1 : 3)) {
+            this.effort = 0;
+            this.lastSection = 'plain';
+            this.rest();
+            return;
+        }
+        const name = this.only ?? this.choose(stage, hard);
+        this.lastSection = name;
+        this.effort += name === 'plain' ? 0 : 1;
+        this[name](hard);
+    }
+    choose(stage, hard) {
+        const biome = stage % exports.BIOMES;
+        const weights = exports.SECTIONS.map(({ name, from, weight, home }) => {
+            if (name === this.lastSection || (stage < from && home !== biome))
+                return 0;
+            return weight * (home === biome ? 3 : 1) * (name === 'plain' ? 1.2 - hard * 0.8 : 1);
+        });
+        let total = 0;
+        for (const weight of weights)
+            total += weight;
+        let drawn = this.random() * total;
+        for (let index = 0; index < exports.SECTIONS.length; index += 1) {
+            drawn -= weights[index];
+            if (weights[index] && drawn < 0)
+                return exports.SECTIONS[index].name;
+        }
+        return 'plain';
+    }
+    gate(stage) {
+        const platform = this.hop(this.near(this.level, 60), 80, 0.45);
+        this.gates.push({ x: platform.x + this.speedAt(platform.x) * 22, y: platform.y, stage, isGone: false });
+        this.line(platform, 0.45, 6, 50);
+        this.effort = 0;
+        this.rules.prizes.forEach((chance, kind) => {
+            const isLucky = this.luck() * 100 < chance;
+            if (isLucky && !this.drawn[kind] && stage >= FIRST_PRIZE_STAGE) {
+                this.drawn[kind] = true;
+                this.due.push(kind);
+            }
+        });
+    }
+    rest() {
+        const platform = this.hop(this.near(this.level, 90), 46 + this.random() * 18, 0.45);
+        this.treasures(platform);
+    }
+    plain(hard) {
+        const platform = this.hop(this.near(this.level, 110), (62 + this.random() * 46) * (1.1 - 0.25 * hard), this.gapPart(hard));
+        this.obstacles(platform, hard);
+        this.treasures(platform);
+    }
+    /** Obstáculos colados: um pulo atrás do outro. */
+    gauntlet(hard) {
+        const platform = this.hop(this.near(this.level, 80), (this.airTime(this.edge) + 12) * (3 + Math.floor(hard * 2)) + 40, this.gapPart(hard));
+        this.obstacles(platform, hard, 12, 1.9);
+        this.treasures(platform);
+    }
+    /** Uma escada de ilhas pequenas, para cima ou para baixo. */
+    stairs(hard) {
+        const count = 3 + Math.floor(this.random() * 3);
+        const isUp = this.level > (TOP_Y + BOTTOM_Y) / 2;
+        for (let index = 0; index < count; index += 1) {
+            const platform = this.hop(this.level + (isUp ? -1 : 1) * (42 + this.random() * 16), this.islet(hard), 0.5 + 0.12 * hard);
+            if (this.isCoinTime())
+                this.arc();
+            if (index === count - 1)
+                this.treasures(platform, false);
+        }
+    }
+    /** Pedras soltas: quase não há onde correr. */
+    stones(hard) {
+        const count = 4 + Math.floor(this.random() * (2 + hard * 2));
+        const hasCoins = this.isCoinTime();
+        for (let index = 0; index < count; index += 1) {
+            const platform = this.hop(this.near(this.level, 50), this.islet(hard), 0.48 + 0.16 * hard + 0.1 * this.random());
+            if (hasCoins && index % 2 === 0)
+                this.arc();
+            if (index === count - 1)
+                this.treasures(platform, false);
+        }
+    }
+    /** Instantes de corrida numa ilha pequena. Quem pula da beirada precisa conseguir cair na próxima. */
+    islet(hard) { return this.airTime(this.edge) * (0.62 - 0.14 * hard); }
+    /** Dois caminhos: embaixo, os perigos; em cima, as moedas e o que mais houver, para quem subir. */
+    routes(hard) {
+        const low = this.hop(BOTTOM_Y, 128 + this.random() * 30, this.gapPart(hard) * 0.9);
+        this.obstacles(low, hard, 20, 1.5);
+        const speed = this.speedAt(low.x);
+        const count = 2 + Math.floor(this.random() * 2);
+        const hole = speed * 15;
+        const start = low.x + speed * 30;
+        const size = (low.x + low.width - speed * 12 - start - hole * (count - 1)) / count;
+        const y = BOTTOM_Y - Math.min(185, this.rules.jumpHeight * 1.2);
+        for (let index = 0; index < count; index += 1) {
+            const high = this.platform(start + index * (size + hole), y, size - exports.PIECE_WIDTH.s);
+            this.platforms.push(high);
+            if (this.rules.coinRate > 0)
+                this.line(high, 0.12, Math.max(3, Math.floor(high.width / 80)), 50);
+            if (index === count - 1)
+                this.treasures(high, false);
+        }
+    }
+    /** O trampolim passa de um buraco largo, que o pulo duplo também alcança. */
+    spring(hard) {
+        const run = this.hop(this.near(this.level, 70), 44, this.gapPart(hard));
+        const from = this.edge - 46;
+        this.props.push({ x: from, y: run.y, kind: 'spring', biome: run.biome, isGone: false });
+        const target = Math.max(TOP_Y, this.level - 60);
+        const rise = this.level - target;
+        const flight = this.reach(rise, this.rules.jumpHeight * SPRING_HEIGHT);
+        const gap = Math.min(this.reach(rise) * 1.18, flight * (0.66 + 0.1 * hard));
+        this.leap = { x: from, y: run.y };
+        const height = this.springHeight(from);
+        const landing = this.append(this.platform(this.edge + gap, target, this.fastest(this.edge) * 72));
+        if (this.rules.coinRate > 0) {
+            // As moedas marcam a curva do salto.
+            const count = 8;
+            for (let index = 1; index < count; index += 1) {
+                const part = index / count;
+                this.coins.push({ x: from + flight * part, y: run.y - rise * part - 4 * part * (1 - part) * height * 0.86 - 44, isGone: false });
+            }
+        }
+        this.treasures(landing, false);
+    }
+    /** Vêm rolando: o encontro é antes do que parece. */
+    rollers(hard) {
+        const step = this.airTime(this.edge) + 26 - 8 * hard;
+        const count = 2 + Math.floor(hard * 2 + this.random());
+        const platform = this.hop(this.near(this.level, 80), 60 + step * count, this.gapPart(hard));
+        const speed = this.speedAt(platform.x);
+        // Onde quem corre encontra o que partiu de `home`: `ROLL` contado dos dois lados.
+        const early = ROLL.from * ROLL.speed / (1 + ROLL.speed);
+        for (let index = 0; index < count; index += 1)
+            if (this.isDanger(2.2))
+                this.danger(platform.x + speed * (44 + step * index) + early, platform, 'roller');
+        this.treasures(platform);
+    }
+    /** Uma ponte que se desfaz atrás de quem passa, com pedaços faltando. */
+    crumble(hard) {
+        const count = 6 + Math.floor(this.random() * 4);
+        const y = this.near(this.level, 60);
+        let since = 0;
+        for (let index = 0; index < count; index += 1) {
+            const isHole = since >= 2 && index < count - 1 && this.random() < 0.3 + 0.3 * hard;
+            since = isHole ? 0 : since + 1;
+            if (index === 0 || isHole)
+                this.hop(y, 1, 0.5 + 0.15 * hard, 'crumble');
+            else
+                this.append(this.platform(this.edge, this.level, 1, 'crumble'));
+            if (isHole && this.isCoinTime())
+                this.arc();
+        }
+        this.treasures(this.hop(this.level, 40, 0.45), false);
+    }
+    /** Ilhas que sobem e descem. */
+    movers(hard) {
+        const count = 3 + Math.floor(this.random() * (2 + hard));
+        for (let index = 0; index < count; index += 1) {
+            this.hop(this.near(420, 40), this.islet(hard) + 6, 0.5 + 0.1 * hard, 'moving', this.random());
+            if (this.isCoinTime())
+                this.arc();
+        }
+        this.treasures(this.hop(this.level, 40, 0.42), false);
+    }
+    /** O perigo está no alto: o certo é não pular. */
+    mines(hard) {
+        const step = this.airTime(this.edge) + 22;
+        const count = 3 + Math.floor(hard * 2);
+        const platform = this.hop(this.near(this.level, 80), 50 + step * count, this.gapPart(hard));
+        const speed = this.speedAt(platform.x);
+        for (let index = 0; index < count; index += 1) {
+            if (!this.isDanger(2.2))
+                continue;
+            const isLow = index > 0 && this.random() < 0.3 + 0.2 * hard;
+            this.danger(platform.x + speed * (44 + step * index), platform, isLow ? 'low' : 'air');
+        }
+        if (this.isCoinTime())
+            this.line(platform, 0.15, 7, 40);
+    }
+    /** Sobem e descem: é preciso ver se dá para passar por baixo ou se é hora de pular. */
+    drones(hard) {
+        const step = this.airTime(this.edge) + 26 - 6 * hard;
+        const count = 2 + Math.floor(hard * 2 + this.random());
+        const platform = this.hop(this.near(this.level, 80), 50 + step * count, this.gapPart(hard));
+        const speed = this.speedAt(platform.x);
+        for (let index = 0; index < count; index += 1)
+            if (this.isDanger(2.2))
+                this.danger(platform.x + speed * (46 + step * index), platform, 'drone', this.random() < 0.55 ? 0 : 0.5);
+        this.treasures(platform);
+    }
+    /** Esteiras de turbo numa reta cheia de moedas, com um obstáculo no fim. */
+    boostway(hard) {
+        const platform = this.hop(this.near(this.level, 80), 190, this.gapPart(hard));
+        const speed = this.speedAt(platform.x);
+        this.props.push({ x: platform.x + speed * 26, y: platform.y, kind: 'pad', biome: platform.biome, isGone: false });
+        if (this.rules.coinRate > 0)
+            this.line(platform, 0.24, 10, 50, 62);
+        if (this.isDanger(1.8))
+            this.danger(platform.x + speed * 150, platform, 'low');
+    }
+    // Peças ------------------------------------------------------------------------------------------------------
+    isCoinTime() { return this.random() * 100 < this.rules.coinRate; }
+    /** `times` é o quanto o trecho é mais perigoso do que a chance do painel. */
+    isDanger(times) { return this.random() * 100 < this.rules.hazardRate * times; }
+    danger(centre, { y, biome }, kind, phase = 0) {
+        const size = { low: [54, 38], tall: [42, 66], air: [50, 46], drone: [50, 40], roller: [50, 50] }[kind];
+        const [x, base] = [centre - size[0] / 2, kind === 'air' ? y - 122 : y];
+        // No ponto do encontro o vaivém está embaixo, com fase 0, ou no alto, com 0,5.
+        this.hazards.push({ x, y: base, width: size[0], height: size[1], kind, biome, isGone: false, homeX: x, homeY: base, phase });
+    }
+    obstacles(platform, hard, slack = 20 - 6 * hard, times = 1 + 0.6 * hard) {
+        const speed = this.fastest(platform.x);
+        const end = platform.x + platform.width - speed * 26;
+        const step = this.airTime(platform.x) + slack;
+        let at = platform.x + speed * 34;
+        while (at < end) {
+            if (this.isDanger(times)) {
+                this.danger(at, platform, this.random() < 0.35 ? 'tall' : 'low');
+                at += speed * step;
+            }
+            else
+                at += speed * 26;
+        }
+    }
+    /** Moedas em linha, a partir de `part` do comprimento. */
+    line({ x, y, width }, part, count, height, step = 46) {
+        for (let index = 0; index < count; index += 1) {
+            const at = x + width * part + index * step;
+            if (at < x + width - 20)
+                this.coins.push({ x: at, y: y - height, isGone: false });
+        }
+    }
+    /** Moedas em arco sobre o último buraco, no caminho de um pulo. */
+    arc() {
+        const [from, to] = [this.leap.x - 30, this.platforms[this.platforms.length - 1].x + 30];
+        const end = this.platforms[this.platforms.length - 1].y;
+        for (let index = 0; index < 5; index += 1) {
+            const part = index / 4;
+            const height = 4 * part * (1 - part) * this.rules.jumpHeight * 0.8;
+            this.coins.push({ x: from + (to - from) * part, y: this.leap.y + (end - this.leap.y) * part - 55 - height, isGone: false });
+        }
+    }
+    treasures(platform, hasCoins = true) {
+        const { random, rules } = this;
+        if (hasCoins && this.isCoinTime()) {
+            if (random() < 0.4)
+                this.arc();
+            else {
+                const count = 4 + Math.floor(random() * 5);
+                this.line(platform, random() * Math.max(0, 1 - (120 + count * 46) / platform.width), count, random() < 0.5 ? 50 : 50 + rules.jumpHeight * 0.75);
+            }
+        }
+        // Os prêmios ficam no alto: só o pulo duplo alcança.
+        if (this.due.length && platform.width > 200)
+            this.prizes.push({ x: platform.x + platform.width * 0.55, y: platform.y - 60 - rules.jumpHeight * 1.2, kind: this.due.shift(), isGone: false });
+        if (platform.x < this.nextElemental)
+            return;
+        const kind = this.pick();
+        this.nextElemental = platform.x + this.speedAt(platform.x) * exports.TICKS_PER_SECOND * rules.elementalEvery * (0.7 + 0.6 * random());
+        if (kind < 0)
+            return;
+        // Os mais raros ficam mais altos: os últimos só saem com o pulo duplo.
+        this.elementals.push({ x: platform.x + platform.width * (0.25 + random() * 0.5), y: platform.y - 60 - rules.jumpHeight * (0.35 + kind * 0.2), kind, isGone: false });
+    }
+    /** As letras do trecho que acabou de ser feito: uma no caminho de quem corre, a outra ao alcance de um pulo simples. Não usa sorteio: ligar as letras não muda a pista. */
+    spell(from) {
+        const every = (this.rules.letterEvery ?? 0) * exports.METRE;
+        const isNear = (at, range) => (item) => item.x > at - range && item.x < at + range;
+        for (const { x, home, width, kind } of this.platforms.slice(from)) {
+            if (kind === 'moving')
+                continue;
+            // Longe das pontas, onde a pessoa está pulando. Num chão comprido cabe mais de uma.
+            for (let at = Math.max(this.nextLetter, x + width * 0.4); at <= x + width * 0.8; at += every) {
+                if (this.elementals.some(isNear(at, 170)) || this.prizes.some(isNear(at, 170)) || this.gates.some(isNear(at, 170)))
+                    continue;
+                // Em cima de um perigo ela só serviria a quem se machuca.
+                const isHigh = this.isHigh || this.hazards.some(isNear(at, 130));
+                this.letters.push({ x: at, y: home - 60 - (isHigh ? this.rules.jumpHeight * 0.5 : 0), isGone: false });
+                this.isHigh = !this.isHigh;
+                this.nextLetter = at + every;
+            }
+        }
+    }
+    pick() {
+        let total = 0;
+        for (const { weight } of this.rules.elementals)
+            total += weight;
+        let drawn = this.random() * total;
+        for (let kind = 0; kind < this.rules.elementals.length; kind += 1) {
+            drawn -= this.rules.elementals[kind].weight;
+            if (drawn < 0)
+                return kind;
+        }
+        return -1;
+    }
+    get openStretch() { return this.stretch ? [{ ...this.stretch, to: this.tick }] : []; }
+    result() {
+        const { score } = this;
+        const [haul, style] = [Math.floor(this.haul), Math.floor(this.style)];
+        return { distance: score - haul - style, haul, style, combo: this.bestCombo, letters: this.letterCount, words: this.words, invaded: [...this.invaded], ticks: this.tick, score, metres: this.metres, coins: this.coinCount, captured: [...this.captured], stage: this.stage, prizes: [...this.found], isDead: this.isDead, cause: this.cause };
+    }
+}
+exports.GameRun = GameRun;
+/**
+ * Refaz uma partida. `inputs` são os instantes em que o toque mudou: aperta, solta, aperta... O toque do instante 10 vale antes do décimo
+ * primeiro passo. Para no fim da partida ou em `ticks`, o que vier antes.
+ */
+function simulate(rules, seed, inputs, ticks, rivals = [], each) {
+    const run = new GameRun(rules, seed, undefined, rivals);
+    const end = Math.min(ticks, exports.MAX_TICKS);
+    let next = 0;
+    while (run.tick < end && !run.isDead) {
+        while (next < inputs.length && inputs[next] <= run.tick) {
+            run.toggle();
+            next += 1;
+        }
+        run.step();
+        run.events.length = 0;
+        each?.(run);
+    }
+    return run;
+}
+/** O maior trecho corrido numa pista só, para os outros invadirem. Nulo quando não há nenhum com pelo menos `least` pixels. */
+function ghostOf(rules, seed, inputs, ticks, rivals, least, longest) {
+    const path = [];
+    const run = simulate(rules, seed, inputs, ticks, rivals, ({ x, y }) => { path.push(Math.round(x), Math.round(y)); });
+    const stretches = run.isDead ? run.stretches : [...run.stretches, ...run.openStretch];
+    const long = ({ from, to }) => (to > from ? path[(to - 1) * 2] - path[from * 2] : 0);
+    const best = stretches.map((item) => ({ ...item, to: Math.min(item.to, item.from + longest) })).sort((a, b) => long(b) - long(a))[0];
+    if (!best || long(best) < least)
+        return null;
+    const kept = [];
+    for (let tick = best.from; tick < best.to; tick += exports.GHOST_STEP)
+        kept.push(path[tick * 2], path[tick * 2 + 1]);
+    return { seed: best.seed, path: kept };
+}

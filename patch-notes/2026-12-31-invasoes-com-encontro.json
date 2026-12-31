@@ -1,0 +1,61 @@
+{
+  "date": "2026-12-31",
+  "title": "Corrida Infinita: invasões com encontro e placares corrigidos",
+  "summary": "Completar FORTCARDS agora leva a um encontro com o rival, com contagem e a mesma velocidade para os dois. O voo deixou de dar pontos, os placares exagerados podem ser corrigidos, e tudo se ajusta no painel.",
+  "version": "1.95.0",
+  "news": [
+    {
+      "title": "Corridas de treino",
+      "now": "Enquanto há poucas gravações de pessoas, o sistema grava até 5 corridas para servir de rival. No jogo elas aparecem com o nome “Treino”, e as pessoas sempre vêm antes.",
+      "link": {
+        "label": "Abrir Corrida e fases",
+        "route": "/jogos/infinito/corrida"
+      }
+    }
+  ],
+  "rules": [
+    {
+      "title": "Bônus por cair à frente",
+      "before": "Os metros pulados na invasão contavam como corridos e davam placar.",
+      "now": "Valem 30% em placar, no máximo 150 por invasão e 300 por corrida, e não entram na distância.",
+      "link": {
+        "label": "Abrir Corrida e fases",
+        "route": "/jogos/infinito/corrida"
+      }
+    },
+    {
+      "title": "Teto do multiplicador",
+      "before": "A sequência e os elementais se multiplicavam sem limite.",
+      "now": "Juntos, multiplicam no máximo por 6. Os bônus da palavra e da invasão são fixos.",
+      "link": {
+        "label": "Abrir Corrida e fases",
+        "route": "/jogos/infinito/corrida"
+      }
+    },
+    {
+      "title": "Letras cada vez mais longe",
+      "before": "A distância entre as letras era sempre a mesma.",
+      "now": "Cresce a cada palavra completa: 18, 27, 40 e 60 metros.",
+      "link": {
+        "label": "Abrir Corrida e fases",
+        "route": "/jogos/infinito/corrida"
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "title": "Placares gigantes",
+      "before": "O voo e os multiplicadores levaram uma corrida de 2.809 metros a 20.505 no placar.",
+      "now": "Uma correção refaz essas corridas com as regras certas. São 18, e nenhuma pessoa tinha gastado os pontos que saem.",
+      "link": {
+        "label": "Abrir as partidas",
+        "route": "/jogos/infinito/partidas"
+      }
+    }
+  ],
+  "todo": [
+    "A correção dos placares não roda sozinha: é um comando no servidor, que primeiro mostra a lista e só grava quando confirmado.",
+    "Duas das corridas corrigidas continuam esperando a decisão da equipe em Partidas. Elas são da versão anterior do jogo e não podem ser assistidas.",
+    "Teste o jogo como SuperAdmin antes de reabrir. A invasão só acontece em corridas de verdade, não na prévia do painel."
+  ]
+}

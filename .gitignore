@@ -141,3 +141,7 @@ src/src/reference/*
 /docs/album-artes
 # Relatórios de db:recover-origins
 /src/origens-*.csv
+
+# Listas do db:fix-game-scores e do db:recover-origins: têm nomes de pessoas
+/src/placares-*.csv
+/src/origens-*.csv
