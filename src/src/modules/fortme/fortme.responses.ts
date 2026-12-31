@@ -209,6 +209,12 @@ export const FORTME_RESPONSES: Responses = {
     nativeResponse('already', 'Já votou', '✅ Você já votou no <b>{{event}}</b>. Os votos só podem ser enviados uma vez.', EVENT),
     nativeResponse('closed', 'Sem votação', 'Não há votação aberta ou foi encerrada, até ano que vem.'),
   ],
+  games: [
+    nativeResponse('main', 'Um jogo', '🎮 <b>{{title}}</b>\n\n{{description}}\n\n{{notice}}', {
+      title: ['Nome do jogo', 'Corrida Infinita'], description: ['Descrição escrita no painel', 'Corra, desvie dos obstáculos e capture os elementais!'], notice: ['Aviso de jogo em teste (vazio nos abertos)', ''],
+    }, true),
+    nativeResponse('empty', 'Sem jogos', '🎮 Nenhum jogo está aberto agora. Volte em breve!'),
+  ],
 };
 
 export const { say, note } = responseWriter(FORTME_RESPONSES);

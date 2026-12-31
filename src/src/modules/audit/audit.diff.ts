@@ -17,6 +17,7 @@ const LABELS: Record<string, string> = {
   narration_url: 'narração', music_url: 'trilha sonora', site_page: 'página nos sites', is_upgrade: 'upgrade', badge_url: 'imagem do plano', badgeImageUrl: 'imagem do plano', badge_icon: 'emoji do plano', badgeIcon: 'emoji do plano', plan_schedule: 'planos dos meses pagos', months: 'meses', elementario: 'Elementário', fortcards: 'FortCards', intro: 'texto de abertura',
   twitch: 'Twitch', minCost: 'custo mínimo em pontos', maxPerViewer: 'resgates por pessoa em cada live', is_blocked: 'bloqueado', stream_coupon_quota: 'pacotinhos de cupom na live', stream_star_quota: 'pacotinhos de estrela na live',
   packAnimation: 'abertura do pacotinho', tiers: 'pacotinho por quantidade', packSize: 'tamanho do pacotinho', leaveMs: 'hora de sair da tela',
+  rules: 'regras', rewards: 'recompensas', shop: 'loja', assets: 'imagens e sons', characters: 'personagens', score: 'placar', points: 'pontos', note: 'observação',
   summary: 'resumo', content: 'conteúdo', edited_at: 'corrigido em', user: 'pessoa', userId: 'id da pessoa', firstName: 'nome', lastName: 'sobrenome', username: 'usuário', moderatorId: 'id do moderador',
 };
 const label = (key: string): string => LABELS[key] ?? key;

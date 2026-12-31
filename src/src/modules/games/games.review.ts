@@ -1,0 +1,75 @@
+import { GameRules, MAX_TICKS, simulate, RunResult, TICKS_PER_SECOND } from './engine';
+
+/** O site manda os toques enquanto a pessoa joga: `count` é quantos já tinham chegado e `at`, a hora da API. */
+export interface Checkpoint { tick: number; count: number; at: string }
+export interface FinishedRun { ticks: number; score: number; inputs: number[]; pausedMs: number; pauses: number }
+export interface RunEvidence { rules: GameRules; seed: number; startedAt: Date; checkpoints: Checkpoint[]; /** Toques que já tinham chegado. */ received: number[] }
+
+/**
+ * Provas: a partida não pode ter acontecido assim, e nada é pago.
+ * - `score`: o navegador disse um placar que a partida refeita não dá.
+ * - `desync`: refeita, a partida acaba antes do que foi dito, ou os toques são impossíveis.
+ * - `speed`: durou menos tempo de relógio do que o jogo leva.
+ * - `history`: os toques mudaram depois de enviados, como quem volta no tempo.
+ * Suspeitas: pode ter explicação, e os pontos esperam a equipe.
+ * - `robotic`: pulos regulares demais para uma pessoa.
+ * - `slow`: muito mais tempo de relógio do que de jogo, sem pausa que explique.
+ * - `pauses`: pausas demais. - `gaps`: a partida não foi acompanhada enquanto acontecia. - `high`: placar acima do que o painel deixa passar sozinho.
+ */
+export const PROOFS = ['score', 'desync', 'speed', 'history'] as const;
+export const SUSPICIONS = ['robotic', 'slow', 'pauses', 'gaps', 'high'] as const;
+export type ReviewReason = (typeof PROOFS)[number] | (typeof SUSPICIONS)[number];
+export interface ReviewItem { reason: ReviewReason; detail: string }
+export interface Review { status: 'approved' | 'review' | 'rejected'; result: RunResult; reasons: ReviewItem[] }
+
+export const CHECKPOINT_TICKS = 10 * TICKS_PER_SECOND;
+/** Folga do relógio: a rede atrasa a resposta que começa a partida. */
+const CLOCK_SLACK = 2;
+const MIN_JUMPS = 40;
+/** Desvio, em instantes de 1/60 s. Pessoas ficam bem acima de 2. */
+const ROBOTIC_LEAD = 1.2;
+const ROBOTIC_HOLD = 0.6;
+
+const isOrdered = (inputs: number[], ticks: number) => inputs.every((tick, index) => Number.isInteger(tick) && tick >= 0 && tick <= ticks && (index === 0 || tick >= inputs[index - 1]));
+
+export function deviation(values: number[]): number {
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  return Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length);
+}
+
+/** Refaz a partida e compara com o que o navegador disse e com o relógio da API. */
+export function review({ rules, seed, startedAt, checkpoints, received }: RunEvidence, run: FinishedRun, reviewAbove: number, now = new Date()): Review {
+  const reasons: ReviewItem[] = [];
+  const add = (reason: ReviewReason, detail: string) => reasons.push({ reason, detail });
+  const seconds = (value: number) => `${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s`;
+  const isPossible = run.ticks <= MAX_TICKS && isOrdered(run.inputs, run.ticks);
+  const game = simulate(rules, seed, isPossible ? run.inputs : [], isPossible ? run.ticks : 0);
+  const result = game.result();
+  if (!isPossible) add('desync', 'A lista de toques está fora de ordem ou passa do fim da partida.');
+  else if (result.ticks < run.ticks) add('desync', `Refeita, a partida acaba em ${seconds(result.ticks / TICKS_PER_SECOND)}, e o navegador disse ${seconds(run.ticks / TICKS_PER_SECOND)}.`);
+  if (isPossible && result.score !== run.score) add('score', `O navegador disse ${run.score.toLocaleString('pt-BR')}, e a partida refeita dá ${result.score.toLocaleString('pt-BR')}.`);
+
+  const elapsed = (at: Date | string) => (new Date(at).getTime() - startedAt.getTime()) / 1000;
+  const [clock, played] = [elapsed(now), run.ticks / TICKS_PER_SECOND];
+  const early = [...checkpoints.map(({ tick, at }) => ({ tick, clock: elapsed(at) })), { tick: run.ticks, clock }].find((item) => item.clock + CLOCK_SLACK < item.tick / TICKS_PER_SECOND);
+  if (early) add('speed', `${seconds(early.tick / TICKS_PER_SECOND)} de jogo em ${seconds(early.clock)} de relógio.`);
+
+  const last = checkpoints[checkpoints.length - 1];
+  const isSame = received.every((tick, index) => run.inputs[index] === tick) && (!last || (run.ticks >= last.tick && run.inputs.filter((tick) => tick < last.tick).length <= last.count));
+  if (!isSame) add('history', 'Os toques do fim não são os mesmos que foram enviados durante a partida.');
+
+  if (!reasons.length) {
+    const holds = run.inputs.flatMap((tick, index) => index % 2 ? [tick - run.inputs[index - 1]] : []);
+    const { leads } = game;
+    if (leads.length >= MIN_JUMPS && deviation(leads) < ROBOTIC_LEAD) add('robotic', `${leads.length} pulos quase sempre à mesma distância do perigo (variação de ${seconds(deviation(leads) / TICKS_PER_SECOND)}).`);
+    else if (holds.length >= MIN_JUMPS && deviation(holds) < ROBOTIC_HOLD) add('robotic', `${holds.length} toques com a mesma duração.`);
+    const paused = Math.min(run.pausedMs / 1000, Math.max(0, clock - played));
+    if (clock - paused > played * 1.35 + 15) add('slow', `${seconds(played)} de jogo em ${seconds(clock - paused)} de relógio, sem contar as pausas.`);
+    if (run.pauses > 6 && run.pauses > played / 15) add('pauses', `${run.pauses} pausas em ${seconds(played)} de jogo.`);
+    const expected = Math.floor(run.ticks / CHECKPOINT_TICKS);
+    if (expected >= 3 && checkpoints.length < expected / 2) add('gaps', `Chegaram ${checkpoints.length} de ${expected} acompanhamentos durante a partida.`);
+    if (reviewAbove && result.score > reviewAbove) add('high', `Placar acima de ${reviewAbove.toLocaleString('pt-BR')}.`);
+  }
+  const isProven = reasons.some(({ reason }) => (PROOFS as readonly string[]).includes(reason));
+  return { status: isProven ? 'rejected' : reasons.length ? 'review' : 'approved', result, reasons };
+}

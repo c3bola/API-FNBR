@@ -123,7 +123,7 @@ test('in a group, only what concerns the group is public', options, async () => 
   // Sem argumento nem mensagem respondida: os públicos que caem num aviso de uso também são pessoais.
   const open = [];
   for (const { name } of rows) if (!await seen(name)) open.push(name);
-  assert.deepEqual(open.sort(), ['jardim', 'tryhardme']);
+  assert.deepEqual(open.sort(), ['games', 'jardim', 'tryhardme']);
   assert.equal(await seen('tryhardme'), true, 'a repetição é só para quem repetiu');
   assert.equal(await seen('ranking', ana, { arguments: 'tryhard' }), false);
 

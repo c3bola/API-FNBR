@@ -129,7 +129,7 @@ test('filters, access and the areas sent to Telegram', options, async () => {
   await newGroup();
   assert.ok(!gatewayCalls.some((item) => item.url.endsWith('/log')));
   const choices = await panel(200, 'GET', '/audit/options');
-  assert.ok(choices.actors.length > 0 && choices.areas.length === 14);
+  assert.ok(choices.actors.length > 0 && choices.areas.length === 15);
 });
 
 test('message counts add up, a repeated batch counts once, and people are counted once a day', options, async () => {

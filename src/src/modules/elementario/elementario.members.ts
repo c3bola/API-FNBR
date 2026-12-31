@@ -4,6 +4,7 @@ import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { channelOf, cleanChannel, rewardIdsOf } from '../twitch/twitch.channel';
+import { eraseGames } from '../games/games.store';
 import { slugify } from '../contents/contents.service';
 import { twitchUrl } from '../twitch/twitch.profile';
 import { holdsBenefit, inClub, planBadge } from '../vips/club-rights.service';
@@ -85,6 +86,7 @@ class ElementarioMembers {
       await client.query('DELETE FROM gamification.tb_fortme_thanks_session WHERE fk_requester = $1 OR fk_helper = $1', [userId]);
       await client.query('DELETE FROM gamification.tb_elemental_collection WHERE fk_id_user = $1', [userId]);
       await client.query('DELETE FROM gamification.tb_elemental_cover WHERE fk_id_user = $1', [userId]);
+      await eraseGames(client, userId);
       // Os combos saem do site e continuam no histórico do bot.
       await client.query('UPDATE cosmetics.tb_combo SET published_at = NULL, updated_at = NOW() WHERE fk_id_user = $1 AND published_at IS NOT NULL', [userId]);
       if (!isAccount && (await client.query('SELECT 1 FROM gamification.tb_fortcards_player WHERE fk_id_user = $1', [userId])).rowCount) {

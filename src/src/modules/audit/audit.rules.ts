@@ -1,8 +1,8 @@
-export type AuditArea = 'bots' | 'groups' | 'members' | 'vip' | 'announcements' | 'giveaways' | 'support' | 'elementario' | 'supporters' | 'awards' | 'fortcards' | 'stores' | 'images' | 'system';
+export type AuditArea = 'bots' | 'groups' | 'members' | 'vip' | 'announcements' | 'giveaways' | 'support' | 'elementario' | 'supporters' | 'awards' | 'fortcards' | 'stores' | 'images' | 'games' | 'system';
 
 export const AREAS: Record<AuditArea, string> = {
   bots: 'Bots e comandos', groups: 'Grupos', members: 'Membros e punições', vip: 'Clubinho', announcements: 'Avisos', giveaways: 'Sorteios', support: 'Atendimento',
-  elementario: 'Elementário', supporters: 'Apoiadores', awards: 'FNBR Awards', fortcards: 'FortCards', stores: 'Bots de loja', images: 'Fabric, mídias e sites', system: 'Sistema',
+  elementario: 'Elementário', supporters: 'Apoiadores', awards: 'FNBR Awards', fortcards: 'FortCards', stores: 'Bots de loja', images: 'Fabric, mídias e sites', games: 'Jogos', system: 'Sistema',
 };
 
 /** Consulta do estado de um item: devolve `name` e `state`. Os parâmetros são os da rota; `=valor` é fixo e `?nome` vem da consulta ou do corpo. */
@@ -139,6 +139,12 @@ const PANEL: AuditRule[] = [
     ['POST', '/elemental-news', 'Criou uma notícia'], ['PUT', '/elemental-news/:newsId', 'Alterou uma notícia', EL('news', 'id_news', 't.title', 'newsId')], ['DELETE', '/elemental-news/:newsId', 'Excluiu uma notícia', EL('news', 'id_news', 't.title', 'newsId')],
     ['POST', '/elemental-events', 'Criou um evento do calendário'], ['PUT', '/elemental-events/:eventId', 'Alterou um evento do calendário', EL('event', 'id_event', 't.title', 'eventId')], ['DELETE', '/elemental-events/:eventId', 'Excluiu um evento do calendário', EL('event', 'id_event', 't.title', 'eventId')],
     ['PUT', '/contents/combos/:comboId', 'Alterou um combo', row('cosmetics.tb_combo', 'id_combo', 't.name', 'comboId')]]),
+  ...area('games', [
+    ['PUT', '/games/:code', 'Alterou um jogo', row('gamification.tb_game', 'code', 't.title', 'code')],
+    ['POST', '/game-runs/:runId/decision', 'Decidiu uma partida suspeita', {
+      sql: `SELECT p.name, jsonb_build_object('status', t.status, 'score', t.score, 'points', t.points, 'note', t.note) AS state FROM gamification.tb_game_run t JOIN iam.vw_user_profile p ON p.id_user = t.fk_id_user WHERE t.id_run::text = $1`, params: ['runId'] }],
+    ['PATCH', '/game-players/:userId', 'Bloqueou ou liberou alguém nos jogos', { sql: `SELECT p.name, jsonb_build_object('is_blocked', COALESCE(t.is_blocked, FALSE)) AS state FROM iam.vw_user_profile p
+        LEFT JOIN gamification.tb_game_player t ON t.fk_id_user = p.id_user WHERE p.id_user::text = $1`, params: ['userId'] }]]),
   ...area('awards', [
     ['POST', '/awards/events', 'Criou uma edição do Awards'], ['PATCH', '/awards/events/:eventId', 'Alterou uma edição do Awards', AW('event', 'id_event', 't.title', 'eventId')], ['DELETE', '/awards/events/:eventId', 'Excluiu uma edição do Awards', AW('event', 'id_event', 't.title', 'eventId')],
     ['POST', '/awards/events/:eventId/categories', 'Criou uma categoria do Awards'], ['PATCH', '/awards/categories/:categoryId', 'Alterou uma categoria do Awards', AW('category', 'id_category', 't.title', 'categoryId')], ['DELETE', '/awards/categories/:categoryId', 'Excluiu uma categoria do Awards', AW('category', 'id_category', 't.title', 'categoryId')],
@@ -212,7 +218,7 @@ const BOTS: AuditRule[] = [
 export const NOT_AUDITED = [
   'POST /fortcards/issues/scan',
   'POST /bots/:botId/groups/reconcile', 'POST /bots/:botId/events/test', 'POST /commands/:commandId/preview', 'POST /awards/cards/cosmetic', 'POST /render-templates/:templateId/preview',
-  'POST /render-assets', 'POST /render-assets/from-cosmetic', 'POST /render-assets/from-knowledge', 'POST /fortcards/story-pages/:pageId/preview', 'POST /fortcards/story-audio',
+  'POST /render-assets', 'POST /render-assets/from-cosmetic', 'POST /render-assets/from-knowledge', 'POST /fortcards/story-pages/:pageId/preview', 'POST /fortcards/story-audio', 'POST /game-audio',
 ];
 
 const compiled = [...PANEL, ...BOTS].map((rule) => ({

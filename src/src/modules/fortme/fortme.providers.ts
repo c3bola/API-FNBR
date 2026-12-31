@@ -1,4 +1,5 @@
 import { AwardsVote } from './awards/awards.vote';
+import { GamesMenu } from './games/games.menu';
 import { ElementalAdmin } from './elementals/elemental.admin';
 import { ElementalCatalog } from './elementals/elemental.catalog';
 import { ElementalCovers } from './elementals/elemental.covers';
@@ -15,5 +16,5 @@ import { X1Service } from './x1/x1.service';
 
 export const FORTME_PROVIDERS = [
   FortmeService, FortmeJobs, FortmeRankings, FortmeAdmin, ElementalCatalog, ElementalImages, ElementalService, ElementalSocial, ElementalCovers, ElementalAdmin,
-  SkinService, ComboService, X1Service, AwardsVote,
+  SkinService, ComboService, X1Service, AwardsVote, GamesMenu,
 ];

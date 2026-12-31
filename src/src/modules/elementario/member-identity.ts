@@ -9,6 +9,7 @@ import { moveChannel } from '../twitch/twitch.channel';
 import { joinCollections, rememberIdentities } from '../fortcards/fortcards.merge';
 import { vipsService } from '../vips/vips.service';
 import { removeAvatar } from './avatar-store';
+import { mergeGames } from '../games/games.store';
 import { mergeMembers } from './elementario.members';
 
 type Provider = 'telegram' | 'google' | 'twitch';
@@ -63,6 +64,7 @@ async function link(userId: string, provider: Provider, providerUserId: string, 
     const isMember = await vipsService.absorb(client, dropped.id_user, kept.id_user);
     await joinCollections(client, dropped.id_user, kept.id_user);
     await moveChannel(client, dropped.id_user, kept.id_user);
+    await mergeGames(client, dropped.id_user, kept.id_user);
     const unused = await mergeMembers(client, dropped.id_user, kept.id_user);
     await client.query('UPDATE iam.tb_user_identity SET fk_id_user = $2 WHERE fk_id_user = $1', [dropped.id_user, kept.id_user]);
     await client.query('DELETE FROM iam.tb_user WHERE id_user = $1', [dropped.id_user]);

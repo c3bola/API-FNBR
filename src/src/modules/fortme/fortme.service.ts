@@ -13,6 +13,7 @@ import { FortmeJobs } from './fortme.jobs';
 import { FORTME_RESPONSES } from './fortme.responses';
 import { FortmeRankings } from './fortme.rankings';
 import { close } from './fortme.session';
+import { GamesMenu } from './games/games.menu';
 import { ComboService } from './skins/combo.service';
 import { SkinFeature, SkinService } from './skins/skin.service';
 import { UserConfig } from './elementals/elemental.catalog';
@@ -36,6 +37,7 @@ export class FortmeService {
     private readonly admin: FortmeAdmin,
     private readonly jobs: FortmeJobs,
     private readonly awards: AwardsVote,
+    private readonly games: GamesMenu,
   ) {
     const commands: BotRoutes['commands'] = {
       help: (session) => admin.help(session),
@@ -62,6 +64,7 @@ export class FortmeService {
       x1: (session) => x1.challenge(session),
       x1stats: (session) => x1.stats(session),
       votacao: (session) => awards.show(session),
+      games: (session) => games.show(session),
     };
     const on = callbackRoute;
     this.callbacks = [
@@ -117,6 +120,9 @@ export class FortmeService {
       on(`aw_s${OWNER}`, (session) => awards.review(session), 'owner'),
       on(`aw_ok${OWNER}`, (session) => awards.submit(session), 'owner'),
       on(`aw_x${OWNER}`, () => awards.close(), 'owner'),
+      // Jogos
+      on(`gm_n_${ID}${OWNER}`, (session, [index]) => games.show(session, Number(index)), 'owner'),
+      on(`gm_x${OWNER}`, () => close(), 'owner'),
     ];
     this.dispatcher = new CommandDispatcher({ commands, callbacks: this.callbacks, commandsOf, isMenuOfReply: (data) => data.startsWith('el_'), responses: FORTME_RESPONSES });
   }
@@ -154,11 +160,12 @@ export class FortmeService {
 
 /** Comandos que abrem a tela do botão. Vazio para os que só fecham ou não fazem nada. */
 function commandsOf(data: string): string[] {
-  if (/^(noop|el_close|el_ignoraremosaic)$|^el_(hlp|agr)_cancel_|^aw_x_/.test(data)) return [];
+  if (/^(noop|el_close|el_ignoraremosaic)$|^el_(hlp|agr)_cancel_|^(aw|gm)_x_/.test(data)) return [];
   const feature = /^(fortme|fortgirl|jonesyme|x1)_/.exec(data);
   if (feature) return [feature[1]];
   if (data.startsWith('cb_')) return ['combo'];
   if (data.startsWith('aw_')) return ['votacao'];
+  if (data.startsWith('gm_')) return ['games'];
   if (/^el_c(nav|set)_/.test(data)) return ['addcapa'];
   if (data.startsWith('el_hlp')) return ['ajuda'];
   if (data.startsWith('el_agr_')) return ['agradecer'];

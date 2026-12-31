@@ -1,0 +1,31 @@
+import { Request, Router } from 'express';
+import { route } from '../../shared/http';
+import { currentUserId } from '../../shared/middlewares/admin.middleware';
+import { audioUpload } from '../../shared/middlewares/image-upload.middleware';
+import { storeAudio } from '../fortcards/fortcards.story';
+import { gamesPanel as panel } from './games.panel';
+import { gamesSite as site } from './games.site';
+
+const text = (request: Request, name: string) => request.query[name] as string | undefined;
+
+export const gamesRoutes = Router();
+// Painel
+gamesRoutes.get('/games', route(() => panel.list()));
+gamesRoutes.get('/games/:code', route((request) => panel.get(request.params.code)));
+gamesRoutes.put('/games/:code', route((request) => panel.save(request.params.code, request.body)));
+gamesRoutes.post('/game-audio', audioUpload, route((request) => storeAudio(request.file!.buffer), 201));
+gamesRoutes.get('/game-runs', route((request) => panel.runs({
+  status: text(request, 'status'), search: text(request, 'search'), page: Number(request.query.page ?? 1), pageSize: Number(request.query.pageSize ?? 20) })));
+gamesRoutes.get('/game-runs/:runId/replay', route((request) => panel.replay(request.params.runId)));
+gamesRoutes.post('/game-runs/:runId/decision', route((request) => panel.decide(request.params.runId, request.body, currentUserId(request))));
+gamesRoutes.patch('/game-players/:userId', route((request) => panel.setBlocked(request.params.userId, request.body.isBlocked)));
+// Site
+const base = '/elementario';
+gamesRoutes.get(`${base}/games`, route(() => site.list()));
+gamesRoutes.get(`${base}/games/:code`, route((request) => site.detail(request.params.code)));
+gamesRoutes.get(`${base}/games/:code/ranking`, route((request) => site.ranking(request.params.code, text(request, 'period'))));
+gamesRoutes.get(`${base}/me/games/:code`, route((request) => site.mine(currentUserId(request), request.params.code)));
+gamesRoutes.post(`${base}/me/games/:code/runs`, route((request) => site.start(currentUserId(request), request.params.code, request.body.engineRevision), 201));
+gamesRoutes.post(`${base}/me/games/:code/purchases`, route((request) => site.buy(currentUserId(request), request.params.code, request.body.coin)));
+gamesRoutes.post(`${base}/me/game-runs/:runId/checkpoints`, route((request) => site.checkpoint(currentUserId(request), request.params.runId, request.body)));
+gamesRoutes.post(`${base}/me/game-runs/:runId/finish`, route((request) => site.finish(currentUserId(request), request.params.runId, request.body)));

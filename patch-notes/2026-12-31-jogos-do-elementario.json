@@ -1,0 +1,32 @@
+{
+  "date": "2026-12-31",
+  "title": "Jogos do Elementário: Corrida Infinita",
+  "summary": "O Elementário ganhou o primeiro jogo. Quem corre captura elementais, junta pontos e troca por moedas do FortCards. O /games do FortMe divulga, e o painel ajusta tudo e mostra as partidas suspeitas.",
+  "version": "1.84.0",
+  "news": [
+    {
+      "title": "Comando /games no FortMe",
+      "now": "Mostra a capa, o título e a descrição do jogo, com um botão que abre a página dele no site. Com mais de um jogo, aparecem setas para escolher. Também atende por /jogos e /jogar."
+    },
+    {
+      "title": "Toda partida é conferida",
+      "now": "O placar do navegador nunca vale. A partida é refeita com os toques da pessoa, e só o resultado dela paga pontos. Placar alterado, jogo acelerado e partida impossível são recusados na hora.",
+      "link": {
+        "label": "Abrir as partidas suspeitas",
+        "route": "/jogos",
+        "query": {
+          "aba": "runs"
+        }
+      }
+    },
+    {
+      "title": "Pontos dos jogos no extrato do FortCards",
+      "now": "As moedas trocadas aparecem no extrato da pessoa como “Pontos dos jogos”."
+    }
+  ],
+  "todo": [
+    "O jogo nasce fechado: só a equipe consegue jogar. Teste pelo site e, quando estiver bom, ligue “Jogo aberto para todos” em Comunidade > Jogos.",
+    "Confira os valores que escolhemos: 50 de placar valem 1 ponto, com no máximo 150 pontos por partida e 300 por dia. Um cupom custa 150 pontos (1 por dia), uma estrela, 450 (1 por dia), e 100 V-Bucks, 120 (2 por dia).",
+    "Placar acima de 12.000 espera a conferência da equipe. Ajuste depois de ver as primeiras semanas."
+  ]
+}

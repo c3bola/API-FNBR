@@ -28,6 +28,7 @@ import { auditTrail } from './modules/audit/audit.middleware';
 import { auditRoutes } from './modules/audit/audit.routes';
 import { metricsRoutes } from './modules/metrics/metrics.routes';
 import { patchNotesRoutes } from './modules/patch-notes/patch-notes.routes';
+import { gamesRoutes } from './modules/games/games.routes';
 import { twitchRoutes, twitchWebhookRoutes } from './modules/twitch/twitch.routes';
 import { brandRoutes } from './modules/brand/brand.routes';
 import { knowledgeRoutes } from './modules/knowledge/knowledge.routes';
@@ -52,7 +53,7 @@ app.set('query parser', 'extended');
 export const PANEL_PREFIXES = [
   '/dashboard', '/bots', '/modules', '/commands', '/dynamic-variables', '/groups', '/members', '/vips', '/club-plans', '/club-benefits', '/announcements', '/giveaways',
   '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/extras', '/cosmetics', '/awards', '/knowledge',
-  '/fortcards', '/app-logos', '/site-templates', '/lojarl', '/lojafortnite', '/audit', '/metrics', '/patch-notes', '/streamers',
+  '/fortcards', '/app-logos', '/site-templates', '/lojarl', '/lojafortnite', '/audit', '/metrics', '/patch-notes', '/streamers', '/games', '/game-runs', '/game-players', '/game-audio',
 ];
 /** Operações do bot_gateway e do deploy (`/deploy-notes`), com o token de serviço. */
 export const SERVICE_PREFIXES = ['/deploy-notes', '/bot-runtime', '/bot-deliveries', '/fortcards-bot', '/lojarl-bot', '/lojafortnite-bot'];
@@ -117,6 +118,8 @@ app.use('/uploads/fortcards', express.static(path.join(__dirname, '..', 'public'
 app.use('/uploads/lojarl', express.static(path.join(__dirname, '..', 'public', 'lojarl'), { maxAge: '7d' }));
 // Fundo e artes de cada tema na imagem da coleção do Elementário.
 app.use('/uploads/elementario', express.static(path.join(__dirname, '..', 'public', 'elementario'), { maxAge: '7d' }));
+// Personagens, cenários e sons originais dos jogos do Elementário.
+app.use('/uploads/games', express.static(path.join(__dirname, '..', 'public', 'games'), { maxAge: '7d' }));
 app.use('/uploads/lojafortnite', express.static(path.join(__dirname, '..', 'public', 'lojafortnite'), { maxAge: '7d' }));
 // Páginas prontas e sons dos álbuns: o nome é o hash do conteúdo, que por isso nunca muda.
 for (const folder of ['album', 'audio', 'cards']) app.use(`/uploads/${folder}`, express.static(path.join(uploadsDirectory(), folder), { maxAge: '365d', immutable: true }));
@@ -144,7 +147,7 @@ app.use(contractValidation([...PANEL_PREFIXES, ...SERVICE_PREFIXES, SITE_PREFIX,
 // Depois do acesso e do contrato: só o que foi aceito entra na auditoria.
 app.use(auditTrail);
 app.use('/api/v1', botsRoutes, resourcesRoutes, cosmeticsRoutes, groupsRoutes, membersRoutes, vipsRoutes, clubSiteRoutes, announcementsRoutes, giveawaysRoutes,
-  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes, knowledgeRoutes, fortcardsRoutes, fortcardsSiteRoutes, brandRoutes, siteTemplatesRoutes, lojarlRoutes, lojafortniteRoutes, auditRoutes, metricsRoutes, patchNotesRoutes, twitchRoutes);
+  contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes, knowledgeRoutes, fortcardsRoutes, fortcardsSiteRoutes, brandRoutes, siteTemplatesRoutes, lojarlRoutes, lojafortniteRoutes, auditRoutes, metricsRoutes, patchNotesRoutes, twitchRoutes, gamesRoutes);
 
 app.use(contractErrors);
 app.use(async (err: Error, req: Request, res: Response, _next: NextFunction) => {
