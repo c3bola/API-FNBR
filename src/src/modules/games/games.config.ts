@@ -9,6 +9,7 @@ export const ANIMATIONS = ['run', 'jump', 'idle', 'spin', 'celebrate', 'dash'] a
 export type CharacterAnimation = (typeof ANIMATIONS)[number];
 export const MAX_CHARACTERS = 60;
 export const MAX_TRACKS = 40;
+export const MAX_GLIDERS = 100;
 /** Cada fase traz um sorteio por prêmio. */
 export type PrizeKey = (typeof PRIZE_KEYS)[number];
 export const KEY = /^[a-z0-9-]{1,30}$/;
@@ -21,10 +22,21 @@ interface Unlockable { key: string; name: string; isEnabled: boolean; unlock: Ch
 export interface GameCharacter extends Unlockable { animation: CharacterAnimation }
 /** Uma música da corrida. O arquivo fica em `assets`, na vaga `music/<chave>`. */
 export type GameTrack = Unlockable;
+/** Um paraquedas ou asa-delta da chegada. A imagem fica em `assets`, na vaga `gliders/<chave>`; o original do jogo é sempre grátis e não está na lista. */
+export type GameGlider = Unlockable;
 /** Um prêmio na pista. `chance` em % por fase, com no máximo um de cada por corrida e `perDay` por dia. O card é sempre um só. */
 export interface GamePrize { key: PrizeKey; isEnabled: boolean; chance: number; amount: number; perDay: number }
 /** O que o jogo mostra a mais. Os números são % do original. */
-export interface GameEffects { particles: number; shake: number; flash: number; bursts: boolean; trails: boolean; speedLines: boolean; confetti: boolean; vibration: boolean }
+export interface GameEffects { particles: number; shake: number; flash: number; bursts: boolean; trails: boolean; speedLines: boolean; confetti: boolean; vibration: boolean; /** O personagem chega de paraquedas na contagem do começo. */ parachute: boolean }
+/** Como a imagem de uma vaga é desenhada: um quadro é uma imagem fixa, e mais de um, uma tira animada. `size` em % do tamanho original. */
+export interface GameSprite { frames: number; fps: number; size: number }
+export const FIXED: GameSprite = { frames: 1, fps: 10, size: 100 };
+/** Os cenários, na ordem do motor. */
+export const BIOME_KEYS = ['floresta', 'deserto', 'gelo', 'vazio', 'tecnologia'] as const;
+/** Como uma camada do fundo se move e onde fica. As medidas estão no contrato (`GameLayerMotion`). */
+export interface LayerMotion { speed: number; drift: number; rise: number; sway: number; height: number; bottom: number; gap: number; opacity: number }
+export interface GameLayer extends LayerMotion { key: string; name: string; imageUrl: string; isEnabled: boolean }
+export const MAX_LAYERS = 8;
 /** Os códigos de apoiador no jogo: no rodapé dos menus e numa tela em que um personagem fala de cada um. A ordem da lista é a da tela. */
 export interface GameSupporter { codeId: number; isEnabled: boolean; character: CharacterKey; animation: CharacterAnimation; /** Em branco, vale a fala dos textos do jogo. */ message: string }
 /** No rodapé, um código por vez: `rotate` troca a cada `rotateMinutes`, e `fixed` mostra sempre `fixedCodeId` (zero: o primeiro). */
@@ -42,12 +54,17 @@ export interface GameConfig {
   characters: GameCharacter[];
   rewards: GameRewards;
   tracks: GameTrack[];
+  gliders: GameGlider[];
   prizes: { isEnabled: boolean; items: GamePrize[] };
   effects: GameEffects;
   supporters: GameSupporters;
   shop: { isEnabled: boolean; items: GameShopItem[] };
   /** Só o que o painel trocou: vaga (`games.assets.ts`) e endereço. */
   assets: Record<string, string>;
+  /** Só o que o painel trocou, pela vaga de `assets`. */
+  sprites: Record<string, GameSprite>;
+  /** As camadas do fundo de cada cenário, da mais longe para a mais perto. Sem nenhuma, o jogo desenha o dele. */
+  scenes: Record<string, GameLayer[]>;
   /** Só os textos trocados (`games.texts.ts`). */
   texts: Record<string, string>;
 }
@@ -76,13 +93,16 @@ export const DEFAULT_CONFIG: GameConfig = {
     ],
   },
   tracks: [],
+  gliders: [],
   prizes: {
     isEnabled: true,
     items: [{ key: 'coupon', isEnabled: true, chance: 10, amount: 1, perDay: 1 }, { key: 'star', isEnabled: true, chance: 4, amount: 1, perDay: 1 }, { key: 'card', isEnabled: true, chance: 2, amount: 1, perDay: 1 }],
   },
-  effects: { particles: 100, shake: 100, flash: 100, bursts: true, trails: true, speedLines: true, confetti: true, vibration: true },
+  effects: { particles: 100, shake: 100, flash: 100, bursts: true, trails: true, speedLines: true, confetti: true, vibration: true, parachute: true },
   supporters: { inFooter: true, hasScreen: true, footerMode: 'rotate', rotateMinutes: 1, fixedCodeId: 0, items: [] },
   assets: {},
+  sprites: {},
+  scenes: {},
   texts: {},
 };
 
@@ -115,22 +135,38 @@ function supporters(value: unknown): GameSupporters {
   return { ...options, footerMode: options.footerMode === 'fixed' ? 'fixed' : 'rotate', rotateMinutes: Math.max(1, options.rotateMinutes), items: [...new Map(items.map((item) => [item.codeId, item])).values()] };
 }
 
+const BLANK_LAYER: GameLayer = { key: '', name: '', imageUrl: '', isEnabled: true, speed: 25, drift: 0, rise: 0, sway: 0, height: 100, bottom: 0, gap: 0, opacity: 100 };
+/** O fundo que antes era uma imagem só vira a primeira camada, com o movimento que tinha. */
+function scenes(saved: unknown, assets: Record<string, string>): Record<string, GameLayer[]> {
+  const input = isObject(saved) ? saved : {};
+  return Object.fromEntries(BIOME_KEYS.flatMap((biome) => {
+    const single = assets[`scenes/${biome}/background`];
+    const list = Array.isArray(input[biome]) ? input[biome] : single ? [{ key: 'fundo', name: 'Fundo', imageUrl: single }] : [];
+    const layers = list.filter((item): item is Record<string, unknown> & { key: string } => isObject(item) && typeof item.key === 'string' && KEY.test(item.key)).map((item) => over(BLANK_LAYER, item)).slice(0, MAX_LAYERS);
+    return layers.length ? [[biome, layers]] : [];
+  }));
+}
+
 export function normalizeConfig(value: unknown): GameConfig {
   const saved = isObject(value) ? value : {};
   const rules = isObject(saved.rules) ? saved.rules : {};
   const shop = isObject(saved.shop) ? saved.shop : {};
   const prizes = isObject(saved.prizes) ? saved.prizes : {};
   const { elementals, ...numbers } = DEFAULT_CONFIG.rules;
+  const assets = strings(saved.assets);
   return {
     rules: { ...over(numbers, rules), elementals: listed(elementals, rules.elementals, 'key') },
     characters: ordered(DEFAULT_CONFIG.characters, saved.characters, character('', ''), MAX_CHARACTERS).map((item) => ({ ...item, animation: isAnimation(item.animation) ? item.animation : 'run' })),
     tracks: ordered([], saved.tracks, BLANK_TRACK, MAX_TRACKS),
+    gliders: ordered([], saved.gliders, BLANK_TRACK, MAX_GLIDERS),
     prizes: { isEnabled: typeof prizes.isEnabled === 'boolean' ? prizes.isEnabled : DEFAULT_CONFIG.prizes.isEnabled, items: listed(DEFAULT_CONFIG.prizes.items, prizes.items, 'key') },
     effects: over(DEFAULT_CONFIG.effects, saved.effects),
     supporters: supporters(saved.supporters),
     rewards: over(DEFAULT_CONFIG.rewards, saved.rewards),
     shop: { isEnabled: typeof shop.isEnabled === 'boolean' ? shop.isEnabled : DEFAULT_CONFIG.shop.isEnabled, items: listed(DEFAULT_CONFIG.shop.items, shop.items, 'coin') },
-    assets: strings(saved.assets),
+    assets: Object.fromEntries(Object.entries(assets).filter(([key]) => !/^scenes\/\w+\/background$/.test(key))),
+    sprites: isObject(saved.sprites) ? Object.fromEntries(Object.entries(saved.sprites).filter(([, item]) => isObject(item)).map(([key, item]) => [key, over(FIXED, item)])) : {},
+    scenes: scenes(saved.scenes, assets),
     texts: strings(saved.texts),
   };
 }
@@ -147,19 +183,21 @@ export function engineRules({ rules, prizes }: GameConfig, available: readonly P
 }
 
 /** Nulo quando dá para salvar. Os limites de cada número estão no contrato. */
-export function configProblem({ rules, characters, shop, rewards, tracks, prizes, assets }: GameConfig): string | null {
+export function configProblem({ rules, characters, shop, rewards, tracks, gliders, prizes, assets }: GameConfig): string | null {
   if (rules.maxSpeed < rules.startSpeed) return 'A velocidade máxima precisa ser maior ou igual à inicial.';
   if (!rules.elementals.some(({ weight }) => weight > 0)) return 'Pelo menos um elemental precisa ter chance de aparecer.';
   if (!characters.some(({ isEnabled }) => isEnabled)) return 'Deixe pelo menos um personagem liberado.';
   // Sem um grátis, quem chega agora não teria com quem jogar.
   if (!characters.some(({ isEnabled, unlock }) => isEnabled && unlock === 'free')) return 'Deixe pelo menos um personagem ligado de graça.';
-  if ([...characters, ...tracks, ...rules.elementals].some(({ name }) => !name.trim())) return 'Dê um nome a cada personagem, a cada música e a cada elemental.';
-  if (![...characters, ...tracks].every(({ key }) => KEY.test(key)) || new Set(characters.map(({ key }) => key)).size !== characters.length || new Set(tracks.map(({ key }) => key)).size !== tracks.length) return 'Há um personagem ou uma música repetida na lista.';
+  if ([...characters, ...tracks, ...gliders, ...rules.elementals].some(({ name }) => !name.trim())) return 'Dê um nome a cada personagem, música, paraquedas e elemental.';
+  if ([characters, tracks, gliders].some((list) => !list.every(({ key }) => KEY.test(key)) || new Set(list.map(({ key }) => key)).size !== list.length)) return 'Há um personagem, uma música ou um paraquedas repetido na lista.';
   if (CHARACTER_KEYS.some((key) => !characters.some((item) => item.key === key))) return 'Os personagens que vieram com o jogo não podem ser excluídos: desligue os que não quiser.';
   const noSheet = characters.find(({ key }) => !(CHARACTER_KEYS as readonly string[]).includes(key) && !assets[`players/${key}`]);
   if (noSheet) return `Envie a folha de animação de ${noSheet.name}.`;
   const noFile = tracks.find(({ key }) => !assets[`music/${key}`]);
   if (noFile) return `Envie o arquivo da música ${noFile.name}.`;
+  const noImage = gliders.find(({ key }) => !assets[`gliders/${key}`]);
+  if (noImage) return `Envie a imagem do paraquedas ${noImage.name}.`;
   if (new Set(prizes.items.map(({ key }) => key)).size !== PRIZE_KEYS.length) return 'Envie cada prêmio da pista uma vez.';
   if (new Set(rules.elementals.map(({ key }) => key)).size !== ELEMENTAL_KEYS.length || new Set(shop.items.map(({ coin }) => coin)).size !== 3) return 'Envie cada elemental e cada moeda uma vez.';
   if (rewards.maxPointsPerRun > rewards.maxPointsPerDay) return 'O limite de pontos por partida não pode passar do limite do dia.';

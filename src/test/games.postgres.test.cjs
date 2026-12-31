@@ -562,3 +562,33 @@ test('every supporter code of the games gets a character, with what the panel ch
   await save(({ config }) => { config.supporters = { inFooter: false, hasScreen: false, items: [] }; });
   assert.deepEqual((await call(200, 'GET', '/elementario/games/infinito', undefined, null)).supporters.codes, []);
 });
+
+test('parachutes are opened like the songs, and go along when two accounts are joined', options, async () => {
+  const layer = { key: 'x-a', name: 'Nuvens', imageUrl: '/uploads/images/n.webp', isEnabled: true, speed: 20, drift: 6, rise: 10, sway: 0, height: 40, bottom: 50, gap: 0, opacity: 90 };
+  const art = 'https://fortnite-api.com/images/cosmetics/br/glider_id_001/icon.png';
+  await save(({ config }) => {
+    config.gliders = [{ key: 'asa', name: 'Asa', isEnabled: true, unlock: 'price', amount: 50 }, { key: 'guarda-chuva', name: 'Guarda-chuva', isEnabled: true, unlock: 'free', amount: 1 }];
+    config.assets = { ...config.assets, 'gliders/asa': art, 'gliders/guarda-chuva': '/uploads/images/g.webp' };
+    config.sprites = { 'gliders/guarda-chuva': { frames: 4, fps: 8, size: 110 } };
+    config.scenes = { gelo: [layer] };
+  });
+  const site = await call(200, 'GET', '/elementario/games/infinito', undefined, null);
+  assert.deepEqual([site.gliders.map(({ key }) => key), site.assets['gliders/asa'], site.sprites['gliders/guarda-chuva'].frames, site.scenes.gelo[0].asset, site.assets['scenes/gelo/layer-x-a']], [['asa', 'guarda-chuva'], art, 4, 'scenes/gelo/layer-x-a', layer.imageUrl]);
+  const [lia, leo] = [await newPerson('Lia'), await newPerson('Leo')];
+  assert.deepEqual((await mine(lia)).gliders, ['guarda-chuva']);
+  await call(409, 'POST', `${GAME}/gliders`, { glider: 'asa' }, lia.token);
+  await pool.query(`INSERT INTO gamification.tb_game_player (fk_id_user, points) VALUES ($1, 60), ($2, 60) ON CONFLICT (fk_id_user) DO UPDATE SET points = 60`, [lia.userId, leo.userId]);
+  const bought = await call(200, 'POST', `${GAME}/gliders`, { glider: 'asa' }, lia.token);
+  assert.deepEqual([bought.points, bought.gliders], [10, ['asa', 'guarda-chuva']]);
+  await call(409, 'POST', `${GAME}/gliders`, { glider: 'asa' }, lia.token);
+  await call(200, 'POST', `${GAME}/gliders`, { glider: 'asa' }, leo.token);
+  const { transaction } = require('../dist/infra/database/transaction.js');
+  const { eraseGames, mergeGames } = require('../dist/modules/games/games.store.js');
+  await transaction((client) => mergeGames(client, lia.userId, leo.userId));
+  const joined = await mine(leo);
+  assert.deepEqual([joined.points, joined.gliders], [70, ['asa', 'guarda-chuva']]);
+  await transaction((client) => eraseGames(client, leo.userId));
+  assert.deepEqual((await mine(leo)).gliders, ['guarda-chuva']);
+  await call(400, 'PUT', '/games/infinito', { ...(({ title, description, config }) => ({ title, description, config: { ...config, scenes: { gelo: [layer, layer] } } }))(await call(200, 'GET', '/games/infinito')), imageUrl: null, isEnabled: true });
+  await save(({ config }) => { config.gliders = []; config.scenes = {}; config.sprites = {}; config.assets = {}; });
+});

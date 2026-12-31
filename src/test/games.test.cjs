@@ -7,7 +7,7 @@ process.env.JWT_SECRET ??= 'games-test';
 process.env.FNBR_API_TOKEN ??= 'games-test';
 const { GameRun, PIECE_WIDTH, SECTIONS, simulate } = require('../dist/modules/games/engine.js');
 const { configProblem, DEFAULT_CONFIG, engineRules, normalizeConfig, openItems } = require('../dist/modules/games/games.config.js');
-const { assetProblem, assetUrls, slotsOf } = require('../dist/modules/games/games.assets.js');
+const { assetProblem, assetUrls, sceneProblem, siteLayers, siteSprites, slotsOf } = require('../dist/modules/games/games.assets.js');
 const { CHECKPOINT_TICKS, review } = require('../dist/modules/games/games.review.js');
 const { pointsFor } = require('../dist/modules/games/games.site.js');
 const { changedTexts, textsOf, withCoins } = require('../dist/modules/games/games.texts.js');
@@ -220,6 +220,32 @@ test('every file of the game exists, and only known ones can be replaced', () =>
   assert.ok(assetProblem({ 'nada/disso': '/uploads/images/a.webp' }));
   assert.ok(assetProblem({ 'elementals/seta': 'javascript:alert(1)' }));
   assert.equal(assetUrls({ 'elementals/seta': '/uploads/x.webp' })['elementals/seta'], '/uploads/x.webp');
+});
+
+test('pieces are fixed or animated, and the background is made of layers', () => {
+  const layer = { key: 'x-a', name: 'Montanhas', imageUrl: '/uploads/images/m.webp', isEnabled: true, speed: 20, drift: 0, rise: 0, sway: 0, height: 100, bottom: 0, gap: 0, opacity: 100 };
+  // O fundo único de antes vira a primeira camada, no mesmo ritmo.
+  const old = normalizeConfig({ assets: { 'scenes/gelo/background': '/uploads/images/f.webp', 'scenes/gelo/spring': '/uploads/images/s.webp' } });
+  assert.deepEqual([old.scenes.gelo.length, old.scenes.gelo[0].imageUrl, old.scenes.gelo[0].speed, old.assets['scenes/gelo/background']], [1, '/uploads/images/f.webp', 25, undefined]);
+  assert.deepEqual(normalizeConfig(old), old);
+  // A que veio com o jogo é animada; uma trocada é fixa até alguém dizer o contrário.
+  const sprites = siteSprites(old);
+  assert.deepEqual([sprites['scenes/floresta/spring'].frames, sprites['scenes/gelo/spring'].frames], [6, 1]);
+  assert.equal(siteSprites({ ...old, sprites: { 'scenes/gelo/spring': { frames: 4, fps: 8, size: 90 } } })['scenes/gelo/spring'].frames, 4);
+  const scenes = { gelo: [layer, { ...layer, key: 'x-b', isEnabled: false }] };
+  assert.equal(sceneProblem({ ...DEFAULT_CONFIG, scenes }), null);
+  assert.deepEqual(siteLayers({ ...DEFAULT_CONFIG, scenes }).gelo.map(({ asset }) => asset), ['scenes/gelo/layer-x-a']);
+  assert.ok(sceneProblem({ ...DEFAULT_CONFIG, scenes: { lua: [layer] } }));
+  assert.ok(sceneProblem({ ...DEFAULT_CONFIG, scenes: { gelo: [layer, layer] } }));
+  assert.ok(sceneProblem({ ...DEFAULT_CONFIG, scenes: { gelo: [{ ...layer, imageUrl: 'https://outro.site/a.png' }] } }));
+  assert.ok(sceneProblem({ ...DEFAULT_CONFIG, sprites: { 'scenes/gelo/platform-m': { frames: 2, fps: 8, size: 100 } } }));
+  // Só um paraquedas pode usar a imagem do catálogo do Fortnite.
+  const gliders = { ...DEFAULT_CONFIG, gliders: [{ key: 'asa', name: 'Asa', isEnabled: true, unlock: 'free', amount: 1 }] };
+  const art = 'https://fortnite-api.com/images/cosmetics/br/glider_id_001/icon.png';
+  assert.equal(assetProblem({ 'gliders/asa': art }, gliders), null);
+  assert.ok(assetProblem({ 'elementals/seta': art }, gliders));
+  assert.ok(assetProblem({ 'gliders/asa': 'https://fortnite-api.com.outro.site/images/a.png' }, gliders));
+  assert.match(configProblem(gliders), /Asa/);
 });
 
 test('the names of the coins come from FortCards', () => {

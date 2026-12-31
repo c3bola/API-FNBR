@@ -37,6 +37,7 @@ gamesRoutes.get(`${base}/me/games/:code/chat-ranking`, route((request) => telegr
 gamesRoutes.put(`${base}/me/games/:code/visibility`, route((request) => telegram.setVisibility(currentUserId(request), request.params.code, request.body.isVisible, launchOf(request))));
 gamesRoutes.post(`${base}/me/games/:code/characters`, route((request) => site.unlock(currentUserId(request), request.params.code, 'characters', request.body.character, launchOf(request))));
 gamesRoutes.post(`${base}/me/games/:code/tracks`, route((request) => site.unlock(currentUserId(request), request.params.code, 'tracks', request.body.track, launchOf(request))));
+gamesRoutes.post(`${base}/me/games/:code/gliders`, route((request) => site.unlock(currentUserId(request), request.params.code, 'gliders', request.body.glider, launchOf(request))));
 gamesRoutes.post(`${base}/me/games/:code/purchases`, route((request) => site.buy(currentUserId(request), request.params.code, request.body.coin, launchOf(request))));
 gamesRoutes.post(`${base}/me/game-runs/:runId/checkpoints`, route((request) => site.checkpoint(currentUserId(request), request.params.runId, request.body)));
 gamesRoutes.post(`${base}/me/game-runs/:runId/finish`, route((request) => site.finish(currentUserId(request), request.params.runId, request.body)));

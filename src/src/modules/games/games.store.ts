@@ -127,6 +127,12 @@ export async function mergeGames(client: PoolClient, from: string, into: string)
      UPDATE gamification.tb_game_player SET points = points + (SELECT COALESCE(SUM(c.price), 0)::int FROM gamification.tb_game_track c
        WHERE c.fk_id_user = $1 AND NOT EXISTS (SELECT 1 FROM moved m WHERE m.fk_game = c.fk_game AND m.track_key = c.track_key)) WHERE fk_id_user = $2`, [from, into]);
   await client.query('DELETE FROM gamification.tb_game_track WHERE fk_id_user = $1', [from]);
+  await client.query(
+    `WITH moved AS (INSERT INTO gamification.tb_game_glider (fk_game, fk_id_user, glider_key, price, created_at)
+       SELECT fk_game, $2, glider_key, price, created_at FROM gamification.tb_game_glider WHERE fk_id_user = $1 ON CONFLICT DO NOTHING RETURNING fk_game, glider_key)
+     UPDATE gamification.tb_game_player SET points = points + (SELECT COALESCE(SUM(c.price), 0)::int FROM gamification.tb_game_glider c
+       WHERE c.fk_id_user = $1 AND NOT EXISTS (SELECT 1 FROM moved m WHERE m.fk_game = c.fk_game AND m.glider_key = c.glider_key)) WHERE fk_id_user = $2`, [from, into]);
+  await client.query('DELETE FROM gamification.tb_game_glider WHERE fk_id_user = $1', [from]);
   await client.query('DELETE FROM gamification.tb_game_player WHERE fk_id_user = $1', [from]);
 }
 
@@ -139,6 +145,7 @@ export async function eraseGames(client: PoolClient, userId: string): Promise<vo
   // O que já foi entregue é do FortCards e fica; o que ainda esperava some com a partida.
   await client.query('UPDATE gamification.tb_game_prize SET taken_at = NOW() WHERE fk_id_user = $1 AND paid_at IS NULL AND taken_at IS NULL', [userId]);
   await client.query('DELETE FROM gamification.tb_game_track WHERE fk_id_user = $1', [userId]);
+  await client.query('DELETE FROM gamification.tb_game_glider WHERE fk_id_user = $1', [userId]);
   await client.query('DELETE FROM gamification.tb_game_character WHERE fk_id_user = $1', [userId]);
   await client.query('DELETE FROM gamification.tb_game_launch WHERE fk_id_user = $1', [userId]);
   await client.query(`DELETE FROM gamification.tb_game_purchase WHERE fk_id_user = $1 AND created_at < NOW() - INTERVAL '1 day'`, [userId]);

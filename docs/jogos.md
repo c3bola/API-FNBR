@@ -87,7 +87,11 @@ As vagas estão em `games.assets.ts`, com a medida de cada arquivo. Os originais
 python API-FNBR/scripts/pack-infinito-assets.py game/assets
 ```
 
-Para trocar um arquivo, use o painel (Jogos > Imagens e sons). As medidas, a ordem dos quadros e os pedidos prontos para as artes que faltam estão em [jogos-artes.md](jogos-artes.md).
+As peças da pista podem ser fixas ou uma tira animada (`config.sprites`, por vaga; uma arte trocada é fixa enquanto o painel não disser o contrário). O fundo de cada cenário é uma lista de camadas (`config.scenes`), cada uma com a própria velocidade; sem nenhuma, o jogo desenha o fundo. O fundo único de antes é lido como a primeira camada. Nada disso entra no motor: só muda o desenho.
+
+Os paraquedas (`config.gliders`, compras em `tb_game_glider`) seguem a regra das músicas, e a imagem pode ser a do catálogo do Fortnite. A chegada acontece dentro da contagem do começo e não atrasa a partida; `effects.parachute` a desliga.
+
+Para trocar um arquivo, use o painel (Jogos > Imagens e sons, Cenários ou Paraquedas). As medidas, a ordem dos quadros e os pedidos prontos para as artes que faltam estão em [jogos-artes.md](jogos-artes.md).
 
 ## Textos
 

@@ -5,14 +5,14 @@ import { personJson } from '../../shared/person';
 import { supportersService } from '../supporters/supporters.service';
 import { GameRules } from './engine';
 import { COINS } from '../fortcards/fortcards.config';
-import { assetProblem, DEFAULT_COVER, slotsOf, TELEGRAM_COVER } from './games.assets';
+import { assetProblem, DEFAULT_COVER, sceneProblem, slotsOf, TELEGRAM_COVER } from './games.assets';
 import { configProblem, DEFAULT_CONFIG, GameConfig } from './games.config';
 import { payAndNotify, takeBack } from './games.prizes';
 import { changedTexts, textProblem, textSlots } from './games.texts';
 import { publishSoon } from './games.telegram';
 import { DAY, findGame, listGames, lockGamePlayer, playUrl, RunStatus } from './games.store';
 
-export interface GameInput { title: string; description: string; imageUrl: string | null; isEnabled: boolean; isOnSite?: boolean; config: Omit<GameConfig, 'texts'> & { texts?: Record<string, string> }; telegram?: Record<string, string> }
+export interface GameInput { title: string; description: string; imageUrl: string | null; isEnabled: boolean; isOnSite?: boolean; config: Omit<GameConfig, 'texts' | 'sprites' | 'scenes' | 'gliders'> & Partial<Pick<GameConfig, 'texts' | 'sprites' | 'scenes' | 'gliders'>>; telegram?: Record<string, string> }
 
 const RUN = `r.id_run AS id, r.fk_game AS game, r.status, r.score, r.claimed_score AS "claimedScore", r.metres, r.coins, r.captured, r.ticks, COALESCE(r.stage, 0) AS stage, r.points, r.reasons, r.note, r.started_at AS "startedAt",
   r.finished_at AS "finishedAt", r.decided_at AS "decidedAt", a.name AS author, COALESCE(g.is_blocked, FALSE) AS "isBlocked", ${personJson('p')} AS "user", r.inputs IS NOT NULL AS "hasReplay",
@@ -47,11 +47,12 @@ class GamesPanel {
   }
 
   async save(code: string, { title, description, imageUrl, isEnabled, isOnSite, config: input, telegram }: GameInput) {
-    // O painel de antes dos textos não os manda: ficam os que já estavam.
-    const config: GameConfig = { ...input, texts: input.texts ? changedTexts(input.texts) : (await findGame(code)).config.texts };
+    // Um painel anterior não manda tudo: o que falta fica como estava.
+    const { config: old } = await findGame(code);
+    const config: GameConfig = { ...input, gliders: input.gliders ?? old.gliders, sprites: input.sprites ?? old.sprites, scenes: input.scenes ?? old.scenes, texts: input.texts ? changedTexts(input.texts) : old.texts };
     if (!title.trim()) throw new HttpError(400, 'Dê um título ao jogo.');
     if (imageUrl && !/^(\/uploads\/|https:\/\/)\S+$/.test(imageUrl)) throw new HttpError(400, 'A imagem do jogo precisa ser da biblioteca ou um endereço https.');
-    const problem = configProblem(config) ?? assetProblem(config.assets, config) ?? textProblem(input.texts ?? {});
+    const problem = configProblem(config) ?? assetProblem(config.assets, config) ?? sceneProblem(config) ?? textProblem(input.texts ?? {});
     if (problem) throw new HttpError(400, problem);
     if (telegram) await this.checkNames(code, telegram);
     const saved = await pool.query(

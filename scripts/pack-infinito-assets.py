@@ -167,6 +167,29 @@ def scenery():
             save(crop.copy(), f'scenes/{biome}/{slot}')
 
 
+def strip(name, frames, target):
+    """Tira de uma peca animada: cada quadro centralizado pelos pes, que estao na mesma linha em todos."""
+    image = load(name)
+    alpha = image[..., 3] > 70
+    cell = image.shape[1] / frames
+    rows = np.where(alpha.sum(axis=1) > 2)[0]
+    top, bottom = int(rows.min()), int(rows.max()) + 1
+    crops = []
+    for index in range(frames):
+        left, right = round(index * cell), round((index + 1) * cell)
+        feet = np.where(alpha[bottom - (bottom - top) // 10:bottom, left:right].any(axis=0))[0]
+        columns = np.where(alpha[top:bottom, left:right].any(axis=0))[0]
+        middle = (feet.min() + feet.max()) // 2
+        crops.append((left + middle, max(middle - columns.min(), columns.max() - middle) + 2))
+    half = max(reach for _, reach in crops)
+    canvas = np.zeros((bottom - top + 2, half * 2 * frames, 4), np.uint8)
+    for index, (middle, reach) in enumerate(crops):
+        left = max(0, middle - reach)
+        piece = image[top:bottom, left:min(image.shape[1], middle + reach)].copy()
+        paste(canvas, piece, index * half * 2 + half - (middle - left), 2)
+    save(canvas, target)
+
+
 def icon(image, box, name, size):
     """Icone da folha de interface, que e JPEG sobre fundo escuro: o fundo sai de fora para dentro."""
     x, y, w, h = box
@@ -271,6 +294,7 @@ players()
 moves()
 elementals()
 scenery()
+strip('cenario/jump_pad.png', 6, 'pieces/spring')
 coin()
 screens()
 sounds()

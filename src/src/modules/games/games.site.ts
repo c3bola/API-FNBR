@@ -7,7 +7,7 @@ import { Quest } from '../fortcards/fortcards.quests';
 import { supportersService } from '../supporters/supporters.service';
 import { credit, lockPlayer, visit } from '../fortcards/fortcards.wallet';
 import { ENGINE_REVISION, GameRules, MAX_TICKS } from './engine';
-import { assetUrls } from './games.assets';
+import { assetUrls, siteLayers, siteSprites } from './games.assets';
 import { CharacterKey, engineRules, GameConfig, GameRewards, openItems } from './games.config';
 import { keepPrizes, payRun, prizesLeft, prizesOf, PrizeShown } from './games.prizes';
 import { Checkpoint, FinishedRun, review } from './games.review';
@@ -36,10 +36,11 @@ const card = ({ code, title, description, imageUrl, isEnabled, isOnSite }: Game)
 const forSale = <T extends { key: string; name: string; isEnabled: boolean; unlock: string; amount: number }>(items: T[]) => items.filter(({ isEnabled }) => isEnabled);
 /** Só o que esteve no ar conta como corrida que vale: o jogo mostra a missão paga junto com o resultado. */
 const questShown = ({ title, rewardCoin, rewardAmount }: Quest) => ({ title, reward: `+${rewardAmount.toLocaleString('pt-BR')} ${coinName(rewardCoin, rewardAmount)}`, icon: COINS[rewardCoin].icon });
-/** Os dois tipos de coisa que os pontos abrem no jogo: a lista dos ajustes, a tabela das compras e como o jogo fala delas. */
+/** Os tipos de coisa que os pontos abrem no jogo: a lista dos ajustes, a tabela das compras e como o jogo fala delas. */
 const GOODS = {
   characters: { table: 'gamification.tb_game_character', column: 'character_key', gone: 'Este personagem não está à venda agora.', owned: 'Você já tem este personagem.', one: 'este personagem' },
   tracks: { table: 'gamification.tb_game_track', column: 'track_key', gone: 'Esta música não está à venda agora.', owned: 'Você já tem esta música.', one: 'esta música' },
+  gliders: { table: 'gamification.tb_game_glider', column: 'glider_key', gone: 'Este paraquedas não está à venda agora.', owned: 'Você já tem este paraquedas.', one: 'este paraquedas' },
 } as const;
 
 /** Os jogos no Elementário. O placar que o navegador manda nunca é usado: a API refaz a partida com os toques. */
@@ -55,7 +56,7 @@ class GamesSite {
     return {
       ...card(game), telegramUrl: await telegramUrl(game), engineRevision: ENGINE_REVISION, rules: engineRules(config), elementals: config.rules.elementals.map(({ key, name }) => ({ key, name })),
       characters: forSale(config.characters).map(({ key, name, unlock, amount, animation }) => ({ key, name, unlock, amount, animation })),
-      tracks: forSale(config.tracks).map(({ key, name, unlock, amount }) => ({ key, name, unlock, amount })), effects: config.effects, prizes: this.prizes(config, assets), supporters: await this.supporters(config), assets, texts, rewards,
+      tracks: forSale(config.tracks).map(({ key, name, unlock, amount }) => ({ key, name, unlock, amount })), gliders: forSale(config.gliders).map(({ key, name, unlock, amount }) => ({ key, name, unlock, amount })), effects: config.effects, prizes: this.prizes(config, assets), supporters: await this.supporters(config), assets, sprites: siteSprites(config), scenes: siteLayers(config), texts, rewards,
       shop: {
         isEnabled: config.shop.isEnabled,
         // A imagem da moeda no FortCards vale mais que o ícone do jogo, a não ser que o painel tenha trocado o do jogo.
@@ -95,7 +96,7 @@ class GamesSite {
 
   async mine(userId: string, code: string, launchId?: string) {
     const game = await findGame(code);
-    const [totals, runs, bought, characters, tracks, today, team, chatBest] = await Promise.all([
+    const [totals, runs, bought, characters, tracks, gliders, today, team, chatBest] = await Promise.all([
       pool.query(
         `SELECT COALESCE((SELECT points FROM gamification.tb_game_player WHERE fk_id_user = $1), 0) AS points,
                 COALESCE((SELECT is_blocked FROM gamification.tb_game_player WHERE fk_id_user = $1), FALSE) AS "isBlocked",
@@ -109,11 +110,12 @@ class GamesSite {
       pool.query(`SELECT coin, COUNT(*)::int AS times FROM gamification.tb_game_purchase WHERE fk_id_user = $1 AND ${DAY('created_at')} = ${DAY('NOW()')} GROUP BY coin`, [userId]),
       pool.query<{ key: string }>('SELECT character_key AS key FROM gamification.tb_game_character WHERE fk_id_user = $1 AND fk_game = $2', [userId, code]),
       pool.query<{ key: string }>('SELECT track_key AS key FROM gamification.tb_game_track WHERE fk_id_user = $1 AND fk_game = $2', [userId, code]),
+      pool.query<{ key: string }>('SELECT glider_key AS key FROM gamification.tb_game_glider WHERE fk_id_user = $1 AND fk_game = $2', [userId, code]),
       pointsOfDay(pool, userId, new Date()), isTeam(userId), launchId ? bestInChat(userId, code, launchId) : null]);
     const { c1, c2, c3, c4, c5, c6, ...summary } = totals.rows[0];
     const open = (items: Parameters<typeof openItems>[0], rows: { key: string }[]) => openItems(items, summary.earnedPoints, rows.map(({ key }) => key));
     // Aberto num chat do Telegram, o recorde é o da pessoa nele.
-    return { ...summary, best: chatBest ?? summary.best, todayPoints: today, canPlay: !summary.isBlocked && (game.isEnabled || team), captured: [c1, c2, c3, c4, c5, c6], characters: open(game.config.characters, characters.rows), tracks: open(game.config.tracks, tracks.rows), runs: runs.rows, boughtToday: bought.rows };
+    return { ...summary, best: chatBest ?? summary.best, todayPoints: today, canPlay: !summary.isBlocked && (game.isEnabled || team), captured: [c1, c2, c3, c4, c5, c6], characters: open(game.config.characters, characters.rows), tracks: open(game.config.tracks, tracks.rows), gliders: open(game.config.gliders, gliders.rows), runs: runs.rows, boughtToday: bought.rows };
   }
 
   async start(userId: string, code: string, engineRevision: number, launchId?: string) {
@@ -189,7 +191,7 @@ class GamesSite {
     });
   }
 
-  /** Compra um personagem ou uma música, que fica com a pessoa mesmo que o preço mude depois. */
+  /** Compra um personagem, uma música ou um paraquedas, que fica com a pessoa mesmo que o preço mude depois. */
   async unlock(userId: string, code: string, kind: keyof typeof GOODS, key: CharacterKey, launchId?: string) {
     const { table, column, gone, owned, one } = GOODS[kind];
     const game = await findGame(code);

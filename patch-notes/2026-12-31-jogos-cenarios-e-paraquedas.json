@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-31",
+  "title": "Jogos: cenários em camadas, peças animadas e paraquedas",
+  "summary": "O fundo de cada cenário pode ter várias imagens, cada uma no próprio ritmo, as peças da pista podem ser animadas e o personagem chega de paraquedas.",
+  "version": "1.91.0",
+  "news": [
+    {
+      "title": "Paraquedas para colecionar no jogo",
+      "now": "Cada paraquedas pode ser grátis, liberado ao juntar pontos ou comprado com os pontos do jogo. Quem junta duas contas fica com os das duas, e um repetido volta em pontos.",
+      "link": {
+        "label": "Abrir os Paraquedas",
+        "route": "/jogos/infinito/paraquedas"
+      }
+    }
+  ],
+  "rules": [
+    {
+      "title": "Fundo que já tinha sido trocado",
+      "before": "Cada cenário tinha uma imagem de fundo só.",
+      "now": "Ela virou a primeira camada do cenário, no mesmo ritmo de antes. Dá para mudar a velocidade e colocar outras na frente.",
+      "link": {
+        "label": "Abrir os Cenários",
+        "route": "/jogos/infinito/cenarios"
+      }
+    }
+  ]
+}

@@ -8,11 +8,12 @@ O que vale a pena fazer para o jogo, na ordem de quanto muda para quem joga. Nad
 |---|---|---|---|
 | 1 | Movimentos extras dos personagens | 6 folhas | Jogos > Personagens > Arte do personagem |
 | 2 | Animação ao pegar cada elemental | 6 tiras | Jogos > Imagens e sons > Animação ao pegar o elemental |
-| 3 | Fundo de cada cenário | 5 imagens | Jogos > Imagens e sons > Cenário |
-| 4 | Trampolim, turbo, perigos e portal de cada cenário | até 30 imagens | Jogos > Imagens e sons > Cenário |
-| 5 | Músicas da loja | quantas quiser | Jogos > Músicas |
-| 6 | Som de cada elemental | 6 sons | Jogos > Elementais |
-| 7 | Ícones, card da pista, logotipo e fundos das telas | 12 imagens | Jogos > Imagens e sons |
+| 3 | Fundo de cada cenário, em camadas | 3 a 5 imagens por cenário | Jogos > Cenários |
+| 4 | Turbo, perigos, portal e trampolim de cada cenário | até 30 imagens ou tiras | Jogos > Cenários |
+| 5 | Paraquedas | quantos quiser | Jogos > Paraquedas |
+| 6 | Músicas da loja | quantas quiser | Jogos > Músicas |
+| 7 | Som de cada elemental | 6 sons | Jogos > Elementais |
+| 8 | Ícones, card da pista, logotipo e fundos das telas | 12 imagens | Jogos > Imagens e sons |
 
 ## Regras que valem para tudo
 
@@ -80,30 +81,97 @@ O primeiro quadro é um ponto de luz no centro, o quarto é o mais cheio, e o ú
 
 > Tira de sprites de 3072 × 512 px com 6 quadros iguais de 512 × 512 px lado a lado, sem linhas entre eles. Efeito de jogo em estilo cartoon: [ideia]. Quadro 1: pequeno brilho no centro. Quadros 2 e 3: cresce. Quadro 4: no máximo, ocupando 90% do quadro. Quadros 5 e 6: se desfaz até quase sumir. Sem personagem, sem texto, fundo totalmente transparente.
 
-## Cenários
+## Cenários: peças da pista
 
-As vagas são as mesmas nos cinco: Floresta, Deserto, Gelo, Vazio e Tecnologia.
+Em Jogos > Cenários, escolha o cenário (Floresta, Deserto, Gelo, Vazio ou Tecnologia). Cada peça tem duas opções:
 
-| Arte | Medida | Cuidado |
-|---|---|---|
-| Fundo | 1920 × 1080 px, JPEG ou WebP | As laterais se encaixam, porque ele se repete. Nada forte no centro, para não esconder a pista |
-| Trampolim | 110 × 60 px | Apoiado na borda de baixo |
-| Esteira de turbo | 150 × 26 px | Apoiada na borda de baixo, com setas para a direita |
-| Perigo do alto | 80 × 80 px | Centralizado. Precisa parecer perigoso: quem pula bate nele |
-| Perigo que sobe e desce | 90 × 70 px | Centralizado |
-| Perigo que rola | 80 × 80 px | Redondo: o jogo o gira |
-| Portal da fase | 220 × 320 px | Apoiado na borda de baixo, com o meio aberto |
+- **Fixa:** uma imagem só.
+- **Animada:** uma tira (sprite), com os quadros lado a lado, da esquerda para a direita, todos do mesmo tamanho. De 2 a 12 quadros; 6 a 12 quadros por segundo ficam bem.
 
-Pode ser feito no dobro do tamanho, na mesma proporção.
+| Peça | Fixa | Animada, 4 quadros | Animada, 6 quadros | Animada, 8 quadros | Como desenhar |
+|---|---|---|---|---|---|
+| Trampolim | 256 × 256 px | 1024 × 256 px | 1536 × 256 px | 2048 × 256 px | Apoiado na borda de baixo. Quadro 1 parado; depois comprime, estica e volta |
+| Esteira de turbo | 384 × 128 px | 1536 × 128 px | 2304 × 128 px | 3072 × 128 px | Apoiada na borda de baixo, com setas correndo para a direita |
+| Perigo baixo | 256 × 192 px | 1024 × 192 px | 1536 × 192 px | 2048 × 192 px | Apoiado na borda de baixo |
+| Perigo alto | 192 × 256 px | 768 × 256 px | 1152 × 256 px | 1536 × 256 px | Apoiado na borda de baixo |
+| Perigo do alto (flutua) | 256 × 256 px | 1024 × 256 px | 1536 × 256 px | 2048 × 256 px | Centralizado. Precisa parecer perigoso: quem pula bate nele |
+| Perigo que sobe e desce | 256 × 256 px | 1024 × 256 px | 1536 × 256 px | 2048 × 256 px | Centralizado |
+| Perigo que rola | 256 × 256 px | 1024 × 256 px | 1536 × 256 px | 2048 × 256 px | Redondo e centralizado: o jogo já o gira |
+| Portal da fase | 384 × 512 px | 1536 × 512 px | 2304 × 512 px | 3072 × 512 px | Apoiado na borda de baixo, com o meio aberto |
+| Enfeites 1 e 2 | 256 × 256 px | 1024 × 256 px | 1536 × 256 px | 2048 × 256 px | Apoiado na borda de baixo |
+
+Para outra quantidade, **largura da tira = largura de um quadro × quadros**; a altura não muda.
+
+- O trampolim fica no primeiro quadro e passa a animação uma vez quando alguém pisa. As outras peças repetem sem parar, então o último quadro precisa voltar para o primeiro sem salto.
+- O que muda de um quadro para o outro é só o movimento: a peça continua no mesmo lugar e do mesmo tamanho.
+- Deixe um espaço vazio entre os quadros. Nada passa de um para o outro.
+- “Tamanho no jogo” aumenta ou diminui o desenho. A área que machuca não muda.
+- **A IA entregou em 16:9, com sobras em cima e embaixo?** Envie assim mesmo: o painel acha os quadros e remonta a tira. Só precisa do fundo transparente e da quantidade certa de quadros. Se não ficar bom, mude o número de quadros ou use “Ajustar os quadros”.
+- O chão da ilha (pontas e meio) é sempre fixo, porque o meio se repete até o comprimento dela.
+
+> Tira de sprites de 1536 × 256 px com 6 quadros iguais de 256 × 256 px lado a lado, com espaço vazio entre eles e sem linhas. Objeto de jogo em estilo cartoon, contorno escuro grosso, cores vivas: [trampolim de cogumelo]. Vista de lado. O objeto fica sempre no mesmo lugar e do mesmo tamanho, apoiado na borda de baixo. Quadro 1: parado. Quadro 2: comprimido. Quadro 3: esticado. Quadros 4 a 6: balança até parar. Fundo totalmente transparente, sem sombra no chão, sem texto.
+
+## Cenários: fundo em camadas
+
+O tipo de imagem que se encaixa nas laterais chama-se **imagem contínua**, em inglês ***seamless*** ou ***tileable***. Para o jogo, ela só precisa se encaixar na horizontal: ***horizontally seamless*** (ou *tileable on the X axis*). Várias delas, uma na frente da outra, cada uma num ritmo, dão a profundidade: isso é o **paralaxe** (*parallax layers*).
+
+Cada cenário aceita até 8 camadas; de 3 a 5 já ficam bonitas e leves no celular. A ordem é da mais longe para a mais perto.
+
+| Camada | Medida | Fundo | Velocidade | Movimento próprio | Tamanho | Distância do chão |
+|---|---|---|---|---|---|---|
+| 1. Céu e horizonte | 1920 × 1080 px, JPEG ou WebP | Cheio | 5 a 10% | 0 | 100% | 0% |
+| 2. Nuvens | 1920 × 540 px, PNG ou WebP | Transparente | 10 a 15% | 4 a 12 px/s | 40 a 50% | 45 a 55% |
+| 3. Montanhas ao longe | 1920 × 540 px, PNG ou WebP | Transparente | 20 a 30% | 0 | 50 a 60% | 0 a 10% |
+| 4. Árvores ou construções | 1920 × 540 px, PNG ou WebP | Transparente | 40 a 55% | 0 | 40 a 50% | 0% |
+| 5. Névoa ou plantas da frente | 1920 × 360 px, PNG ou WebP | Transparente | 60 a 80% | 0 a 6 px/s | 20 a 30% | −5 a 0% |
+| Elemento solto (lua, balão, nave) | 512 × 512 px, PNG ou WebP | Transparente | 5 a 20% | 0 a 20 px/s | 15 a 30% | 50 a 70% |
+
+**O que cada controle faz**
+
+| Controle | Efeito |
+|---|---|
+| Velocidade | Quanto anda junto com a pista. 0% fica parada, 100% anda igual |
+| Movimento próprio | Anda sozinha, mesmo com a pista parada. Negativo inverte o lado |
+| Acompanha a subida | Quanto a camada desce quando o personagem sobe |
+| Balanço | Sobe e desce devagar, como algo flutuando |
+| Tamanho | Altura da imagem em relação à tela |
+| Distância do chão | Onde fica a borda de baixo da imagem |
+| Espaço até repetir | 0 emenda uma na outra. Num elemento solto, use 800 px ou mais |
+| Opacidade | Deixa a camada mais apagada, como se estivesse longe |
+
+**Cuidados**
+
+- A borda esquerda precisa continuar exatamente de onde a direita parou. O painel avisa quando não se encaixam e oferece “Encaixar com o espelho”, que junta a imagem com o reflexo dela. Serve para paisagens, mas não para algo com texto.
+- Nas camadas da frente, o desenho fica na metade de baixo, e a borda de baixo é cheia, sem buraco.
+- Quanto mais longe, mais clara e com menos contraste. Nada forte no centro, para não esconder a pista.
+- Num celular em pé aparece só um pedaço da largura: não dependa de um detalhe único. Use “Ver no celular” na prévia.
+- Com alguma camada ligada, as montanhas e nuvens desenhadas pelo jogo saem. O céu dele fica atrás de tudo, então a camada 1 é opcional.
+
+> Camada de fundo para jogo 2D, 1920 × 1080 px, **horizontally seamless, tileable on the X axis**: a borda direita continua exatamente na esquerda. Estilo cartoon, cores suaves, pouco contraste. Céu e horizonte de [floresta encantada ao entardecer], sem objetos grandes, sem personagens, sem texto.
+
+> Camada de paralaxe para jogo 2D, 1920 × 540 px, **horizontally seamless, tileable on the X axis**, fundo totalmente transparente. Só [montanhas ao longe], em silhueta de estilo cartoon, ocupando a metade de baixo e encostando na borda de baixo em toda a largura. Sem céu, sem texto.
+
+## Paraquedas
+
+O personagem chega de paraquedas durante a contagem do começo. Em Jogos > Paraquedas dá para ter quantos quiser, até 100: busque pelo nome os do próprio Fortnite, que já entram recortados, ou envie os seus. Cada pessoa escolhe o dela no jogo.
+
+| Arte | Fixa | Animada, 4 quadros | Animada, 6 quadros |
+|---|---|---|---|
+| Paraquedas, asa-delta ou guarda-chuva | 512 × 512 px | 2048 × 512 px | 3072 × 512 px |
+
+- Aberto, visto de frente ou levemente de lado, sem personagem pendurado.
+- O ponto em que o personagem segura fica no meio da borda de baixo.
+
+> Paraquedas de jogo em estilo cartoon, 512 × 512 px, contorno escuro grosso, cores vivas: [ideia]. Aberto, visto de frente, com as cordas se juntando no centro da borda de baixo. Sem personagem, sem texto, fundo totalmente transparente.
 
 ## Interface e telas
 
 | Arte | Medida |
 |---|---|
-| Ícones Como jogar, Músicas e Apoiar | 88 × 88 px, com o quadro do botão, como os outros |
+| Ícones Como jogar, Músicas, Paraquedas e Apoiar | 88 × 88 px, com o quadro do botão, como os outros |
 | Card achado na pista | 128 × 128 px |
 | Logotipo | Cerca de 900 × 400 px |
-| Fundos do menu, da loja, dos elementais, do ranking, do guia, das músicas e dos apoiadores | 1080 × 1920 px, com o assunto no centro |
+| Fundos do menu, da loja, dos elementais, do ranking, do guia, das músicas, dos paraquedas e dos apoiadores | 1080 × 1920 px, com o assunto no centro |
 
 ## Sons e músicas
 
@@ -116,4 +184,4 @@ Pode ser feito no dobro do tamanho, na mesma proporção.
 
 ## Como conferir
 
-O quadro “Experimente”, em Jogos > Corrida e fases, já usa os arquivos trocados antes de salvar. Se algo ficar torto, remova o arquivo: o original volta.
+Em Jogos > Cenários, a prévia mostra o cenário passando com uma peça de cada, no computador e no celular. O quadro “Experimente”, em Jogos > Corrida e fases, também já usa os arquivos trocados antes de salvar. Se algo ficar torto, remova o arquivo: o original volta.
