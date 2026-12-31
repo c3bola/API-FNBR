@@ -4,7 +4,7 @@ import { callGateway } from '../../shared/gateway-client';
 import { HttpError } from '../../shared/http';
 import { ensureTelegramUser, TelegramProfile } from '../../shared/telegram/telegram-identity';
 import { clubRightsService, holdsBenefit } from '../vips/club-rights.service';
-import { chanceSummary, DEFAULT_CHANCES, drawByTier, GiveawayChances, historyOf, luckOf, luckText, winChances } from './giveaways.chances';
+import { chanceSummary, DEFAULT_CHANCES, drawByTier, GiveawayChances, historyOf, luckOf, placeText, winChances } from './giveaways.chances';
 
 const BENEFIT = 'acoesPromocionais';
 
@@ -13,7 +13,7 @@ export interface NewGiveaway {
   winnersCount?: number; cost?: number; requiresSubscription?: boolean; imageUrl?: string | null; telegramFileId?: string | null;
   chances?: GiveawayChances; countsInHistory?: boolean;
 }
-export type GiveawayEdit = Partial<Pick<NewGiveaway, 'title' | 'type' | 'value' | 'description' | 'date' | 'winnersCount' | 'cost' | 'chances' | 'countsInHistory'>>;
+export type GiveawayEdit = Partial<Pick<NewGiveaway, 'title' | 'type' | 'value' | 'description' | 'date' | 'winnersCount' | 'cost' | 'chances' | 'countsInHistory' | 'requiresSubscription'>>;
 export interface ChancePreview { chances: GiveawayChances; winnersCount?: number; giveawayId?: string; groupId?: string; requiresSubscription?: boolean }
 
 const GIVEAWAYS = `
@@ -69,7 +69,7 @@ class GiveawaysService {
   /** A chance de cada participante ou, sem sorteio (ou ainda sem ninguém nele), a de cada assinante de hoje. Não grava nada. */
   async previewChances({ chances, winnersCount, giveawayId, groupId, requiresSubscription }: ChancePreview) {
     const giveaway = giveawayId ? await this.get(giveawayId) : null;
-    const isClub = giveaway?.requiresSubscription ?? requiresSubscription ?? true;
+    const isClub = requiresSubscription ?? giveaway?.requiresSubscription ?? true;
     const entered: string[] = giveaway?.participants.map((person: { id: string }) => person.id) ?? [];
     const people = (await pool.query(
       `SELECT p.id_user AS id, p.name, p.username, p.avatar_url AS avatar, ${holdsBenefit('p.id_user', BENEFIT)} AS subscribes FROM iam.vw_user_profile p
@@ -89,12 +89,7 @@ class GiveawaysService {
     };
   }
 
-  private async luckFor(giveaway: { groupId: string; requiresSubscription: boolean; chances: GiveawayChances }, userId: string, others: string[], db: Queryable = pool): Promise<string> {
-    const history = await historyOf(db, [...new Set([userId, ...others])], { communityId: giveaway.groupId, isClub: giveaway.requiresSubscription }, giveaway.chances.rotationMonths);
-    return luckText(luckOf(history, giveaway.chances).get(userId)!, history.find((item) => item.id === userId)!);
-  }
-
-  /** O que a pessoa vê no /acoes: o que está aberto, se já entrou, a chance dela e o que já ganhou. */
+  /** O que a pessoa vê no /acoes: o que está aberto, se já entrou, entre quantos concorre e o que já ganhou. */
   async ofPerson(userId: string) {
     const [open, subscribes, won] = await Promise.all([
       this.list('Ativo'), clubRightsService.has(userId, BENEFIT),
@@ -102,15 +97,15 @@ class GiveawaysService {
                   WHERE gp.fk_id_user = $1 AND gp.win_position IS NOT NULL AND g.status = 'drawn' ORDER BY g.drawn_at DESC LIMIT 5`, [userId])]);
     return {
       wins: won.rows,
-      open: await Promise.all(open.filter((giveaway) => giveaway.telegramMessageId).map(async (giveaway) => {
+      open: open.filter((giveaway) => giveaway.telegramMessageId).map((giveaway) => {
         const entered: string[] = giveaway.participants.map((person: { id: string }) => person.id);
         const canJoin = !giveaway.requiresSubscription || subscribes;
         return {
           number: giveaway.number, title: giveaway.title, value: giveaway.value, date: giveaway.date, groupName: giveaway.groupName, groupTelegramId: giveaway.groupTelegramId,
           telegramMessageId: giveaway.telegramMessageId, participants: entered.length, hasJoined: entered.includes(userId), canJoin, requiresSubscription: giveaway.requiresSubscription,
-          luck: canJoin ? await this.luckFor(giveaway, userId, entered) : null,
+          luck: canJoin ? placeText(entered.length, entered.includes(userId)) : null,
         };
-      })),
+      }),
     };
   }
 
@@ -158,11 +153,11 @@ class GiveawaysService {
     const has = (key: keyof GiveawayEdit) => key in input;
     const result = await pool.query(
       `UPDATE economy.tb_giveaway SET cost = COALESCE($2, cost), title = COALESCE($3, title), type = COALESCE($4, type), num_winners = COALESCE($5, num_winners),
-              chances = COALESCE($6::jsonb, chances), counts_in_history = COALESCE($7, counts_in_history),
+              chances = COALESCE($6::jsonb, chances), counts_in_history = COALESCE($7, counts_in_history), requires_subscription = COALESCE($15, requires_subscription),
               prize_value = CASE WHEN $8 THEN $9 ELSE prize_value END, description = CASE WHEN $10 THEN $11 ELSE description END, draw_date = CASE WHEN $12 THEN $13::timestamptz ELSE draw_date END
        WHERE id_giveaway = $1 AND (NOT $14 OR status = 'open')`,
       [id, cost ?? null, input.title ?? null, input.type ?? null, input.winnersCount ?? null, input.chances ? JSON.stringify(input.chances) : null, input.countsInHistory ?? null,
-        has('value'), input.value ?? null, has('description'), input.description ?? null, has('date'), input.date ?? null, isContent]);
+        has('value'), input.value ?? null, has('description'), input.description ?? null, has('date'), input.date ?? null, isContent, input.requiresSubscription ?? null]);
     const giveaway = await this.get(id);
     if (!result.rowCount) throw new HttpError(409, 'Só é possível alterar ações promocionais abertas.');
     if (isContent && giveaway.telegramMessageId) {
@@ -175,9 +170,8 @@ class GiveawaysService {
 
   async join(id: string, userId: string): Promise<{ result: 'joined' | 'already_joined' | 'closed' | 'subscription_required'; total: number; luck: string | null }> {
     const entry = await this.enter(id, userId);
-    if (entry.result !== 'joined' && entry.result !== 'already_joined') return { ...entry, luck: null };
-    const giveaway = await this.get(id);
-    return { ...entry, luck: await this.luckFor(giveaway, userId, giveaway.participants.map((person: { id: string }) => person.id)) };
+    const isIn = entry.result === 'joined' || entry.result === 'already_joined';
+    return { ...entry, luck: isIn ? placeText(entry.total, true) : null };
   }
 
   private async enter(id: string, userId: string): Promise<{ result: 'joined' | 'already_joined' | 'closed' | 'subscription_required'; total: number }> {

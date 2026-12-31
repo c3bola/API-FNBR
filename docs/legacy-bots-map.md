@@ -52,7 +52,7 @@ divulgação, clubinho e extra. Ficam em `bot_engine.tb_bot_channel` como `log:<
 | Comandos | Regra |
 |---|---|
 | Participar / Sortear / Cancelar | Botões inline dos sorteios publicados pelo Dashboard. Uma participação por pessoa; grupos do Clubinho exigem assinatura ativa. Peso no sorteio: `1 / (1 + vitórias no grupo × 0,3)` |
-| `regulamento` | Envia o regulamento dos sorteios |
+| `regulamento` | Envia o regulamento escrito no painel (Clubinho > Sorteios > Regulamento) |
 | `assinatura`, `pix`, `caixa`, `settag`, `help` | Consulta de assinatura, dados de pagamento, caixa do mês atual, escolha de título (até 16 caracteres) e ajuda |
 | Administração (migrada para o Painel) | `novosorteio`, `sorteios`, `participantes`, `register`, `setcusto`, `sub`, `assinaturas`, `suspend`, `setbase`, `sincronizarsub`, `revogesub`, `newadm`, `admins`, `adduser`, `log` — removidos do bot e gerenciados pelo Dashboard (`fn_admin_panel`) |
 

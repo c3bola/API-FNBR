@@ -9,6 +9,7 @@ import { botEventsService } from '../bots/bot-events.service';
 import { botGroupsService } from '../bots/bot-groups.service';
 import { botsService } from '../bots/bots.service';
 import { topicsService } from '../bots/topics.service';
+import { giveawayRulesService } from '../giveaways/giveaways.rules';
 import { giveawaysService } from '../giveaways/giveaways.service';
 import { blockedChatsService } from '../groups/blocked-chats.service';
 import { groupsService } from '../groups/groups.service';
@@ -228,6 +229,7 @@ botRuntimeRoutes.post(`${base}/ban-votes/:voteId/close`, bot(async (botId, { par
   input.status === 'vetoed' ? await runtime.requireModerator(botId, moderatorId, await banVotesService.communityOf(botId, params.voteId)) : null)));
 botRuntimeRoutes.post(`${base}/ban-votes/:voteId/restored`, bot((botId, { params }) => banVotesService.restored(botId, params.voteId)));
 
+botRuntimeRoutes.get(`${base}/rules`, bot(() => giveawayRulesService.current()));
 botRuntimeRoutes.get(`${base}/cash/config`, bot(() => vipsService.cashConfig()));
 botRuntimeRoutes.patch(`${base}/cash/config`, bot((_botId, { body }) => vipsService.setCashValue(body.field, body.value)));
 

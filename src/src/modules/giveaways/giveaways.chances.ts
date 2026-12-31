@@ -130,15 +130,8 @@ export function chanceSummary({ mode, growthPercent, maxWeight, newcomerWeight, 
   return `🍀 ${text[0].toUpperCase()}${text.slice(1)}.`;
 }
 
-/** A situação da pessoa, para ela mesma. */
-export function luckText({ weight, reason }: Luck, { waiting }: LuckHistory): string {
-  switch (reason) {
-    case 'equal': return '🎯 Todos têm a mesma chance.';
-    case 'first': return '🔄 Você está entre os primeiros da vez.';
-    case 'later': return '🔄 Primeiro vem quem ganhou menos vezes que você.';
-    case 'newcomer': return `🌱 Bônus de estreia: a sua chance vale ${number(weight)}×.`;
-    case 'waiting': return `🍀 ${times(waiting, 'participação', 'participações')} sem ganhar: a sua chance vale ${number(weight)}×.`;
-    case 'resting': return '🏆 Você ganhou há pouco: a sua chance está menor e volta a crescer em breve.';
-    default: return '🍀 A sua chance cresce a cada participação sem ganhar.';
-  }
+/** O lugar da pessoa, para ela mesma. Só conta quem participa: os números da regra ficam no painel. */
+export function placeText(participants: number, hasJoined: boolean): string {
+  if (hasJoined) return participants === 1 ? '🎟️ Por enquanto só você está participando.' : `🎟️ Você é 1 entre ${participants} participantes.`;
+  return participants === 0 ? '🎟️ Ninguém entrou ainda: seja a primeira pessoa.' : `🎟️ Entrando agora, você será 1 entre ${participants + 1} participantes.`;
 }

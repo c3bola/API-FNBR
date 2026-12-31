@@ -265,7 +265,7 @@ test('a giveaway is undone when it cannot be published and is drawn only once', 
   const people = Array.from({ length: 4 }, () => ({ id: unique(), firstName: 'P' }));
   const joins = await Promise.all(people.map((user) => bot(200, 'POST', `${url}/entries`, { user })));
   assert.ok(joins.every(({ result }) => result === 'joined'));
-  assert.deepEqual(await bot(200, 'POST', `${url}/entries`, { user: people[0] }), { result: 'already_joined', total: 4, luck: '🌱 Bônus de estreia: a sua chance vale 1,5×.' });
+  assert.deepEqual(await bot(200, 'POST', `${url}/entries`, { user: people[0] }), { result: 'already_joined', total: 4, luck: '🎟️ Você é 1 entre 4 participantes.' });
 
   const draws = await Promise.all([1, 2].map(() => call('POST', `${url}/draw`, {}, process.env.FNBR_API_TOKEN)));
   assert.deepEqual(draws.map(({ status }) => status).sort(), [200, 409]);
@@ -306,7 +306,7 @@ test('the chance mode of each giveaway decides who can win, and only open ones a
   const second = await create({ winnersCount: 2, chances: { ...defaults, restPercent: 0 } });
   const lucks = [];
   for (const user of people) lucks.push((await enter(second, user)).luck);
-  assert.equal(lucks.filter((text) => /ganhou há pouco/.test(text)).length, 1);
+  assert.deepEqual(lucks, ['🎟️ Por enquanto só você está participando.', '🎟️ Você é 1 entre 2 participantes.', '🎟️ Você é 1 entre 3 participantes.'], 'os números da regra ficam no painel');
   const preview = await panel(200, 'POST', '/giveaways/chances/preview', { giveawayId: second.id, chances: second.chances });
   assert.equal(preview.source, 'participants');
   assert.deepEqual(preview.people.map(({ id, chance, reason }) => [id === winner.id, chance, reason]).sort(), [[false, 1, 'newcomer'], [false, 1, 'newcomer'], [true, 0, 'resting']]);
@@ -318,13 +318,62 @@ test('the chance mode of each giveaway decides who can win, and only open ones a
   await panel(409, 'PATCH', `/giveaways/${second.id}`, { title: 'Tarde demais' });
 
   const third = await create({ countsInHistory: false });
-  const edited = await panel(200, 'PATCH', `/giveaways/${third.id}`, { title: 'Novo título', value: null, winnersCount: 3, chances: { ...defaults, mode: 'rotation' } });
-  assert.deepEqual([edited.title, edited.winnersCount, edited.chances.mode, edited.countsInHistory], ['Novo título', 3, 'rotation', false]);
+  const edited = await panel(200, 'PATCH', `/giveaways/${third.id}`, { title: 'Novo título', value: null, winnersCount: 3, requiresSubscription: true, chances: { ...defaults, mode: 'rotation' } });
+  assert.deepEqual([edited.title, edited.winnersCount, edited.chances.mode, edited.countsInHistory, edited.requiresSubscription], ['Novo título', 3, 'rotation', false, true]);
+  assert.equal((await enter(third, people[0])).result, 'subscription_required');
+  assert.equal((await panel(200, 'PATCH', `/giveaways/${third.id}`, { requiresSubscription: false })).requiresSubscription, false);
   assert.match(gatewayCalls.at(-1).body.giveaway.chanceText, /menos vezes/);
   const mine = await bot(200, 'GET', `/bot-runtime/sorteio/members/${people[0].id}/giveaways`);
   assert.equal(mine.open.find((item) => item.number === third.number).hasJoined, false);
   assert.ok(mine.wins.length >= 1);
+  assert.match(mine.open.find((item) => item.number === third.number).luck, /primeira pessoa/);
   await panel(200, 'DELETE', `/giveaways/${third.id}`);
+});
+
+test('the rules are written in the panel, keep every version and are sent with the values of today', options, async () => {
+  const before = await panel(200, 'GET', '/giveaways/rules');
+  const live = await bot(200, 'GET', '/bot-runtime/sorteio/rules');
+  assert.match(live.text, /REGULAMENTO[\s\S]*por mês/);
+  assert.doesNotMatch(live.text, /\{\{/);
+  for (const text of ['Olá {{nada}}', '<b>aberto', 'x'.repeat(4097), '{{button:Ler|exemplo}}', '   ']) await panel(400, 'POST', '/giveaways/rules', { text });
+  const text = 'Regras <b>novas</b>: {{base_value}} {{button:Ler mais|https://exemplo.com}}';
+  const saved = await panel(201, 'POST', '/giveaways/rules', { text, note: 'Mais curto' });
+  assert.equal(saved.versions.length, before.versions.length + 1);
+  assert.deepEqual([saved.versions[0].text, saved.versions[0].note, saved.versions[1].text], [text, 'Mais curto', before.versions[0].text]);
+  assert.ok(saved.versions[0].author);
+  await panel(409, 'POST', '/giveaways/rules', { text });
+  const sent = await bot(200, 'GET', '/bot-runtime/sorteio/rules');
+  assert.match(sent.text, /^Regras <b>novas<\/b>: R\$ \d+,\d\d$/);
+  assert.deepEqual(sent.buttons, [[{ text: 'Ler mais', url: 'https://exemplo.com' }]]);
+  assert.equal((await panel(201, 'POST', '/giveaways/rules', { text: before.versions[0].text })).versions.length, before.versions.length + 2);
+});
+
+test('a ban by mistake is undone in every group, with or without a record', options, async () => {
+  const [place, vip] = [await group(), await group({ isVip: true })];
+  for (const item of [place, vip]) await panel(204, 'PUT', `/groups/${item.id}/moderation-bots/guardaoi/status`, { isEnabled: true });
+  const telegramId = unique();
+  const { userId } = await bot(200, 'POST', '/bot-runtime/guardaoi/context', { user: { id: telegramId, firstName: 'Engano' }, chat: { id: Number(place.platformId), type: 'supergroup' } });
+  gatewayReply = () => ({ status: 200, body: { failedChatIds: [], log: null } });
+  await panel(201, 'POST', `/members/${userId}/actions`, { actionType: 'ban', groupId: place.id, reason: 'Engano' });
+  await panel(201, 'POST', `/members/${userId}/actions`, { actionType: 'ban', reason: 'Engano' });
+
+  gatewayReply = () => ({ status: 502, body: { message: 'O Telegram recusou a operação.' } });
+  await panel(502, 'POST', `/members/${userId}/release-ban`);
+  assert.equal((await panel(200, 'GET', `/members/${userId}`)).status, 'Banido', 'recusado, nada muda');
+
+  gatewayReply = (url) => ({ status: 200, body: url.endsWith('/unbanned') ? { isNotified: true } : { failedChatIds: [Number(vip.platformId)], wasBanned: true } });
+  assert.deepEqual(await panel(200, 'POST', `/members/${userId}/release-ban`), { revoked: 2, wasBanned: true, failedGroups: [vip.name], isNotified: true });
+  const order = gatewayCalls.at(-2).body;
+  assert.equal(order.operation, 'revoke');
+  for (const item of [place, vip]) assert.ok(order.chatIds.includes(Number(item.platformId)));
+  assert.deepEqual(gatewayCalls.at(-1), { ...gatewayCalls.at(-1), url: '/internal/members/unbanned', body: { telegramUserId: telegramId, groupName: null } });
+  assert.equal((await panel(200, 'GET', `/members/${userId}`)).status, 'Ativo');
+
+  // Banido à mão no Telegram: não há registro, e mesmo assim dá para desfazer.
+  assert.deepEqual(await panel(200, 'POST', `/members/${userId}/release-ban`), { revoked: 0, wasBanned: true, failedGroups: [vip.name], isNotified: true });
+  gatewayReply = () => ({ status: 200, body: { failedChatIds: [], wasBanned: false } });
+  assert.deepEqual(await panel(200, 'POST', `/members/${userId}/release-ban`), { revoked: 0, wasBanned: false, failedGroups: [], isNotified: false });
+  assert.match(gatewayCalls.at(-1).url, /moderate$/, 'quem não estava banido não recebe aviso');
 });
 
 test('who stops subscribing stays in the list but cannot win a Clubinho giveaway', options, async () => {

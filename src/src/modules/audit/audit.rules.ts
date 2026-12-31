@@ -57,6 +57,7 @@ const PLAN: AuditTarget = {
 const CASH: AuditTarget = { sql: `SELECT 'Caixa do Clubinho' AS name, to_jsonb(t) AS state FROM economy.tb_cash_config t LIMIT 1`, params: [] };
 const MODERATION = row('community.tb_moderation_action', 'id_action', '(SELECT p.name FROM iam.vw_user_profile p WHERE p.id_user = t.fk_id_user)', 'actionId');
 const GIVEAWAY = (param: string) => row('economy.tb_giveaway', 'id_giveaway', 't.title', param);
+const RULES: AuditTarget = { sql: `SELECT 'Regulamento' AS name, to_jsonb(t) - 'id_version' - 'fk_id_created_by' - 'created_at' AS state FROM economy.tb_giveaway_rules t ORDER BY t.id_version DESC LIMIT 1`, params: [] };
 const TICKET = row('community.tb_ticket', 'id_ticket', '(SELECT p.name FROM iam.vw_user_profile p WHERE p.id_user = t.fk_id_user)', 'ticketId');
 const EXTRA = row('community.tb_message_extra', 'keyword', 't.keyword', 'keyword');
 const TEMPLATE = row('bot_engine.tb_render_template', 'id_template', `t.name || ' (' || COALESCE(t.fk_id_bot, 'geral') || ')'`, 'templateId');
@@ -98,7 +99,7 @@ const PANEL: AuditRule[] = [
   ...area('members', [
     ['PATCH', '/members/:memberId', 'Alterou o membro', MEMBER], ['PUT', '/members/:memberId/access', 'Alterou o acesso ao painel', MEMBER],
     ['POST', '/members/:memberId/actions', 'Aplicou uma punição', MEMBER], ['PATCH', '/members/:memberId/actions/:actionId', 'Corrigiu o motivo de uma punição', MODERATION],
-    ['DELETE', '/members/:memberId/actions/:actionId', 'Retirou uma punição', MODERATION], ['POST', '/members/:memberId/notes', 'Escreveu uma anotação', MEMBER],
+    ['DELETE', '/members/:memberId/actions/:actionId', 'Retirou uma punição', MODERATION], ['POST', '/members/:memberId/release-ban', 'Desfez um banimento', MEMBER], ['POST', '/members/:memberId/notes', 'Escreveu uma anotação', MEMBER],
     ['DELETE', '/members/:memberId/notes/:noteId', 'Excluiu uma anotação', row('community.tb_member_note', 'id_note', '(SELECT p.name FROM iam.vw_user_profile p WHERE p.id_user = t.fk_id_user)', 'noteId')]]),
   ...area('vip', [
     ['POST', '/vips/payments', 'Registrou um pagamento'], ['POST', '/vips/sync-telegram', 'Sincronizou o Clubinho com o Telegram'], ['PUT', '/vips/cash/config', 'Alterou a configuração do caixa', CASH],
@@ -113,7 +114,7 @@ const PANEL: AuditRule[] = [
     ['POST', '/announcements', 'Criou um aviso'], ['PUT', '/announcements/:id', 'Alterou um aviso', row('bot_engine.tb_announcement', 'id_announcement', 't.title', 'id')],
     ['DELETE', '/announcements/:id', 'Excluiu um aviso', row('bot_engine.tb_announcement', 'id_announcement', 't.title', 'id')]]),
   ...area('giveaways', [
-    ['POST', '/giveaways', 'Criou um sorteio'], ['PUT', '/giveaways/chances', 'Mudou as chances padrão dos sorteios', CASH], ['PATCH', '/giveaways/:id', 'Alterou um sorteio', GIVEAWAY('id')], ['DELETE', '/giveaways/:id', 'Cancelou um sorteio', GIVEAWAY('id')], ['POST', '/giveaways/:id/draw', 'Sorteou os vencedores', GIVEAWAY('id')]]),
+    ['POST', '/giveaways', 'Criou um sorteio'], ['PUT', '/giveaways/chances', 'Mudou as chances padrão dos sorteios', CASH], ['POST', '/giveaways/rules', 'Publicou o regulamento', RULES], ['PATCH', '/giveaways/:id', 'Alterou um sorteio', GIVEAWAY('id')], ['DELETE', '/giveaways/:id', 'Cancelou um sorteio', GIVEAWAY('id')], ['POST', '/giveaways/:id/draw', 'Sorteou os vencedores', GIVEAWAY('id')]]),
   ...area('support', [
     ['POST', '/tickets/invites/revoke', 'Revogou os links do grupo de atendimento'], ['POST', '/tickets/:ticketId/close', 'Fechou um atendimento', TICKET], ['POST', '/tickets/:ticketId/messages', 'Respondeu um atendimento', TICKET],
     ['PUT', '/extras/:keyword', 'Salvou uma resposta rápida', EXTRA], ['DELETE', '/extras/:keyword', 'Excluiu uma resposta rápida', EXTRA]]),

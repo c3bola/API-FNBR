@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-31",
+  "title": "Regulamento no painel e banimento por engano",
+  "summary": "O regulamento passa a ser escrito no painel, com histórico. Um banimento feito por engano se desfaz com um botão, e o grupo do Clubinho fica só com assinantes e SuperAdmins.",
+  "version": "1.90.0",
+  "rules": [
+    {
+      "title": "A pessoa vê entre quantos está concorrendo",
+      "before": "O /acoes e o aviso ao participar mostravam os números da nossa regra, como “a sua chance vale 1,75×”.",
+      "now": "Mostram só o lugar da pessoa, como “Você é 1 entre 34 participantes”. Os números da regra ficam no painel. O cálculo de quem ganha não mudou."
+    }
+  ],
+  "todo": [
+    "Leia o regulamento no painel. É o texto que estava no Telegram, com cinco mudanças: preços, chave Pix e porcentagens entram sozinhos; a validade aponta para o /plano; o comprovante vai pelo /paguei, e não mais para um administrador; e está escrito que só concorre quem estiver com a assinatura ativa na hora do resultado."
+  ]
+}

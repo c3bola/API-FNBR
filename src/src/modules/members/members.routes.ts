@@ -28,6 +28,8 @@ membersRoutes.patch('/members/:memberId/actions/:actionId', route((request) => m
 membersRoutes.delete('/members/:memberId/actions/:actionId', route((request) => moderationService.revokeFromPanel(
   request.params.memberId, request.params.actionId, currentUserId(request))));
 
+membersRoutes.post('/members/:memberId/release-ban', route((request) => moderationService.releaseBan(request.params.memberId, currentUserId(request))));
+
 membersRoutes.get('/members/:memberId/notes', route((request) => membersService.notes(request.params.memberId)));
 membersRoutes.post('/members/:memberId/notes', route((request) => membersService.addNote(
   request.params.memberId, request.body.text, currentUserId(request)), 201));

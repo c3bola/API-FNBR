@@ -19,7 +19,7 @@ export const SORTEIO_RESPONSES: Record<string, ResponseVariant[]> = {
     nativeResponse('main', 'Ajuda', `{{commands}}\n\n${HOW_TO_JOIN}`, COMMANDS),
     nativeResponse('start', 'Início no privado', [
       '👋 Olá, <b>{{first_name}}</b>!', 'Eu sou o bot de <b>ações promocionais</b> e do <b>Clubinho</b> da comunidade Fortnite Brasil.',
-      '🎁 <b>Ações promocionais:</b> quando houver uma nos grupos, toque em "Participar da ação" e aguarde o resultado. Em /acoes você vê as abertas e a sua chance.',
+      '🎁 <b>Ações promocionais:</b> quando houver uma nos grupos, toque em "Participar da ação" e aguarde o resultado. Em /acoes você vê as abertas e entre quantas pessoas está concorrendo.',
       '⭐ <b>Clubinho:</b> a assinatura que mantém a comunidade e dá benefícios a quem apoia.', '📦 <b>Planos</b>\n{{plans}}',
       '📅 Dá para pagar <b>3, 6 ou 12 meses</b> de uma vez (trimestral, semestral ou anual): é só enviar o valor total no PIX. Use /pix para ver a chave.',
       '{{automatic}}', '📝 <b>Não achou o ID?</b> Mande aqui a foto ou o PDF do comprovante depois de usar /paguei, e um administrador libera.',
@@ -52,7 +52,7 @@ export const SORTEIO_RESPONSES: Record<string, ResponseVariant[]> = {
   ],
   acoes: [
     nativeResponse('main', 'Ações abertas', '🎁 <b>Ações promocionais abertas</b>\n\n{{list}}\n\n{{wins}}', {
-      list: ['Uma por uma, com a situação e a chance da pessoa', '<b>Clube Fortnite de janeiro</b>\n📅 31/01/2027 20:00 · 👥 34 participantes\n✅ Você está participando\n🍀 3 participações sem ganhar: a sua chance vale 1,75×.'],
+      list: ['Uma por uma, com a situação da pessoa', '<b>Clube Fortnite de janeiro</b>\n📅 31/01/2027 20:00 · 💬 Clubinho\n✅ Você está participando\n🎟️ Você é 1 entre 34 participantes.'],
       wins: ['O que a pessoa já ganhou (vazio sem vitórias)', '🏆 <b>Você já ganhou:</b> Passe de Batalha (12/06/2026)'],
     }),
     nativeResponse('none', 'Nenhuma aberta', '🎁 <b>Nenhuma ação promocional aberta agora.</b>\n\nQuando houver uma, ela é publicada no grupo.\n\n{{wins}}', { wins: ['O que a pessoa já ganhou (vazio sem vitórias)', '🏆 <b>Você já ganhou:</b> Passe de Batalha (12/06/2026)'] }),

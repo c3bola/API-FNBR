@@ -36,7 +36,7 @@ interface Outcome {
   /** A pessoa assina o Clubinho e perdeu os benefícios com esta punição. */
   clubSuspended: boolean;
 }
-interface GatewayResult { failedChatIds?: (string | number)[]; log?: { chatId: number; messageId: number } | null }
+interface GatewayResult { wasBanned?: boolean; failedChatIds?: (string | number)[]; log?: { chatId: number; messageId: number } | null }
 
 const RECORD = `
   SELECT a.id_action AS id, a.type, a.source, a.reason,
@@ -113,15 +113,54 @@ class ModerationService {
         const affected = row.fk_id_comunidade ? chats : await globalChats(botId, row.type, client);
         const id = await this.telegramId(client, userId);
         await callGateway(`/internal/bots/${encodeURIComponent(botId)}/moderate`, {
-          operation: 'revoke', telegramUserId: id, chatIds: affected.map((chat) => Number(chat.platform_id)), action,
+          operation: 'revoke', telegramUserId: id, chatIds: affected.map((chat) => Number(chat.platform_id)), action, by: await this.nameOf(client, moderatorId),
         });
         return { action, telegramUserId: id };
       }
       return { action, telegramUserId: null };
     });
     // Só depois de gravada a liberação os direitos do Clubinho voltam a constar.
-    if (telegramUserId) await this.syncClubTitle(telegramUserId);
+    if (telegramUserId && action.type === 'ban') await this.tellUnbanned(telegramUserId, action.groupName);
+    else if (telegramUserId) await this.syncClubTitle(telegramUserId);
     return action;
+  }
+
+  /**
+   * Desfaz o banimento em todos os grupos, o do Clubinho incluído. Vale também para quem foi banido direto no Telegram, de que não há
+   * registro, e pode ser repetido quando algum grupo não responde.
+   */
+  async releaseBan(userId: string, moderatorId: string) {
+    const { botId } = await this.targets(null);
+    const { telegramUserId, revoked, wasBanned, failedGroups } = await transaction(async (client) => {
+      const id = await this.telegramId(client, userId);
+      const closed = await client.query(
+        `UPDATE community.tb_moderation_action a SET status = 'revoked', revoked_at = NOW(), fk_id_revoked_by = $2 WHERE a.fk_id_user = $1 AND a.type = 'ban' AND ${inForce('a')}`,
+        [userId, moderatorId]);
+      const blocked = await client.query(`UPDATE iam.tb_user SET status = 'active' WHERE id_user = $1 AND status = 'banned'`, [userId]);
+      const chats = await globalChats(botId, 'ban', client);
+      const result = await callGateway<GatewayResult>(`/internal/bots/${encodeURIComponent(botId)}/moderate`, {
+        operation: 'revoke', telegramUserId: id, chatIds: chats.map((chat) => Number(chat.platform_id)), by: await this.nameOf(client, moderatorId),
+        action: { type: 'ban', groupName: null },
+      });
+      const failed = new Set((result.failedChatIds ?? []).map(String));
+      return {
+        telegramUserId: id, revoked: closed.rowCount ?? 0, wasBanned: Boolean(closed.rowCount || blocked.rowCount || result.wasBanned),
+        failedGroups: chats.filter((chat) => failed.has(chat.platform_id)).map((chat) => chat.name),
+      };
+    });
+    return { revoked, wasBanned, failedGroups, isNotified: wasBanned && await this.tellUnbanned(telegramUserId, null) };
+  }
+
+  /** Quem foi desbanido está fora dos grupos: é no privado que fica sabendo, e o assinante recebe o convite do Clubinho. */
+  private async tellUnbanned(telegramUserId: number, groupName: string | null): Promise<boolean> {
+    return callGateway<{ isNotified: boolean }>('/internal/members/unbanned', { telegramUserId, groupName }).then(({ isNotified }) => isNotified === true, (error) => {
+      console.warn('[Moderation] A pessoa desbanida não foi avisada:', error instanceof Error ? error.message : error);
+      return false;
+    });
+  }
+
+  private async nameOf(db: Queryable, userId: string): Promise<string | null> {
+    return (await db.query('SELECT name FROM iam.vw_user_profile WHERE id_user = $1', [userId])).rows[0]?.name ?? null;
   }
 
   private async syncClubTitle(telegramUserId: number): Promise<void> {
