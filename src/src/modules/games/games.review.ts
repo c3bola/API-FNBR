@@ -26,15 +26,27 @@ export const CHECKPOINT_TICKS = 10 * TICKS_PER_SECOND;
 /** Folga do relógio: a rede atrasa a resposta que começa a partida. */
 const CLOCK_SLACK = 2;
 const MIN_JUMPS = 40;
-/** Desvio, em instantes de 1/60 s. Pessoas ficam bem acima de 2. */
-const ROBOTIC_LEAD = 1.2;
+/** Parte dos pulos a até tantos instantes de 1/60 s do pulo do meio. Uma pessoa atenta fica perto da metade; um ou outro pulo diferente não esconde um robô. */
+const ROBOTIC_SHARE = 0.8;
+const ROBOTIC_LEAD = 1.5;
 const ROBOTIC_HOLD = 0.6;
 
 const isOrdered = (inputs: number[], ticks: number) => inputs.every((tick, index) => Number.isInteger(tick) && tick >= 0 && tick <= ticks && (index === 0 || tick >= inputs[index - 1]));
 
-export function deviation(values: number[]): number {
-  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-  return Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length);
+/** Que parte dos valores fica a até `range` do que está no meio. */
+export function sameness(values: number[], range: number): number {
+  const middle = [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+  return values.filter((value) => Math.abs(value - middle) <= range).length / values.length;
+}
+const percent = (value: number) => `${Math.round(value * 100)}%`;
+
+/**
+ * Relógio gasto por tempo de jogo, no acompanhamento do meio. Uma pausa ou uma queda da rede atrasa um ou dois; quem deixa o jogo em câmera lenta
+ * para ter mais tempo de reagir atrasa todos, também quando diz que foram pausas. Com poucos acompanhamentos não dá para saber: devolve 1.
+ */
+export function pace(checkpoints: Checkpoint[]): number {
+  const steps = checkpoints.slice(1).map(({ tick, at }, index) => (new Date(at).getTime() - new Date(checkpoints[index].at).getTime()) / 1000 / ((tick - checkpoints[index].tick) / TICKS_PER_SECOND));
+  return steps.length < 4 ? 1 : steps.sort((a, b) => a - b)[Math.floor((steps.length - 1) / 2)];
 }
 
 /** Refaz a partida e compara com o que o navegador disse e com o relógio da API. */
@@ -61,10 +73,12 @@ export function review({ rules, seed, startedAt, checkpoints, received }: RunEvi
   if (!reasons.length) {
     const holds = run.inputs.flatMap((tick, index) => index % 2 ? [tick - run.inputs[index - 1]] : []);
     const { leads } = game;
-    if (leads.length >= MIN_JUMPS && deviation(leads) < ROBOTIC_LEAD) add('robotic', `${leads.length} pulos quase sempre à mesma distância do perigo (variação de ${seconds(deviation(leads) / TICKS_PER_SECOND)}).`);
-    else if (holds.length >= MIN_JUMPS && deviation(holds) < ROBOTIC_HOLD) add('robotic', `${holds.length} toques com a mesma duração.`);
+    if (leads.length >= MIN_JUMPS && sameness(leads, ROBOTIC_LEAD) >= ROBOTIC_SHARE) add('robotic', `${percent(sameness(leads, ROBOTIC_LEAD))} dos ${leads.length} pulos à mesma distância do perigo.`);
+    else if (holds.length >= MIN_JUMPS && sameness(holds, ROBOTIC_HOLD) >= ROBOTIC_SHARE + 0.1) add('robotic', `${percent(sameness(holds, ROBOTIC_HOLD))} dos ${holds.length} toques com a mesma duração.`);
     const paused = Math.min(run.pausedMs / 1000, Math.max(0, clock - played));
-    if (clock - paused > played * 1.35 + 15) add('slow', `${seconds(played)} de jogo em ${seconds(clock - paused)} de relógio, sem contar as pausas.`);
+    const rhythm = pace(checkpoints);
+    if (rhythm > 1.3) add('slow', `Cada 10 s de jogo levaram cerca de ${seconds(rhythm * 10)} de relógio, do começo ao fim.`);
+    else if (clock - paused > played * 1.35 + 15) add('slow', `${seconds(played)} de jogo em ${seconds(clock - paused)} de relógio, sem contar as pausas.`);
     if (run.pauses > 6 && run.pauses > played / 15) add('pauses', `${run.pauses} pausas em ${seconds(played)} de jogo.`);
     const expected = Math.floor(run.ticks / CHECKPOINT_TICKS);
     if (expected >= 3 && checkpoints.length < expected / 2) add('gaps', `Chegaram ${checkpoints.length} de ${expected} acompanhamentos durante a partida.`);

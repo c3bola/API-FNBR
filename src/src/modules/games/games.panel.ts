@@ -2,16 +2,19 @@ import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { personJson } from '../../shared/person';
+import { supportersService } from '../supporters/supporters.service';
 import { GameRules } from './engine';
-import { assetProblem, ASSET_SLOTS, DEFAULT_COVER, TELEGRAM_COVER } from './games.assets';
+import { COINS } from '../fortcards/fortcards.config';
+import { assetProblem, DEFAULT_COVER, slotsOf, TELEGRAM_COVER } from './games.assets';
 import { configProblem, DEFAULT_CONFIG, GameConfig } from './games.config';
-import { changedTexts, textProblem, TEXT_SLOTS } from './games.texts';
+import { payAndNotify, takeBack } from './games.prizes';
+import { changedTexts, textProblem, textSlots } from './games.texts';
 import { publishSoon } from './games.telegram';
 import { DAY, findGame, listGames, lockGamePlayer, playUrl, RunStatus } from './games.store';
 
-export interface GameInput { title: string; description: string; imageUrl: string | null; isEnabled: boolean; config: Omit<GameConfig, 'texts'> & { texts?: Record<string, string> }; telegram?: Record<string, string> }
+export interface GameInput { title: string; description: string; imageUrl: string | null; isEnabled: boolean; isOnSite?: boolean; config: Omit<GameConfig, 'texts'> & { texts?: Record<string, string> }; telegram?: Record<string, string> }
 
-const RUN = `r.id_run AS id, r.fk_game AS game, r.status, r.score, r.claimed_score AS "claimedScore", r.metres, r.coins, r.captured, r.ticks, r.points, r.reasons, r.note, r.started_at AS "startedAt",
+const RUN = `r.id_run AS id, r.fk_game AS game, r.status, r.score, r.claimed_score AS "claimedScore", r.metres, r.coins, r.captured, r.ticks, COALESCE(r.stage, 0) AS stage, r.points, r.reasons, r.note, r.started_at AS "startedAt",
   r.finished_at AS "finishedAt", r.decided_at AS "decidedAt", a.name AS author, COALESCE(g.is_blocked, FALSE) AS "isBlocked", ${personJson('p')} AS "user", r.inputs IS NOT NULL AS "hasReplay",
   CASE WHEN r.fk_launch IS NULL THEN 'site' ELSE 'telegram' END AS origin, place.name AS "groupName"`;
 const FROM = `FROM gamification.tb_game_run r JOIN iam.vw_user_profile p ON p.id_user = r.fk_id_user LEFT JOIN gamification.tb_game_player g ON g.fk_id_user = r.fk_id_user
@@ -27,13 +30,14 @@ class GamesPanel {
   }
 
   async get(code: string) {
-    const [game, bots, stats] = await Promise.all([findGame(code), this.bots(), pool.query(
+    const [game, bots, codes, stats] = await Promise.all([findGame(code), this.bots(), supportersService.active(), pool.query(
       `SELECT COUNT(*) FILTER (WHERE today)::int AS "runsToday", COUNT(DISTINCT fk_id_user) FILTER (WHERE today)::int AS "playersToday", COALESCE(SUM(points) FILTER (WHERE today AND status = 'approved'), 0)::int AS "pointsToday",
               COUNT(*) FILTER (WHERE status = 'review')::int AS "inReview", COUNT(*) FILTER (WHERE status = 'rejected' AND finished_at > NOW() - INTERVAL '7 days')::int AS "rejectedWeek"
        FROM (SELECT *, ${DAY('finished_at')} = ${DAY('NOW()')} AS today FROM gamification.tb_game_run WHERE fk_game = $1 AND status IN ('approved', 'review', 'rejected')) r`, [code])]);
     const { telegram, ...shown } = game;
     const { texts: _none, ...defaults } = DEFAULT_CONFIG;
-    return { ...shown, playUrl: playUrl(code), telegramCoverUrl: TELEGRAM_COVER, bots: bots.map((bot) => ({ ...bot, shortName: telegram[bot.id] ?? null })), defaults: { ...defaults, imageUrl: DEFAULT_COVER }, slots: ASSET_SLOTS, textSlots: TEXT_SLOTS, stats: stats.rows[0] };
+    return { ...shown, playUrl: playUrl(code), telegramCoverUrl: TELEGRAM_COVER, bots: bots.map((bot) => ({ ...bot, shortName: telegram[bot.id] ?? null })), defaults: { ...defaults, imageUrl: DEFAULT_COVER }, slots: slotsOf(game.config), textSlots: textSlots(),
+      coinNames: { coupon: COINS.coupon.plural, star: COINS.star.plural, vbuck: COINS.vbuck.plural }, supporterCodes: codes.map(({ id, code: name, ownerName }) => ({ id, code: name, ownerName })), stats: stats.rows[0] };
   }
 
   /** Os bots que respondem ao /games: o FortMe e as cópias dele. */
@@ -42,17 +46,17 @@ class GamesPanel {
       `SELECT id_bot AS id, name, username FROM bot_engine.tb_bot WHERE category = 'Engajamento' AND is_active ORDER BY fk_id_source_bot IS NOT NULL, sort_order, name`)).rows;
   }
 
-  async save(code: string, { title, description, imageUrl, isEnabled, config: input, telegram }: GameInput) {
+  async save(code: string, { title, description, imageUrl, isEnabled, isOnSite, config: input, telegram }: GameInput) {
     // O painel de antes dos textos não os manda: ficam os que já estavam.
     const config: GameConfig = { ...input, texts: input.texts ? changedTexts(input.texts) : (await findGame(code)).config.texts };
     if (!title.trim()) throw new HttpError(400, 'Dê um título ao jogo.');
     if (imageUrl && !/^(\/uploads\/|https:\/\/)\S+$/.test(imageUrl)) throw new HttpError(400, 'A imagem do jogo precisa ser da biblioteca ou um endereço https.');
-    const problem = configProblem(config) ?? assetProblem(config.assets) ?? textProblem(input.texts ?? {});
+    const problem = configProblem(config) ?? assetProblem(config.assets, config) ?? textProblem(input.texts ?? {});
     if (problem) throw new HttpError(400, problem);
     if (telegram) await this.checkNames(code, telegram);
     const saved = await pool.query(
-      'UPDATE gamification.tb_game SET title = $2, description = $3, image_url = $4, is_enabled = $5, config = $6, telegram = COALESCE($7::jsonb, telegram), updated_at = NOW() WHERE code = $1',
-      [code, title.trim(), description.trim(), imageUrl === DEFAULT_COVER ? null : imageUrl, isEnabled, JSON.stringify(config), telegram ? JSON.stringify(telegram) : null]);
+      'UPDATE gamification.tb_game SET title = $2, description = $3, image_url = $4, is_enabled = $5, config = $6, telegram = COALESCE($7::jsonb, telegram), is_on_site = COALESCE($8, is_on_site), updated_at = NOW() WHERE code = $1',
+      [code, title.trim(), description.trim(), imageUrl === DEFAULT_COVER ? null : imageUrl, isEnabled, JSON.stringify(config), telegram ? JSON.stringify(telegram) : null, isOnSite ?? null]);
     if (!saved.rowCount) throw new HttpError(404, 'Jogo não encontrado.');
     return this.get(code);
   }
@@ -105,10 +109,14 @@ class GamesPanel {
       await lockGamePlayer(client, run.userId);
       if (change) await client.query('UPDATE gamification.tb_game_player SET points = points + $2 WHERE fk_id_user = $1', [run.userId, change]);
       await client.query('UPDATE gamification.tb_game_run SET status = $2, note = $3, fk_id_author = $4, decided_at = NOW() WHERE id_run = $1', [runId, status, note?.trim() || null, authorId]);
+      if (run.status === 'approved') await takeBack(client, runId);
+      // Aprovada de novo, volta a valer o que tinha sido retirado.
+      if (status === 'approved') await client.query('UPDATE gamification.tb_game_prize SET taken_at = NULL, paid_at = NULL, fk_id_card = NULL WHERE fk_id_run = $1 AND taken_at IS NOT NULL', [runId]);
       // O placar do grupo acompanha a decisão: entra com a aprovação e sai com a recusa do que já tinha ido.
       await client.query(`UPDATE gamification.tb_game_run SET score_next_at = CASE WHEN ${place} THEN NOW() END, score_attempts = 0 WHERE id_run = $1`, [runId]);
     });
     publishSoon(runId);
+    if (action === 'approve') await payAndNotify(runId);
     return this.run(runId);
   }
 

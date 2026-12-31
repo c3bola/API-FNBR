@@ -1,13 +1,33 @@
-import { ELEMENTAL_KEYS, ElementalKey, ElementalRule, GameRules } from './engine';
+import { ELEMENTAL_KEYS, ElementalKey, ElementalRule, GameRules, PRIZE_KEYS } from './engine';
 import type { Coin } from '../fortcards/fortcards.config';
 
 export const CHARACTER_KEYS = ['jonesy', 'heroina', 'embananado', 'abraco', 'acorde', 'demi'] as const;
-export type CharacterKey = (typeof CHARACTER_KEYS)[number];
+/** Um dos que vêm com o jogo ou um criado no painel. */
+export type CharacterKey = string;
+/** Cada movimento da vitrine é uma linha da folha do personagem ou da folha de movimentos extras (`moves/<chave>`). Sem esta, ele corre. */
+export const ANIMATIONS = ['run', 'jump', 'idle', 'spin', 'celebrate', 'dash'] as const;
+export type CharacterAnimation = (typeof ANIMATIONS)[number];
+export const MAX_CHARACTERS = 60;
+export const MAX_TRACKS = 40;
+/** Cada fase traz um sorteio por prêmio. */
+export type PrizeKey = (typeof PRIZE_KEYS)[number];
+export const KEY = /^[a-z0-9-]{1,30}$/;
 
 export interface GameElemental extends ElementalRule { name: string }
 /** `total`: quem já ganhou `amount` pontos no jogo, mesmo que os tenha gastado. `price`: comprado por `amount` pontos. */
 export type CharacterUnlock = 'free' | 'total' | 'price';
-export interface GameCharacter { key: CharacterKey; name: string; isEnabled: boolean; unlock: CharacterUnlock; amount: number }
+interface Unlockable { key: string; name: string; isEnabled: boolean; unlock: CharacterUnlock; amount: number }
+/** A ordem da lista é a do jogo. */
+export interface GameCharacter extends Unlockable { animation: CharacterAnimation }
+/** Uma música da corrida. O arquivo fica em `assets`, na vaga `music/<chave>`. */
+export type GameTrack = Unlockable;
+/** Um prêmio na pista. `chance` em % por fase, com no máximo um de cada por corrida e `perDay` por dia. O card é sempre um só. */
+export interface GamePrize { key: PrizeKey; isEnabled: boolean; chance: number; amount: number; perDay: number }
+/** O que o jogo mostra a mais. Os números são % do original. */
+export interface GameEffects { particles: number; shake: number; flash: number; bursts: boolean; trails: boolean; speedLines: boolean; confetti: boolean; vibration: boolean }
+/** Os códigos de apoiador no jogo: no rodapé dos menus e numa tela em que um personagem fala de cada um. A ordem da lista é a da tela. */
+export interface GameSupporter { codeId: number; isEnabled: boolean; character: CharacterKey; animation: CharacterAnimation; /** Em branco, vale a fala dos textos do jogo. */ message: string }
+export interface GameSupporters { inFooter: boolean; hasScreen: boolean; items: GameSupporter[] }
 export interface GameRewards {
   /** Quantos pontos do placar valem um ponto da loja. */
   scorePerPoint: number; maxPointsPerRun: number; maxPointsPerDay: number;
@@ -17,9 +37,13 @@ export interface GameRewards {
 /** `amount` moedas do FortCards por `price` pontos, até `perDay` vezes por dia. */
 export interface GameShopItem { coin: Coin; isEnabled: boolean; amount: number; price: number; perDay: number }
 export interface GameConfig {
-  rules: Omit<GameRules, 'elementals'> & { elementals: GameElemental[] };
+  rules: Omit<GameRules, 'elementals' | 'prizes'> & { elementals: GameElemental[] };
   characters: GameCharacter[];
   rewards: GameRewards;
+  tracks: GameTrack[];
+  prizes: { isEnabled: boolean; items: GamePrize[] };
+  effects: GameEffects;
+  supporters: GameSupporters;
   shop: { isEnabled: boolean; items: GameShopItem[] };
   /** Só o que o painel trocou: vaga (`games.assets.ts`) e endereço. */
   assets: Record<string, string>;
@@ -28,11 +52,12 @@ export interface GameConfig {
 }
 
 const elemental = (key: ElementalKey, name: string, weight: number, points: number, seconds: number): GameElemental => ({ key, name, weight, points, seconds });
-const character = (key: CharacterKey, name: string): GameCharacter => ({ key, name, isEnabled: true, unlock: 'free', amount: 300 });
+const character = (key: CharacterKey, name: string): GameCharacter => ({ key, name, isEnabled: true, unlock: 'free', amount: 300, animation: 'run' });
 
 export const DEFAULT_CONFIG: GameConfig = {
   rules: {
     startSpeed: 330, maxSpeed: 660, secondsToMax: 180, jumpHeight: 150, gapSize: 100, hazardRate: 38, coinRate: 65, coinPoints: 5, pointsPerMetre: 1, elementalEvery: 7,
+    stageMetres: 200, difficulty: 100, speedGrowth: 3, stageBonus: 50,
     elementals: [
       elemental('seta', 'Setinha', 40, 20, 8), elemental('galaxia', 'Galáxia', 26, 40, 9), elemental('pimentao', 'Pimentão', 16, 70, 7),
       elemental('doutor', 'Doutor', 10, 120, 0), elemental('banana', 'Embananado', 6, 200, 12), elemental('rocha', 'Rocha do Vazio', 2, 400, 9),
@@ -49,6 +74,13 @@ export const DEFAULT_CONFIG: GameConfig = {
       { coin: 'vbuck', isEnabled: true, amount: 100, price: 120, perDay: 2 },
     ],
   },
+  tracks: [],
+  prizes: {
+    isEnabled: true,
+    items: [{ key: 'coupon', isEnabled: true, chance: 10, amount: 1, perDay: 1 }, { key: 'star', isEnabled: true, chance: 4, amount: 1, perDay: 1 }, { key: 'card', isEnabled: true, chance: 2, amount: 1, perDay: 1 }],
+  },
+  effects: { particles: 100, shake: 100, flash: 100, bursts: true, trails: true, speedLines: true, confetti: true, vibration: true },
+  supporters: { inFooter: true, hasScreen: true, items: [] },
   assets: {},
   texts: {},
 };
@@ -64,14 +96,35 @@ const listed = <T extends object>(usual: T[], saved: unknown, id: keyof T): T[] 
 
 const strings = (value: unknown): Record<string, string> => (isObject(value) ? Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) : {});
 
+/** Listas que o painel aumenta e reordena: vale a ordem salva. O que veio com o jogo não some, e entra no fim quando é novo. */
+function ordered<T extends Unlockable>(usual: T[], saved: unknown, blank: T, max: number): T[] {
+  const list = (Array.isArray(saved) ? saved : []).filter((item): item is Record<string, unknown> & { key: string } => isObject(item) && typeof item.key === 'string' && KEY.test(item.key));
+  const known = [...new Map(list.map((item) => [item.key, over(usual.find(({ key }) => key === item.key) ?? { ...blank, key: item.key, name: item.key }, item)])).values()].slice(0, max);
+  return [...known, ...usual.filter(({ key }) => !known.some((item) => item.key === key))];
+}
+const isAnimation = (value: string): value is CharacterAnimation => (ANIMATIONS as readonly string[]).includes(value);
+const BLANK_TRACK: GameTrack = { key: '', name: '', isEnabled: true, unlock: 'free', amount: 300 };
+
+function supporters(value: unknown): GameSupporters {
+  const saved = isObject(value) ? value : {};
+  const items = (Array.isArray(saved.items) ? saved.items : []).filter((item): item is Record<string, unknown> => isObject(item) && Number.isInteger(item.codeId))
+    .map((item) => over({ codeId: 0, isEnabled: true, character: '', animation: 'idle' as CharacterAnimation, message: '' }, item)).map((item) => ({ ...item, animation: isAnimation(item.animation) ? item.animation : 'idle' as const }));
+  return { ...over({ inFooter: true, hasScreen: true }, { inFooter: saved.inFooter, hasScreen: saved.hasScreen }), items: [...new Map(items.map((item) => [item.codeId, item])).values()] };
+}
+
 export function normalizeConfig(value: unknown): GameConfig {
   const saved = isObject(value) ? value : {};
   const rules = isObject(saved.rules) ? saved.rules : {};
   const shop = isObject(saved.shop) ? saved.shop : {};
+  const prizes = isObject(saved.prizes) ? saved.prizes : {};
   const { elementals, ...numbers } = DEFAULT_CONFIG.rules;
   return {
     rules: { ...over(numbers, rules), elementals: listed(elementals, rules.elementals, 'key') },
-    characters: listed(DEFAULT_CONFIG.characters, saved.characters, 'key'),
+    characters: ordered(DEFAULT_CONFIG.characters, saved.characters, character('', ''), MAX_CHARACTERS).map((item) => ({ ...item, animation: isAnimation(item.animation) ? item.animation : 'run' })),
+    tracks: ordered([], saved.tracks, BLANK_TRACK, MAX_TRACKS),
+    prizes: { isEnabled: typeof prizes.isEnabled === 'boolean' ? prizes.isEnabled : DEFAULT_CONFIG.prizes.isEnabled, items: listed(DEFAULT_CONFIG.prizes.items, prizes.items, 'key') },
+    effects: over(DEFAULT_CONFIG.effects, saved.effects),
+    supporters: supporters(saved.supporters),
     rewards: over(DEFAULT_CONFIG.rewards, saved.rewards),
     shop: { isEnabled: typeof shop.isEnabled === 'boolean' ? shop.isEnabled : DEFAULT_CONFIG.shop.isEnabled, items: listed(DEFAULT_CONFIG.shop.items, shop.items, 'coin') },
     assets: strings(saved.assets),
@@ -79,25 +132,33 @@ export function normalizeConfig(value: unknown): GameConfig {
   };
 }
 
-/** Os personagens que a pessoa pode usar. */
-export const openCharacters = ({ characters }: GameConfig, earned: number, bought: string[]): CharacterKey[] =>
-  characters.filter(({ key, isEnabled, unlock, amount }) => isEnabled && (unlock === 'free' || bought.includes(key) || (unlock === 'total' && earned >= amount))).map(({ key }) => key);
+/** Os personagens, ou as músicas, que a pessoa pode usar. */
+export const openItems = (items: Unlockable[], earned: number, bought: string[]): string[] =>
+  items.filter(({ key, isEnabled, unlock, amount }) => isEnabled && (unlock === 'free' || bought.includes(key) || (unlock === 'total' && earned >= amount))).map(({ key }) => key);
 
-/** Só o que o motor usa, sempre na mesma ordem: é o que fica guardado com a partida. */
-export function engineRules({ rules }: GameConfig): GameRules {
+/** Só o que o motor usa, sempre na mesma ordem: é o que fica guardado com a partida. `prizes` diz quais prêmios a pessoa ainda pode achar hoje. */
+export function engineRules({ rules, prizes }: GameConfig, available: readonly PrizeKey[] = []): GameRules {
   const { elementals, ...numbers } = rules;
-  return { ...numbers, elementals: ELEMENTAL_KEYS.map((key) => { const { weight, points, seconds } = elementals.find((item) => item.key === key)!; return { key, weight, points, seconds }; }) };
+  return { ...numbers, elementals: ELEMENTAL_KEYS.map((key) => { const { weight, points, seconds } = elementals.find((item) => item.key === key)!; return { key, weight, points, seconds }; }),
+    prizes: PRIZE_KEYS.map((key) => { const { isEnabled, chance } = prizes.items.find((item) => item.key === key)!; return prizes.isEnabled && isEnabled && available.includes(key) ? chance : 0; }) };
 }
 
 /** Nulo quando dá para salvar. Os limites de cada número estão no contrato. */
-export function configProblem({ rules, characters, shop, rewards }: GameConfig): string | null {
+export function configProblem({ rules, characters, shop, rewards, tracks, prizes, assets }: GameConfig): string | null {
   if (rules.maxSpeed < rules.startSpeed) return 'A velocidade máxima precisa ser maior ou igual à inicial.';
   if (!rules.elementals.some(({ weight }) => weight > 0)) return 'Pelo menos um elemental precisa ter chance de aparecer.';
   if (!characters.some(({ isEnabled }) => isEnabled)) return 'Deixe pelo menos um personagem liberado.';
   // Sem um grátis, quem chega agora não teria com quem jogar.
   if (!characters.some(({ isEnabled, unlock }) => isEnabled && unlock === 'free')) return 'Deixe pelo menos um personagem ligado de graça.';
-  if ([...characters, ...rules.elementals].some(({ name }) => !name.trim())) return 'Dê um nome a cada personagem e a cada elemental.';
-  if (new Set(characters.map(({ key }) => key)).size !== CHARACTER_KEYS.length || new Set(rules.elementals.map(({ key }) => key)).size !== ELEMENTAL_KEYS.length || new Set(shop.items.map(({ coin }) => coin)).size !== 3) return 'Envie cada personagem, elemental e moeda uma vez.';
+  if ([...characters, ...tracks, ...rules.elementals].some(({ name }) => !name.trim())) return 'Dê um nome a cada personagem, a cada música e a cada elemental.';
+  if (![...characters, ...tracks].every(({ key }) => KEY.test(key)) || new Set(characters.map(({ key }) => key)).size !== characters.length || new Set(tracks.map(({ key }) => key)).size !== tracks.length) return 'Há um personagem ou uma música repetida na lista.';
+  if (CHARACTER_KEYS.some((key) => !characters.some((item) => item.key === key))) return 'Os personagens que vieram com o jogo não podem ser excluídos: desligue os que não quiser.';
+  const noSheet = characters.find(({ key }) => !(CHARACTER_KEYS as readonly string[]).includes(key) && !assets[`players/${key}`]);
+  if (noSheet) return `Envie a folha de animação de ${noSheet.name}.`;
+  const noFile = tracks.find(({ key }) => !assets[`music/${key}`]);
+  if (noFile) return `Envie o arquivo da música ${noFile.name}.`;
+  if (new Set(prizes.items.map(({ key }) => key)).size !== PRIZE_KEYS.length) return 'Envie cada prêmio da pista uma vez.';
+  if (new Set(rules.elementals.map(({ key }) => key)).size !== ELEMENTAL_KEYS.length || new Set(shop.items.map(({ coin }) => coin)).size !== 3) return 'Envie cada elemental e cada moeda uma vez.';
   if (rewards.maxPointsPerRun > rewards.maxPointsPerDay) return 'O limite de pontos por partida não pode passar do limite do dia.';
   return null;
 }

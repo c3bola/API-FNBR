@@ -6,7 +6,7 @@
  * Só usa soma, subtração, multiplicação, divisão e raiz: são as contas que dão o mesmo resultado em qualquer navegador. Nada de seno, potência,
  * relógio ou Math.random aqui.
  */
-export const ENGINE_REVISION = 2;
+export const ENGINE_REVISION = 3;
 export const TICKS_PER_SECOND = 60;
 /** Uma partida acaba aqui, mesmo sem erro: 30 minutos. */
 export const MAX_TICKS = 30 * 60 * TICKS_PER_SECOND;
@@ -37,30 +37,76 @@ export interface GameRules {
   /** Segundos, em média, entre um elemental e o próximo. */
   elementalEvery: number;
   elementals: ElementalRule[];
+  /** Tamanho de cada fase, em metros. Cada uma tem um cenário, e a mecânica dele. */
+  stageMetres: number;
+  /** Quanto a pista aperta de uma fase para a outra, em % do original. Zero deixa tudo como na primeira. */
+  difficulty: number;
+  /** Depois da velocidade máxima, quanto ela ainda cresce por fase, em %. */
+  speedGrowth: number;
+  /** Pontos por atravessar o portal de uma fase nova. */
+  stageBonus: number;
+  /** Chance, em % por fase, de cada prêmio de `PRIZE_KEYS` aparecer. No máximo um de cada por corrida. */
+  prizes: number[];
 }
+
+/** O que dá para achar na pista e levar para o FortCards. A posição é a mesma em `rules.prizes` e em `prizes` do resultado. */
+export const PRIZE_KEYS = ['coupon', 'star', 'card'] as const;
 
 export type PieceSize = 's' | 'm' | 'l';
 export const PIECE_WIDTH: Record<PieceSize, number> = { s: 130, m: 168, l: 301 };
 export const BIOMES = 5;
-export interface Platform { x: number; y: number; width: number; pieces: PieceSize[]; biome: number; decor: { x: number; kind: 1 | 2 }[] }
-export interface Hazard { x: number; y: number; width: number; height: number; isTall: boolean; biome: number; isGone: boolean }
+/** `moving` sobe e desce; `crumble` cai pouco depois de ser pisada. */
+export type PlatformKind = 'solid' | 'moving' | 'crumble';
+export interface Platform {
+  x: number; y: number; width: number; pieces: PieceSize[]; biome: number; decor: { x: number; kind: 1 | 2 }[]; kind: PlatformKind;
+  /** Altura no instante anterior, altura de descanso e ponto do vaivém. */
+  before: number; home: number; phase: number;
+  /** Instantes desde que alguém pisou, numa `crumble`. */
+  age: number; fall: number;
+}
+/** `air` fica no alto, e quem pula bate; `drone` sobe e desce; `roller` vem rolando ao encontro de quem corre. */
+export type HazardKind = 'low' | 'tall' | 'air' | 'drone' | 'roller';
+export interface Hazard { x: number; y: number; width: number; height: number; kind: HazardKind; biome: number; isGone: boolean; homeX: number; homeY: number; phase: number }
 export interface Coin { x: number; y: number; isGone: boolean }
 export interface Elemental { x: number; y: number; kind: number; isGone: boolean }
+export interface Prize { x: number; y: number; kind: number; isGone: boolean }
+/** Trampolins e esteiras de turbo: basta passar correndo por cima. */
+export interface Prop { x: number; y: number; kind: 'spring' | 'pad'; biome: number; isGone: boolean }
+/** O portal que abre uma fase. */
+export interface Gate { x: number; y: number; stage: number; isGone: boolean }
 /** O que aconteceu neste instante, para o site tocar sons e efeitos. */
-export type GameEvent = { type: 'jump' | 'doubleJump' | 'land' | 'coin' | 'burn' | 'hurt' | 'rescue' | 'dead'; x: number; y: number } | { type: 'elemental'; x: number; y: number; kind: number };
-export interface RunResult { ticks: number; score: number; metres: number; coins: number; captured: number[]; isDead: boolean; cause: 'fall' | 'hazard' | null }
+export type GameEvent = { type: 'jump' | 'doubleJump' | 'land' | 'coin' | 'burn' | 'hurt' | 'rescue' | 'dead' | 'spring' | 'boost' | 'crumble'; x: number; y: number }
+  | { type: 'elemental' | 'prize'; x: number; y: number; kind: number } | { type: 'stage'; x: number; y: number; stage: number };
+export interface RunResult { ticks: number; score: number; metres: number; coins: number; captured: number[]; stage: number; prizes: number[]; isDead: boolean; cause: 'fall' | 'hazard' | null }
 
 export const PLAYER = { width: 40, height: 88 };
 /** Altura do chão da fenda, que segura quem cairia. */
 export const BRIDGE_Y = 560;
 const DEATH_Y = 700;
 const GRAVITY = 0.75;
+/** No Vazio tudo cai devagar. */
+const VOID_GRAVITY = 0.56;
+const [FOREST, DESERT, ICE, VOID, TECH] = [0, 1, 2, 3, 4];
+/** O gelo escorrega. */
+const ICE_SPEED = 1.08;
+/** O quanto a velocidade ainda passa da máxima, no fim. */
+const MAX_GROWTH = 0.35;
 const TOP_Y = 330;
 const BOTTOM_Y = 510;
 const FIRST_PLATFORM = 1600;
 const AHEAD = 2600;
 const BEHIND = 700;
-const BIOME_LENGTH = 15000;
+const SPRING_HEIGHT = 1.9;
+const BOOST_TICKS = 50;
+const BOOST_SPEED = 0.45;
+const CRUMBLE_TICKS = 16;
+const MOVE = { height: 40, period: 900 };
+const DRONE = { height: 130, period: 900 };
+const ROLL = { from: 900, speed: 0.35 };
+/** Em qual fase a pista já está no máximo da dificuldade, com 100%. */
+const HARDEST_STAGE = 9;
+/** Prêmios só depois da primeira fase: recomeçar até achar um não compensa. */
+const FIRST_PRIZE_STAGE = 1;
 const COYOTE = 6;
 const BUFFER = 8;
 const MAGNET = 230;
@@ -78,6 +124,20 @@ function randomizer(seed: number): () => number {
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+/** Vaivém de -1 a 1, em linha reta: o motor não usa seno. */
+function sway(value: number): number {
+  const part = value - Math.floor(value);
+  return part < 0.5 ? 4 * part - 1 : 3 - 4 * part;
+}
+
+/** Os trechos da pista. `from` é a fase em que passam a aparecer; no cenário `home` aparecem desde sempre, e mais. */
+export const SECTIONS = [
+  { name: 'plain', from: 0, weight: 3, home: -1 }, { name: 'stairs', from: 0, weight: 2, home: FOREST }, { name: 'routes', from: 0, weight: 2, home: FOREST }, { name: 'spring', from: 0, weight: 2, home: FOREST },
+  { name: 'stones', from: 1, weight: 2, home: VOID }, { name: 'rollers', from: 2, weight: 1.5, home: DESERT }, { name: 'crumble', from: 2, weight: 1.5, home: DESERT }, { name: 'boostway', from: 1, weight: 1.2, home: TECH },
+  { name: 'movers', from: 3, weight: 1.5, home: ICE }, { name: 'gauntlet', from: 3, weight: 1.5, home: ICE }, { name: 'mines', from: 4, weight: 1.5, home: VOID }, { name: 'drones', from: 5, weight: 1.5, home: TECH },
+] as const;
+export type SectionName = (typeof SECTIONS)[number]['name'];
 
 export class GameRun {
   tick = 0;
@@ -99,6 +159,14 @@ export class GameRun {
   hazards: Hazard[] = [];
   coins: Coin[] = [];
   elementals: Elemental[] = [];
+  prizes: Prize[] = [];
+  props: Prop[] = [];
+  gates: Gate[] = [];
+  /** A fase em que a pessoa está. A primeira é a zero. */
+  stage = 0;
+  /** Instantes que restam do turbo. */
+  boost = 0;
+  readonly found: number[] = PRIZE_KEYS.map(() => 0);
   events: GameEvent[] = [];
   /** Em quantos instantes a pessoa chegaria ao próximo perigo quando pulou do chão. Quem joga varia; um robô, quase nada. */
   readonly leads: number[] = [];
@@ -113,23 +181,56 @@ export class GameRun {
   private readonly start: number;
   private readonly top: number;
   private readonly rampLength: number;
+  private readonly stageLength: number;
   private nextElemental: number;
+  /** Só um pulo da pessoa é encurtado ao soltar: o do trampolim e o do escudo, não. */
+  private canCut = false;
+  private floor: Platform | null = null;
+  // O que já foi construído da pista: onde ela acaba, em que altura e de onde se pula para o próximo pedaço.
+  private edge = 0;
+  private level: number;
+  private leap = { x: 0, y: 0 };
+  private lastStage = 0;
+  private lastSection: SectionName = 'plain';
+  private effort = 0;
+  /** Os prêmios têm um sorteio à parte: mudar as chances não muda a pista. */
+  private readonly luck: () => number;
+  private readonly drawn: boolean[] = PRIZE_KEYS.map(() => false);
+  private due: number[] = [];
 
-  constructor(readonly rules: GameRules, seed: number) {
+  /** Com `only`, a pista tem só um tipo de trecho: é o que o guia mostra e o que os testes conferem um a um. */
+  constructor(readonly rules: GameRules, seed: number, private readonly only?: SectionName) {
     this.random = randomizer(seed);
+    this.luck = randomizer(seed ^ 0x5bd1e995);
+    this.stageLength = Math.max(20, rules.stageMetres) * METRE;
+    this.level = this.y;
     this.start = rules.startSpeed / TICKS_PER_SECOND;
     this.top = Math.max(rules.startSpeed, rules.maxSpeed) / TICKS_PER_SECOND;
     this.rampLength = Math.max(1, (rules.startSpeed + Math.max(rules.startSpeed, rules.maxSpeed)) / 2 * rules.secondsToMax);
     this.jumpSpeed = Math.sqrt(2 * GRAVITY * rules.jumpHeight);
     this.nextElemental = FIRST_PLATFORM * 0.75;
-    this.platforms.push(this.platform(0, this.y, FIRST_PLATFORM));
+    this.append(this.platform(0, this.y, only ? FIRST_PLATFORM / 2 : FIRST_PLATFORM));
     this.fill();
   }
 
   get score(): number { return Math.floor(this.points); }
   get metres(): number { return Math.floor((this.x - 200) / METRE); }
-  /** Pixels por instante. Depende só da distância: o caminho é o mesmo para a mesma semente, jogue como jogar. */
-  speedAt(x: number): number { return this.start + (this.top - this.start) * Math.min(1, Math.max(0, x) / this.rampLength); }
+  stageAt(x: number): number { return Math.floor(Math.max(0, x) / this.stageLength); }
+  biomeAt(x: number): number { return this.stageAt(x) % BIOMES; }
+  gravityAt(x: number): number { return this.biomeAt(x) === VOID ? VOID_GRAVITY : GRAVITY; }
+  /**
+   * Pixels por instante, sem o turbo. Depende só da distância: o caminho é o mesmo para a mesma semente, jogue como jogar.
+   * Cada fase começa com um respiro e acelera até o portal seguinte, e o conjunto continua subindo depois da velocidade máxima.
+   */
+  speedAt(x: number): number {
+    const at = Math.max(0, x);
+    const base = this.start + (this.top - this.start) * Math.min(1, at / this.rampLength);
+    const growth = 1 + Math.min(MAX_GROWTH, Math.max(0, at - this.rampLength) / this.stageLength * this.rules.speedGrowth / 100);
+    const stage = this.stageAt(at);
+    const part = at / this.stageLength - stage;
+    const breath = stage > 0 && part < 0.1 ? 1.05 - part : 0.95 + part * 0.1;
+    return base * growth * breath * (stage % BIOMES === ICE ? ICE_SPEED : 1);
+  }
   get multiplier(): number { return (this.power[BANANA] ? 2 : 1) * (this.power[ROCHA] ? 3 : 1); }
   has(kind: number): boolean { return this.power[kind] > 0; }
 
@@ -141,7 +242,7 @@ export class GameRun {
   release(): void {
     this.isHolding = false;
     // Soltar cedo encurta o pulo.
-    if (this.vy < -this.jumpSpeed * 0.45) this.vy = -this.jumpSpeed * 0.45;
+    if (this.canCut && this.vy < -this.jumpSpeed * 0.45) this.vy = -this.jumpSpeed * 0.45;
   }
 
   toggle(): void { if (this.isHolding) this.release(); else this.press(); }
@@ -163,6 +264,7 @@ export class GameRun {
       this.events.push({ type: 'doubleJump', x: this.x, y: this.y });
     }
     this.isGrounded = false;
+    this.canCut = true;
     this.buffered = 0;
     return true;
   }
@@ -177,11 +279,13 @@ export class GameRun {
   step(): void {
     if (this.isDead) return;
     this.tick += 1;
-    const speed = this.speedAt(this.x);
-    const before = this.y;
+    const speed = this.speedAt(this.x) * (1 + BOOST_SPEED * Math.min(1, this.boost / 15));
+    if (this.boost > 0) this.boost -= 1;
     this.x += speed;
+    this.move();
+    const before = this.y;
     this.points += speed / METRE * this.rules.pointsPerMetre * this.multiplier;
-    this.vy += GRAVITY;
+    this.vy += this.gravityAt(this.x);
     this.y += this.vy;
     this.land(before);
     if (this.buffered > 0) {
@@ -193,6 +297,7 @@ export class GameRun {
     }
     if (this.y > DEATH_Y) this.fall();
     if (this.isDead) return;
+    this.pass();
     this.touch();
     if (this.isDead) return;
     this.expire();
@@ -200,19 +305,72 @@ export class GameRun {
     this.fill();
   }
 
+  /** O que se mexe segue a posição de quem corre, e não o relógio: a pista continua a mesma para todos. */
+  private move(): void {
+    for (const item of this.platforms) {
+      item.before = item.y;
+      if (item.kind === 'moving') {
+        item.y = item.home + MOVE.height * sway((this.x - item.x) / MOVE.period + item.phase);
+        // Quem está em cima vai junto.
+        if (this.isGrounded && this.floor === item) this.y += item.y - item.before;
+      } else if (item.age > 0) {
+        item.age += 1;
+        if (item.age > CRUMBLE_TICKS) { item.fall += 0.7; item.y += item.fall; }
+      }
+    }
+    for (const item of this.hazards) {
+      if (item.kind === 'drone') item.y = item.homeY - DRONE.height * (sway((this.x - item.homeX) / DRONE.period + item.phase) + 1) / 2;
+      else if (item.kind === 'roller') item.x = item.homeX - ROLL.speed * Math.max(0, this.x - item.homeX + ROLL.from);
+    }
+  }
+
+  /** Portais, trampolins e esteiras: agem em quem passa. */
+  private pass(): void {
+    for (const gate of this.gates) {
+      if (gate.isGone || gate.x > this.x) continue;
+      gate.isGone = true;
+      this.stage = gate.stage;
+      this.points += this.rules.stageBonus * this.multiplier;
+      this.events.push({ type: 'stage', x: gate.x, y: gate.y, stage: gate.stage });
+    }
+    if (!this.isGrounded) return;
+    for (const prop of this.props) {
+      if (prop.isGone || prop.x < this.x - 40 || prop.x > this.x + 34 || prop.y < this.y - 2 || prop.y > this.y + 2) continue;
+      prop.isGone = true;
+      if (prop.kind === 'pad') this.boost = BOOST_TICKS;
+      else {
+        this.vy = -Math.sqrt(2 * this.gravityAt(this.x) * this.springHeight(this.x));
+        this.isGrounded = false;
+        this.jumps = 1;
+        this.canCut = false;
+        this.buffered = 0;
+      }
+      this.events.push({ type: prop.kind === 'pad' ? 'boost' : 'spring', x: prop.x, y: prop.y });
+    }
+  }
+
+  /** Quanto o trampolim sobe. No Vazio o mesmo impulso já levaria longe demais. */
+  private springHeight(x: number): number { return this.rules.jumpHeight * SPRING_HEIGHT * GRAVITY / this.gravityAt(x); }
+
   private land(before: number): void {
     const wasGrounded = this.isGrounded;
     this.isGrounded = false;
+    this.floor = null;
     if (this.vy >= 0) {
       const reach = PLAYER.width / 2;
       let floor = this.power[ROCHA] && before <= BRIDGE_Y + 0.01 ? BRIDGE_Y : Infinity;
-      for (const { x, y, width } of this.platforms) if (x < this.x + reach && x + width > this.x - reach && before <= y + 0.01 && y < floor) floor = y;
+      let under: Platform | null = null;
+      for (const item of this.platforms) {
+        if (item.x < this.x + reach && item.x + item.width > this.x - reach && before <= Math.max(item.before, item.y) + 0.01 && item.y < floor) { floor = item.y; under = item; }
+      }
       if (this.y >= floor) {
         this.y = floor;
         this.vy = 0;
         this.isGrounded = true;
+        this.floor = under;
         this.jumps = 0;
         this.airTicks = 0;
+        if (under?.kind === 'crumble' && !under.age) { under.age = 1; this.events.push({ type: 'crumble', x: under.x + under.width / 2, y: under.y }); }
         if (!wasGrounded) this.events.push({ type: 'land', x: this.x, y: this.y });
       }
     }
@@ -232,7 +390,8 @@ export class GameRun {
   }
 
   private launch(height: number): void {
-    this.vy = -Math.sqrt(2 * GRAVITY * height);
+    this.vy = -Math.sqrt(2 * this.gravityAt(this.x) * height);
+    this.canCut = false;
     this.jumps = 0;
     this.airTicks = COYOTE + 1;
     this.isGrounded = false;
@@ -278,6 +437,12 @@ export class GameRun {
       elemental.isGone = true;
       this.capture(elemental);
     }
+    for (const prize of this.prizes) {
+      if (prize.isGone || !this.isNear(prize.x, prize.y, centre, 46, 70)) continue;
+      prize.isGone = true;
+      this.found[prize.kind] += 1;
+      this.events.push({ type: 'prize', x: prize.x, y: prize.y, kind: prize.kind });
+    }
   }
 
   private isNear(x: number, y: number, centre: number, width: number, height: number): boolean {
@@ -305,7 +470,7 @@ export class GameRun {
 
   // Caminho ----------------------------------------------------------------------------------------------------
 
-  private platform(x: number, y: number, length: number): Platform {
+  private platform(x: number, y: number, length: number, kind: PlatformKind = 'solid', phase = 0): Platform {
     const pieces: PieceSize[] = [];
     let width = 0;
     while (width < length) {
@@ -316,73 +481,313 @@ export class GameRun {
     }
     const decor: Platform['decor'] = [];
     if (width > 400 && this.random() < 0.6) decor.push({ x: x + width * (0.2 + this.random() * 0.6), kind: this.random() < 0.6 ? 1 : 2 });
-    return { x, y, width, pieces, biome: Math.floor(x / BIOME_LENGTH) % BIOMES, decor };
+    return { x, y, width, pieces, biome: this.biomeAt(x), decor, kind, before: y, home: y, phase, age: 0, fall: 0 };
   }
 
-  private fill(): void {
-    let last = this.platforms[this.platforms.length - 1];
-    while (last.x + last.width < this.x + AHEAD) {
-      last = this.next(last);
-      this.platforms.push(last);
-    }
-    const gone = this.x - BEHIND;
-    if (this.platforms[0].x + this.platforms[0].width >= gone) return;
-    this.platforms = this.platforms.filter(({ x, width }) => x + width >= gone);
-    this.hazards = this.hazards.filter(({ x }) => x >= gone);
-    this.coins = this.coins.filter(({ x }) => x >= gone);
-    this.elementals = this.elementals.filter(({ x }) => x >= gone);
-  }
-
-  private next(last: Platform): Platform {
-    const { random, rules } = this;
-    const edge = last.x + last.width;
-    const speed = this.speedAt(edge);
-    const y = Math.min(BOTTOM_Y, Math.max(TOP_Y, last.y + Math.round((random() * 2 - 1) * 110)));
-    const climb = Math.min(rules.jumpHeight * 0.6, last.y - y);
-    const target = Math.max(y, last.y - climb);
-    // Até onde vai um pulo simples que termina nesta altura. O pulo duplo é a folga de quem joga.
-    const reach = speed * (this.jumpSpeed + Math.sqrt(this.jumpSpeed * this.jumpSpeed + 2 * GRAVITY * (target - last.y))) / GRAVITY;
-    const gap = Math.min(reach * 0.86, reach * (0.5 + 0.3 * random()) * rules.gapSize / 100);
-    const platform = this.platform(edge + gap, target, speed * (55 + random() * 75));
-    this.obstacles(platform, speed);
-    this.treasures(last, platform, gap);
+  private append(platform: Platform): Platform {
+    this.platforms.push(platform);
+    this.edge = platform.x + platform.width;
+    // Numa que se mexe, o pulo seguinte é medido do ponto mais baixo.
+    this.level = platform.home + (platform.kind === 'moving' ? MOVE.height : 0);
     return platform;
   }
 
-  private obstacles({ x, y, width, biome }: Platform, speed: number): void {
-    const end = x + width - speed * 26;
-    let at = x + speed * 34;
-    while (at < end) {
-      if (this.random() * 100 < this.rules.hazardRate) {
-        const isTall = this.random() < 0.35;
-        const size = isTall ? { width: 42, height: 66 } : { width: 54, height: 38 };
-        this.hazards.push({ x: at - size.width / 2, y, ...size, isTall, biome, isGone: false });
-        at += speed * 58;
-      } else at += speed * 30;
+  private fill(): void {
+    while (this.edge < this.x + AHEAD) this.section();
+    const gone = this.x - BEHIND;
+    if (this.platforms[0].x + this.platforms[0].width >= gone) return;
+    this.platforms = this.platforms.filter(({ x, width, y }) => x + width >= gone && y < DEATH_Y + 900);
+    this.hazards = this.hazards.filter(({ x }) => x >= gone);
+    this.coins = this.coins.filter(({ x }) => x >= gone);
+    this.elementals = this.elementals.filter(({ x }) => x >= gone);
+    this.prizes = this.prizes.filter(({ x }) => x >= gone);
+    this.props = this.props.filter(({ x }) => x >= gone);
+    this.gates = this.gates.filter(({ x }) => x >= gone);
+  }
+
+  // Medidas. Perto de uma fase nova a velocidade e a gravidade mudam no meio do pulo: vale sempre o pior dos dois lados.
+
+  /** De zero, na primeira fase, a um. */
+  private hardness(x: number): number { return Math.min(1, this.stageAt(x) / HARDEST_STAGE * this.rules.difficulty / 100); }
+  private slowest(x: number): number { return Math.min(this.speedAt(x), this.speedAt(x + 700)); }
+  private fastest(x: number): number { return Math.max(this.speedAt(x), this.speedAt(x + 700)); }
+  /** Quantos instantes dura um pulo inteiro no plano. */
+  private airTime(x: number): number { return 2 * this.jumpSpeed / Math.min(this.gravityAt(x), this.gravityAt(x + 700)); }
+  /** Até onde vai um pulo simples que termina `rise` pixels acima. O pulo duplo é a folga de quem joga. */
+  private reach(rise: number, height = this.rules.jumpHeight): number {
+    const gravity = Math.max(this.gravityAt(this.edge), this.gravityAt(this.edge + 700));
+    const speed = Math.sqrt(2 * GRAVITY * height);
+    return this.slowest(this.edge) * (speed + Math.sqrt(Math.max(0, speed * speed - 2 * gravity * rise))) / gravity;
+  }
+
+  /** Um pedaço novo depois de um buraco. `part` é o tamanho do buraco, em relação ao que um pulo simples alcança. */
+  private hop(y: number, ticks: number, part: number, kind: PlatformKind = 'solid', phase = 0): Platform {
+    const swing = kind === 'moving' ? MOVE.height : 0;
+    const wanted = Math.min(BOTTOM_Y, Math.max(TOP_Y, y));
+    const target = Math.max(wanted, this.level - this.rules.jumpHeight * 0.6 + swing);
+    const reach = this.reach(this.level - target + swing);
+    const gap = Math.min(reach * 0.84, reach * part * this.rules.gapSize / 100);
+    this.leap = { x: this.edge, y: this.level };
+    return this.append(this.platform(this.edge + gap, target, this.fastest(this.edge) * ticks, kind, phase));
+  }
+
+  private gapPart(hard: number): number { return 0.44 + 0.14 * hard + 0.22 * this.random(); }
+  private near(y: number, range: number): number { return y + Math.round((this.random() * 2 - 1) * range); }
+
+  // Trechos ----------------------------------------------------------------------------------------------------
+
+  private section(): void {
+    const stage = this.stageAt(this.edge);
+    const hard = this.hardness(this.edge);
+    if (stage > this.lastStage && !this.only) { this.lastStage = stage; this.gate(stage); return; }
+    // Depois de três trechos puxados, um respiro.
+    if (this.effort >= (this.only ? 1 : 3)) { this.effort = 0; this.lastSection = 'plain'; this.rest(); return; }
+    const name = this.only ?? this.choose(stage, hard);
+    this.lastSection = name;
+    this.effort += name === 'plain' ? 0 : 1;
+    this[name](hard);
+  }
+
+  private choose(stage: number, hard: number): SectionName {
+    const biome = stage % BIOMES;
+    const weights = SECTIONS.map(({ name, from, weight, home }) => {
+      if (name === this.lastSection || (stage < from && home !== biome)) return 0;
+      return weight * (home === biome ? 3 : 1) * (name === 'plain' ? 1.2 - hard * 0.8 : 1);
+    });
+    let total = 0;
+    for (const weight of weights) total += weight;
+    let drawn = this.random() * total;
+    for (let index = 0; index < SECTIONS.length; index += 1) {
+      drawn -= weights[index];
+      if (weights[index] && drawn < 0) return SECTIONS[index].name;
+    }
+    return 'plain';
+  }
+
+  private gate(stage: number): void {
+    const platform = this.hop(this.near(this.level, 60), 80, 0.45);
+    this.gates.push({ x: platform.x + this.speedAt(platform.x) * 22, y: platform.y, stage, isGone: false });
+    this.line(platform, 0.45, 6, 50);
+    this.effort = 0;
+    this.rules.prizes.forEach((chance, kind) => {
+      const isLucky = this.luck() * 100 < chance;
+      if (isLucky && !this.drawn[kind] && stage >= FIRST_PRIZE_STAGE) { this.drawn[kind] = true; this.due.push(kind); }
+    });
+  }
+
+  private rest(): void {
+    const platform = this.hop(this.near(this.level, 90), 46 + this.random() * 18, 0.45);
+    this.treasures(platform);
+  }
+
+  private plain(hard: number): void {
+    const platform = this.hop(this.near(this.level, 110), (62 + this.random() * 46) * (1.1 - 0.25 * hard), this.gapPart(hard));
+    this.obstacles(platform, hard);
+    this.treasures(platform);
+  }
+
+  /** Obstáculos colados: um pulo atrás do outro. */
+  private gauntlet(hard: number): void {
+    const platform = this.hop(this.near(this.level, 80), (this.airTime(this.edge) + 12) * (3 + Math.floor(hard * 2)) + 40, this.gapPart(hard));
+    this.obstacles(platform, hard, 12, 1.9);
+    this.treasures(platform);
+  }
+
+  /** Uma escada de ilhas pequenas, para cima ou para baixo. */
+  private stairs(hard: number): void {
+    const count = 3 + Math.floor(this.random() * 3);
+    const isUp = this.level > (TOP_Y + BOTTOM_Y) / 2;
+    for (let index = 0; index < count; index += 1) {
+      const platform = this.hop(this.level + (isUp ? -1 : 1) * (42 + this.random() * 16), this.islet(hard), 0.5 + 0.12 * hard);
+      if (this.isCoinTime()) this.arc();
+      if (index === count - 1) this.treasures(platform, false);
     }
   }
 
-  private treasures(last: Platform, platform: Platform, gap: number): void {
-    const { random, rules } = this;
-    if (random() * 100 < rules.coinRate) {
-      if (random() < 0.4) {
-        // Arco sobre o buraco, no caminho de um pulo.
-        const [from, to] = [last.x + last.width - 30, platform.x + 30];
-        for (let index = 0; index < 5; index += 1) {
-          const part = index / 4;
-          const height = 4 * part * (1 - part) * rules.jumpHeight * 0.8;
-          this.coins.push({ x: from + (to - from) * part, y: last.y + (platform.y - last.y) * part - 55 - height, isGone: false });
-        }
-      } else {
-        const count = 4 + Math.floor(random() * 5);
-        const from = platform.x + 60 + random() * Math.max(0, platform.width - 120 - count * 46);
-        const height = random() < 0.5 ? 50 : 50 + rules.jumpHeight * 0.75;
-        for (let index = 0; index < count; index += 1) this.coins.push({ x: from + index * 46, y: platform.y - height, isGone: false });
+  /** Pedras soltas: quase não há onde correr. */
+  private stones(hard: number): void {
+    const count = 4 + Math.floor(this.random() * (2 + hard * 2));
+    const hasCoins = this.isCoinTime();
+    for (let index = 0; index < count; index += 1) {
+      const platform = this.hop(this.near(this.level, 50), this.islet(hard), 0.48 + 0.16 * hard + 0.1 * this.random());
+      if (hasCoins && index % 2 === 0) this.arc();
+      if (index === count - 1) this.treasures(platform, false);
+    }
+  }
+
+  /** Instantes de corrida numa ilha pequena. Quem pula da beirada precisa conseguir cair na próxima. */
+  private islet(hard: number): number { return this.airTime(this.edge) * (0.62 - 0.14 * hard); }
+
+  /** Dois caminhos: embaixo, os perigos; em cima, as moedas e o que mais houver, para quem subir. */
+  private routes(hard: number): void {
+    const low = this.hop(BOTTOM_Y, 128 + this.random() * 30, this.gapPart(hard) * 0.9);
+    this.obstacles(low, hard, 20, 1.5);
+    const speed = this.speedAt(low.x);
+    const count = 2 + Math.floor(this.random() * 2);
+    const hole = speed * 15;
+    const start = low.x + speed * 30;
+    const size = (low.x + low.width - speed * 12 - start - hole * (count - 1)) / count;
+    const y = BOTTOM_Y - Math.min(185, this.rules.jumpHeight * 1.2);
+    for (let index = 0; index < count; index += 1) {
+      const high = this.platform(start + index * (size + hole), y, size - PIECE_WIDTH.s);
+      this.platforms.push(high);
+      if (this.rules.coinRate > 0) this.line(high, 0.12, Math.max(3, Math.floor(high.width / 80)), 50);
+      if (index === count - 1) this.treasures(high, false);
+    }
+  }
+
+  /** O trampolim passa de um buraco largo, que o pulo duplo também alcança. */
+  private spring(hard: number): void {
+    const run = this.hop(this.near(this.level, 70), 44, this.gapPart(hard));
+    const from = this.edge - 46;
+    this.props.push({ x: from, y: run.y, kind: 'spring', biome: run.biome, isGone: false });
+    const target = Math.max(TOP_Y, this.level - 60);
+    const rise = this.level - target;
+    const flight = this.reach(rise, this.rules.jumpHeight * SPRING_HEIGHT);
+    const gap = Math.min(this.reach(rise) * 1.18, flight * (0.66 + 0.1 * hard));
+    this.leap = { x: from, y: run.y };
+    const height = this.springHeight(from);
+    const landing = this.append(this.platform(this.edge + gap, target, this.fastest(this.edge) * 72));
+    if (this.rules.coinRate > 0) {
+      // As moedas marcam a curva do salto.
+      const count = 8;
+      for (let index = 1; index < count; index += 1) {
+        const part = index / count;
+        this.coins.push({ x: from + flight * part, y: run.y - rise * part - 4 * part * (1 - part) * height * 0.86 - 44, isGone: false });
       }
     }
+    this.treasures(landing, false);
+  }
+
+  /** Vêm rolando: o encontro é antes do que parece. */
+  private rollers(hard: number): void {
+    const step = this.airTime(this.edge) + 26 - 8 * hard;
+    const count = 2 + Math.floor(hard * 2 + this.random());
+    const platform = this.hop(this.near(this.level, 80), 60 + step * count, this.gapPart(hard));
+    const speed = this.speedAt(platform.x);
+    // Onde quem corre encontra o que partiu de `home`: `ROLL` contado dos dois lados.
+    const early = ROLL.from * ROLL.speed / (1 + ROLL.speed);
+    for (let index = 0; index < count; index += 1) if (this.isDanger(2.2)) this.danger(platform.x + speed * (44 + step * index) + early, platform, 'roller');
+    this.treasures(platform);
+  }
+
+  /** Uma ponte que se desfaz atrás de quem passa, com pedaços faltando. */
+  private crumble(hard: number): void {
+    const count = 6 + Math.floor(this.random() * 4);
+    const y = this.near(this.level, 60);
+    let since = 0;
+    for (let index = 0; index < count; index += 1) {
+      const isHole = since >= 2 && index < count - 1 && this.random() < 0.3 + 0.3 * hard;
+      since = isHole ? 0 : since + 1;
+      if (index === 0 || isHole) this.hop(y, 1, 0.5 + 0.15 * hard, 'crumble');
+      else this.append(this.platform(this.edge, this.level, 1, 'crumble'));
+      if (isHole && this.isCoinTime()) this.arc();
+    }
+    this.treasures(this.hop(this.level, 40, 0.45), false);
+  }
+
+  /** Ilhas que sobem e descem. */
+  private movers(hard: number): void {
+    const count = 3 + Math.floor(this.random() * (2 + hard));
+    for (let index = 0; index < count; index += 1) {
+      this.hop(this.near(420, 40), this.islet(hard) + 6, 0.5 + 0.1 * hard, 'moving', this.random());
+      if (this.isCoinTime()) this.arc();
+    }
+    this.treasures(this.hop(this.level, 40, 0.42), false);
+  }
+
+  /** O perigo está no alto: o certo é não pular. */
+  private mines(hard: number): void {
+    const step = this.airTime(this.edge) + 22;
+    const count = 3 + Math.floor(hard * 2);
+    const platform = this.hop(this.near(this.level, 80), 50 + step * count, this.gapPart(hard));
+    const speed = this.speedAt(platform.x);
+    for (let index = 0; index < count; index += 1) {
+      if (!this.isDanger(2.2)) continue;
+      const isLow = index > 0 && this.random() < 0.3 + 0.2 * hard;
+      this.danger(platform.x + speed * (44 + step * index), platform, isLow ? 'low' : 'air');
+    }
+    if (this.isCoinTime()) this.line(platform, 0.15, 7, 40);
+  }
+
+  /** Sobem e descem: é preciso ver se dá para passar por baixo ou se é hora de pular. */
+  private drones(hard: number): void {
+    const step = this.airTime(this.edge) + 26 - 6 * hard;
+    const count = 2 + Math.floor(hard * 2 + this.random());
+    const platform = this.hop(this.near(this.level, 80), 50 + step * count, this.gapPart(hard));
+    const speed = this.speedAt(platform.x);
+    for (let index = 0; index < count; index += 1) if (this.isDanger(2.2)) this.danger(platform.x + speed * (46 + step * index), platform, 'drone', this.random() < 0.55 ? 0 : 0.5);
+    this.treasures(platform);
+  }
+
+  /** Esteiras de turbo numa reta cheia de moedas, com um obstáculo no fim. */
+  private boostway(hard: number): void {
+    const platform = this.hop(this.near(this.level, 80), 190, this.gapPart(hard));
+    const speed = this.speedAt(platform.x);
+    this.props.push({ x: platform.x + speed * 26, y: platform.y, kind: 'pad', biome: platform.biome, isGone: false });
+    if (this.rules.coinRate > 0) this.line(platform, 0.24, 10, 50, 62);
+    if (this.isDanger(1.8)) this.danger(platform.x + speed * 150, platform, 'low');
+  }
+
+  // Peças ------------------------------------------------------------------------------------------------------
+
+  private isCoinTime(): boolean { return this.random() * 100 < this.rules.coinRate; }
+  /** `times` é o quanto o trecho é mais perigoso do que a chance do painel. */
+  private isDanger(times: number): boolean { return this.random() * 100 < this.rules.hazardRate * times; }
+
+  private danger(centre: number, { y, biome }: Platform, kind: HazardKind, phase = 0): void {
+    const size = { low: [54, 38], tall: [42, 66], air: [50, 46], drone: [50, 40], roller: [50, 50] }[kind];
+    const [x, base] = [centre - size[0] / 2, kind === 'air' ? y - 122 : y];
+    // No ponto do encontro o vaivém está embaixo, com fase 0, ou no alto, com 0,5.
+    this.hazards.push({ x, y: base, width: size[0], height: size[1], kind, biome, isGone: false, homeX: x, homeY: base, phase });
+  }
+
+  private obstacles(platform: Platform, hard: number, slack = 20 - 6 * hard, times = 1 + 0.6 * hard): void {
+    const speed = this.fastest(platform.x);
+    const end = platform.x + platform.width - speed * 26;
+    const step = this.airTime(platform.x) + slack;
+    let at = platform.x + speed * 34;
+    while (at < end) {
+      if (this.isDanger(times)) {
+        this.danger(at, platform, this.random() < 0.35 ? 'tall' : 'low');
+        at += speed * step;
+      } else at += speed * 26;
+    }
+  }
+
+  /** Moedas em linha, a partir de `part` do comprimento. */
+  private line({ x, y, width }: Platform, part: number, count: number, height: number, step = 46): void {
+    for (let index = 0; index < count; index += 1) {
+      const at = x + width * part + index * step;
+      if (at < x + width - 20) this.coins.push({ x: at, y: y - height, isGone: false });
+    }
+  }
+
+  /** Moedas em arco sobre o último buraco, no caminho de um pulo. */
+  private arc(): void {
+    const [from, to] = [this.leap.x - 30, this.platforms[this.platforms.length - 1].x + 30];
+    const end = this.platforms[this.platforms.length - 1].y;
+    for (let index = 0; index < 5; index += 1) {
+      const part = index / 4;
+      const height = 4 * part * (1 - part) * this.rules.jumpHeight * 0.8;
+      this.coins.push({ x: from + (to - from) * part, y: this.leap.y + (end - this.leap.y) * part - 55 - height, isGone: false });
+    }
+  }
+
+  private treasures(platform: Platform, hasCoins = true): void {
+    const { random, rules } = this;
+    if (hasCoins && this.isCoinTime()) {
+      if (random() < 0.4) this.arc();
+      else {
+        const count = 4 + Math.floor(random() * 5);
+        this.line(platform, random() * Math.max(0, 1 - (120 + count * 46) / platform.width), count, random() < 0.5 ? 50 : 50 + rules.jumpHeight * 0.75);
+      }
+    }
+    // Os prêmios ficam no alto: só o pulo duplo alcança.
+    if (this.due.length && platform.width > 200) this.prizes.push({ x: platform.x + platform.width * 0.55, y: platform.y - 60 - rules.jumpHeight * 1.2, kind: this.due.shift()!, isGone: false });
     if (platform.x < this.nextElemental) return;
     const kind = this.pick();
-    this.nextElemental = platform.x + gap + this.speedAt(platform.x) * TICKS_PER_SECOND * rules.elementalEvery * (0.7 + 0.6 * random());
+    this.nextElemental = platform.x + this.speedAt(platform.x) * TICKS_PER_SECOND * rules.elementalEvery * (0.7 + 0.6 * random());
     if (kind < 0) return;
     // Os mais raros ficam mais altos: os últimos só saem com o pulo duplo.
     this.elementals.push({ x: platform.x + platform.width * (0.25 + random() * 0.5), y: platform.y - 60 - rules.jumpHeight * (0.35 + kind * 0.2), kind, isGone: false });
@@ -400,7 +805,7 @@ export class GameRun {
   }
 
   result(): RunResult {
-    return { ticks: this.tick, score: this.score, metres: this.metres, coins: this.coinCount, captured: [...this.captured], isDead: this.isDead, cause: this.cause };
+    return { ticks: this.tick, score: this.score, metres: this.metres, coins: this.coinCount, captured: [...this.captured], stage: this.stage, prizes: [...this.found], isDead: this.isDead, cause: this.cause };
   }
 }
 

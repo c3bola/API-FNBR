@@ -16,6 +16,7 @@ export const CARD_MOVES = `
   UNION ALL SELECT s.fk_id_user, extra, 1 FROM ${S}_statement s CROSS JOIN LATERAL UNNEST(s.extra_cards) extra WHERE ${PACKS}
   UNION ALL SELECT fk_id_user, fk_id_card, amount FROM ${S}_delivery
   UNION ALL SELECT fk_id_user, fk_id_card, 1 FROM ${S}_crew_claim
+  UNION ALL SELECT fk_id_user, fk_id_card, 1 FROM gamification.tb_game_prize WHERE fk_id_card IS NOT NULL AND taken_at IS NULL
   UNION ALL SELECT fk_id_user, fk_id_card, 1 FROM ${S}_stream_redemption WHERE status = 'delivered' AND fk_id_user IS NOT NULL
   UNION ALL SELECT r.fk_id_user, extra, 1 FROM ${S}_stream_redemption r CROSS JOIN LATERAL UNNEST(r.extra_cards) extra WHERE r.status = 'delivered' AND r.fk_id_user IS NOT NULL
   UNION ALL SELECT CASE WHEN (i.side = 'give') = gives.value THEN t.fk_id_user ELSE t.fk_id_partner END, i.fk_id_card, CASE WHEN gives.value THEN -1 ELSE 1 END

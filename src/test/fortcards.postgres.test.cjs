@@ -2004,7 +2004,7 @@ test('each card of the album says how it was obtained, with the icons chosen in 
   assert.equal((await site(200, 'GET', `/me/cards/${cards[0]}`)).origins[0].lastAt.slice(0, 10), '2026-01-04');
 
   const before = await call(200, 'GET', '/fortcards/card-origins');
-  assert.deepEqual([before.isEnabled, before.items.length, before.items.every(({ isOriginal }) => isOriginal)], [true, 7, true]);
+  assert.deepEqual([before.isEnabled, before.items.length, before.items.every(({ isOriginal }) => isOriginal)], [true, 8, true]);
   const change = (key, changes) => ({ ...before, items: before.items.map((item) => item.key === key ? { ...item, ...changes } : item) });
   try {
     await call(400, 'PUT', '/fortcards/card-origins', change('trade', { name: '<b>' }));

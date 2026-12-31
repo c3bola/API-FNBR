@@ -103,6 +103,12 @@ class SupportersService {
     return eligible.slice(0, 1);
   }
 
+  /** Todos os ativos, para quem tem a própria regra de onde e como mostrar, como os jogos. */
+  async active() {
+    return (await pool.query<{ id: number; code: string; ownerName: string; imageUrl: string | null; linkUrl: string | null }>(
+      `SELECT id_supporter_code AS id, code, owner_name AS "ownerName", image_url AS "imageUrl", link_url AS "linkUrl" FROM economy.tb_supporter_code WHERE is_active ${ORDER}`)).rows;
+  }
+
   // Regras dos lugares ------------------------------------------------------------------------------------------
   /** Os quatro lugares, sempre. Um lugar sem linha (banco anterior à migração 012) mostra todos. */
   async rules(): Promise<PlacementRule[]> {

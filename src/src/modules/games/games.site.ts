@@ -2,15 +2,18 @@ import { randomInt } from 'crypto';
 import { pool } from '../../infra/database/postgres.config';
 import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
-import { Coin, COINS } from '../fortcards/fortcards.config';
+import { Coin, coinName, COINS } from '../fortcards/fortcards.config';
+import { Quest } from '../fortcards/fortcards.quests';
+import { supportersService } from '../supporters/supporters.service';
 import { credit, lockPlayer, visit } from '../fortcards/fortcards.wallet';
 import { ENGINE_REVISION, GameRules, MAX_TICKS } from './engine';
 import { assetUrls } from './games.assets';
-import { CharacterKey, engineRules, GameRewards, openCharacters } from './games.config';
+import { CharacterKey, engineRules, GameConfig, GameRewards, openItems } from './games.config';
+import { keepPrizes, payRun, prizesLeft, prizesOf, PrizeShown } from './games.prizes';
 import { Checkpoint, FinishedRun, review } from './games.review';
-import { textsOf } from './games.texts';
+import { textsOf, withCoins } from './games.texts';
 import { publishSoon } from './games.telegram';
-import { bestRuns, DAY, findGame, Game, isTeam, keepRules, listGames, lockGamePlayer, pointsOfDay, RunStatus, THIS_WEEK } from './games.store';
+import { bestInChat, bestRuns, DAY, findGame, Game, isTeam, keepRules, listGames, lockGamePlayer, pointsOfDay, RunStatus, telegramUrl, THIS_WEEK } from './games.store';
 
 const MAX_RUNS_PER_HOUR = 120;
 /** Uma partida de 30 minutos com pausas ainda cabe aqui. */
@@ -19,9 +22,9 @@ const UI_ICON: Record<Coin, string> = { coupon: 'ui/coupon', star: 'ui/star', vb
 
 interface RunRow {
   id: string; status: RunStatus; seed: number; startedAt: Date; checkpoints: Checkpoint[]; inputs: number[] | null; rules: GameRules; game: string;
-  score: number | null; metres: number | null; coins: number | null; captured: number[] | null; points: number; launch: string | null; revision: number;
+  score: number | null; metres: number | null; coins: number | null; captured: number[] | null; stage: number | null; points: number; launch: string | null; revision: number;
 }
-const RUN = `SELECT r.id_run AS id, r.status, r.seed::float8 AS seed, r.started_at AS "startedAt", r.checkpoints, r.inputs, k.rules, r.fk_game AS game, r.score, r.metres, r.coins, r.captured, r.points, r.fk_launch AS launch, r.engine_revision AS revision
+const RUN = `SELECT r.id_run AS id, r.status, r.seed::float8 AS seed, r.started_at AS "startedAt", r.checkpoints, r.inputs, k.rules, r.fk_game AS game, r.score, r.metres, r.coins, r.captured, r.stage, r.points, r.fk_launch AS launch, r.engine_revision AS revision
   FROM gamification.tb_game_run r JOIN gamification.tb_game_rules k ON k.hash = r.fk_rules WHERE r.id_run = $1 AND r.fk_id_user = $2 FOR UPDATE OF r`;
 
 /** Pontos da loja de um placar, com os limites da partida e do dia. */
@@ -29,21 +32,30 @@ export function pointsFor(score: number, earnedToday: number, { scorePerPoint, m
   return Math.max(0, Math.min(Math.floor(score / scorePerPoint), maxPointsPerRun, maxPointsPerDay - earnedToday));
 }
 
-const card = ({ code, title, description, imageUrl, isEnabled }: Game) => ({ code, title, description, imageUrl, isOpen: isEnabled });
+const card = ({ code, title, description, imageUrl, isEnabled, isOnSite }: Game) => ({ code, title, description: withCoins(description), imageUrl, isOpen: isEnabled, isOnSite });
+const forSale = <T extends { key: string; name: string; isEnabled: boolean; unlock: string; amount: number }>(items: T[]) => items.filter(({ isEnabled }) => isEnabled);
+/** Só o que esteve no ar conta como corrida que vale: o jogo mostra a missão paga junto com o resultado. */
+const questShown = ({ title, rewardCoin, rewardAmount }: Quest) => ({ title, reward: `+${rewardAmount.toLocaleString('pt-BR')} ${coinName(rewardCoin, rewardAmount)}`, icon: COINS[rewardCoin].icon });
+/** Os dois tipos de coisa que os pontos abrem no jogo: a lista dos ajustes, a tabela das compras e como o jogo fala delas. */
+const GOODS = {
+  characters: { table: 'gamification.tb_game_character', column: 'character_key', gone: 'Este personagem não está à venda agora.', owned: 'Você já tem este personagem.', one: 'este personagem' },
+  tracks: { table: 'gamification.tb_game_track', column: 'track_key', gone: 'Esta música não está à venda agora.', owned: 'Você já tem esta música.', one: 'esta música' },
+} as const;
 
 /** Os jogos no Elementário. O placar que o navegador manda nunca é usado: a API refaz a partida com os toques. */
 class GamesSite {
-  async list() { return (await listGames()).map(card); }
+  async list() { return (await listGames()).filter(({ isOnSite }) => isOnSite).map(card); }
 
   async detail(code: string) {
     const game = await findGame(code);
     const { config } = game;
     const { reviewAbove: _hidden, ...rewards } = config.rewards;
-    const assets = assetUrls(config.assets);
+    const assets = assetUrls(config.assets, config);
     const texts = textsOf(config.texts);
     return {
-      ...card(game), telegramUrl: await this.telegramUrl(game), engineRevision: ENGINE_REVISION, rules: engineRules(config), elementals: config.rules.elementals.map(({ key, name }) => ({ key, name })),
-      characters: config.characters.filter(({ isEnabled }) => isEnabled).map(({ key, name, unlock, amount }) => ({ key, name, unlock, amount })), assets, texts, rewards,
+      ...card(game), telegramUrl: await telegramUrl(game), engineRevision: ENGINE_REVISION, rules: engineRules(config), elementals: config.rules.elementals.map(({ key, name }) => ({ key, name })),
+      characters: forSale(config.characters).map(({ key, name, unlock, amount, animation }) => ({ key, name, unlock, amount, animation })),
+      tracks: forSale(config.tracks).map(({ key, name, unlock, amount }) => ({ key, name, unlock, amount })), effects: config.effects, prizes: this.prizes(config, assets), supporters: await this.supporters(config), assets, texts, rewards,
       shop: {
         isEnabled: config.shop.isEnabled,
         // A imagem da moeda no FortCards vale mais que o ícone do jogo, a não ser que o painel tenha trocado o do jogo.
@@ -53,12 +65,24 @@ class GamesSite {
     };
   }
 
-  /** O endereço que envia o jogo para uma conversa, pelo bot original. */
-  private async telegramUrl({ telegram, isEnabled }: Game): Promise<string | null> {
-    if (!isEnabled || !Object.keys(telegram).length) return null;
-    const bot = (await pool.query<{ id: string; username: string }>(
-      `SELECT id_bot AS id, username FROM bot_engine.tb_bot WHERE id_bot = ANY($1) AND is_active AND status = 'online' ORDER BY fk_id_source_bot IS NOT NULL, sort_order LIMIT 1`, [Object.keys(telegram)])).rows[0];
-    return bot ? `https://t.me/${bot.username.replace(/^@/, '')}?game=${telegram[bot.id]}` : null;
+  /** Os códigos ativos, na ordem do painel. Um código novo entra no fim, com um dos personagens, sem ninguém configurar. */
+  private async supporters({ supporters: { inFooter, hasScreen, items }, characters }: GameConfig) {
+    if (!inFooter && !hasScreen) return { inFooter, hasScreen, codes: [] };
+    const people = characters.filter(({ isEnabled }) => isEnabled);
+    const order = (id: number) => { const at = items.findIndex(({ codeId }) => codeId === id); return at < 0 ? items.length : at; };
+    const codes = (await supportersService.active()).sort((a, b) => order(a.id) - order(b.id)).flatMap(({ id, code, ownerName, imageUrl, linkUrl }, index) => {
+      const own = items.find(({ codeId }) => codeId === id);
+      const character = people.some(({ key }) => key === own?.character) ? own!.character : people[index % people.length].key;
+      return own && !own.isEnabled ? [] : [{ code, ownerName, imageUrl, linkUrl, character, animation: own?.animation ?? 'idle', message: own?.message ?? '' }];
+    });
+    return { inFooter, hasScreen, codes };
+  }
+
+  /** O que dá para achar na pista, para o guia e para a loja. */
+  private prizes({ prizes, assets: own }: GameConfig, assets: Record<string, string>) {
+    return !prizes.isEnabled ? [] : prizes.items.filter(({ isEnabled, chance }) => isEnabled && chance > 0).map(({ key, amount }) => key === 'card'
+      ? { key, amount: 1, name: 'Card', imageUrl: assets['ui/card'] ?? null }
+      : { key, amount, name: coinName(key, amount), imageUrl: own[UI_ICON[key]] ?? COINS[key].imageUrl ?? assets[UI_ICON[key]] ?? null });
   }
 
   /** Melhor partida de cada pessoa. Quem escolheu não aparecer fica de fora. */
@@ -67,9 +91,9 @@ class GamesSite {
     return bestRuns(code, `($4 = 'all' OR ${THIS_WEEK})`, [period], 50);
   }
 
-  async mine(userId: string, code: string) {
+  async mine(userId: string, code: string, launchId?: string) {
     const game = await findGame(code);
-    const [totals, runs, bought, characters, today, team] = await Promise.all([
+    const [totals, runs, bought, characters, tracks, today, team, chatBest] = await Promise.all([
       pool.query(
         `SELECT COALESCE((SELECT points FROM gamification.tb_game_player WHERE fk_id_user = $1), 0) AS points,
                 COALESCE((SELECT is_blocked FROM gamification.tb_game_player WHERE fk_id_user = $1), FALSE) AS "isBlocked",
@@ -82,20 +106,24 @@ class GamesSite {
          WHERE fk_id_user = $1 AND fk_game = $2 AND status IN ('approved', 'review', 'rejected') ORDER BY finished_at DESC LIMIT 10`, [userId, code]),
       pool.query(`SELECT coin, COUNT(*)::int AS times FROM gamification.tb_game_purchase WHERE fk_id_user = $1 AND ${DAY('created_at')} = ${DAY('NOW()')} GROUP BY coin`, [userId]),
       pool.query<{ key: string }>('SELECT character_key AS key FROM gamification.tb_game_character WHERE fk_id_user = $1 AND fk_game = $2', [userId, code]),
-      pointsOfDay(pool, userId, new Date()), isTeam(userId)]);
+      pool.query<{ key: string }>('SELECT track_key AS key FROM gamification.tb_game_track WHERE fk_id_user = $1 AND fk_game = $2', [userId, code]),
+      pointsOfDay(pool, userId, new Date()), isTeam(userId), launchId ? bestInChat(userId, code, launchId) : null]);
     const { c1, c2, c3, c4, c5, c6, ...summary } = totals.rows[0];
-    return { ...summary, todayPoints: today, canPlay: !summary.isBlocked && (game.isEnabled || team), captured: [c1, c2, c3, c4, c5, c6], characters: openCharacters(game.config, summary.earnedPoints, characters.rows.map(({ key }) => key)), runs: runs.rows, boughtToday: bought.rows };
+    const open = (items: Parameters<typeof openItems>[0], rows: { key: string }[]) => openItems(items, summary.earnedPoints, rows.map(({ key }) => key));
+    // Aberto num chat do Telegram, o recorde é o da pessoa nele.
+    return { ...summary, best: chatBest ?? summary.best, todayPoints: today, canPlay: !summary.isBlocked && (game.isEnabled || team), captured: [c1, c2, c3, c4, c5, c6], characters: open(game.config.characters, characters.rows), tracks: open(game.config.tracks, tracks.rows), runs: runs.rows, boughtToday: bought.rows };
   }
 
   async start(userId: string, code: string, engineRevision: number, launchId?: string) {
     const game = await findGame(code);
     if (engineRevision !== ENGINE_REVISION) throw new HttpError(409, 'O jogo foi atualizado. Recarregue a página para jogar.');
     if (!game.isEnabled && !(await isTeam(userId))) throw new HttpError(409, 'Este jogo está fechado no momento.');
+    if (!game.isOnSite && !launchId && !(await isTeam(userId))) throw new HttpError(409, 'Este jogo é jogado no Telegram.');
     // Aberto no Telegram, o placar volta para a conversa de onde o jogo veio.
     if (launchId && !(await pool.query('SELECT 1 FROM gamification.tb_game_launch WHERE id_launch = $1 AND fk_id_user = $2 AND fk_game = $3', [launchId, userId, code])).rowCount) {
       throw new HttpError(409, 'Este acesso não vale mais. Volte ao Telegram e toque em Jogar de novo.');
     }
-    const rules = engineRules(game.config);
+    const rules = engineRules(game.config, await prizesLeft(userId, game.config));
     const seed = randomInt(2 ** 32);
     const id = await transaction(async (client) => {
       // 409, e não 403: o site encerra a sessão de quem recebe 403.
@@ -128,50 +156,56 @@ class GamesSite {
   /** Chamar de novo, por uma resposta perdida, devolve o mesmo resultado sem pagar outra vez. */
   async finish(userId: string, runId: string, input: FinishedRun) {
     const outcome = await this.settle(userId, runId, input);
-    if (outcome.status === 'approved') publishSoon(runId);
-    return outcome;
+    if (outcome.status !== 'approved') return { ...outcome, prizes: outcome.status === 'review' ? await prizesOf(runId) : [] as PrizeShown[], quests: [] };
+    publishSoon(runId);
+    // A partida já vale: se a entrega falhar aqui, ela é feita na próxima volta (`payPending`).
+    const { prizes, quests } = await payRun(runId).catch((error) => { console.warn(`[Jogos] Prêmios da partida ${runId} adiados:`, error instanceof Error ? error.message : error); return { prizes: [] as PrizeShown[], quests: [] as Quest[] }; });
+    return { ...outcome, prizes, quests: quests.map(questShown) };
   }
 
   private settle(userId: string, runId: string, input: FinishedRun) {
     return transaction(async (client) => {
       const run = (await client.query<RunRow>(RUN, [runId, userId])).rows[0];
       if (!run) throw new HttpError(404, 'Partida não encontrada.');
-      const outcome = ({ status, score, metres, coins, captured, points }: Pick<RunRow, 'status' | 'score' | 'metres' | 'coins' | 'captured' | 'points'>) => ({ status, score: score ?? 0, metres: metres ?? 0, coins: coins ?? 0, captured: captured ?? [], points });
+      const outcome = ({ status, score, metres, coins, captured, stage, points }: Pick<RunRow, 'status' | 'score' | 'metres' | 'coins' | 'captured' | 'stage' | 'points'>) => ({ status, score: score ?? 0, metres: metres ?? 0, coins: coins ?? 0, captured: captured ?? [], stage: stage ?? 0, points });
       if (['approved', 'review', 'rejected'].includes(run.status)) return outcome(run);
       const now = new Date();
       if (run.status !== 'playing' || now.getTime() - run.startedAt.getTime() > RUN_HOURS * 3_600_000) throw new HttpError(409, 'Esta partida não vale mais: outra foi começada ou o prazo passou.');
       // Publicada uma pista nova no meio da corrida, a partida refeita seria outra e pareceria trapaça.
       if (run.revision !== ENGINE_REVISION) throw new HttpError(409, 'O jogo foi atualizado durante a sua corrida, e ela não vale pontos. Recarregue a página para jogar.');
-      const { rewards } = (await findGame(run.game, client)).config;
+      const { config } = await findGame(run.game, client);
+      const { rewards } = config;
       const { status, result, reasons } = review({ rules: run.rules, seed: run.seed, startedAt: run.startedAt, checkpoints: run.checkpoints, received: run.inputs ?? [] }, input, rewards.reviewAbove, now);
       await lockGamePlayer(client, userId);
       const points = pointsFor(result.score, await pointsOfDay(client, userId, now), rewards);
       await client.query(
-        `UPDATE gamification.tb_game_run SET status = $2, inputs = $3, ticks = $4, claimed_score = $5, score = $6, metres = $7, coins = $8, captured = $9, points = $10, reasons = $11, finished_at = $12, score_next_at = $13 WHERE id_run = $1`,
-        [runId, status, input.inputs, result.ticks, input.score, result.score, result.metres, result.coins, result.captured, points, JSON.stringify(reasons), now, run.launch && status === 'approved' && result.score > 0 ? now : null]);
+        `UPDATE gamification.tb_game_run SET status = $2, inputs = $3, ticks = $4, claimed_score = $5, score = $6, metres = $7, coins = $8, captured = $9, points = $10, reasons = $11, finished_at = $12, score_next_at = $13, stage = $14 WHERE id_run = $1`,
+        [runId, status, input.inputs, result.ticks, input.score, result.score, result.metres, result.coins, result.captured, points, JSON.stringify(reasons), now, run.launch && status === 'approved' && result.score > 0 ? now : null, result.stage]);
+      if (status !== 'rejected') await keepPrizes(client, runId, userId, result.prizes, config);
       if (status === 'approved' && points) await client.query('UPDATE gamification.tb_game_player SET points = points + $2 WHERE fk_id_user = $1', [userId, points]);
-      return outcome({ status, ...result, points });
+      return outcome({ status, score: result.score, metres: result.metres, coins: result.coins, captured: result.captured, stage: result.stage, points });
     });
   }
 
-  /** Compra um personagem, que fica com a pessoa mesmo que o preço mude depois. */
-  async buyCharacter(userId: string, code: string, key: CharacterKey) {
+  /** Compra um personagem ou uma música, que fica com a pessoa mesmo que o preço mude depois. */
+  async unlock(userId: string, code: string, kind: keyof typeof GOODS, key: CharacterKey, launchId?: string) {
+    const { table, column, gone, owned, one } = GOODS[kind];
     const game = await findGame(code);
-    const item = game.isEnabled || await isTeam(userId) ? game.config.characters.find((option) => option.key === key && option.isEnabled && option.unlock === 'price') : undefined;
-    if (!item) throw new HttpError(409, 'Este personagem não está à venda agora.');
+    const item = game.isEnabled || await isTeam(userId) ? game.config[kind].find((option) => option.key === key && option.isEnabled && option.unlock === 'price') : undefined;
+    if (!item) throw new HttpError(409, gone);
     await transaction(async (client) => {
       const { points, isBlocked } = await lockGamePlayer(client, userId);
       if (isBlocked) throw new HttpError(409, 'Sua conta não pode trocar pontos. Fale com a equipe.');
-      if ((await client.query('SELECT 1 FROM gamification.tb_game_character WHERE fk_id_user = $1 AND fk_game = $2 AND character_key = $3', [userId, code, key])).rowCount) throw new HttpError(409, 'Você já tem este personagem.');
-      if (points < item.amount) throw new HttpError(409, `Faltam ${(item.amount - points).toLocaleString('pt-BR')} pontos para este personagem.`);
-      await client.query('INSERT INTO gamification.tb_game_character (fk_game, fk_id_user, character_key, price) VALUES ($1, $2, $3, $4)', [code, userId, key, item.amount]);
+      if ((await client.query(`SELECT 1 FROM ${table} WHERE fk_id_user = $1 AND fk_game = $2 AND ${column} = $3`, [userId, code, key])).rowCount) throw new HttpError(409, owned);
+      if (points < item.amount) throw new HttpError(409, `Faltam ${(item.amount - points).toLocaleString('pt-BR')} pontos para ${one}.`);
+      await client.query(`INSERT INTO ${table} (fk_game, fk_id_user, ${column}, price) VALUES ($1, $2, $3, $4)`, [code, userId, key, item.amount]);
       await client.query('UPDATE gamification.tb_game_player SET points = points - $2 WHERE fk_id_user = $1', [userId, item.amount]);
     });
-    return this.mine(userId, code);
+    return this.mine(userId, code, launchId);
   }
 
   /** Troca pontos por moedas do FortCards. */
-  async buy(userId: string, code: string, coin: Coin) {
+  async buy(userId: string, code: string, coin: Coin, launchId?: string) {
     const game = await findGame(code);
     const item = game.config.shop.isEnabled && (game.isEnabled || await isTeam(userId)) ? game.config.shop.items.find((option) => option.coin === coin && option.isEnabled) : undefined;
     if (!item) throw new HttpError(409, 'Esta troca não está disponível agora.');
@@ -189,7 +223,7 @@ class GamesSite {
       await client.query('UPDATE gamification.tb_game_player SET points = points - $2 WHERE fk_id_user = $1', [userId, item.price]);
       await credit(client, userId, coin, item.amount, 'game', { reference: `jogo:${purchase.id_purchase}`, note: game.title });
     });
-    return this.mine(userId, code);
+    return this.mine(userId, code, launchId);
   }
 }
 

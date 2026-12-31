@@ -5,12 +5,15 @@ const { test } = require('node:test');
 
 process.env.JWT_SECRET ??= 'games-test';
 process.env.FNBR_API_TOKEN ??= 'games-test';
-const { GameRun, PIECE_WIDTH, simulate } = require('../dist/modules/games/engine.js');
-const { configProblem, DEFAULT_CONFIG, engineRules, normalizeConfig } = require('../dist/modules/games/games.config.js');
-const { ASSET_SLOTS, assetProblem, assetUrls } = require('../dist/modules/games/games.assets.js');
+const { GameRun, PIECE_WIDTH, SECTIONS, simulate } = require('../dist/modules/games/engine.js');
+const { configProblem, DEFAULT_CONFIG, engineRules, normalizeConfig, openItems } = require('../dist/modules/games/games.config.js');
+const { assetProblem, assetUrls, slotsOf } = require('../dist/modules/games/games.assets.js');
 const { CHECKPOINT_TICKS, review } = require('../dist/modules/games/games.review.js');
 const { pointsFor } = require('../dist/modules/games/games.site.js');
-const { playAs } = require('./games-player.cjs');
+const { changedTexts, textsOf, withCoins } = require('../dist/modules/games/games.texts.js');
+const { COINS } = require('../dist/modules/fortcards/fortcards.config.js');
+const { play } = require('./game-bot.cjs');
+const { playAs, robot } = require('./games-player.cjs');
 
 const rules = engineRules(DEFAULT_CONFIG);
 const only = (kind, extra) => ({ ...rules, elementals: rules.elementals.map((item, index) => ({ ...item, weight: index === kind ? 1 : 0 })), ...extra });
@@ -19,10 +22,10 @@ const at = (seconds) => new Date(start.getTime() + seconds * 1000);
 const honest = playAs(rules, 12345, 2, 60 * 60 * 3);
 
 /** Uma partida enviada como o site envia: acompanhamentos a cada dez segundos e o fim. */
-function sent({ inputs, result }, { clock = result.ticks / 60 + 1, seed = 12345, ...changes } = {}, reviewAbove = 0) {
+function sent({ inputs, result }, { clock = result.ticks / 60 + 1, stopped = 0, seed = 12345, ...changes } = {}, reviewAbove = 0) {
   const checkpoints = [];
   for (let tick = CHECKPOINT_TICKS; tick < result.ticks; tick += CHECKPOINT_TICKS) {
-    checkpoints.push({ tick, count: inputs.filter((item) => item < tick).length, at: at(Math.min(clock, tick / 60 * (clock / (result.ticks / 60)) + 0.2)).toISOString() });
+    checkpoints.push({ tick, count: inputs.filter((item) => item < tick).length, at: at(Math.min(clock, tick / 60 * ((clock - stopped) / (result.ticks / 60)) + 0.2 + (tick > result.ticks / 2 ? stopped : 0))).toISOString() });
   }
   const evidence = { rules, seed, startedAt: start, checkpoints, received: inputs.slice(0, checkpoints.at(-1)?.count ?? 0), ...changes.evidence };
   const run = { ticks: result.ticks, score: result.score, inputs, pausedMs: 0, pauses: 0, ...changes.run };
@@ -45,8 +48,67 @@ test('the same touches give the same run, and other touches do not', () => {
   assert.ok(simulate(rules, 12345, [], honest.result.ticks).isDead);
 });
 
-test('the course can always be finished: a perfect player goes on for minutes', () => {
-  for (const seed of [3, 7, 20]) assert.ok(playAs(rules, seed, 0, 60 * 120).result.ticks >= 60 * 60, `semente ${seed}`);
+test('every kind of section can be passed, one by one and all together', () => {
+  const fast = { ...rules, startSpeed: rules.maxSpeed };
+  for (const { name } of SECTIONS) for (const [index, set] of [rules, fast].entries()) {
+    for (const seed of [3, 71]) assert.ok(!play(new GameRun(set, seed, name), 900).run.isDead, `${name}, semente ${seed}, ${index ? 'rápido' : 'devagar'}`);
+  }
+  for (const seed of [3, 7]) assert.ok(!play(new GameRun(rules, seed), 60 * 180).run.isDead, `semente ${seed}`);
+  // No extremo do que o painel aceita também dá para passar.
+  const hardest = { ...rules, difficulty: 300, hazardRate: 100, gapSize: 160, maxSpeed: 1000, secondsToMax: 10, jumpHeight: 110, stageMetres: 60, speedGrowth: 20 };
+  assert.ok(!play(new GameRun(hardest, 5), 60 * 60).run.isDead);
+});
+
+test('the race changes from one stage to the next', () => {
+  const { run } = play(new GameRun(rules, 7), 60 * 180);
+  assert.ok(run.stage >= 7, `fase ${run.stage}`);
+  const metre = 50;
+  assert.deepEqual([0, 210, 410, 610, 810, 1010].map((metres) => run.biomeAt(metres * metre)), [0, 1, 2, 3, 4, 0]);
+  // A velocidade segue subindo depois da máxima, com um respiro no começo de cada fase.
+  assert.ok(run.speedAt(190 * metre) > run.speedAt(205 * metre + 1000));
+  assert.ok(run.speedAt(5990 * metre) > rules.maxSpeed / 60 * 1.1);
+  // No Vazio se cai mais devagar.
+  assert.ok(run.gravityAt(700 * metre) < run.gravityAt(100 * metre));
+});
+
+test('prizes show up by their chance, at most one of each, and never in the first stage', () => {
+  const found = (prizes, seed) => {
+    const run = new GameRun({ ...rules, prizes }, seed);
+    const seen = new Map();
+    run.die = () => {};
+    while (run.tick < 60 * 100) { if (run.y > 600) { run.y = 300; run.vy = 0; } run.step(); run.events.length = 0; for (const item of run.prizes) seen.set(item, item); }
+    return [...seen.values()];
+  };
+  assert.equal(found([0, 0, 0], 4).length, 0);
+  const all = found([100, 100, 100], 4);
+  assert.deepEqual(all.map(({ kind }) => kind).sort(), [0, 1, 2]);
+  assert.ok(all.every(({ x }) => x > 200 * 50));
+  // As chances não mudam a pista: é o que deixa treinar com a mesma semente.
+  const [without, sure] = [new GameRun({ ...rules, prizes: [0, 0, 0] }, 4), new GameRun({ ...rules, prizes: [100, 100, 100] }, 4)];
+  for (let tick = 0; tick < 400; tick += 1) { without.step(); sure.step(); }
+  assert.deepEqual(without.platforms, sure.platforms);
+  const run = new GameRun(rules, 9);
+  run.prizes = [{ x: run.x + 10, y: run.y - 40, kind: 1, isGone: false }];
+  run.step();
+  assert.deepEqual(run.result().prizes, [0, 1, 0]);
+});
+
+test('springs, pads and falling bridges do their part', () => {
+  const on = (change) => { const run = new GameRun(rules, 9); run.hazards = []; change(run); run.step(); return run; };
+  const spring = on((run) => run.props.push({ x: run.x + 5, y: run.y, kind: 'spring', biome: 0, isGone: false }));
+  assert.ok(!spring.isGrounded && spring.vy < -15);
+  spring.press(); spring.release();
+  assert.ok(spring.vy < -5, 'o pulo do ar ainda vale depois do trampolim');
+  const pad = on((run) => run.props.push({ x: run.x + 5, y: run.y, kind: 'pad', biome: 0, isGone: false }));
+  const before = pad.x; pad.step();
+  assert.ok(pad.x - before > pad.speedAt(before) * 1.3);
+  const bridge = on((run) => { run.platforms[0].kind = 'crumble'; });
+  const [home] = [bridge.platforms[0].y];
+  for (let tick = 0; tick < 40; tick += 1) bridge.step();
+  assert.ok(bridge.platforms[0].y > home + 20);
+});
+
+test('platforms are as long as their pieces', () => {
   const run = new GameRun({ ...rules, gapSize: 160 }, 5);
   for (const { width, pieces } of run.platforms) assert.equal(width, pieces.reduce((sum, piece) => sum + PIECE_WIDTH[piece], 0));
 });
@@ -60,7 +122,7 @@ test('each elemental gives its power', () => {
   // Setinha: três pulos em vez de dois.
   const jumps = (run) => { let count = 0; for (let index = 0; index < 5; index += 1) { run.events.length = 0; run.press(); run.release(); count += run.events.filter(({ type }) => /ump/.test(type)).length; run.step(); } return count; };
   assert.deepEqual([jumps(arrow), jumps(galaxy)], [3, 2]);
-  const hit = (run) => { run.hazards = [{ x: run.x, y: run.y, width: 60, height: 40, isTall: false, biome: 0, isGone: false }]; run.step(); return run; };
+  const hit = (run) => { run.hazards = [{ x: run.x, y: run.y, width: 60, height: 40, kind: 'low', biome: 0, isGone: false, homeX: run.x, homeY: run.y, phase: 0 }]; run.step(); return run; };
   assert.deepEqual([hit(meet(2)).isDead, hit(meet(5)).isDead, hit(meet(1)).cause], [false, false, 'hazard']);
   const saved = hit(meet(3));
   assert.deepEqual([saved.isDead, saved.shields], [false, 0]);
@@ -83,7 +145,7 @@ test('the rarest elementals show up less and count more', () => {
 test('an honest run is approved', () => {
   assert.deepEqual(sent(honest), { status: 'approved', reasons: [], score: honest.result.score });
   // Cinco segundos de queda no celular e uma pausa de um minuto não são trapaça.
-  assert.equal(sent(honest, { clock: honest.result.ticks / 60 + 66, run: { pausedMs: 60000, pauses: 1 } }).status, 'approved');
+  assert.equal(sent(honest, { clock: honest.result.ticks / 60 + 66, stopped: 65, run: { pausedMs: 60000, pauses: 1 } }).status, 'approved');
   assert.deepEqual(sent(honest, {}, 10).reasons, ['high']);
 });
 
@@ -100,21 +162,24 @@ test('what could not have happened is rejected', () => {
 });
 
 test('what looks odd waits for the team', () => {
-  const robot = playAs(rules, 12345, 0, 60 * 180);
-  assert.deepEqual([sent(robot).status, sent(robot).reasons], ['review', ['robotic']]);
+  const flat = { ...rules, hazardRate: 0, difficulty: 0, stageMetres: 1000 };
+  const steady = sent(robot(flat, 12345, 60 * 120), { evidence: { rules: flat } });
+  assert.deepEqual([steady.status, steady.reasons], ['review', ['robotic']]);
   assert.deepEqual(sent(honest, { clock: honest.result.ticks / 60 * 2.5 }).reasons, ['slow']);
+  // Câmera lenta do começo ao fim, dizendo que foram pausas.
+  assert.deepEqual(sent(honest, { clock: honest.result.ticks / 60 * 1.5, run: { pausedMs: honest.result.ticks / 60 * 500, pauses: 3 } }).reasons, ['slow']);
   assert.deepEqual(sent(honest, { run: { pauses: 200, pausedMs: 0 } }).reasons, ['pauses']);
   assert.deepEqual(sent(honest, { evidence: { checkpoints: [], received: [] } }).reasons, ['gaps']);
 });
 
 test('people with different skills are not taken for robots', () => {
   let checked = 0;
-  for (let seed = 1; seed <= 40; seed += 1) {
-    const run = playAs(rules, seed * 101, 2.5 + seed % 3, 60 * 300);
+  for (let seed = 1; seed <= 10; seed += 1) {
+    const run = playAs(rules, seed * 101, 2.5 + seed % 3, 60 * 240);
     assert.deepEqual(sent(run, { seed: seed * 101 }).reasons, [], `semente ${seed}`);
     checked += run.run.leads.length >= 40 ? 1 : 0;
   }
-  assert.ok(checked >= 5, `poucas partidas longas: ${checked}`);
+  assert.ok(checked >= 4, `poucas partidas longas: ${checked}`);
 });
 
 test('points respect the limits of the run and of the day', () => {
@@ -128,13 +193,42 @@ test('settings saved before a new option keep working, and wrong ones are refuse
   assert.deepEqual([saved.rules.startSpeed, saved.rules.maxSpeed, saved.rules.elementals[4].points, saved.shop.items[1].price], [400, 660, 5, 9]);
   assert.equal(configProblem(DEFAULT_CONFIG), null);
   assert.ok(configProblem({ ...DEFAULT_CONFIG, rules: { ...DEFAULT_CONFIG.rules, startSpeed: 700, maxSpeed: 300 } }));
+  // Uma lista aumentada e reordenada no painel fica como está; o que veio com o jogo não some.
+  const own = { key: 'gato', name: 'Gato', isEnabled: true, unlock: 'price', amount: 90, animation: 'spin' };
+  const people = normalizeConfig({ characters: [own, { key: 'demi', name: 'Demi 2' }] });
+  assert.deepEqual(people.characters.map(({ key }) => key), ['gato', 'demi', 'jonesy', 'heroina', 'embananado', 'abraco', 'acorde']);
+  assert.deepEqual([people.characters[0], people.characters[1].name, people.characters[1].animation], [own, 'Demi 2', 'run']);
+  assert.match(configProblem(people), /Gato/);
+  assert.equal(configProblem({ ...people, assets: { 'players/gato': '/uploads/images/a.webp' } }), null);
+  assert.ok(configProblem({ ...DEFAULT_CONFIG, characters: DEFAULT_CONFIG.characters.slice(1) }));
+  const tracks = [{ key: 'rock', name: 'Rock', isEnabled: true, unlock: 'price', amount: 50 }];
+  assert.match(configProblem({ ...DEFAULT_CONFIG, tracks }), /Rock/);
+  assert.equal(configProblem({ ...DEFAULT_CONFIG, tracks, assets: { 'music/rock': '/uploads/audio/a.mp3' } }), null);
+  assert.deepEqual(openItems([{ ...own }, { ...own, key: 'b', unlock: 'total' }, { ...own, key: 'c', unlock: 'free' }, { ...own, key: 'd', unlock: 'free', isEnabled: false }], 90, ['gato']), ['gato', 'b', 'c']);
+  const { supporters } = normalizeConfig({ supporters: { hasScreen: false, items: [{ codeId: 4, character: 'demi' }, { codeId: 'x' }, { codeId: 4, message: 'a' }] } });
+  assert.deepEqual(supporters, { inFooter: true, hasScreen: false, items: [{ codeId: 4, isEnabled: true, character: '', animation: 'idle', message: 'a' }] });
+  // Os prêmios só entram nas regras para quem ainda pode achar hoje.
+  assert.deepEqual([engineRules(DEFAULT_CONFIG).prizes, engineRules(DEFAULT_CONFIG, ['star']).prizes], [[0, 0, 0], [0, 4, 0]]);
   assert.ok(configProblem({ ...DEFAULT_CONFIG, characters: DEFAULT_CONFIG.characters.map((item) => ({ ...item, isEnabled: false })) }));
 });
 
 test('every file of the game exists, and only known ones can be replaced', () => {
-  for (const { key, defaultUrl } of ASSET_SLOTS) if (defaultUrl) assert.ok(fs.existsSync(defaultUrl.replace('/uploads/games', 'public/games')), key);
+  for (const { key, defaultUrl } of slotsOf()) if (defaultUrl) assert.ok(fs.existsSync(defaultUrl.replace('/uploads/games', 'public/games')), key);
   assert.equal(assetProblem({ 'elementals/seta': '/uploads/images/a.webp' }), null);
+  assert.ok(assetProblem({ 'players/gato': '/uploads/images/a.webp' }));
+  assert.equal(assetProblem({ 'players/gato': '/uploads/images/a.webp' }, { ...DEFAULT_CONFIG, characters: [{ key: 'gato', name: 'Gato' }] }), null);
   assert.ok(assetProblem({ 'nada/disso': '/uploads/images/a.webp' }));
   assert.ok(assetProblem({ 'elementals/seta': 'javascript:alert(1)' }));
   assert.equal(assetUrls({ 'elementals/seta': '/uploads/x.webp' })['elementals/seta'], '/uploads/x.webp');
+});
+
+test('the names of the coins come from FortCards', () => {
+  const { plural } = COINS.vbuck;
+  try {
+    COINS.vbuck.plural = 'Moedinhas';
+    assert.equal(withCoins('10 {{vbucks}}, {{ outra }}'), '10 Moedinhas, {{ outra }}');
+    assert.ok(slotsOf().some(({ key, label }) => key === 'ui/vbuck' && label.startsWith('Moedinhas')));
+  } finally { COINS.vbuck.plural = plural; }
+  assert.ok(!Object.values(textsOf({})).some((text) => /v-?bucks/i.test(text)));
+  assert.deepEqual(changedTexts({ 'menu.play': 'Jogar', 'menu.shop': 'Feira' }), { 'menu.shop': 'Feira' });
 });

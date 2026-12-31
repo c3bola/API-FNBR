@@ -5,7 +5,8 @@ import { BRASILIA_OFFSET_MS, Coin, DAY_MS } from './fortcards.config';
 /** O que cada tipo de missão pede. Um novo precisa existir aqui, em `PROGRESS`, na migração, no contrato e no painel. */
 export const QUEST_KINDS = [
   'start', 'album', 'cards', 'star', 'join', 'pack', 'receive', 'crew', 'shop', 'evolve', 'trade', 'offer', 'wanted', 'mark', 'favorite', 'like', 'liked',
-  'accounts', 'twitch', 'live_coupon', 'live_star', 'follow'] as const;
+  'accounts', 'twitch', 'live_coupon', 'live_star', 'follow',
+  'game_run', 'game_day', 'game_score', 'game_distance', 'game_metres', 'game_stage', 'game_coin', 'game_elemental', 'game_legend', 'game_prize', 'game_skin'] as const;
 export type QuestKind = (typeof QUEST_KINDS)[number];
 /** Olham como a pessoa está agora, e não o que ela fez: repetidas, pagariam de novo sem ninguém fazer nada. */
 export const ONCE_KINDS: readonly QuestKind[] = ['start', 'album', 'cards', 'join', 'mark', 'favorite', 'accounts', 'twitch', 'follow'];
@@ -84,6 +85,8 @@ const REPEATED_CARD = `EXISTS (SELECT 1 FROM ${S}_trade before JOIN ${S}_trade_i
 export const REPEATED_CARDS = `(SELECT i.fk_id_card FROM ${S}_trade_item i WHERE i.fk_id_trade = t.id_trade AND ${REPEATED_CARD})`;
 /** Pelo menos um card da troca `t` ainda não tinha passado entre as duas pessoas. */
 const HAS_NEW_CARD = `EXISTS (SELECT 1 FROM ${S}_trade_item i WHERE i.fk_id_trade = t.id_trade AND NOT ${REPEATED_CARD})`;
+/** Das corridas aprovadas da pessoa `$1`, contadas quando acabaram. As de menos de 100 metros ficam de fora: cair de propósito não é jogar. */
+const races = (what: string) => `(SELECT ${what} FROM gamification.tb_game_run g WHERE g.fk_id_user = $1 AND g.status = 'approved' AND g.metres >= 100 AND g.finished_at >= win.since)`;
 /** Quanto a pessoa `$1` já fez de cada missão `q`. As de abrir trocas usam `qualified_at` (`fortcards.qualify.ts`): contam no período em que a oferta completou uma hora ou foi aceita. As de ficar num canal, do Telegram ou da Twitch, dependem da conferência que chega em `$2`, e a de seguir qualquer canal do Clubinho, da que `checkFollows` guardou. */
 export const PROGRESS = `(CASE q.kind
   WHEN 'start' THEN 1
@@ -105,11 +108,23 @@ export const PROGRESS = `(CASE q.kind
   WHEN 'twitch' THEN (SELECT COUNT(*) FROM iam.tb_user_identity i WHERE i.fk_id_user = $1 AND i.provider = 'twitch')
   WHEN 'live_coupon' THEN (SELECT COUNT(*) FROM ${S}_stream_redemption r WHERE r.fk_id_user = $1 AND r.status = 'delivered' AND r.coin = 'coupon' AND r.decided_at >= win.since)
   WHEN 'live_star' THEN (SELECT COUNT(*) FROM ${S}_stream_redemption r WHERE r.fk_id_user = $1 AND r.status = 'delivered' AND r.coin = 'star' AND r.decided_at >= win.since)
+  WHEN 'game_run' THEN ${races('COUNT(*)')}
+  WHEN 'game_day' THEN ${races(`COUNT(DISTINCT (g.finished_at AT TIME ZONE 'America/Sao_Paulo')::date)`)}
+  WHEN 'game_score' THEN ${races('COALESCE(MAX(g.score), 0)')}
+  WHEN 'game_distance' THEN ${races('COALESCE(MAX(g.metres), 0)')}
+  WHEN 'game_metres' THEN ${races('COALESCE(SUM(g.metres), 0)')}
+  WHEN 'game_stage' THEN ${races('COALESCE(MAX(g.stage + 1), 0)')}
+  WHEN 'game_coin' THEN ${races('COALESCE(SUM(g.coins), 0)')}
+  WHEN 'game_elemental' THEN ${races('COALESCE(SUM((SELECT SUM(c) FROM UNNEST(g.captured) c)), 0)')}
+  WHEN 'game_legend' THEN ${races('COALESCE(SUM(g.captured[6]), 0)')}
+  WHEN 'game_prize' THEN (SELECT COUNT(*) FROM gamification.tb_game_prize z WHERE z.fk_id_user = $1 AND z.taken_at IS NULL AND z.paid_at >= win.since)
+  WHEN 'game_skin' THEN (SELECT COUNT(*) FROM gamification.tb_game_character x WHERE x.fk_id_user = $1 AND x.created_at >= win.since)
   WHEN 'follow' THEN CASE WHEN q.chat IS NULL THEN (SELECT COUNT(*) FROM ${S}_stream_follow f WHERE f.fk_id_user = $1) ELSE COALESCE(q.chat = ANY($2::text[]), FALSE)::int END
   WHEN 'receive' THEN
     (SELECT COALESCE(SUM(1 + CARDINALITY(s.extra_cards)), 0) FROM ${S}_statement s WHERE s.fk_id_user = $1 AND s.origin IN ('card', 'shop') AND s.created_at >= win.since)
     + (SELECT COUNT(*) FROM ${S}_crew_claim c WHERE c.fk_id_user = $1 AND c.created_at >= win.since)
     + (SELECT COALESCE(SUM(1 + CARDINALITY(r.extra_cards)), 0) FROM ${S}_stream_redemption r WHERE r.fk_id_user = $1 AND r.status = 'delivered' AND r.decided_at >= win.since)
+    + (SELECT COUNT(*) FROM gamification.tb_game_prize z WHERE z.fk_id_user = $1 AND z.fk_id_card IS NOT NULL AND z.taken_at IS NULL AND z.paid_at >= win.since)
     + (SELECT COALESCE(SUM(v.amount), 0) FROM ${S}_delivery v WHERE v.fk_id_user = $1 AND v.created_at >= win.since)
     + (SELECT COUNT(*) FROM ${S}_trade t JOIN ${S}_trade_item i ON i.fk_id_trade = t.id_trade WHERE t.status = 'done' AND t.finished_at >= win.since AND NOT ${REPEATED_CARD}
          AND ((t.fk_id_user = $1 AND i.side = 'take') OR (t.fk_id_partner = $1 AND i.side = 'give')))

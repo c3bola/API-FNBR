@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DEFAULT_COVER } from '../../games/games.assets';
 import { findGame, Game, listGames, playUrl } from '../../games/games.store';
+import { withCoins } from '../../games/games.texts';
 import { gamesTelegram, shortNameOf } from '../../games/games.telegram';
 import { say } from '../fortme.responses';
 import { answer, button, html, Keyboard, markup, mediaSource, Notice, Reply, Session, text, visibility } from '../fortme.session';
@@ -15,8 +16,8 @@ const ALERT_ROWS = 5;
 @Injectable()
 export class GamesMenu {
   async show(session: Session, index = 0): Promise<Reply> {
-    // O jogo desligado aparece só para quem administra o bot, para testar.
-    const games = (await listGames()).filter(({ isEnabled }) => isEnabled || session.isAdmin);
+    // Fora do site e sem o nome curto neste bot, não há onde jogar. O jogo desligado aparece só para quem administra o bot, para testar.
+    const games = (await listGames()).filter((game) => (game.isEnabled || session.isAdmin) && (game.isOnSite || shortNameOf(game, session.context.botId) !== null));
     if (!games.length) return text(say(session, 'games/empty'));
     const position = Math.min(index, games.length - 1);
     const game = games[position];
@@ -62,7 +63,7 @@ function gameMessage({ context }: Session, game: Game): Reply {
 }
 
 const caption = (session: Session, { title, description, isEnabled }: Game): string =>
-  say(session, 'games', { title: html(title), description: html(description), notice: isEnabled ? '' : '🧪 <i>Em teste: só a equipe consegue jogar.</i>' });
+  say(session, 'games', { title: html(title), description: html(withCoins(description)), notice: isEnabled ? '' : '🧪 <i>Em teste: só a equipe consegue jogar.</i>' });
 
 /** Com um jogo só não há o que navegar. */
 function navigation(games: Game[], position: number, owner: number): Keyboard {

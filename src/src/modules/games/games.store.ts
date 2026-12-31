@@ -7,10 +7,10 @@ import { GameRules } from './engine';
 import { DEFAULT_COVER } from './games.assets';
 import { GameConfig, normalizeConfig } from './games.config';
 
-export interface Game { code: string; title: string; description: string; imageUrl: string; isEnabled: boolean; config: GameConfig; /** Nome curto no BotFather, por bot. */ telegram: Record<string, string> }
+export interface Game { code: string; title: string; description: string; imageUrl: string; isEnabled: boolean; /** Aparece no site. No Telegram, quem decide é o nome curto. */ isOnSite: boolean; config: GameConfig; /** Nome curto no BotFather, por bot. */ telegram: Record<string, string> }
 export type RunStatus = 'playing' | 'approved' | 'review' | 'rejected' | 'abandoned' | 'erased';
 
-const GAME = 'SELECT code, title, description, image_url AS "imageUrl", is_enabled AS "isEnabled", config, telegram FROM gamification.tb_game';
+const GAME = 'SELECT code, title, description, image_url AS "imageUrl", is_enabled AS "isEnabled", is_on_site AS "isOnSite", config, telegram FROM gamification.tb_game';
 const read = (row: Game): Game => ({ ...row, imageUrl: row.imageUrl ?? DEFAULT_COVER, config: normalizeConfig(row.config) });
 /** Dia de Brasília. */
 export const DAY = (column: string) => `(${column} AT TIME ZONE 'America/Sao_Paulo')::date`;
@@ -30,6 +30,22 @@ const siteUrl = () => (process.env.ELEMENTARIO_SITE_URL?.trim() || 'https://elem
 export const playUrl = (code: string): string => `${siteUrl()}/jogos/${code}`;
 /** A mesma partida, na tela do Telegram. O que vem depois do `#` não chega a nenhum servidor nem aos registros dele. */
 export const telegramPlayUrl = (code: string, token: string): string => `${siteUrl()}/telegram/jogo/${code}#acesso=${token}`;
+
+/** O endereço que envia o jogo para uma conversa do Telegram, pelo bot original. */
+export async function telegramUrl({ telegram, isEnabled }: Pick<Game, 'telegram' | 'isEnabled'>): Promise<string | null> {
+  if (!isEnabled || !Object.keys(telegram).length) return null;
+  const bot = (await pool.query<{ id: string; username: string }>(
+    `SELECT id_bot AS id, username FROM bot_engine.tb_bot WHERE id_bot = ANY($1) AND is_active AND status = 'online' ORDER BY fk_id_source_bot IS NOT NULL, sort_order LIMIT 1`, [Object.keys(telegram)])).rows[0];
+  return bot ? `https://t.me/${bot.username.replace(/^@/, '')}?game=${telegram[bot.id]}` : null;
+}
+
+/** Onde jogar o primeiro jogo aberto, para as missões que falam dele. O Telegram vem antes do site. */
+export async function whereToPlay(): Promise<{ name: string; url: string } | null> {
+  const game = (await listGames()).find(({ isEnabled }) => isEnabled);
+  if (!game) return null;
+  const url = await telegramUrl(game) ?? (game.isOnSite ? playUrl(game.code) : null);
+  return url ? { name: game.title, url } : null;
+}
 
 export const isTeam = async (userId: string): Promise<boolean> =>
   Boolean((await pool.query('SELECT 1 FROM iam.tb_user u JOIN iam.tb_role r ON r.id_role = u.fk_id_role WHERE u.id_user = $1 AND r.is_admin', [userId])).rowCount);
@@ -59,6 +75,12 @@ export async function bestRuns(code: string, where: string, values: unknown[], l
   return me ? rows : rows.map(({ isMe: _isMe, ...row }) => row);
 }
 
+/** Todas as partidas da mesma conversa da abertura `$n`: o mesmo bot e a mesma `chat_instance`. */
+const sameChat = (launch: string) => `fk_launch IN (SELECT o.id_launch FROM gamification.tb_game_launch o JOIN gamification.tb_game_launch l ON l.fk_id_bot = o.fk_id_bot AND l.chat_instance = o.chat_instance WHERE l.id_launch = ${launch})`;
+export async function bestInChat(userId: string, code: string, launchId: string): Promise<number> {
+  return (await pool.query(`SELECT COALESCE(MAX(score), 0)::int AS best FROM gamification.tb_game_run WHERE fk_id_user = $1 AND fk_game = $2 AND status = 'approved' AND ${sameChat('$3')}`, [userId, code, launchId])).rows[0].best;
+}
+
 /** Guarda as regras uma vez só e devolve a chave delas. */
 export async function keepRules(client: PoolClient, rules: GameRules): Promise<string> {
   const text = JSON.stringify(rules);
@@ -86,6 +108,7 @@ export async function mergeGames(client: PoolClient, from: string, into: string)
   await client.query('UPDATE gamification.tb_game_launch SET fk_id_user = $2 WHERE fk_id_user = $1', [from, into]);
   await client.query('UPDATE gamification.tb_game_run SET fk_id_user = $2 WHERE fk_id_user = $1', [from, into]);
   await client.query('UPDATE gamification.tb_game_purchase SET fk_id_user = $2 WHERE fk_id_user = $1', [from, into]);
+  await client.query('UPDATE gamification.tb_game_prize SET fk_id_user = $2 WHERE fk_id_user = $1', [from, into]);
   await client.query(
     `INSERT INTO gamification.tb_game_player AS p (fk_id_user, points, is_blocked, blocked_at, show_in_ranking)
      SELECT $2, points, is_blocked, blocked_at, show_in_ranking FROM gamification.tb_game_player WHERE fk_id_user = $1
@@ -98,6 +121,12 @@ export async function mergeGames(client: PoolClient, from: string, into: string)
      UPDATE gamification.tb_game_player SET points = points + (SELECT COALESCE(SUM(c.price), 0)::int FROM gamification.tb_game_character c
        WHERE c.fk_id_user = $1 AND NOT EXISTS (SELECT 1 FROM moved m WHERE m.fk_game = c.fk_game AND m.character_key = c.character_key)) WHERE fk_id_user = $2`, [from, into]);
   await client.query('DELETE FROM gamification.tb_game_character WHERE fk_id_user = $1', [from]);
+  await client.query(
+    `WITH moved AS (INSERT INTO gamification.tb_game_track (fk_game, fk_id_user, track_key, price, created_at)
+       SELECT fk_game, $2, track_key, price, created_at FROM gamification.tb_game_track WHERE fk_id_user = $1 ON CONFLICT DO NOTHING RETURNING fk_game, track_key)
+     UPDATE gamification.tb_game_player SET points = points + (SELECT COALESCE(SUM(c.price), 0)::int FROM gamification.tb_game_track c
+       WHERE c.fk_id_user = $1 AND NOT EXISTS (SELECT 1 FROM moved m WHERE m.fk_game = c.fk_game AND m.track_key = c.track_key)) WHERE fk_id_user = $2`, [from, into]);
+  await client.query('DELETE FROM gamification.tb_game_track WHERE fk_id_user = $1', [from]);
   await client.query('DELETE FROM gamification.tb_game_player WHERE fk_id_user = $1', [from]);
 }
 
@@ -107,6 +136,9 @@ export async function eraseGames(client: PoolClient, userId: string): Promise<vo
   await client.query(
     `UPDATE gamification.tb_game_run SET points = CASE WHEN status = 'rejected' THEN 0 ELSE points END, status = 'erased', inputs = NULL, checkpoints = '[]', reasons = '[]', note = NULL,
        score_next_at = NULL, score = NULL, claimed_score = NULL, metres = NULL, coins = NULL, captured = NULL WHERE fk_id_user = $1`, [userId]);
+  // O que já foi entregue é do FortCards e fica; o que ainda esperava some com a partida.
+  await client.query('UPDATE gamification.tb_game_prize SET taken_at = NOW() WHERE fk_id_user = $1 AND paid_at IS NULL AND taken_at IS NULL', [userId]);
+  await client.query('DELETE FROM gamification.tb_game_track WHERE fk_id_user = $1', [userId]);
   await client.query('DELETE FROM gamification.tb_game_character WHERE fk_id_user = $1', [userId]);
   await client.query('DELETE FROM gamification.tb_game_launch WHERE fk_id_user = $1', [userId]);
   await client.query(`DELETE FROM gamification.tb_game_purchase WHERE fk_id_user = $1 AND created_at < NOW() - INTERVAL '1 day'`, [userId]);

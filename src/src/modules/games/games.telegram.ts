@@ -6,6 +6,7 @@ import { getJwtSecret } from '../../shared/jwt-secret';
 import { GAME_SCOPE } from '../../shared/middlewares/auth.middleware';
 import { TelegramChat, TelegramProfile } from '../../shared/telegram/telegram-identity';
 import { botContextService } from '../bot-runtime/bot-context.service';
+import { payPending } from './games.prizes';
 import { bestRuns, Game, isTeam, isVisible, lockGamePlayer, listGames, telegramPlayUrl, THIS_WEEK } from './games.store';
 
 /** Uma mensagem de jogo fica aberta por muito tempo; depois disto a pessoa toca em Jogar de novo. */
@@ -44,17 +45,17 @@ class GamesTelegram {
     return { url: telegramPlayUrl(game.code, token), message: null };
   }
 
-  /** Placar da conversa em que o jogo foi aberto: cada grupo tem o seu. No site, é o da semana. */
-  async chatRanking(userId: string, code: string, launchId?: string) {
+  /** Placar da conversa em que o jogo foi aberto, da semana ou de sempre: cada grupo tem o seu. No site, que não tem conversa, é o de todos na semana. */
+  async chatRanking(userId: string, code: string, launchId?: string, period: string = 'all') {
     const launch = launchId && (await pool.query<{ botId: string; chatInstance: string; isPrivate: boolean; isHidden: boolean }>(
       `SELECT l.fk_id_bot AS "botId", l.chat_instance AS "chatInstance", COALESCE(l.chat_id > 0, FALSE) AS "isPrivate", NOT ${isVisible('l.fk_id_user')} AS "isHidden"
        FROM gamification.tb_game_launch l LEFT JOIN gamification.tb_elemental_user_config c ON c.fk_id_user = l.fk_id_user WHERE l.id_launch = $1 AND l.fk_id_user = $2 AND l.fk_game = $3`, [launchId, userId, code])).rows[0];
     if (!launch) {
       const isHidden = (await pool.query<{ isHidden: boolean }>(
         `SELECT NOT ${isVisible('u.id_user')} AS "isHidden" FROM iam.tb_user u LEFT JOIN gamification.tb_elemental_user_config c ON c.fk_id_user = u.id_user WHERE u.id_user = $1`, [userId])).rows[0]?.isHidden ?? false;
-      return { kind: 'site', isHidden, entries: await bestRuns(code, THIS_WEEK, [], TOP, userId) };
+      return { kind: 'site', period: 'week', isHidden, entries: await bestRuns(code, THIS_WEEK, [], TOP, userId) };
     }
-    return { kind: launch.isPrivate ? 'private' : 'group', isHidden: launch.isHidden, entries: await bestRuns(code, inChat(4), [launch.botId, launch.chatInstance], TOP, userId) };
+    return { kind: launch.isPrivate ? 'private' : 'group', period: period === 'week' ? 'week' : 'all', isHidden: launch.isHidden, entries: await bestRuns(code, `${inChat(4)}${period === 'week' ? ` AND ${THIS_WEEK}` : ''}`, [launch.botId, launch.chatInstance], TOP, userId) };
   }
 
   /** Aparecer ou não nos rankings dos jogos. O placar de cada conversa no Telegram acompanha a escolha. */
@@ -138,7 +139,10 @@ let isRunning = false;
 async function tick(): Promise<void> {
   if (isRunning) return;
   isRunning = true;
-  try { await publishScores(); } catch (error) { console.warn('[Jogos] Placares não enviados:', error instanceof Error ? error.message : error); } finally { isRunning = false; }
+  try {
+    await publishScores();
+    await payPending();
+  } catch (error) { console.warn('[Jogos] Placares ou prêmios não enviados:', error instanceof Error ? error.message : error); } finally { isRunning = false; }
 }
 export function startGameScores(): void {
   if (timer) return;

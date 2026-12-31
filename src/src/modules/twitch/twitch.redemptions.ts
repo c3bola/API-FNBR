@@ -5,7 +5,7 @@ import { Notice } from '../fortme/fortme.session';
 import type { PackCoin } from '../fortcards/fortcards.draw';
 import { Filter, Page } from '../fortcards/fortcards.filter';
 import { notify } from '../fortcards/fortcards.notices';
-import { chooseCover, completeAndNotify, drawPack, keepPack, lockPlayer, notifyQuests, visit } from '../fortcards/fortcards.wallet';
+import { completeAndNotify, drawPack, ensureAlbum, keepPack, lockPlayer } from '../fortcards/fortcards.wallet';
 import { callAsChannel, REVOKED } from './twitch.channel';
 import { TwitchError } from './twitch.client';
 import { refreshLive } from './twitch.live';
@@ -58,13 +58,6 @@ async function check(redemption: Redemption, db: Queryable): Promise<{ refusal: 
 
 const refuse = (db: Queryable, id: string, reason: Refusal, isSettled = false) => db.query(
   `UPDATE gamification.tb_fortcards_stream_redemption SET status = 'refused', reason = $2, decided_at = NOW(), is_settled = $3 WHERE id_redemption = $1 AND status = 'received'`, [id, reason, isSettled]);
-
-/** Quem nunca jogou ganha a conta e o álbum aqui: o card não espera uma visita ao site. */
-async function ensureAlbum(userId: string): Promise<void> {
-  if ((await visit(userId)).hasAlbum) return;
-  const { quests } = await chooseCover(userId, null);
-  await transaction((client) => notifyQuests(client, userId, quests));
-}
 
 async function isStillOpen({ id, streamerId, rewardId }: Redemption, twitchId: string): Promise<boolean> {
   try {

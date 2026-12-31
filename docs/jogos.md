@@ -6,21 +6,37 @@ O primeiro jogo é a **Corrida Infinita** (`infinito`). O lugar principal é o T
 
 É a plataforma de jogos do Telegram, a mesma do GameBot. Para cada bot:
 
-1. No BotFather, `/newgame`: aceitar as regras, escolher o bot, mandar título, descrição, a capa de 640 × 360 (`capa-telegram.jpg`, na aba Telegram do painel) e `/empty` no lugar do GIF. O último passo é o nome curto.
-2. Escrever o mesmo nome curto em Comunidade > Jogos > Telegram. Bot sem nome curto mostra só o link do site.
+1. No BotFather, `/newgame`: aceitar as regras, escolher o bot, mandar título, descrição, a capa de 640 × 360 (`capa-telegram.jpg`, na página Telegram do painel) e `/empty` no lugar do GIF. O último passo é o nome curto.
+2. Escrever o mesmo nome curto em Jogos > Telegram. Bot sem nome curto mostra só o link do site.
 3. No BotFather, `/setinline`, para o botão “Desafiar amigos”.
 
 O toque em Jogar passa por `POST /bot-games/launch`, que guarda a conversa (`tb_game_launch`) e devolve o endereço da página `/telegram/jogo/{code}#acesso=<token>`. O token vale 12 horas e só abre as rotas `/elementario/me/games` e `/elementario/me/game-runs`.
 
-O ranking de cada grupo sai das partidas abertas naquela conversa, reconhecida pelo `chat_instance` do Telegram. `GET /elementario/me/games/{code}/chat-ranking` devolve os 20 primeiros e quem está em volta da pessoa. Partida aprovada vai para o placar do Telegram (`games.telegram.ts`), em segundo plano, com até 8 tentativas. Recusada depois pela equipe, o placar volta ao melhor que restou. 
+O ranking de cada grupo sai das partidas abertas naquela conversa, reconhecida pelo `chat_instance` do Telegram. `GET /elementario/me/games/{code}/chat-ranking` devolve os 20 primeiros e quem está em volta da pessoa, da semana ou de sempre (`period`). O placar que aparece ao entrar é o da conversa. O ranking global, que junta todo mundo, é o mesmo do site. Partida aprovada vai para o placar do Telegram (`games.telegram.ts`), em segundo plano, com até 8 tentativas. Recusada depois pela equipe, o placar volta ao melhor que restou. 
 
 Quem saiu dos rankings do Elementário joga, mas não aparece no grupo, a não ser que escolha aparecer nos jogos: a escolha feita no jogo (`show_in_ranking`, `PUT /elementario/me/games/{code}/visibility`) vale mais que a do Elementário, e só para os jogos. Ao aparecer, o melhor placar de cada conversa vai para o Telegram; ao sair, o placar é zerado lá.
 
 A mensagem “Fulano marcou X” é do próprio Telegram, quando a pessoa passa do recorde dela naquela conversa. O bot não manda outra.
 
-## Personagens
+## Fases
 
-Cada um é grátis, liberado pelo total de pontos já ganhos (`total`, mesmo que gastos) ou comprado uma vez (`price`, guardado em `tb_game_character`). É só aparência. Pelo menos um ligado precisa ser grátis.
+A cada `stageMetres` metros um portal leva à fase seguinte, com outro cenário e o que é dele: trampolins, esteiras de turbo, ventos, ilhas que se movem ou caem e perigos próprios. `difficulty` diz quanto a pista aperta de uma para a outra, `speedGrowth` continua acelerando depois da velocidade máxima (até 35% a mais) e `stageBonus` vale no placar. Tudo sai da semente da partida: não muda a conferência.
+
+## Prêmios na pista
+
+Um cupom, uma estrela ou um card podem aparecer no alto, a partir da segunda fase. Cada fase sorteia cada prêmio pela chance do painel, no máximo um de cada por corrida e `perDay` por dia. O sorteio usa a semente, e a API só entrega o que a partida refeita pegou (`tb_game_prize`), depois de aprovada. O card segue as chances do pacotinho e conta como a origem `game`.
+
+## Personagens, músicas e apoiadores
+
+Cada um é grátis, liberado pelo total de pontos já ganhos (`total`, mesmo que gastos) ou comprado uma vez (`price`, guardado em `tb_game_character`). É só aparência. Pelo menos um ligado precisa ser grátis. A equipe pode criar outros no painel: a chave nasce do nome, começa com `x-` e não muda. Os seis originais podem ser desligados, não excluídos. A ordem da lista é a do jogo, e `animation` é o movimento nos menus.
+
+As músicas seguem as mesmas regras (`tb_game_track`); a original do jogo é sempre grátis.
+
+Os códigos de apoiador ativos aparecem no rodapé dos menus e numa tela própria, cada um com um personagem e uma fala. Um código sem configuração já entra, com a fala padrão.
+
+## Missões do FortCards
+
+Os tipos `game_*` contam corridas aprovadas de 100 metros ou mais, direto das partidas guardadas. `game_prize` conta os prêmios entregues, e `game_skin`, os personagens comprados. A migração `064` traz cinco exemplos desligados.
 
 ## Do começo ao fim de uma partida
 
@@ -53,6 +69,8 @@ Aprovar paga os pontos guardados na partida. Recusar uma aprovada os retira, mes
 
 O mesmo arquivo existe na API e no Elementário. Copie a mudança para os dois e aumente `ENGINE_REVISION`: quem está com o site antigo aberto recebe o pedido para recarregar, e partidas de outra versão deixam de poder ser vistas no painel. Publique a API antes do site.
 
+Depois de mudar o motor, grave de novo as demonstrações do guia: em `API-FNBR/src`, `npx tsc && node ../scripts/record-game-demos.cjs`.
+
 ## Imagens e sons
 
 As vagas estão em `games.assets.ts`, com a medida de cada arquivo. Os originais saem de `game/assets`, na raiz do workspace:
@@ -61,7 +79,7 @@ As vagas estão em `games.assets.ts`, com a medida de cada arquivo. Os originais
 python API-FNBR/scripts/pack-infinito-assets.py game/assets
 ```
 
-Para trocar um arquivo, use o painel (Comunidade > Jogos > Imagens e sons).
+Para trocar um arquivo, use o painel (Jogos > Imagens e sons). As medidas, a ordem dos quadros e os pedidos prontos para as artes que faltam estão em [jogos-artes.md](jogos-artes.md).
 
 ## Textos
 

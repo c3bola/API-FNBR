@@ -1,56 +1,46 @@
-// Joga a corrida infinita como uma pessoa: pula perto do perigo, com erro, e usa o segundo pulo quando vai cair. Usado pelos testes dos jogos.
+// Joga a corrida infinita como uma pessoa: vê o perigo, pula com folga e erra um pouco o instante. Usado pelos testes dos jogos.
 const { GameRun } = require('../dist/modules/games/engine.js');
+const { play } = require('./game-bot.cjs');
 
 /** Sorteio com semente, para o teste ser sempre o mesmo. */
 function chance(seed) {
   let state = seed;
-  const random = () => { state = (state * 48271) % 2147483647; return state / 2147483647; };
-  return () => random() + random() + random() + random() - 2;
+  return () => { state = (state * 48271) % 2147483647; return state / 2147483647; };
 }
 
-/** `error` em instantes de 1/60 s: zero é um robô perfeito. */
+/** `error` em instantes de 1/60 s. */
 module.exports.playAs = function playAs(rules, seed, error, maxTicks) {
+  const { run, inputs } = play(new GameRun(rules, seed), maxTicks, { error, random: chance((seed % 2147483646) + 1) });
+  return { inputs, result: run.result(), run };
+};
+
+/** Um robô simples: pula sempre à mesma distância do perigo e usa o segundo pulo quando vai cair no vazio. */
+module.exports.robot = function robot(rules, seed, maxTicks) {
   const run = new GameRun(rules, seed);
   const inputs = [];
-  const miss = chance((seed % 2147483646) + 1);
-  let [isHolding, releaseAt, aim, wait] = [false, 0, 9, 0];
-  const toggle = () => { inputs.push(run.tick); run.toggle(); isHolding = !isHolding; };
+  const toggle = () => { inputs.push(run.tick); run.toggle(); };
+  let releaseAt = 0;
   while (!run.isDead && run.tick < maxTicks) {
-    if (isHolding && run.tick >= releaseAt) toggle();
-    if (!isHolding && wait-- <= 0) {
-      const speed = run.speedAt(run.x);
-      if (run.isGrounded) {
-        let near = Infinity;
-        for (const { x, width } of run.platforms) if (x - 20 <= run.x && x + width > run.x) near = x + width;
-        for (const { x, isGone } of run.hazards) if (!isGone && x > run.x && x < near) near = x - 20;
-        if ((near - run.x) / speed <= aim) {
-          toggle();
-          releaseAt = run.tick + Math.max(2, Math.round(16 + error * miss()));
-          aim = Math.max(2, 9 + error * miss());
-          wait = 6;
-        }
-      } else if (run.vy > 4 && !landsWell(run, speed)) {
-        toggle();
-        releaseAt = run.tick + 14 + Math.round(Math.abs(error * miss()));
-        wait = 10;
-      }
-    }
+    if (inputs.length % 2) { if (run.tick >= releaseAt) toggle(); } else if (run.isGrounded) {
+      let near = Infinity;
+      for (const { x, width } of run.platforms) if (x <= run.x && x + width > run.x) near = x + width;
+      for (const { x, isGone } of run.hazards) if (!isGone && x > run.x && x < near) near = x;
+      if ((near - run.x) / run.speedAt(run.x) <= 6) { toggle(); releaseAt = run.tick + 16; }
+    } else if (run.vy > 4 && !landsWell(run)) { toggle(); releaseAt = run.tick + 14; }
     run.step();
     run.events.length = 0;
   }
   return { inputs, result: run.result(), run };
 };
 
-function landsWell(run, speed) {
+function landsWell(run) {
   let { x, y, vy } = run;
   while (y <= 700) {
-    vy += 0.75;
+    vy += run.gravityAt(x);
     const before = y;
     y += vy;
-    x += speed;
-    if (run.platforms.some((item) => item.x < x + 14 && item.x + item.width > x - 14 && before <= item.y && y >= item.y)) {
-      return !run.hazards.some((hazard) => !hazard.isGone && hazard.x < x + 40 && hazard.x + hazard.width > x - 30);
-    }
+    x += run.speedAt(x);
+    if (run.platforms.some((item) => item.x < x + 14 && item.x + item.width > x - 14 && before <= item.y && y >= item.y)) return true;
   }
   return false;
 }

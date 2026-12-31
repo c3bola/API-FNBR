@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-31",
+  "title": "Corrida Infinita com fases, prêmios e apoiadores",
+  "summary": "A corrida agora tem fases com cenários, perigos e mecânicas diferentes, prêmios na pista, músicas, guia, ranking separado por grupo e códigos de apoiador. No painel, os Jogos viraram uma seção, e as missões ganharam uma tela nova.",
+  "version": "1.87.0",
+  "news": [
+    {
+      "title": "Prêmios na pista",
+      "now": "Um cupom, uma estrela ou um card podem aparecer na corrida. Quem pega recebe no FortCards assim que a partida é aprovada.",
+      "link": {
+        "label": "Abrir Prêmios na pista",
+        "route": "/jogos/premios"
+      }
+    },
+    {
+      "title": "Missões do jogo no FortCards",
+      "now": "Onze tipos novos: corridas, dias, placar, distância, metros, fase, moedas, elementais, o mais raro, prêmios e personagens comprados.",
+      "link": {
+        "label": "Abrir as missões",
+        "route": "/bots/fortcards/colecao/quests"
+      }
+    }
+  ],
+  "rules": [
+    {
+      "title": "Ranking de cada grupo",
+      "before": "O grupo tinha só um ranking, e ao entrar aparecia o recorde geral da pessoa.",
+      "now": "Cada grupo tem o ranking da semana e o de sempre, e ao entrar aparece o recorde feito ali. O ranking global junta todo mundo."
+    },
+    {
+      "title": "Partidas feitas antes desta versão",
+      "before": "Podiam ser vistas de novo em Partidas suspeitas.",
+      "now": "Como a pista mudou, elas não podem mais ser vistas. Os pontos e o placar delas continuam valendo.",
+      "link": {
+        "label": "Abrir as partidas suspeitas",
+        "route": "/jogos/partidas"
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "title": "Nomes das moedas",
+      "before": "O jogo escrevia V-Bucks e outros nomes fixos.",
+      "now": "Usa os nomes configurados em Moedas, no FortCards.",
+      "link": {
+        "label": "Abrir as Moedas",
+        "route": "/bots/fortcards/colecao/coins"
+      }
+    }
+  ],
+  "todo": [
+    "Os prêmios já saem ligados, com no máximo um de cada por dia: cupom com 10% de chance por fase, estrela com 4% e card com 2%. Confira se combinam com a economia do FortCards.",
+    "Existem cinco missões de exemplo do jogo, desligadas. Confira a recompensa e ligue as que quiser."
+  ]
+}

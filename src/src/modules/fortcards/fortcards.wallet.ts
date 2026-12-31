@@ -254,3 +254,10 @@ export async function chooseCover(userId: string, coverId: number | null): Promi
     return { isNewAlbum: !hasAlbum, quests: [...entry.quests, ...await completeQuests(client, userId)] };
   });
 }
+
+/** Quem nunca jogou ganha a conta e o álbum aqui: o card não espera uma visita ao site. */
+export async function ensureAlbum(userId: string): Promise<void> {
+  if ((await visit(userId)).hasAlbum) return;
+  const { quests } = await chooseCover(userId, null);
+  await transaction((client) => notifyQuests(client, userId, quests));
+}

@@ -9,6 +9,7 @@ import { Coin, coinName, COINS, FORTCARDS_BOT } from './fortcards.config';
 import { questOrderSql, readQuestOrder } from './fortcards.site-options';
 import { notify } from './fortcards.notices';
 import { LIVE_QUEST, PROGRESS, QUEST_DONE, questWindows, windowJoin, windowValues } from './fortcards.quests';
+import { whereToPlay } from '../games/games.store';
 import { addCard, chatName, chatUrl, completeQuests, credit, lockPlayer, openAccount, Quest, questColumns, removeCard } from './fortcards.wallet';
 
 /**
@@ -151,7 +152,9 @@ export async function reviewQuests(botId: string, telegramUserId: number | null,
   /** Sem um canal escolhido, a pessoa segue qualquer um do Clubinho. */
   const isOpen = (quest: QuestStatus) => quest.kind === 'follow' && !quest.chat && !quest.isDone;
   const channels = rows.some(isOpen) ? await followableChannels(userId) : [];
-  return { completed, quests: rows.map((quest) => ({ ...quest, ...(isOpen(quest) ? { channels } : {}), progress: quest.isDone ? quest.target : quest.progress, renewsAt: windows.get(quest.id)?.renewsAt ?? null })) };
+  /** As dos jogos levam ao jogo, no mesmo lugar do endereço do canal. */
+  const game = rows.some(({ kind }) => kind.startsWith('game_')) ? await whereToPlay() : null;
+  return { completed, quests: rows.map((quest) => ({ ...quest, ...(isOpen(quest) ? { channels } : {}), ...(game && quest.kind.startsWith('game_') ? { chatName: game.name, chatUrl: game.url } : {}), progress: quest.isDone ? quest.target : quest.progress, renewsAt: windows.get(quest.id)?.renewsAt ?? null })) };
 }
 
 /** As que já têm data para começar. O endereço do canal só aparece quando a missão começa. */
