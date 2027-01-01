@@ -162,6 +162,19 @@ test('what could not have happened is rejected', () => {
   assert.ok(sent({ inputs: other, result: replay }, { evidence: { received: honest.inputs.slice(0, 10), checkpoints: [{ tick: Math.min(600, replay.ticks), count: 10, at: at(10).toISOString() }] } }).reasons.includes('history'));
 });
 
+test('a robot with few jumps in each run is recognised by the recent runs together', () => {
+  const runs = [11, 222, 3333, 44, 55, 66, 77, 88].map((seed) => ({ seed, ...robot(rules, seed, 60 * 100) }));
+  const touches = runs.map(({ inputs, run }) => ({ leads: [...run.leads], inputs }));
+  const [last, ...history] = touches;
+  const { seed } = runs[0];
+  assert.ok(last.leads.length < 40 && touches.reduce((sum, { leads }) => sum + leads.length, 0) >= 40);
+  assert.deepEqual(sent(runs[0], { seed }).reasons, []);
+  assert.deepEqual(sent(runs[0], { seed, evidence: { history } }).reasons, ['robotic']);
+  // Quem varia não é marcado por jogar muito.
+  const person = [11, 222, 3333].map((seed) => playAs(rules, seed, 6, 60 * 60)).map(({ run, inputs }) => ({ leads: [...run.leads], inputs }));
+  assert.deepEqual(sent(honest, { evidence: { history: [...person, ...person, ...person] } }).reasons, []);
+});
+
 test('what looks odd waits for the team', () => {
   const flat = { ...rules, hazardRate: 0, difficulty: 0, stageMetres: 1000 };
   const steady = sent(robot(flat, 12345, 60 * 120), { evidence: { rules: flat } });
@@ -186,6 +199,8 @@ test('people with different skills are not taken for robots', () => {
 test('points respect the limits of the run and of the day', () => {
   const rewards = { scorePerPoint: 50, maxPointsPerRun: 150, maxPointsPerDay: 300, reviewAbove: 0 };
   assert.deepEqual([pointsFor(49, 0, rewards), pointsFor(1000, 0, rewards), pointsFor(90000, 0, rewards), pointsFor(90000, 280, rewards), pointsFor(90000, 400, rewards)], [0, 20, 150, 20, 0]);
+  // Pontos reduzidos: os limites também encolhem, ou bastaria jogar mais.
+  assert.deepEqual([pointsFor(1000, 0, rewards, 0.1), pointsFor(90000, 0, rewards, 0.1), pointsFor(90000, 20, rewards, 0.1), pointsFor(90000, 30, rewards, 0.1), pointsFor(90000, 0, rewards, 0)], [2, 15, 10, 0, 0]);
 });
 
 test('settings saved before a new option keep working, and wrong ones are refused', () => {

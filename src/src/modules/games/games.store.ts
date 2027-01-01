@@ -75,6 +75,8 @@ export async function bestRuns(code: string, where: string, values: unknown[], l
   return me ? rows : rows.map(({ isMe: _isMe, ...row }) => row);
 }
 
+/** O placar que a pessoa fez, e que ela vê nas próprias partidas. `score` é o que conta, e só é menor para quem está com pontos reduzidos. */
+export const ownScore = (run: string) => `COALESCE(${run}.full_score, ${run}.score)`;
 /** A partida terminou depois de a equipe zerar o placar da conversa em que foi aberta, ou ele nunca foi zerado. */
 export const afterReset = (run: string) => `NOT EXISTS (SELECT 1 FROM gamification.tb_game_launch zl JOIN gamification.tb_game_chat_reset z ON z.fk_game = zl.fk_game AND z.fk_id_bot = zl.fk_id_bot AND z.chat_instance = zl.chat_instance
   WHERE zl.id_launch = ${run}.fk_launch AND ${run}.finished_at <= z.reset_at)`;
@@ -82,7 +84,7 @@ export const afterReset = (run: string) => `NOT EXISTS (SELECT 1 FROM gamificati
 export const inSameChat = (column: string, launch: string) => `COALESCE(${column} IN (SELECT o.id_launch FROM gamification.tb_game_launch o JOIN gamification.tb_game_launch l ON l.fk_id_bot = o.fk_id_bot AND l.chat_instance = o.chat_instance WHERE l.id_launch = ${launch}), FALSE)`;
 const sameChat = (launch: string) => inSameChat('fk_launch', launch);
 export async function bestInChat(userId: string, code: string, launchId: string): Promise<number> {
-  return (await pool.query(`SELECT COALESCE(MAX(score), 0)::int AS best FROM gamification.tb_game_run WHERE fk_id_user = $1 AND fk_game = $2 AND status = 'approved' AND ${sameChat('$3')} AND ${afterReset('tb_game_run')}`, [userId, code, launchId])).rows[0].best;
+  return (await pool.query(`SELECT COALESCE(MAX(${ownScore('tb_game_run')}), 0)::int AS best FROM gamification.tb_game_run WHERE fk_id_user = $1 AND fk_game = $2 AND status = 'approved' AND ${sameChat('$3')} AND ${afterReset('tb_game_run')}`, [userId, code, launchId])).rows[0].best;
 }
 
 /** Guarda as regras uma vez só e devolve a chave delas. */
@@ -94,9 +96,9 @@ export async function keepRules(client: PoolClient, rules: GameRules): Promise<s
 }
 
 /** Trava os pontos da pessoa até o fim da transação. */
-export async function lockGamePlayer(client: PoolClient, userId: string): Promise<{ points: number; isBlocked: boolean }> {
+export async function lockGamePlayer(client: PoolClient, userId: string): Promise<{ points: number; isBlocked: boolean; /** As partidas valem só uma parte (`rewards.reducedRate`), sem a pessoa saber. */ isReduced: boolean }> {
   await client.query('INSERT INTO gamification.tb_game_player (fk_id_user) VALUES ($1) ON CONFLICT DO NOTHING', [userId]);
-  return (await client.query('SELECT points, is_blocked AS "isBlocked" FROM gamification.tb_game_player WHERE fk_id_user = $1 FOR UPDATE', [userId])).rows[0];
+  return (await client.query('SELECT points, is_blocked AS "isBlocked", is_reduced AS "isReduced" FROM gamification.tb_game_player WHERE fk_id_user = $1 FOR UPDATE', [userId])).rows[0];
 }
 
 /** Pontos já ganhos ou em análise no dia de `at`. O que a pessoa apagou continua contando, para o limite não recomeçar. */
@@ -106,7 +108,7 @@ export async function pointsOfDay(client: Queryable, userId: string, at: Date): 
      WHERE fk_id_user = $1 AND status IN ('approved', 'review', 'erased') AND ${DAY('finished_at')} = ${DAY('$2::timestamptz')}`, [userId, at])).rows[0].total;
 }
 
-/** Leva os pontos e as partidas de uma conta para a que fica com ela, dentro da transação de quem chama. Um bloqueio acompanha a pessoa. */
+/** Leva os pontos e as partidas de uma conta para a que fica com ela, dentro da transação de quem chama. Um bloqueio e os pontos reduzidos acompanham a pessoa. */
 export async function mergeGames(client: PoolClient, from: string, into: string): Promise<void> {
   await client.query(`UPDATE gamification.tb_game_run SET status = 'abandoned' WHERE fk_id_user = $1 AND status = 'playing'`, [from]);
   await client.query('UPDATE gamification.tb_game_launch SET fk_id_user = $2 WHERE fk_id_user = $1', [from, into]);
@@ -116,9 +118,10 @@ export async function mergeGames(client: PoolClient, from: string, into: string)
   await client.query('INSERT INTO gamification.tb_game_invasion (fk_id_run, fk_id_rival, has_passed, created_at) SELECT fk_id_run, $2, has_passed, created_at FROM gamification.tb_game_invasion WHERE fk_id_rival = $1 ON CONFLICT DO NOTHING', [from, into]);
   await client.query('DELETE FROM gamification.tb_game_invasion WHERE fk_id_rival = $1', [from]);
   await client.query(
-    `INSERT INTO gamification.tb_game_player AS p (fk_id_user, points, is_blocked, blocked_at, show_in_ranking)
-     SELECT $2, points, is_blocked, blocked_at, show_in_ranking FROM gamification.tb_game_player WHERE fk_id_user = $1
+    `INSERT INTO gamification.tb_game_player AS p (fk_id_user, points, is_blocked, blocked_at, is_reduced, reduced_at, show_in_ranking)
+     SELECT $2, points, is_blocked, blocked_at, is_reduced, reduced_at, show_in_ranking FROM gamification.tb_game_player WHERE fk_id_user = $1
      ON CONFLICT (fk_id_user) DO UPDATE SET points = p.points + EXCLUDED.points, is_blocked = p.is_blocked OR EXCLUDED.is_blocked, blocked_at = COALESCE(p.blocked_at, EXCLUDED.blocked_at),
+       is_reduced = p.is_reduced OR EXCLUDED.is_reduced, reduced_at = COALESCE(p.reduced_at, EXCLUDED.reduced_at),
        show_in_ranking = COALESCE(p.show_in_ranking, EXCLUDED.show_in_ranking)`, [from, into]);
   // O personagem que as duas contas têm é um só: o que a segunda pagou por ele volta em pontos.
   await client.query(
@@ -142,12 +145,12 @@ export async function mergeGames(client: PoolClient, from: string, into: string)
   await client.query('DELETE FROM gamification.tb_game_player WHERE fk_id_user = $1', [from]);
 }
 
-/** Apaga os jogos de uma pessoa. As partidas do último dia ficam vazias por dois dias, só para os limites não recomeçarem; o bloqueio também fica. */
+/** Apaga os jogos de uma pessoa. As partidas do último dia ficam vazias por dois dias, só para os limites não recomeçarem; o bloqueio e os pontos reduzidos também ficam. */
 export async function eraseGames(client: PoolClient, userId: string): Promise<void> {
   await client.query(`DELETE FROM gamification.tb_game_run WHERE fk_id_user = $1 AND (finished_at IS NULL OR finished_at < NOW() - INTERVAL '1 day')`, [userId]);
   await client.query(
     `UPDATE gamification.tb_game_run SET points = CASE WHEN status = 'rejected' THEN 0 ELSE points END, status = 'erased', inputs = NULL, checkpoints = '[]', reasons = '[]', note = NULL,
-       score_next_at = NULL, score = NULL, claimed_score = NULL, metres = NULL, coins = NULL, captured = NULL, haul = 0, style = 0, combo = 1, letters = 0, words = 0, secret = 0, character_key = NULL WHERE fk_id_user = $1`, [userId]);
+       score_next_at = NULL, score = NULL, full_score = NULL, leads = NULL, reading = NULL, claimed_score = NULL, metres = NULL, coins = NULL, captured = NULL, haul = 0, style = 0, combo = 1, letters = 0, words = 0, secret = 0, character_key = NULL WHERE fk_id_user = $1`, [userId]);
   await client.query('DELETE FROM gamification.tb_game_invasion i USING gamification.tb_game_run r WHERE r.id_run = i.fk_id_run AND (i.fk_id_rival = $1 OR r.fk_id_user = $1)', [userId]);
   // O que já foi entregue é do FortCards e fica; o que ainda esperava some com a partida.
   await client.query('UPDATE gamification.tb_game_prize SET taken_at = NOW() WHERE fk_id_user = $1 AND paid_at IS NULL AND taken_at IS NULL', [userId]);
@@ -156,14 +159,14 @@ export async function eraseGames(client: PoolClient, userId: string): Promise<vo
   await client.query('DELETE FROM gamification.tb_game_character WHERE fk_id_user = $1', [userId]);
   await client.query('DELETE FROM gamification.tb_game_launch WHERE fk_id_user = $1', [userId]);
   await client.query(`DELETE FROM gamification.tb_game_purchase WHERE fk_id_user = $1 AND created_at < NOW() - INTERVAL '1 day'`, [userId]);
-  await client.query('DELETE FROM gamification.tb_game_player WHERE fk_id_user = $1 AND NOT is_blocked', [userId]);
+  await client.query('DELETE FROM gamification.tb_game_player WHERE fk_id_user = $1 AND NOT is_blocked AND NOT is_reduced', [userId]);
   await client.query('UPDATE gamification.tb_game_player SET points = 0, show_in_ranking = NULL WHERE fk_id_user = $1', [userId]);
 }
 
 /** Os toques ocupam espaço e só servem para conferir: saem depois de 30 dias. O que não terminou sai em dois. */
 export async function cleanGames(): Promise<void> {
   await pool.query(`DELETE FROM gamification.tb_game_run WHERE status IN ('playing', 'abandoned', 'erased') AND started_at < NOW() - INTERVAL '2 days'`);
-  await pool.query(`UPDATE gamification.tb_game_run SET inputs = NULL WHERE inputs IS NOT NULL AND status IN ('approved', 'rejected') AND finished_at < NOW() - INTERVAL '30 days'`);
+  await pool.query(`UPDATE gamification.tb_game_run SET inputs = NULL, leads = NULL WHERE inputs IS NOT NULL AND status IN ('approved', 'rejected') AND finished_at < NOW() - INTERVAL '30 days'`);
   // Um trecho sai quando nenhuma corrida que o recebeu precisa mais ser refeita.
   await pool.query(`DELETE FROM gamification.tb_game_ghost g WHERE created_at < NOW() - INTERVAL '15 days' AND NOT EXISTS (SELECT 1 FROM gamification.tb_game_run r WHERE r.inputs IS NOT NULL AND g.id_run = ANY(r.rivals))`);
   // Quem abriu e não terminou nenhuma partida. As outras aberturas dizem de qual conversa é cada placar.

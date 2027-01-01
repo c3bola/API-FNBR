@@ -26,10 +26,10 @@ gamesRoutes.get('/games/:code/groups/:botId/:chatInstance', route((request) => g
 gamesRoutes.post('/games/:code/groups/:botId/:chatInstance/reset', route((request) => groups.reset(placeOf(request as never), currentUserId(request))));
 gamesRoutes.post('/game-audio', audioUpload, route((request) => storeAudio(request.file!.buffer), 201));
 gamesRoutes.get('/game-runs', route((request) => panel.runs({
-  status: text(request, 'status'), search: text(request, 'search'), game: text(request, 'game'), botId: text(request, 'botId'), chatInstance: text(request, 'chatInstance'), sort: text(request, 'sort'), page: Number(request.query.page ?? 1), pageSize: Number(request.query.pageSize ?? 20) })));
+  status: text(request, 'status'), search: text(request, 'search'), game: text(request, 'game'), origin: text(request, 'origin'), botId: text(request, 'botId'), chatInstance: text(request, 'chatInstance'), sort: text(request, 'sort'), page: Number(request.query.page ?? 1), pageSize: Number(request.query.pageSize ?? 20) })));
 gamesRoutes.get('/game-runs/:runId/replay', route((request) => panel.replay(request.params.runId)));
 gamesRoutes.post('/game-runs/:runId/decision', route((request) => panel.decide(request.params.runId, request.body, currentUserId(request))));
-gamesRoutes.patch('/game-players/:userId', route((request) => panel.setBlocked(request.params.userId, request.body.isBlocked)));
+gamesRoutes.patch('/game-players/:userId', route((request) => panel.updatePlayer(request.params.userId, request.body)));
 // Gateway
 gamesRoutes.post('/bot-games/launch', route((request) => telegram.launch(request.body)));
 gamesRoutes.get('/bot-games/:botId', route((request) => telegram.list(request.params.botId)));

@@ -3,7 +3,11 @@ import { GameRules, MAX_TICKS, Rival, simulate, RunResult, tickOf, TICKS_PER_SEC
 /** O site manda os toques enquanto a pessoa joga: `count` é quantos já tinham chegado e `at`, a hora da API. */
 export interface Checkpoint { tick: number; count: number; at: string }
 export interface FinishedRun { ticks: number; score: number; inputs: number[]; pausedMs: number; pauses: number }
-export interface RunEvidence { /** Os trechos de outras pessoas que foram com a partida. */ rivals?: Rival[]; rules: GameRules; seed: number; startedAt: Date; checkpoints: Checkpoint[]; /** Toques que já tinham chegado. */ received: number[] }
+/** O que se mede dos pulos de uma partida. `leads` vem do motor: a quantos instantes do perigo foi cada pulo do chão. */
+export interface Touches { leads: number[]; inputs: number[] }
+/** Quanto os toques se repetem, em %, somando as partidas recentes da pessoa. É só um sinal para a equipe: uma pessoa varia, e um robô simples, quase nada. */
+export interface Reading { runs: number; jumps: number; sameLead: number | null; touches: number; sameHold: number | null }
+export interface RunEvidence { /** As partidas recentes da mesma pessoa: uma só tem poucos pulos do chão para dizer alguma coisa. */ history?: Touches[]; /** Os trechos de outras pessoas que foram com a partida. */ rivals?: Rival[]; rules: GameRules; seed: number; startedAt: Date; checkpoints: Checkpoint[]; /** Toques que já tinham chegado. */ received: number[] }
 
 /**
  * Provas: a partida não pode ter acontecido assim, e nada é pago.
@@ -20,7 +24,7 @@ export const PROOFS = ['score', 'desync', 'speed', 'history'] as const;
 export const SUSPICIONS = ['robotic', 'slow', 'pauses', 'gaps', 'high'] as const;
 export type ReviewReason = (typeof PROOFS)[number] | (typeof SUSPICIONS)[number];
 export interface ReviewItem { reason: ReviewReason; detail: string }
-export interface Review { status: 'approved' | 'review' | 'rejected'; result: RunResult; reasons: ReviewItem[] }
+export interface Review { status: 'approved' | 'review' | 'rejected'; result: RunResult; reasons: ReviewItem[]; leads: number[]; reading: Reading }
 
 export const CHECKPOINT_TICKS = 10 * TICKS_PER_SECOND;
 /** Folga do relógio: a rede atrasa a resposta que começa a partida. */
@@ -39,6 +43,11 @@ export function sameness(values: number[], range: number): number {
   return values.filter((value) => Math.abs(value - middle) <= range).length / values.length;
 }
 const percent = (value: number) => `${Math.round(value * 100)}%`;
+/** Quanto durou cada toque. Os deslizes ficam no meio dos toques, e não contam como um. */
+function holdsOf(inputs: number[]): number[] {
+  const touches = inputs.filter((input) => input >= 0);
+  return touches.flatMap((tick, index) => index % 2 ? [tick - touches[index - 1]] : []);
+}
 
 /**
  * Relógio gasto por tempo de jogo, no acompanhamento do meio. Uma pausa ou uma queda da rede atrasa um ou dois; quem deixa o jogo em câmera lenta
@@ -50,7 +59,7 @@ export function pace(checkpoints: Checkpoint[]): number {
 }
 
 /** Refaz a partida e compara com o que o navegador disse e com o relógio da API. */
-export function review({ rules, seed, startedAt, checkpoints, received, rivals = [] }: RunEvidence, run: FinishedRun, reviewAbove: number, now = new Date()): Review {
+export function review({ rules, seed, startedAt, checkpoints, received, rivals = [], history = [] }: RunEvidence, run: FinishedRun, reviewAbove: number, now = new Date()): Review {
   const reasons: ReviewItem[] = [];
   const add = (reason: ReviewReason, detail: string) => reasons.push({ reason, detail });
   const seconds = (value: number) => `${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s`;
@@ -70,13 +79,16 @@ export function review({ rules, seed, startedAt, checkpoints, received, rivals =
   const isSame = received.every((tick, index) => run.inputs[index] === tick) && (!last || (run.ticks >= last.tick && run.inputs.filter((input) => tickOf(input) < last.tick).length <= last.count));
   if (!isSame) add('history', 'Os toques do fim não são os mesmos que foram enviados durante a partida.');
 
+  const own: Touches = { leads: [...game.leads], inputs: isPossible ? run.inputs : [] };
+  const all = [own, ...history];
+  const [leads, holds] = [all.flatMap((item) => item.leads), all.flatMap(({ inputs }) => holdsOf(inputs))];
+  const [sameLead, sameHold] = [leads.length ? sameness(leads, ROBOTIC_LEAD) : null, holds.length ? sameness(holds, ROBOTIC_HOLD) : null];
+  const whole = (value: number | null) => value === null ? null : Math.round(value * 100);
+  const reading: Reading = { runs: all.length, jumps: leads.length, sameLead: whole(sameLead), touches: holds.length, sameHold: whole(sameHold) };
   if (!reasons.length) {
-    // Os deslizes ficam no meio dos toques, e não contam como um.
-    const touches = run.inputs.filter((input) => input >= 0);
-    const holds = touches.flatMap((tick, index) => index % 2 ? [tick - touches[index - 1]] : []);
-    const { leads } = game;
-    if (leads.length >= MIN_JUMPS && sameness(leads, ROBOTIC_LEAD) >= ROBOTIC_SHARE) add('robotic', `${percent(sameness(leads, ROBOTIC_LEAD))} dos ${leads.length} pulos à mesma distância do perigo.`);
-    else if (holds.length >= MIN_JUMPS && sameness(holds, ROBOTIC_HOLD) >= ROBOTIC_SHARE + 0.1) add('robotic', `${percent(sameness(holds, ROBOTIC_HOLD))} dos ${holds.length} toques com a mesma duração.`);
+    const where = all.length > 1 ? `, nas últimas ${all.length} partidas` : '';
+    if (sameLead !== null && leads.length >= MIN_JUMPS && sameLead >= ROBOTIC_SHARE) add('robotic', `${percent(sameLead)} dos ${leads.length} pulos à mesma distância do perigo${where}.`);
+    else if (sameHold !== null && holds.length >= MIN_JUMPS && sameHold >= ROBOTIC_SHARE + 0.1) add('robotic', `${percent(sameHold)} dos ${holds.length} toques com a mesma duração${where}.`);
     const paused = Math.min(run.pausedMs / 1000, Math.max(0, clock - played));
     const rhythm = pace(checkpoints);
     if (rhythm > 1.3) add('slow', `Cada 10 s de jogo levaram cerca de ${seconds(rhythm * 10)} de relógio, do começo ao fim.`);
@@ -87,5 +99,5 @@ export function review({ rules, seed, startedAt, checkpoints, received, rivals =
     if (reviewAbove && result.score > reviewAbove) add('high', `Placar acima de ${reviewAbove.toLocaleString('pt-BR')}.`);
   }
   const isProven = reasons.some(({ reason }) => (PROOFS as readonly string[]).includes(reason));
-  return { status: isProven ? 'rejected' : reasons.length ? 'review' : 'approved', result, reasons };
+  return { status: isProven ? 'rejected' : reasons.length ? 'review' : 'approved', result, reasons, leads: own.leads, reading };
 }

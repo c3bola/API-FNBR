@@ -11,12 +11,12 @@ import { layoutOf } from './games.layout';
 import { assetUrls, siteLayers, siteSprites } from './games.assets';
 import { CharacterKey, engineRules, GameConfig, GameRewards, openItems, secretOf } from './games.config';
 import { keepPrizes, payRun, prizesLeft, prizesOf, PrizeShown } from './games.prizes';
-import { Checkpoint, FinishedRun, review } from './games.review';
+import { Checkpoint, FinishedRun, review, Touches } from './games.review';
 import { giveSecret, hasSecret } from './games.secret';
 import { invasionsOf, keepGhost, keepInvasions, pickRivals, rivalsOf } from './games.rivals';
 import { textsOf, withCoins } from './games.texts';
 import { publishSoon } from './games.telegram';
-import { bestInChat, bestRuns, DAY, findGame, Game, isTeam, keepRules, listGames, lockGamePlayer, pointsOfDay, RunStatus, telegramUrl, THIS_WEEK } from './games.store';
+import { bestInChat, bestRuns, DAY, findGame, Game, isTeam, keepRules, listGames, lockGamePlayer, ownScore, pointsOfDay, RunStatus, telegramUrl, THIS_WEEK } from './games.store';
 
 const MAX_RUNS_PER_HOUR = 120;
 /** Uma partida de 30 minutos com pausas ainda cabe aqui. */
@@ -27,13 +27,17 @@ interface RunRow {
   id: string; status: RunStatus; seed: number; startedAt: Date; checkpoints: Checkpoint[]; inputs: number[] | null; rules: GameRules; game: string;
   score: number | null; metres: number | null; coins: number | null; captured: number[] | null; stage: number | null; haul: number; style: number; combo: number; letters: number; words: number; secret: number; points: number; launch: string | null; revision: number; rivals: string[]; invaded: number[];
 }
-const RUN = `SELECT r.id_run AS id, r.status, r.seed::float8 AS seed, r.started_at AS "startedAt", r.checkpoints, r.inputs, k.rules, r.fk_game AS game, r.score, r.metres, r.coins, r.captured, r.stage, r.haul, r.style, r.combo, r.letters, r.words, r.secret, r.points, r.fk_launch AS launch, r.engine_revision AS revision, r.rivals, r.invaded
+const RUN = `SELECT r.id_run AS id, r.status, r.seed::float8 AS seed, r.started_at AS "startedAt", r.checkpoints, r.inputs, k.rules, r.fk_game AS game, ${ownScore('r')} AS score, r.metres, r.coins, r.captured, r.stage, r.haul, r.style, r.combo, r.letters, r.words, r.secret, r.points, r.fk_launch AS launch, r.engine_revision AS revision, r.rivals, r.invaded
   FROM gamification.tb_game_run r JOIN gamification.tb_game_rules k ON k.hash = r.fk_rules WHERE r.id_run = $1 AND r.fk_id_user = $2 FOR UPDATE OF r`;
 
-/** Pontos da loja de um placar, com os limites da partida e do dia. */
-export function pointsFor(score: number, earnedToday: number, { scorePerPoint, maxPointsPerRun, maxPointsPerDay }: GameRewards): number {
-  return Math.max(0, Math.min(Math.floor(score / scorePerPoint), maxPointsPerRun, maxPointsPerDay - earnedToday));
+/** A folga evita que 0,29 × 100 vire 28. */
+const part = (value: number, rate: number) => Math.floor(value * rate + 1e-9);
+/** Pontos da loja de um placar, com os limites da partida e do dia. `rate` reduz também os limites: sem isso, bastaria jogar mais para chegar ao máximo. */
+export function pointsFor(score: number, earnedToday: number, { scorePerPoint, maxPointsPerRun, maxPointsPerDay }: Omit<GameRewards, 'reviewAbove' | 'reducedRate'>, rate = 1): number {
+  return Math.max(0, Math.min(part(score / scorePerPoint, rate), part(maxPointsPerRun, rate), part(maxPointsPerDay, rate) - earnedToday));
 }
+/** Quantas partidas recentes entram na leitura dos toques. */
+const HISTORY = 20;
 
 const card = ({ code, title, description, imageUrl, isEnabled, isOnSite }: Game) => ({ code, title, description: withCoins(description), imageUrl, isOpen: isEnabled, isOnSite });
 /** O que faz um jogo aberto saber que ficou para trás. */
@@ -57,7 +61,7 @@ class GamesSite {
   async detail(code: string) {
     const game = await findGame(code);
     const { config } = game;
-    const { reviewAbove: _hidden, ...rewards } = config.rewards;
+    const { reviewAbove: _hidden, reducedRate: _secret, ...rewards } = config.rewards;
     const assets = assetUrls(config.assets, config);
     const texts = textsOf(config.texts);
     // A subida do segredo só existe numa corrida que vale: o treino e quem olha de fora não ficam sabendo.
@@ -108,12 +112,12 @@ class GamesSite {
       pool.query(
         `SELECT COALESCE((SELECT points FROM gamification.tb_game_player WHERE fk_id_user = $1), 0) AS points,
                 COALESCE((SELECT is_blocked FROM gamification.tb_game_player WHERE fk_id_user = $1), FALSE) AS "isBlocked",
-                COALESCE(SUM(points) FILTER (WHERE status = 'review'), 0)::int AS "pendingPoints", COALESCE(MAX(score) FILTER (WHERE status = 'approved' AND fk_game = $2), 0)::int AS best,
+                COALESCE(SUM(points) FILTER (WHERE status = 'review'), 0)::int AS "pendingPoints", COALESCE(MAX(${ownScore('r')}) FILTER (WHERE status = 'approved' AND fk_game = $2), 0)::int AS best,
                 COALESCE(SUM(points) FILTER (WHERE status = 'approved' AND fk_game = $2), 0)::int AS "earnedPoints",
                 ${[1, 2, 3, 4, 5, 6].map((index) => `COALESCE(SUM(captured[${index}]) FILTER (WHERE status = 'approved' AND fk_game = $2), 0)::int AS c${index}`).join(', ')}
-         FROM gamification.tb_game_run WHERE fk_id_user = $1`, [userId, code]),
+         FROM gamification.tb_game_run r WHERE fk_id_user = $1`, [userId, code]),
       pool.query(
-        `SELECT id_run AS id, status, score, metres, points, finished_at AS "finishedAt" FROM gamification.tb_game_run
+        `SELECT id_run AS id, status, ${ownScore('r')} AS score, metres, points, finished_at AS "finishedAt" FROM gamification.tb_game_run r
          WHERE fk_id_user = $1 AND fk_game = $2 AND status IN ('approved', 'review', 'rejected') ORDER BY finished_at DESC LIMIT 10`, [userId, code]),
       pool.query(`SELECT coin, COUNT(*)::int AS times FROM gamification.tb_game_purchase WHERE fk_id_user = $1 AND ${DAY('created_at')} = ${DAY('NOW()')} GROUP BY coin`, [userId]),
       pool.query<{ key: string }>('SELECT character_key AS key FROM gamification.tb_game_character WHERE fk_id_user = $1 AND fk_game = $2', [userId, code]),
@@ -217,12 +221,17 @@ class GamesSite {
       // Publicada uma pista nova no meio da corrida, a partida refeita seria outra e pareceria trapaça.
       if (run.revision !== ENGINE_REVISION) throw new HttpError(409, 'O jogo foi atualizado durante a sua corrida, e ela não vale pontos. Recarregue a página para jogar.');
       const { rewards } = config;
-      const { status, result, reasons } = review({ rules: run.rules, seed: run.seed, startedAt: run.startedAt, checkpoints: run.checkpoints, received: run.inputs ?? [], rivals: await rivalsOf(run.rivals, client) }, input, rewards.reviewAbove, now);
-      await lockGamePlayer(client, userId);
-      const points = pointsFor(result.score, await pointsOfDay(client, userId, now), rewards);
+      const history = (await client.query<Touches>(
+        `SELECT leads, inputs FROM gamification.tb_game_run WHERE fk_id_user = $1 AND fk_game = $2 AND engine_revision = $3 AND status IN ('approved', 'review', 'rejected') AND leads IS NOT NULL AND inputs IS NOT NULL
+         AND finished_at > NOW() - INTERVAL '14 days' ORDER BY finished_at DESC LIMIT ${HISTORY - 1}`, [userId, run.game, ENGINE_REVISION])).rows;
+      const { status, result, reasons, leads, reading } = review({ history, rules: run.rules, seed: run.seed, startedAt: run.startedAt, checkpoints: run.checkpoints, received: run.inputs ?? [], rivals: await rivalsOf(run.rivals, client) }, input, rewards.reviewAbove, now);
+      const { isReduced } = await lockGamePlayer(client, userId);
+      const rate = isReduced ? rewards.reducedRate : 1;
+      const points = pointsFor(result.score, await pointsOfDay(client, userId, now), rewards, rate);
+      const counted = part(result.score, rate);
       await client.query(
-        `UPDATE gamification.tb_game_run SET status = $2, inputs = $3, ticks = $4, claimed_score = $5, score = $6, metres = $7, coins = $8, captured = $9, points = $10, reasons = $11, finished_at = $12, score_next_at = $13, stage = $14, haul = $15, style = $16, combo = $17, letters = $18, words = $19, invaded = $20, secret = $21 WHERE id_run = $1`,
-        [runId, status, input.inputs, result.ticks, input.score, result.score, result.metres, result.coins, result.captured, points, JSON.stringify(reasons), now, run.launch && status === 'approved' && result.score > 0 ? now : null, result.stage, result.haul, result.style, result.combo, result.letters, result.words, result.invaded, result.secret]);
+        `UPDATE gamification.tb_game_run SET status = $2, inputs = $3, ticks = $4, claimed_score = $5, score = $6, metres = $7, coins = $8, captured = $9, points = $10, reasons = $11, finished_at = $12, score_next_at = $13, stage = $14, haul = $15, style = $16, combo = $17, letters = $18, words = $19, invaded = $20, secret = $21, full_score = $22, leads = $23, reading = $24 WHERE id_run = $1`,
+        [runId, status, input.inputs, result.ticks, input.score, counted, result.metres, result.coins, result.captured, points, JSON.stringify(reasons), now, run.launch && status === 'approved' && counted > 0 ? now : null, result.stage, result.haul, result.style, result.combo, result.letters, result.words, result.invaded, result.secret, isReduced ? result.score : null, leads, JSON.stringify(reading)]);
       if (status !== 'rejected') await keepInvasions(client, runId, userId, run.rivals, result.invaded);
       if (status !== 'rejected') await keepPrizes(client, runId, userId, result.prizes, config);
       if (status === 'approved' && points) await client.query('UPDATE gamification.tb_game_player SET points = points + $2 WHERE fk_id_user = $1', [userId, points]);

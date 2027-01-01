@@ -47,6 +47,8 @@ export interface GameRewards {
   scorePerPoint: number; maxPointsPerRun: number; maxPointsPerDay: number;
   /** Placar a partir do qual a partida espera a conferência da equipe. Zero desliga. */
   reviewAbove: number;
+  /** Por quanto se multiplicam o placar e os pontos de quem a equipe marcou com pontos reduzidos. A pessoa não é avisada. */
+  reducedRate: number;
 }
 /** `amount` moedas do FortCards por `price` pontos, até `perDay` vezes por dia. */
 export interface GameShopItem { coin: Coin; isEnabled: boolean; amount: number; price: number; perDay: number }
@@ -100,7 +102,7 @@ export const DEFAULT_CONFIG: GameConfig = {
     character('jonesy', 'Jonesy'), character('heroina', 'Heroína'), character('embananado', 'Embananado'), character('abraco', 'Abraço'), character('acorde', 'Acorde'), character('demi', 'Demi'),
     { ...character('embananado-sol', 'Embananado de Óculos'), unlock: 'secret', animation: 'celebrate', hint: 'Dizem que alguém mora acima da pista, e que só aparece para quem atravessa os portais com estilo.' },
   ],
-  rewards: { scorePerPoint: 50, maxPointsPerRun: 150, maxPointsPerDay: 300, reviewAbove: 12000 },
+  rewards: { scorePerPoint: 50, maxPointsPerRun: 150, maxPointsPerDay: 300, reviewAbove: 12000, reducedRate: 0.1 },
   shop: {
     isEnabled: true,
     items: [

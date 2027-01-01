@@ -1,0 +1,21 @@
+{
+  "date": "2027-01-01",
+  "title": "Corrida Infinita: pontos reduzidos e robôs",
+  "summary": "A equipe pode deixar alguém suspeito jogar valendo só uma parte, a conferência reconhece melhor os robôs e a lista de partidas separa o site do Telegram.",
+  "version": "1.100.0",
+  "rules": [
+    {
+      "title": "Robôs reconhecidos pela soma das partidas",
+      "before": "Cada partida era analisada sozinha e precisava de 40 pulos. Quase nenhuma chega a isso, e um robô que pulava sempre igual passava como aprovado.",
+      "now": "A conferência soma até 20 partidas dos últimos 14 dias da mesma pessoa. Quem repete demais os pulos ou os toques passa a esperar a decisão da equipe.",
+      "link": {
+        "label": "Abrir Partidas e replays",
+        "route": "/jogos/infinito/partidas"
+      }
+    }
+  ],
+  "todo": [
+    "A soma só usa partidas feitas depois desta publicação: dê alguns dias antes de tirar conclusões.",
+    "Com pontos reduzidos, os prêmios achados na pista e as missões que não são de placar continuam valendo inteiros. Decidam se isso também deve diminuir."
+  ]
+}

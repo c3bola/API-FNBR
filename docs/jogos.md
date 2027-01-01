@@ -154,13 +154,19 @@ As regras de cada partida ficam em `tb_game_rules`: mudar os ajustes no painel n
 | `desync` | Refeita, a partida acaba antes do que foi dito, ou os toques são impossíveis | Recusada |
 | `speed` | Mais tempo de jogo do que de relógio | Recusada |
 | `history` | Os toques do fim não são os que chegaram durante a partida | Recusada |
-| `robotic` | Pulos ou toques regulares demais, a partir de 40 | Espera a equipe |
+| `robotic` | Pulos ou toques regulares demais, a partir de 40, somando até 20 partidas de 14 dias | Espera a equipe |
 | `slow` | Muito mais relógio do que jogo, sem pausa que explique | Espera a equipe |
 | `pauses` | Pausas demais | Espera a equipe |
 | `gaps` | Faltaram os acompanhamentos | Espera a equipe |
 | `high` | Placar acima do limite do painel | Espera a equipe |
 
 Aprovar paga os pontos guardados na partida. Recusar uma aprovada os retira, mesmo que o saldo fique negativo. Bloquear uma pessoa a impede de jogar valendo pontos e de trocar.
+
+**Placar diferente do que o navegador disse.** Quem altera o placar é sempre recusado com o motivo `score`. Sem esse motivo, a diferença é nossa: `original_score` (a correção da revisão 4) ou `full_score` (pontos reduzidos). O painel diz qual é, e só marca em vermelho a do navegador.
+
+**Pontos reduzidos.** `PATCH /game-players/{userId}` com `isReduced` deixa a pessoa jogar sem aviso. Das partidas que terminarem dali em diante, o placar (`score`, que vale nos rankings, no Telegram e na missão de placar) e os pontos valem `rewards.reducedRate` (0,1), com os limites por partida e por dia reduzidos junto. `full_score` guarda o que ela fez, e é o que ela vê no fim da corrida, no recorde e nas próprias partidas; no ranking aparece o reduzido. Metros, prêmios da pista e as outras missões continuam inteiros. Voltar ao normal não refaz as partidas antigas.
+
+**Leitura dos toques.** Cada partida guarda `leads` (a quantos instantes do perigo foi cada pulo do chão) e `reading`, a soma com as recentes da pessoa. Uma partida de 100 segundos tem só de 10 a 20 pulos do chão, e sozinha não chega aos 40. Partidas de antes da migração `073` não entram na soma.
 
 **O que a conferência não pega:** um robô que jogue pelo navegador com erros parecidos com os de uma pessoa. Por isso os pontos têm máximo por partida e por dia, e cada moeda tem trocas por dia.
 

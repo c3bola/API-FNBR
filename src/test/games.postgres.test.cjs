@@ -169,7 +169,7 @@ test('a robot waits for the team, and a blocked person does not play', options, 
   await save(({ config }) => { Object.assign(config.rules, { hazardRate: 38, difficulty: 100, stageMetres: 200 }); });
   assert.equal((await call(200, 'GET', '/games')).find(({ code }) => code === 'infinito').inReview > 0, true);
   assert.ok((await mine(edu)).pendingPoints >= 0);
-  assert.deepEqual(await call(200, 'PATCH', `/game-players/${edu.userId}`, { isBlocked: true }), { userId: edu.userId, isBlocked: true });
+  assert.deepEqual(await call(200, 'PATCH', `/game-players/${edu.userId}`, { isBlocked: true }), { userId: edu.userId, isBlocked: true, isReduced: false });
   assert.equal((await mine(edu)).canPlay, false);
   await call(409, 'POST', `${GAME}/runs`, { engineRevision: 8 }, edu.token);
   await call(409, 'POST', `${GAME}/purchases`, { coin: 'vbuck' }, edu.token);
@@ -177,6 +177,39 @@ test('a robot waits for the team, and a blocked person does not play', options, 
   const isAudited = async () => (await pool.query(`SELECT 1 FROM audit.tb_event WHERE area = 'games'`)).rowCount > 0;
   for (let index = 0; index < 20 && !(await isAudited()); index += 1) await new Promise((resolve) => setTimeout(resolve, 100));
   assert.ok(await isAudited());
+});
+
+test('with reduced points the person plays without knowing, and only a part counts', options, async () => {
+  const ivo = await newPerson('Ivo');
+  await save(({ config }) => { config.rewards = { scorePerPoint: 1, maxPointsPerRun: 200, maxPointsPerDay: 300, reviewAbove: 0 }; config.prizes.isEnabled = false; });
+  // Um painel anterior não manda o valor, e o padrão fica.
+  assert.equal((await call(200, 'GET', '/games/infinito')).config.rewards.reducedRate, 0.1);
+  assert.equal('reducedRate' in (await call(200, 'GET', '/elementario/games/infinito', undefined, null)).rewards, false);
+  await call(400, 'PATCH', `/game-players/${ivo.userId}`, {});
+  assert.deepEqual(await call(200, 'PATCH', `/game-players/${ivo.userId}`, { isReduced: true }), { userId: ivo.userId, isBlocked: false, isReduced: true });
+  const { id, result, outcome, body } = await race(ivo);
+  const counted = Math.floor(result.score * 0.1 + 1e-9);
+  assert.deepEqual([outcome.status, outcome.score, outcome.points], ['approved', result.score, Math.min(20, counted)]);
+  assert.deepEqual(await call(200, 'POST', `/elementario/me/game-runs/${id}/finish`, body, ivo.token), outcome);
+  const account = await mine(ivo);
+  assert.deepEqual([account.points, account.best, account.runs[0].score, account.canPlay], [outcome.points, result.score, result.score, true]);
+  const inRanking = (await call(200, 'GET', `${GAME}/chat-ranking`, undefined, ivo.token)).entries.find(({ isMe }) => isMe);
+  assert.equal(inRanking.score, counted);
+  const find = async (query = '') => (await call(200, 'GET', `/game-runs?search=${ivo.username}${query}`)).items.find((run) => run.id === id);
+  const listed = await find();
+  assert.deepEqual([listed.score, listed.fullScore, listed.claimedScore, listed.originalScore, listed.isReduced, listed.reading.runs], [counted, result.score, result.score, null, true, 1]);
+  assert.deepEqual([(await find('&origin=site'))?.id, await find('&origin=telegram')], [id, undefined]);
+  // Recusada, sai do ranking e leva só o que tinha pago.
+  await call(200, 'POST', `/game-runs/${id}/decision`, { action: 'reject' });
+  assert.equal((await mine(ivo)).points, 0);
+  assert.equal((await call(200, 'GET', `${GAME}/chat-ranking`, undefined, ivo.token)).entries.some(({ isMe }) => isMe), false);
+  // Bloquear não desfaz a redução, e voltar ao normal vale para as próximas.
+  assert.deepEqual(await call(200, 'PATCH', `/game-players/${ivo.userId}`, { isBlocked: false }), { userId: ivo.userId, isBlocked: false, isReduced: true });
+  await call(200, 'PATCH', `/game-players/${ivo.userId}`, { isReduced: false });
+  const normal = await race(ivo);
+  assert.equal(normal.outcome.points, Math.min(200, normal.result.score));
+  const after = (await call(200, 'GET', `/game-runs?search=${ivo.username}`)).items.find((run) => run.id === normal.id);
+  assert.deepEqual([after.score, after.fullScore, after.reading.runs], [normal.result.score, null, 2]);
 });
 
 test('checkpoints survive repeated answers, and nobody touches the run of another person', options, async () => {

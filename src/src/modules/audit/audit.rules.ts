@@ -150,7 +150,7 @@ const PANEL: AuditRule[] = [
         WHERE l.fk_game = $1 AND l.fk_id_bot = $2 AND l.chat_instance = $3 AND l.chat_id < 0 ORDER BY l.created_at DESC LIMIT 1`, params: ['code', 'botId', 'chatInstance'] }],
     ['POST', '/game-runs/:runId/decision', 'Decidiu uma partida suspeita', {
       sql: `SELECT p.name, jsonb_build_object('status', t.status, 'score', t.score, 'points', t.points, 'note', t.note) AS state FROM gamification.tb_game_run t JOIN iam.vw_user_profile p ON p.id_user = t.fk_id_user WHERE t.id_run::text = $1`, params: ['runId'] }],
-    ['PATCH', '/game-players/:userId', 'Bloqueou ou liberou alguém nos jogos', { sql: `SELECT p.name, jsonb_build_object('is_blocked', COALESCE(t.is_blocked, FALSE)) AS state FROM iam.vw_user_profile p
+    ['PATCH', '/game-players/:userId', 'Bloqueou, reduziu os pontos ou liberou alguém nos jogos', { sql: `SELECT p.name, jsonb_build_object('is_blocked', COALESCE(t.is_blocked, FALSE), 'is_reduced', COALESCE(t.is_reduced, FALSE)) AS state FROM iam.vw_user_profile p
         LEFT JOIN gamification.tb_game_player t ON t.fk_id_user = p.id_user WHERE p.id_user::text = $1`, params: ['userId'] }]]),
   ...area('awards', [
     ['POST', '/awards/events', 'Criou uma edição do Awards'], ['PATCH', '/awards/events/:eventId', 'Alterou uma edição do Awards', AW('event', 'id_event', 't.title', 'eventId')], ['DELETE', '/awards/events/:eventId', 'Excluiu uma edição do Awards', AW('event', 'id_event', 't.title', 'eventId')],
