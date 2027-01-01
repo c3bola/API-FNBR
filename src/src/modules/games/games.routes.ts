@@ -3,6 +3,7 @@ import { route } from '../../shared/http';
 import { currentUserId } from '../../shared/middlewares/admin.middleware';
 import { audioUpload } from '../../shared/middlewares/image-upload.middleware';
 import { storeAudio } from '../fortcards/fortcards.story';
+import { gamesEasy as easy } from './games.easy';
 import { gamesGroups as groups } from './games.groups';
 import { gamesPanel as panel } from './games.panel';
 import { gamesSite as site } from './games.site';
@@ -24,6 +25,9 @@ gamesRoutes.post('/games/:code/release', route((request) => panel.release(reques
 gamesRoutes.get('/games/:code/groups', route((request) => groups.list(request.params.code)));
 gamesRoutes.get('/games/:code/groups/:botId/:chatInstance', route((request) => groups.ranking(placeOf(request as never), text(request, 'period'))));
 gamesRoutes.post('/games/:code/groups/:botId/:chatInstance/reset', route((request) => groups.reset(placeOf(request as never), currentUserId(request))));
+gamesRoutes.get('/games/:code/easy-players', route((request) => easy.list(request.params.code)));
+gamesRoutes.post('/games/:code/easy-players', route((request) => easy.add(request.params.code, request.body.people, currentUserId(request))));
+gamesRoutes.delete('/games/:code/easy-players/:userId', route((request) => easy.remove(request.params.code, request.params.userId)));
 gamesRoutes.post('/game-audio', audioUpload, route((request) => storeAudio(request.file!.buffer), 201));
 gamesRoutes.get('/game-runs', route((request) => panel.runs({
   status: text(request, 'status'), search: text(request, 'search'), game: text(request, 'game'), origin: text(request, 'origin'), botId: text(request, 'botId'), chatInstance: text(request, 'chatInstance'), sort: text(request, 'sort'), page: Number(request.query.page ?? 1), pageSize: Number(request.query.pageSize ?? 20) })));

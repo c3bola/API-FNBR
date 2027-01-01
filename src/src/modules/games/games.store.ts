@@ -83,8 +83,8 @@ export const afterReset = (run: string) => `NOT EXISTS (SELECT 1 FROM gamificati
 /** Todas as partidas da mesma conversa da abertura `$n`: o mesmo bot e a mesma `chat_instance`. */
 export const inSameChat = (column: string, launch: string) => `COALESCE(${column} IN (SELECT o.id_launch FROM gamification.tb_game_launch o JOIN gamification.tb_game_launch l ON l.fk_id_bot = o.fk_id_bot AND l.chat_instance = o.chat_instance WHERE l.id_launch = ${launch}), FALSE)`;
 const sameChat = (launch: string) => inSameChat('fk_launch', launch);
-export async function bestInChat(userId: string, code: string, launchId: string): Promise<number> {
-  return (await pool.query(`SELECT COALESCE(MAX(${ownScore('tb_game_run')}), 0)::int AS best FROM gamification.tb_game_run WHERE fk_id_user = $1 AND fk_game = $2 AND status = 'approved' AND ${sameChat('$3')} AND ${afterReset('tb_game_run')}`, [userId, code, launchId])).rows[0].best;
+export async function bestInChat(userId: string, code: string, launchId: string, isEasy: boolean): Promise<number> {
+  return (await pool.query(`SELECT COALESCE(MAX(${ownScore('tb_game_run')}), 0)::int AS best FROM gamification.tb_game_run WHERE fk_id_user = $1 AND fk_game = $2 AND status = 'approved' AND is_easy = $4 AND ${sameChat('$3')} AND ${afterReset('tb_game_run')}`, [userId, code, launchId, isEasy])).rows[0].best;
 }
 
 /** Guarda as regras uma vez só e devolve a chave delas. */
@@ -142,6 +142,8 @@ export async function mergeGames(client: PoolClient, from: string, into: string)
      UPDATE gamification.tb_game_player SET points = points + (SELECT COALESCE(SUM(c.price), 0)::int FROM gamification.tb_game_glider c
        WHERE c.fk_id_user = $1 AND NOT EXISTS (SELECT 1 FROM moved m WHERE m.fk_game = c.fk_game AND m.glider_key = c.glider_key)) WHERE fk_id_user = $2`, [from, into]);
   await client.query('DELETE FROM gamification.tb_game_glider WHERE fk_id_user = $1', [from]);
+  await client.query('INSERT INTO gamification.tb_game_easy_player (fk_game, fk_id_user, fk_id_author, created_at) SELECT fk_game, $2, fk_id_author, created_at FROM gamification.tb_game_easy_player WHERE fk_id_user = $1 ON CONFLICT DO NOTHING', [from, into]);
+  await client.query('DELETE FROM gamification.tb_game_easy_player WHERE fk_id_user = $1', [from]);
   await client.query('DELETE FROM gamification.tb_game_player WHERE fk_id_user = $1', [from]);
 }
 
@@ -156,6 +158,7 @@ export async function eraseGames(client: PoolClient, userId: string): Promise<vo
   await client.query('UPDATE gamification.tb_game_prize SET taken_at = NOW() WHERE fk_id_user = $1 AND paid_at IS NULL AND taken_at IS NULL', [userId]);
   await client.query('DELETE FROM gamification.tb_game_track WHERE fk_id_user = $1', [userId]);
   await client.query('DELETE FROM gamification.tb_game_glider WHERE fk_id_user = $1', [userId]);
+  await client.query('DELETE FROM gamification.tb_game_easy_player WHERE fk_id_user = $1', [userId]);
   await client.query('DELETE FROM gamification.tb_game_character WHERE fk_id_user = $1', [userId]);
   await client.query('DELETE FROM gamification.tb_game_launch WHERE fk_id_user = $1', [userId]);
   await client.query(`DELETE FROM gamification.tb_game_purchase WHERE fk_id_user = $1 AND created_at < NOW() - INTERVAL '1 day'`, [userId]);

@@ -87,11 +87,11 @@ export const REPEATED_CARDS = `(SELECT i.fk_id_card FROM ${S}_trade_item i WHERE
 /** Pelo menos um card da troca `t` ainda não tinha passado entre as duas pessoas. */
 const HAS_NEW_CARD = `EXISTS (SELECT 1 FROM ${S}_trade_item i WHERE i.fk_id_trade = t.id_trade AND NOT ${REPEATED_CARD})`;
 /** Das corridas aprovadas da pessoa `$1`, contadas quando acabaram. As de menos de 100 metros ficam de fora: cair de propósito não é jogar. */
-const races = (what: string) => `(SELECT ${what} FROM gamification.tb_game_run g WHERE g.fk_id_user = $1 AND g.status = 'approved' AND g.metres >= 100 AND g.finished_at >= win.since)`;
+const races = (what: string) => `(SELECT ${what} FROM gamification.tb_game_run g WHERE g.fk_id_user = $1 AND g.status = 'approved' AND g.counts_quests AND g.metres >= 100 AND g.finished_at >= win.since)`;
 /** As invasões das corridas da pessoa `$1`, pelos valores de `INVADED` do motor. O mesmo rival conta uma vez por dia, também em corridas diferentes dele: encontrar alguém várias vezes não rende mais. */
 const invasions = (when: string) => `(SELECT COUNT(DISTINCT ((g.finished_at AT TIME ZONE 'America/Sao_Paulo')::date, COALESCE(owner.fk_id_user, met.rival))) FROM gamification.tb_game_run g
     CROSS JOIN LATERAL UNNEST(g.rivals, g.invaded) met(rival, how) LEFT JOIN gamification.tb_game_run owner ON owner.id_run = met.rival
-    WHERE g.fk_id_user = $1 AND g.status = 'approved' AND g.metres >= 100 AND g.finished_at >= win.since AND ${when})`;
+    WHERE g.fk_id_user = $1 AND g.status = 'approved' AND g.counts_quests AND g.metres >= 100 AND g.finished_at >= win.since AND ${when})`;
 /** Quanto a pessoa `$1` já fez de cada missão `q`. As de abrir trocas usam `qualified_at` (`fortcards.qualify.ts`): contam no período em que a oferta completou uma hora ou foi aceita. As de ficar num canal, do Telegram ou da Twitch, dependem da conferência que chega em `$2`, e a de seguir qualquer canal do Clubinho, da que `checkFollows` guardou. */
 export const PROGRESS = `(CASE q.kind
   WHEN 'start' THEN 1
@@ -115,7 +115,7 @@ export const PROGRESS = `(CASE q.kind
   WHEN 'live_star' THEN (SELECT COUNT(*) FROM ${S}_stream_redemption r WHERE r.fk_id_user = $1 AND r.status = 'delivered' AND r.coin = 'star' AND r.decided_at >= win.since)
   WHEN 'game_run' THEN ${races('COUNT(*)')}
   WHEN 'game_day' THEN ${races(`COUNT(DISTINCT (g.finished_at AT TIME ZONE 'America/Sao_Paulo')::date)`)}
-  WHEN 'game_score' THEN ${races('COALESCE(MAX(g.score), 0)')}
+  WHEN 'game_score' THEN ${races('COALESCE(MAX(CASE WHEN g.is_easy THEN COALESCE(g.full_score, g.score) ELSE g.score END), 0)')}
   WHEN 'game_distance' THEN ${races('COALESCE(MAX(g.metres), 0)')}
   WHEN 'game_metres' THEN ${races('COALESCE(SUM(g.metres), 0)')}
   WHEN 'game_stage' THEN ${races('COALESCE(MAX(g.stage + 1), 0)')}

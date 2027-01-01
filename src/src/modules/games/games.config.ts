@@ -49,7 +49,16 @@ export interface GameRewards {
   reviewAbove: number;
   /** Por quanto se multiplicam o placar e os pontos de quem a equipe marcou com pontos reduzidos. A pessoa não é avisada. */
   reducedRate: number;
+  /** Por quanto se multiplica, para essas pessoas, a chance de cada prêmio aparecer na pista. */
+  reducedPrizes: number;
+  /** As corridas dessas pessoas contam nas missões do jogo. */
+  reducedQuests: boolean;
 }
+/** Os números da corrida que o modo fácil tem à parte. Os outros são os do modo normal. */
+export const EASY_KEYS = ['startSpeed', 'maxSpeed', 'secondsToMax', 'speedGrowth', 'difficulty', 'jumpHeight', 'gapSize', 'hazardRate', 'hazardSize', 'barRate', 'coinRate', 'elementalEvery', 'letterEvery', 'gearEvery'] as const;
+export type EasyRules = Required<Pick<GameRules, (typeof EASY_KEYS)[number]>>;
+/** O modo de quem a equipe escolheu (`games.easy.ts`). Desligado, `hasRewards` tira pontos, prêmios, missões e o segredo, e `inRanking` deixa as corridas fora dos rankings e do Telegram. */
+export interface GameEasy { hasRewards: boolean; inRanking: boolean; rules: EasyRules }
 /** `amount` moedas do FortCards por `price` pontos, até `perDay` vezes por dia. */
 export interface GameShopItem { coin: Coin; isEnabled: boolean; amount: number; price: number; perDay: number }
 export interface GameOffset { x: number; y: number }
@@ -59,6 +68,7 @@ export interface GameConfig {
   rules: Omit<GameRules, 'elementals' | 'prizes' | 'isSecretKnown'> & { elementals: GameElemental[] };
   characters: GameCharacter[];
   rewards: GameRewards;
+  easy: GameEasy;
   tracks: GameTrack[];
   gliders: GameGlider[];
   prizes: { isEnabled: boolean; items: GamePrize[] };
@@ -102,7 +112,11 @@ export const DEFAULT_CONFIG: GameConfig = {
     character('jonesy', 'Jonesy'), character('heroina', 'Heroína'), character('embananado', 'Embananado'), character('abraco', 'Abraço'), character('acorde', 'Acorde'), character('demi', 'Demi'),
     { ...character('embananado-sol', 'Embananado de Óculos'), unlock: 'secret', animation: 'celebrate', hint: 'Dizem que alguém mora acima da pista, e que só aparece para quem atravessa os portais com estilo.' },
   ],
-  rewards: { scorePerPoint: 50, maxPointsPerRun: 150, maxPointsPerDay: 300, reviewAbove: 12000, reducedRate: 0.1 },
+  rewards: { scorePerPoint: 50, maxPointsPerRun: 150, maxPointsPerDay: 300, reviewAbove: 12000, reducedRate: 0.1, reducedPrizes: 0.1, reducedQuests: false },
+  easy: {
+    hasRewards: false, inRanking: false,
+    rules: { startSpeed: 220, maxSpeed: 320, secondsToMax: 400, speedGrowth: 0, difficulty: 0, jumpHeight: 170, gapSize: 45, hazardRate: 8, hazardSize: 80, barRate: 0, coinRate: 90, elementalEvery: 5, letterEvery: 12, gearEvery: 0 },
+  },
   shop: {
     isEnabled: true,
     items: [
@@ -172,6 +186,7 @@ export function normalizeConfig(value: unknown): GameConfig {
   const saved = isObject(value) ? value : {};
   const rules = isObject(saved.rules) ? saved.rules : {};
   const shop = isObject(saved.shop) ? saved.shop : {};
+  const easy = isObject(saved.easy) ? saved.easy : {};
   const prizes = isObject(saved.prizes) ? saved.prizes : {};
   const { elementals, ...numbers } = DEFAULT_CONFIG.rules;
   const assets = strings(saved.assets);
@@ -184,6 +199,7 @@ export function normalizeConfig(value: unknown): GameConfig {
     effects: over(DEFAULT_CONFIG.effects, saved.effects),
     supporters: supporters(saved.supporters),
     rewards: over(DEFAULT_CONFIG.rewards, saved.rewards),
+    easy: { ...over(DEFAULT_CONFIG.easy, { ...easy, rules: undefined }), rules: over(DEFAULT_CONFIG.easy.rules, easy.rules) },
     shop: { isEnabled: typeof shop.isEnabled === 'boolean' ? shop.isEnabled : DEFAULT_CONFIG.shop.isEnabled, items: listed(DEFAULT_CONFIG.shop.items, shop.items, 'coin') },
     assets: Object.fromEntries(Object.entries(assets).filter(([key]) => !/^scenes\/\w+\/background$/.test(key))),
     sprites: isObject(saved.sprites) ? Object.fromEntries(Object.entries(saved.sprites).filter(([, item]) => isObject(item)).map(([key, item]) => [key, over(FIXED, item)])) : {},
@@ -209,9 +225,13 @@ export function engineRules({ rules, prizes }: GameConfig, available: readonly P
     prizes: PRIZE_KEYS.map((key) => { const { isEnabled, chance } = prizes.items.find((item) => item.key === key)!; return prizes.isEnabled && isEnabled && available.includes(key) ? chance : 0; }) };
 }
 
+/** As regras de uma corrida no modo fácil. Sem recompensas, não há prêmio na pista nem a subida do segredo. */
+export const easyRules = (rules: GameRules, { rules: own, hasRewards }: GameEasy): GameRules => ({ ...rules, ...own, ...(hasRewards ? {} : { climbGates: 0, prizes: rules.prizes.map(() => 0) }) });
+
 /** Nulo quando dá para salvar. Os limites de cada número estão no contrato. */
-export function configProblem({ rules, characters, shop, rewards, tracks, gliders, prizes, assets }: GameConfig): string | null {
+export function configProblem({ easy, rules, characters, shop, rewards, tracks, gliders, prizes, assets }: GameConfig): string | null {
   if (rules.maxSpeed < rules.startSpeed) return 'A velocidade máxima precisa ser maior ou igual à inicial.';
+  if (easy.rules.maxSpeed < easy.rules.startSpeed) return 'No modo fácil, a velocidade máxima precisa ser maior ou igual à inicial.';
   if (!rules.elementals.some(({ weight }) => weight > 0)) return 'Pelo menos um elemental precisa ter chance de aparecer.';
   if (!characters.some(({ isEnabled }) => isEnabled)) return 'Deixe pelo menos um personagem liberado.';
   // Sem um grátis, quem chega agora não teria com quem jogar.

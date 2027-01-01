@@ -1,0 +1,20 @@
+{
+  "date": "2027-01-01",
+  "title": "Corrida Infinita: modo fácil",
+  "summary": "A equipe escolhe quem joga numa pista mais fácil, como crianças, e decide também o que os pontos reduzidos fazem com prêmios e missões.",
+  "version": "1.101.0",
+  "rules": [
+    {
+      "title": "Prêmios e missões com pontos reduzidos",
+      "before": "Quem estava com pontos reduzidos continuava achando prêmios na pista e cumprindo missões como todo mundo.",
+      "now": "A chance de cada prêmio cai para um décimo, e as corridas não contam nas missões do jogo. Os dois podem ser mudados.",
+      "link": {
+        "label": "Abrir Pontos e loja",
+        "route": "/jogos/infinito/loja"
+      }
+    }
+  ],
+  "todo": [
+    "O décimo nos prêmios e as missões desligadas foram escolhidos como padrão. Mude em Pontos e loja se quiser outro valor."
+  ]
+}

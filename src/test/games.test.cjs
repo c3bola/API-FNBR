@@ -6,7 +6,7 @@ const { test } = require('node:test');
 process.env.JWT_SECRET ??= 'games-test';
 process.env.FNBR_API_TOKEN ??= 'games-test';
 const { ARENA, GameRun, ghostOf, INVADED, PIECE_WIDTH, SECTIONS, simulate, tickOf } = require('../dist/modules/games/engine.js');
-const { configProblem, DEFAULT_CONFIG, engineRules, normalizeConfig, openItems } = require('../dist/modules/games/games.config.js');
+const { configProblem, DEFAULT_CONFIG, easyRules, engineRules, normalizeConfig, openItems } = require('../dist/modules/games/games.config.js');
 const { assetProblem, assetUrls, sceneProblem, siteLayers, siteSprites, slotsOf } = require('../dist/modules/games/games.assets.js');
 const { CHECKPOINT_TICKS, review } = require('../dist/modules/games/games.review.js');
 const { pointsFor } = require('../dist/modules/games/games.site.js');
@@ -173,6 +173,16 @@ test('a robot with few jumps in each run is recognised by the recent runs togeth
   // Quem varia não é marcado por jogar muito.
   const person = [11, 222, 3333].map((seed) => playAs(rules, seed, 6, 60 * 60)).map(({ run, inputs }) => ({ leads: [...run.leads], inputs }));
   assert.deepEqual(sent(honest, { evidence: { history: [...person, ...person, ...person] } }).reasons, []);
+});
+
+test('the easy mode lets a clumsy player go much further, and gives nothing by default', () => {
+  const normal = engineRules(DEFAULT_CONFIG, ['coupon', 'star', 'card']);
+  const easy = easyRules(normal, DEFAULT_CONFIG.easy);
+  assert.deepEqual([easy.prizes, easy.climbGates, easy.startSpeed], [[0, 0, 0], 0, DEFAULT_CONFIG.easy.rules.startSpeed]);
+  assert.deepEqual(easyRules(normal, { ...DEFAULT_CONFIG.easy, hasRewards: true }).prizes, normal.prizes);
+  const seeds = Array.from({ length: 20 }, (_, index) => index * 97 + 5);
+  const reach = (chosen) => seeds.map((seed) => robot(chosen, seed, 60 * 60).result.ticks).sort((a, b) => a - b)[10];
+  assert.ok(reach(easy) > reach(normal) * 2, `${reach(easy)} ${reach(normal)}`);
 });
 
 test('what looks odd waits for the team', () => {

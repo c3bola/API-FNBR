@@ -148,6 +148,9 @@ const PANEL: AuditRule[] = [
       sql: `SELECT COALESCE((SELECT g.name FROM community.tb_comunidade g WHERE g.platform = 'telegram' AND g.platform_id = l.chat_id::text), 'Grupo ' || l.chat_id) AS name, jsonb_build_object('reset_at', z.reset_at) AS state
         FROM gamification.tb_game_launch l LEFT JOIN gamification.tb_game_chat_reset z ON z.fk_game = l.fk_game AND z.fk_id_bot = l.fk_id_bot AND z.chat_instance = l.chat_instance
         WHERE l.fk_game = $1 AND l.fk_id_bot = $2 AND l.chat_instance = $3 AND l.chat_id < 0 ORDER BY l.created_at DESC LIMIT 1`, params: ['code', 'botId', 'chatInstance'] }],
+    ['POST', '/games/:code/easy-players', 'Pôs pessoas no modo fácil de um jogo', row('gamification.tb_game', 'code', 't.title', 'code')],
+    ['DELETE', '/games/:code/easy-players/:userId', 'Tirou alguém do modo fácil de um jogo', {
+      sql: `SELECT p.name, jsonb_build_object('easy', TRUE) AS state FROM gamification.tb_game_easy_player t JOIN iam.vw_user_profile p ON p.id_user = t.fk_id_user WHERE t.fk_game = $1 AND t.fk_id_user::text = $2`, params: ['code', 'userId'] }],
     ['POST', '/game-runs/:runId/decision', 'Decidiu uma partida suspeita', {
       sql: `SELECT p.name, jsonb_build_object('status', t.status, 'score', t.score, 'points', t.points, 'note', t.note) AS state FROM gamification.tb_game_run t JOIN iam.vw_user_profile p ON p.id_user = t.fk_id_user WHERE t.id_run::text = $1`, params: ['runId'] }],
     ['PATCH', '/game-players/:userId', 'Bloqueou, reduziu os pontos ou liberou alguém nos jogos', { sql: `SELECT p.name, jsonb_build_object('is_blocked', COALESCE(t.is_blocked, FALSE), 'is_reduced', COALESCE(t.is_reduced, FALSE)) AS state FROM iam.vw_user_profile p

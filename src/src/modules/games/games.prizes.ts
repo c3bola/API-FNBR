@@ -37,11 +37,11 @@ export async function keepPrizes(client: PoolClient, runId: string, userId: stri
 
 /** Entrega os prêmios e as missões de uma partida aprovada. Repetir não entrega de novo. */
 export async function payRun(runId: string): Promise<{ prizes: PrizeShown[]; quests: Quest[] }> {
-  const run = (await pool.query<{ userId: string; title: string; waiting: number }>(
-    `SELECT r.fk_id_user AS "userId", g.title, (SELECT COUNT(*)::int FROM gamification.tb_game_prize p WHERE p.fk_id_run = r.id_run AND p.paid_at IS NULL AND p.taken_at IS NULL) AS waiting
+  const run = (await pool.query<{ userId: string; title: string; waiting: number; countsQuests: boolean }>(
+    `SELECT r.fk_id_user AS "userId", g.title, r.counts_quests AS "countsQuests", (SELECT COUNT(*)::int FROM gamification.tb_game_prize p WHERE p.fk_id_run = r.id_run AND p.paid_at IS NULL AND p.taken_at IS NULL) AS waiting
      FROM gamification.tb_game_run r JOIN gamification.tb_game g ON g.code = r.fk_game WHERE r.id_run = $1 AND r.status = 'approved'`, [runId])).rows[0];
   if (!run) return { prizes: [], quests: [] };
-  const { userId, title, waiting } = run;
+  const { userId, title, waiting, countsQuests } = run;
   const quests: Quest[] = [];
   if (waiting) {
     await ensureAlbum(userId);
@@ -59,7 +59,7 @@ export async function payRun(runId: string): Promise<{ prizes: PrizeShown[]; que
       return completeQuests(client, userId);
     }));
   } else if (await findPlayer(userId)) quests.push(...(await openAccount(userId)).quests);
-  else if (await hasGameQuest()) quests.push(...(await openAccount(userId)).quests);
+  else if (countsQuests && await hasGameQuest()) quests.push(...(await openAccount(userId)).quests);
   return { prizes: await prizesOf(runId), quests };
 }
 

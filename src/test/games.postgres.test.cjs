@@ -212,6 +212,50 @@ test('with reduced points the person plays without knowing, and only a part coun
   assert.deepEqual([after.score, after.fullScore, after.reading.runs], [normal.result.score, null, 2]);
 });
 
+test('with reduced points the prizes and the quests follow the panel', options, async () => {
+  const noa = await newPerson('Noa');
+  await save(({ config }) => { Object.assign(config.rewards, { scorePerPoint: 1, reviewAbove: 0, reducedPrizes: 0.5, reducedQuests: false }); config.prizes = { isEnabled: true, items: ['coupon', 'star', 'card'].map((key) => ({ key, isEnabled: true, chance: 10, amount: 1, perDay: 1 })) }; });
+  await call(200, 'PATCH', `/game-players/${noa.userId}`, { isReduced: true });
+  const counts = async (id) => (await pool.query('SELECT counts_quests AS counts FROM gamification.tb_game_run WHERE id_run = $1', [id])).rows[0].counts;
+  const first = await race(noa);
+  assert.deepEqual([first.rules.prizes, await counts(first.id)], [[5, 5, 5], false]);
+  await save(({ config }) => { Object.assign(config.rewards, { reducedPrizes: 0, reducedQuests: true }); });
+  const second = await race(noa);
+  assert.deepEqual([second.rules.prizes, await counts(second.id)], [[0, 0, 0], true]);
+  await save(({ config }) => { Object.assign(config.rewards, { reducedPrizes: 0.1, reducedQuests: false }); config.prizes.isEnabled = false; });
+});
+
+test('whoever is in the easy mode races on another track, and by default only for fun', options, async () => {
+  const [lia, other] = [await newPerson('Lia'), await newPerson('Téo')];
+  await save(({ config }) => { config.rewards.reviewAbove = 1; });
+  const path = '/games/infinito/easy-players';
+  const { players, notFound } = await call(200, 'POST', path, { people: [String(lia.telegramUserId), `@${lia.username}`, lia.userId, 'ninguem-aqui'] });
+  assert.deepEqual([players.filter(({ user }) => user.id === lia.userId).length, notFound], [1, ['ninguem-aqui']]);
+  assert.equal((await mine(other)).easy, null);
+  const settings = (await call(200, 'GET', '/games/infinito')).config.easy;
+  assert.deepEqual([settings.hasRewards, settings.inRanking], [false, false]);
+  const fun = await race(lia);
+  assert.deepEqual([fun.rules.startSpeed, fun.rules.prizes, fun.rules.climbGates], [settings.rules.startSpeed, [0, 0, 0], 0]);
+  // Nem espera a equipe, mesmo acima do placar de conferência: não vale nada.
+  assert.deepEqual([fun.outcome.status, fun.outcome.score, fun.outcome.points], ['approved', fun.result.score, 0]);
+  const account = await mine(lia);
+  assert.deepEqual([account.points, account.best, account.easy.hasRewards, account.easy.rules.startSpeed], [0, fun.result.score, false, settings.rules.startSpeed]);
+  const inRanking = async () => (await call(200, 'GET', `${GAME}/chat-ranking`, undefined, lia.token)).entries.find(({ isMe }) => isMe)?.score;
+  assert.equal(await inRanking(), undefined);
+  const listed = (await call(200, 'GET', `/game-runs?search=${lia.username}`)).items[0];
+  assert.deepEqual([listed.isEasy, listed.isEasyPlayer, listed.score, listed.fullScore], [true, true, 0, fun.result.score]);
+  // Um placar alterado continua recusado.
+  assert.equal((await race(lia, { changes: { score: 999999 } })).outcome.status, 'rejected');
+  await save(({ config }) => { config.rewards.reviewAbove = 0; config.easy.hasRewards = true; config.easy.inRanking = true; });
+  const paid = await race(lia);
+  assert.ok(paid.outcome.points > 0);
+  assert.equal(await inRanking(), paid.result.score);
+  await save(({ config }) => { config.easy.hasRewards = false; config.easy.inRanking = false; });
+  await call(200, 'DELETE', `${path}/${lia.userId}`);
+  await call(404, 'DELETE', `${path}/${lia.userId}`);
+  assert.deepEqual([(await mine(lia)).easy, (await race(lia)).rules.startSpeed], [null, 330]);
+});
+
 test('checkpoints survive repeated answers, and nobody touches the run of another person', options, async () => {
   const [fabi, gui] = [await newPerson('Fabi'), await newPerson('Gui')];
   const { id } = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, fabi.token);

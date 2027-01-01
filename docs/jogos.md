@@ -164,11 +164,20 @@ Aprovar paga os pontos guardados na partida. Recusar uma aprovada os retira, mes
 
 **Placar diferente do que o navegador disse.** Quem altera o placar é sempre recusado com o motivo `score`. Sem esse motivo, a diferença é nossa: `original_score` (a correção da revisão 4) ou `full_score` (pontos reduzidos). O painel diz qual é, e só marca em vermelho a do navegador.
 
-**Pontos reduzidos.** `PATCH /game-players/{userId}` com `isReduced` deixa a pessoa jogar sem aviso. Das partidas que terminarem dali em diante, o placar (`score`, que vale nos rankings, no Telegram e na missão de placar) e os pontos valem `rewards.reducedRate` (0,1), com os limites por partida e por dia reduzidos junto. `full_score` guarda o que ela fez, e é o que ela vê no fim da corrida, no recorde e nas próprias partidas; no ranking aparece o reduzido. Metros, prêmios da pista e as outras missões continuam inteiros. Voltar ao normal não refaz as partidas antigas.
+**Pontos reduzidos.** `PATCH /game-players/{userId}` com `isReduced` deixa a pessoa jogar sem aviso. Das partidas que terminarem dali em diante, o placar (`score`, que vale nos rankings, no Telegram e na missão de placar) e os pontos valem `rewards.reducedRate` (0,1), com os limites por partida e por dia reduzidos junto. `full_score` guarda o que ela fez, e é o que ela vê no fim da corrida, no recorde e nas próprias partidas; no ranking aparece o reduzido. `reducedPrizes` (0,1) multiplica a chance de cada prêmio aparecer, e `reducedQuests` (desligado) diz se as corridas contam nas missões (`counts_quests`). Voltar ao normal não refaz as partidas antigas.
 
 **Leitura dos toques.** Cada partida guarda `leads` (a quantos instantes do perigo foi cada pulo do chão) e `reading`, a soma com as recentes da pessoa. Uma partida de 100 segundos tem só de 10 a 20 pulos do chão, e sozinha não chega aos 40. Partidas de antes da migração `073` não entram na soma.
 
 **O que a conferência não pega:** um robô que jogue pelo navegador com erros parecidos com os de uma pessoa. Por isso os pontos têm máximo por partida e por dia, e cada moeda tem trocas por dia.
+
+## Modo fácil
+
+Quem está em `tb_game_easy_player` joga com `config.easy.rules` por cima das regras normais: velocidade, buracos, obstáculos e o que mais estiver em `EASY_KEYS`. As regras vão com a partida, então a conferência e o replay não mudam. A equipe põe as pessoas na página Modo fácil (ID do Telegram, @usuário ou ID da conta) ou por um botão em Partidas, e vale na próxima corrida.
+
+- `hasRewards`, desligado de fábrica: sem pontos, prêmios, missões nem a subida do segredo.
+- `inRanking`, desligado de fábrica: a corrida é guardada com `score` zero e o placar em `full_score`, e assim não entra em ranking nenhum nem no Telegram. A pessoa vê o próprio recorde, à parte do recorde no modo normal.
+- Com os dois desligados, uma suspeita não segura a corrida. Uma prova continua recusando.
+- A pista é outra, então os rivais são só de outras pessoas no modo fácil. Sem nenhum, completar a palavra dá só o placar.
 
 ## Mudar o motor
 
