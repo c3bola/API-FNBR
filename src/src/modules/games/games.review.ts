@@ -1,4 +1,4 @@
-import { GameRules, MAX_TICKS, Rival, simulate, RunResult, TICKS_PER_SECOND } from './engine';
+import { GameRules, MAX_TICKS, Rival, simulate, RunResult, tickOf, TICKS_PER_SECOND } from './engine';
 
 /** O site manda os toques enquanto a pessoa joga: `count` é quantos já tinham chegado e `at`, a hora da API. */
 export interface Checkpoint { tick: number; count: number; at: string }
@@ -31,7 +31,7 @@ const ROBOTIC_SHARE = 0.8;
 const ROBOTIC_LEAD = 1.5;
 const ROBOTIC_HOLD = 0.6;
 
-const isOrdered = (inputs: number[], ticks: number) => inputs.every((tick, index) => Number.isInteger(tick) && tick >= 0 && tick <= ticks && (index === 0 || tick >= inputs[index - 1]));
+const isOrdered = (inputs: number[], ticks: number) => inputs.every((input, index) => Number.isInteger(input) && tickOf(input) <= ticks && (index === 0 || tickOf(input) >= tickOf(inputs[index - 1])));
 
 /** Que parte dos valores fica a até `range` do que está no meio. */
 export function sameness(values: number[], range: number): number {
@@ -67,11 +67,13 @@ export function review({ rules, seed, startedAt, checkpoints, received, rivals =
   if (early) add('speed', `${seconds(early.tick / TICKS_PER_SECOND)} de jogo em ${seconds(early.clock)} de relógio.`);
 
   const last = checkpoints[checkpoints.length - 1];
-  const isSame = received.every((tick, index) => run.inputs[index] === tick) && (!last || (run.ticks >= last.tick && run.inputs.filter((tick) => tick < last.tick).length <= last.count));
+  const isSame = received.every((tick, index) => run.inputs[index] === tick) && (!last || (run.ticks >= last.tick && run.inputs.filter((input) => tickOf(input) < last.tick).length <= last.count));
   if (!isSame) add('history', 'Os toques do fim não são os mesmos que foram enviados durante a partida.');
 
   if (!reasons.length) {
-    const holds = run.inputs.flatMap((tick, index) => index % 2 ? [tick - run.inputs[index - 1]] : []);
+    // Os deslizes ficam no meio dos toques, e não contam como um.
+    const touches = run.inputs.filter((input) => input >= 0);
+    const holds = touches.flatMap((tick, index) => index % 2 ? [tick - touches[index - 1]] : []);
     const { leads } = game;
     if (leads.length >= MIN_JUMPS && sameness(leads, ROBOTIC_LEAD) >= ROBOTIC_SHARE) add('robotic', `${percent(sameness(leads, ROBOTIC_LEAD))} dos ${leads.length} pulos à mesma distância do perigo.`);
     else if (holds.length >= MIN_JUMPS && sameness(holds, ROBOTIC_HOLD) >= ROBOTIC_SHARE + 0.1) add('robotic', `${percent(sameness(holds, ROBOTIC_HOLD))} dos ${holds.length} toques com a mesma duração.`);

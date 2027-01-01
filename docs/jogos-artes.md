@@ -6,7 +6,7 @@ O que vale a pena fazer para o jogo, na ordem de quanto muda para quem joga. Nad
 
 | Ordem | Arte | Quantidade | Onde enviar |
 |---|---|---|---|
-| 1 | Movimentos extras dos personagens | 6 folhas | Jogos > Personagens > Arte do personagem |
+| 1 | Movimentos extras dos personagens, agora com o deslize | 1 folha por personagem | Jogos > Personagens > Arte do personagem |
 | 2 | Animação ao pegar cada elemental | 6 tiras | Jogos > Imagens e sons > Animação ao pegar o elemental |
 | 3 | Fundo de cada cenário, em camadas | 3 a 5 imagens por cenário | Jogos > Cenários |
 | 4 | Turbo, perigos, portal e trampolim de cada cenário | até 30 imagens ou tiras | Jogos > Cenários |
@@ -50,7 +50,7 @@ Modelo de pedido para uma IA de imagem:
 
 ## Movimentos extras
 
-Folha de **1200 × 1250 px**: 6 colunas por 5 linhas, com quadros de 200 × 250 px. Mesmo tamanho de corpo, mesma direção e pés a 4 px da borda de baixo.
+Folha de **1200 × 1500 px**: 6 colunas por 6 linhas, com quadros de 200 × 250 px. Mesmo tamanho de corpo, mesma direção e pés a 4 px da borda de baixo. As folhas antigas, de 1200 × 1250 px e sem a linha 6, continuam valendo: nelas o jogo usa um quadro da queda para o deslize.
 
 | Linha | Movimento | Quando aparece | Os 6 quadros |
 |---|---|---|---|
@@ -59,10 +59,13 @@ Folha de **1200 × 1250 px**: 6 colunas por 5 linhas, com quadros de 200 × 250 
 | 3 | Comemoração | Menus | Braços para cima, pulo, pose |
 | 4 | Turbo | Esteira de turbo | Corpo inclinado para a frente, pernas borradas |
 | 5 | Dano | Escudo quebrado | Susto e recuperação, ainda correndo |
+| 6 | Deslize | Botão Deslizar | Abaixa, joga o corpo para trás, desliza (3 quadros quase iguais, que se repetem), começa a levantar |
+
+**O deslize precisa ficar baixo.** O corpo inteiro cabe nos **110 px de baixo** do quadro de 250 px: uma perna esticada para a frente, a outra dobrada, tronco inclinado para trás e a cabeça abaixo do meio do quadro. É isso que mostra a cabeça passando por baixo da barra. Não diminua o personagem para caber: ele é do mesmo tamanho, só está deitado.
 
 A folha vai inteira: não dá para enviar só uma linha. Use a folha do personagem como referência no pedido, para o desenho continuar igual.
 
-> Usando exatamente o personagem da imagem de referência, crie uma folha de sprites de 1200 × 1250 px, grade exata de 6 colunas por 5 linhas, sem linhas de grade. Vista de lado, virado para a direita, mesmo tamanho em todos os quadros, pés alinhados perto da borda de baixo. Linha 1: parado, respirando. Linha 2: pirueta para a frente no ar. Linha 3: comemorando. Linha 4: correndo muito rápido, inclinado para a frente. Linha 5: levando um susto e se recuperando. Fundo totalmente transparente, sem texto.
+> Usando exatamente o personagem da imagem de referência, crie uma folha de sprites de 1200 × 1500 px, grade exata de 6 colunas por 6 linhas, sem linhas de grade. Vista de lado, virado para a direita, mesmo tamanho em todos os quadros, pés alinhados perto da borda de baixo. Linha 1: parado, respirando. Linha 2: pirueta para a frente no ar. Linha 3: comemorando. Linha 4: correndo muito rápido, inclinado para a frente. Linha 5: levando um susto e se recuperando. Linha 6: deslizando no chão como num carrinho de futebol, uma perna esticada para a frente, tronco inclinado para trás, corpo inteiro na metade de baixo do quadro, sem diminuir o personagem. Fundo totalmente transparente, sem texto.
 
 ## Animação ao pegar um elemental
 
@@ -97,6 +100,7 @@ Em Jogos > Cenários, escolha o cenário (Floresta, Deserto, Gelo, Vazio ou Tecn
 | Perigo do alto (flutua) | 256 × 256 px | 1024 × 256 px | 1536 × 256 px | 2048 × 256 px | Centralizado. Precisa parecer perigoso: quem pula bate nele |
 | Perigo que sobe e desce | 256 × 256 px | 1024 × 256 px | 1536 × 256 px | 2048 × 256 px | Centralizado |
 | Perigo que rola | 256 × 256 px | 1024 × 256 px | 1536 × 256 px | 2048 × 256 px | Redondo e centralizado: o jogo já o gira |
+| Barra para deslizar | 320 × 256 px | 1280 × 256 px | 1920 × 256 px | 2560 × 256 px | Centralizada, larga e pesada: uma viga, um tronco ou uma placa pendurada. As cordas de cima são do jogo |
 | Portal da fase | 384 × 512 px | 1536 × 512 px | 2304 × 512 px | 3072 × 512 px | Apoiado na borda de baixo, com o meio aberto |
 | Enfeites 1 e 2 | 256 × 256 px | 1024 × 256 px | 1536 × 256 px | 2048 × 256 px | Apoiado na borda de baixo |
 
@@ -105,7 +109,7 @@ Para outra quantidade, **largura da tira = largura de um quadro × quadros**; a 
 - O trampolim fica no primeiro quadro e passa a animação uma vez quando alguém pisa. As outras peças repetem sem parar, então o último quadro precisa voltar para o primeiro sem salto.
 - O que muda de um quadro para o outro é só o movimento: a peça continua no mesmo lugar e do mesmo tamanho.
 - Deixe um espaço vazio entre os quadros. Nada passa de um para o outro.
-- “Tamanho no jogo” aumenta ou diminui o desenho. A área que machuca não muda.
+- “Tamanho no jogo” aumenta ou diminui o desenho. A área que machuca não muda. Para mudar os dois juntos, use “Tamanho” em Corrida e fases > Obstáculos.
 - **A IA entregou em 16:9, com sobras em cima e embaixo?** Envie assim mesmo: o painel acha os quadros e remonta a tira. Só precisa do fundo transparente e da quantidade certa de quadros. Se não ficar bom, mude o número de quadros ou use “Ajustar os quadros”.
 - O chão da ilha (pontas e meio) é sempre fixo, porque o meio se repete até o comprimento dela.
 
@@ -119,12 +123,14 @@ Cada cenário aceita até 8 camadas; de 3 a 5 já ficam bonitas e leves no celul
 
 | Camada | Medida | Fundo | Velocidade | Movimento próprio | Tamanho | Distância do chão |
 |---|---|---|---|---|---|---|
-| 1. Céu e horizonte | 1920 × 1080 px, JPEG ou WebP | Cheio | 5 a 10% | 0 | 100% | 0% |
-| 2. Nuvens | 1920 × 540 px, PNG ou WebP | Transparente | 10 a 15% | 4 a 12 px/s | 40 a 50% | 45 a 55% |
-| 3. Montanhas ao longe | 1920 × 540 px, PNG ou WebP | Transparente | 20 a 30% | 0 | 50 a 60% | 0 a 10% |
-| 4. Árvores ou construções | 1920 × 540 px, PNG ou WebP | Transparente | 40 a 55% | 0 | 40 a 50% | 0% |
-| 5. Névoa ou plantas da frente | 1920 × 360 px, PNG ou WebP | Transparente | 60 a 80% | 0 a 6 px/s | 20 a 30% | −5 a 0% |
+| 1. Céu e horizonte | 1920 × 1080 px, JPEG ou WebP | Cheio | 0% | 0 | 100% | 0% |
+| 2. Nuvens | 1920 × 540 px, PNG ou WebP | Transparente | 3 a 5% | 0 a 4 px/s | 40 a 50% | 45 a 55% |
+| 3. Montanhas ao longe | 1920 × 540 px, PNG ou WebP | Transparente | 6 a 10% | 0 | 50 a 60% | 0 a 10% |
+| 4. Árvores ou construções | 1920 × 540 px, PNG ou WebP | Transparente | 20 a 30% | 0 | 40 a 50% | 0% |
+| 5. Névoa ou plantas da frente | 1920 × 360 px, PNG ou WebP | Transparente | 45 a 60% | 0 | 20 a 30% | −5 a 0% |
 | Elemento solto (lua, balão, nave) | 512 × 512 px, PNG ou WebP | Transparente | 5 a 20% | 0 a 20 px/s | 15 a 30% | 50 a 70% |
+
+**Para ninguém ficar tonto:** o que cansa é muita coisa andando em ritmos diferentes e o fundo subindo e descendo a cada pulo. Fique perto do menor valor de cada faixa, deixe o “Balanço” em 0, o “Acompanha a subida” entre 0 e 10%, e a camada da frente em até 60%. “Movimento do fundo e da câmera”, em Efeitos, diminui tudo de uma vez.
 
 **O que cada controle faz**
 
@@ -190,7 +196,7 @@ O jogo já desenha tudo isto sozinho: estas artes são **opcionais**, nos grupos
 
 | Arte | Medida |
 |---|---|
-| Ícones Como jogar, Músicas, Paraquedas e Apoiar | 88 × 88 px, com o quadro do botão, como os outros |
+| Ícones Elementais, Como jogar, Músicas, Paraquedas e Apoiar | 88 × 88 px, com o quadro do botão, como os outros |
 | Card achado na pista | 128 × 128 px |
 | Logotipo | Cerca de 900 × 400 px |
 | Fundos do menu, da loja, dos elementais, do ranking, do guia, das músicas, dos paraquedas e dos apoiadores | 1080 × 1920 px, com o assunto no centro |
@@ -199,7 +205,7 @@ O jogo já desenha tudo isto sozinho: estas artes são **opcionais**, nos grupos
 
 - **Música:** de 1 a 3 minutos, em M4A, MP3 ou OGG, que recomece sem emenda e sem silêncio no começo. Use só o que a comunidade pode publicar.
 - **Elemental:** até 2 segundos, um para cada. Sem arquivo, cada um já toca a própria melodia.
-- **Trampolim e turbo:** até 1 segundo. **Fase nova e prêmio achado:** até 2 segundos.
+- **Trampolim e turbo:** até 1 segundo. **Deslize:** menos de meio segundo. **Fase nova e prêmio achado:** até 2 segundos.
 - **Letra:** menos de meio segundo; toca nove vezes por palavra. **Palavra completa:** até 3 segundos. **Invasão**, **rival ultrapassado** e **vitória:** até 2 segundos. **Contagem**, **acelerar** e **atrasar:** menos de meio segundo. Sem arquivo, o jogo toca um som simples.
 - Deixe os sons com volume parecido, sem estourar.
 

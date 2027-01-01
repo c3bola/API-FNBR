@@ -28,11 +28,12 @@ const GUIDE: [key: string, title: string, text: string][] = [
   ['stages', 'Fases', 'A cada {{fase}} metros um portal abre outra fase, com cenário, velocidade e perigos diferentes. Atravessar vale {{bonus}} pontos no placar.'],
   ['spring', 'Trampolim e turbo', 'Passe correndo por cima. O trampolim joga você longe, e as moedas mostram o caminho. A esteira acelera por um instante.'],
   ['ground', 'Chão que se mexe', 'Algumas ilhas sobem e descem, e as pontes rachadas caem logo depois de você pisar. Não pare para pensar.'],
-  ['letters', 'A palavra FORTCARDS', 'Junte as nove letras, em qualquer ordem: a que você perder volta mais à frente. Completa, você sobe num card e cai na corrida de outra pessoa. A cada palavra, as letras ficam mais longe umas das outras.'],
+  ['letters', 'A palavra FORTCARDS', 'Junte as nove letras, em qualquer ordem: a que você perder volta mais à frente. Completa, você voa num card até a corrida de outra pessoa: segure para subir e solte para descer. A cada palavra, as letras ficam mais longe umas das outras.'],
   ['invasion', 'Invasão', 'O infinito se abre e você cai ao lado do rival. Depois do 3, 2, 1, os dois correm igual: pegue o que acelera, pule o que atrasa e passe na frente. Quem continuar de pé vence. Vale até alguém cair ou você completar a palavra de novo.'],
   ['combo', 'Sequência', 'Pegar uma coisa atrás da outra faz tudo o que você coleta valer mais. Passar raspando num perigo também conta. Se demorar ou se machucar, a sequência cai.'],
   ['routes', 'Dois caminhos', 'Quando a pista se divide, o caminho de cima tem mais moedas e prêmios, e o de baixo, mais obstáculos.'],
   ['dangers', 'Perigos', 'O que está no chão se pula. O que está no alto só pega quem pula: passe por baixo. O que sobe e desce pede calma, e o que rola chega antes do que parece.'],
+  ['slide', 'Deslizar', 'A barra na altura do peito pede o deslize: use o botão Deslizar, ou a seta para baixo. Ele também dá um impulso, e no ar segura a queda. Depois de usar, espere o anel do botão encher. Quem preferir passa por cima, com o pulo duplo.'],
   ['void', 'Vazio', 'No Vazio você cai devagar e voa mais longe. Solte o pulo cedo para não passar do ponto.'],
   ['elementals', 'Elementais', 'Cada um dá um poder por alguns segundos. Quanto mais raro, mais alto ele aparece.'],
   ['prizes', 'Prêmios na pista', 'De vez em quando aparece um prêmio do FortCards bem no alto. Pegue com o pulo duplo, e ele vai para a sua conta no fim da corrida.'],
@@ -40,7 +41,7 @@ const GUIDE: [key: string, title: string, text: string][] = [
 ];
 
 export const textSlots = (): TextSlot[] => [
-  slot('Menu', 'menu.howto', 'Como jogar', 'Toque para pular. No ar, toque de novo. Segure para ir mais alto.', 160),
+  slot('Menu', 'menu.howto', 'Como jogar', 'Toque para pular e, no ar, toque de novo. Deslize por baixo das barras.', 160),
   slot('Menu', 'menu.play', 'Botão de jogar', 'Jogar', 20), slot('Menu', 'menu.again', 'Botão depois da corrida', 'Jogar de novo', 24), slot('Menu', 'menu.practice', 'Botão de treino', 'Treinar', 20),
   slot('Menu', 'menu.shop', 'Botão da loja', 'Loja', 14), slot('Menu', 'menu.elementals', 'Botão dos elementais', 'Elementais', 14), slot('Menu', 'menu.ranking', 'Botão do ranking', 'Ranking', 14),
   slot('Menu', 'menu.guide', 'Botão do guia', 'Como jogar', 14), slot('Menu', 'menu.music', 'Botão das músicas', 'Músicas', 14), slot('Menu', 'menu.gliders', 'Botão dos paraquedas', 'Paraquedas', 14),
@@ -49,7 +50,7 @@ export const textSlots = (): TextSlot[] => [
   slot('Corrida', 'run.record', 'Passou do próprio recorde', 'Novo recorde!'), slot('Corrida', 'run.distance', 'A cada 500 metros', '{{metros}} metros!', 40, '{{metros}} vira a distância.'),
   slot('Corrida', 'run.stage', 'Fase nova', 'Fase {{fase}}', 40, '{{fase}} vira o número. O nome do cenário aparece embaixo.'), slot('Corrida', 'run.prize', 'Achou um prêmio', 'Prêmio!', 40),
   slot('Corrida', 'run.shield', 'O escudo foi usado', 'O escudo salvou você!'),
-  slot('Corrida', 'run.word', 'Palavra completa', 'FORTCARDS!'), slot('Corrida', 'run.flight', 'Explicação da subida', 'Prepare-se: você vai cair em outra corrida.', 80),
+  slot('Corrida', 'run.word', 'Palavra completa', 'FORTCARDS!'), slot('Corrida', 'run.flight', 'Explicação da subida', 'Segure para subir e solte para descer, enquanto procuramos outra corrida.', 80), slot('Corrida', 'run.slideButton', 'Botão de deslizar', 'Deslizar', 10), slot('Corrida', 'run.jumpButton', 'Botão de pular', 'Pular', 10),
   slot('Corrida', 'run.invasion', 'Invasão', 'Invasão!'), slot('Corrida', 'run.chase', 'Explicação da invasão', 'Você caiu na corrida de {{nome}}. Passe na frente!', 80, '{{nome}} vira quem está sendo perseguido.'),
   slot('Corrida', 'run.training', 'Explicação do treino', 'Corrida de treino. Passe na frente!', 80, 'No lugar da anterior, quando o rival é do sistema, e não uma pessoa.'), slot('Corrida', 'run.entry', 'Caiu mais à frente', '{{metros}} m à frente: +{{pontos}}', 40, '{{metros}} é o quanto a pista pulou, e {{pontos}}, o que isso vale no placar.'),
   slot('Corrida', 'run.go', 'Fim da contagem', 'Já!', 20), slot('Corrida', 'run.overtake', 'Passou o rival', 'Passou {{nome}}!', 40, '{{nome}} vira quem ficou para trás.'),

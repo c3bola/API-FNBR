@@ -31,6 +31,7 @@ const PIECES: Piece[] = [
 const EXTRAS: Piece[] = [
   ['spring', 'Trampolim', 256, 256, `${GROUNDED} Animado, fica parado no 1º quadro e passa os outros uma vez, quando alguém pula.`], ['pad', 'Esteira de turbo', 384, 128, 'Transparente, apoiada na borda de baixo, com setas para a direita.'],
   ['mine', 'Perigo do alto', 256, 256, 'Transparente, centralizado. Quem pula bate nele.'], ['drone', 'Perigo que sobe e desce', 256, 256, 'Transparente, centralizado.'],
+  ['bar', 'Barra para deslizar', 320, 256, 'Transparente, centralizada. Fica na altura do peito: quem desliza passa por baixo.'],
   ['roller', 'Perigo que rola', 256, 256, 'Redondo e transparente: o jogo já o gira.'], ['gate', 'Portal da fase', 384, 512, 'Transparente, apoiado na borda de baixo, com o meio aberto.'],
 ];
 const uiSlots = (): [key: string, label: string][] => [['coin', 'Moeda da corrida'], ['coupon', `${COINS.coupon.label}: na loja e na pista`], ['star', `${COINS.star.label}: na loja e na pista`], ['vbuck', `${COINS.vbuck.plural}: na loja`],
@@ -42,11 +43,11 @@ const FRAMES: [key: string, label: string, hint: string][] = [
   ['button-purple', 'Botão secundário', '270 × 92 px, com cantos de até 24 px.'],
   ['panel', 'Moldura dos quadros', '250 × 440 px, com cantos de até 24 px.'], ['card-gold', 'Carta à venda', '166 × 220 px, com o botão do preço embaixo.'], ['card-blue', 'Carta comum', '166 × 220 px, com o botão embaixo.'],
   ['ribbon', 'Faixa de título', '374 × 94 px.'], ['ribbon-gold', 'Faixa dourada', '316 × 72 px.'],
-  ...([['play', 'jogar'], ['pause', 'pausa'], ['sound', 'som'], ['close', 'fechar'], ['back', 'anterior'], ['next', 'próximo'], ['shop', 'loja'], ['trophy', 'elementais'], ['podium', 'ranking'], ['home', 'menu']] as const)
+  ...([['play', 'jogar'], ['pause', 'pausa'], ['sound', 'som'], ['close', 'fechar'], ['back', 'anterior'], ['next', 'próximo'], ['shop', 'loja'], ['trophy', 'troféu do ranking vazio'], ['podium', 'ranking'], ['home', 'menu']] as const)
     .map(([key, label]): [string, string, string] => [`icon-${key}`, `Ícone: ${label}`, '88 × 88 px, com o quadro do botão.']),
 ];
 /** Botões que o jogo desenha enquanto não têm arquivo. */
-const EXTRA_ICONS: [key: string, label: string][] = [['guide', 'como jogar'], ['music', 'músicas'], ['gliders', 'paraquedas'], ['support', 'apoiar']];
+const EXTRA_ICONS: [key: string, label: string][] = [['elementals', 'elementais'], ['guide', 'como jogar'], ['music', 'músicas'], ['gliders', 'paraquedas'], ['support', 'apoiar']];
 const SCREENS: [key: string, label: string, hint: string][] = [
   ['logo', 'Logotipo do jogo', 'Cerca de 900 × 400 px, em fundo transparente. Sem arquivo, aparece o título escrito.'], ['menu-background', 'Fundo do menu', 'Sem arquivo, aparece o cenário do jogo.'],
   ['shop-background', 'Fundo da loja', 'Sem arquivo, o jogo desenha a barraca.'], ['elementals-background', 'Fundo dos elementais', 'Sem arquivo, o jogo desenha o fundo.'], ['ranking-background', 'Fundo do ranking', 'Sem arquivo, o jogo desenha o fundo.'],
@@ -59,7 +60,7 @@ const SOUNDS: [key: string, label: string, file: string | null, hint: string][] 
   ['clique', 'Toque num botão', null, 'Menos de meio segundo. Sem arquivo, o jogo toca um som simples.'], ['compra', 'Compra na loja', null, 'Até 2 segundos. Sem arquivo, o jogo toca um som simples.'],
   ['recorde', 'Novo recorde', null, 'Até 3 segundos. Sem arquivo, o jogo toca um som simples.'],
   ['dano', 'Escudo quebrado', null, 'Até 1 segundo. Sem arquivo, o jogo toca um som simples.'],
-  ['trampolim', 'Trampolim', null, 'Até 1 segundo. Sem arquivo, o jogo toca um som simples.'], ['turbo', 'Turbo', null, 'Até 1 segundo. Sem arquivo, o jogo toca um som simples.'],
+  ['trampolim', 'Trampolim', null, 'Até 1 segundo. Sem arquivo, o jogo toca um som simples.'], ['turbo', 'Turbo', null, 'Até 1 segundo. Sem arquivo, o jogo toca um som simples.'], ['deslize', 'Deslize', null, 'Menos de meio segundo. Sem arquivo, o jogo toca um som simples.'],
   ['letra', 'Letra da palavra', null, 'Menos de meio segundo. Sem arquivo, o jogo toca um som simples, mais agudo a cada letra.'], ['palavra', 'Palavra completa', null, 'Até 3 segundos. Sem arquivo, o jogo toca um som simples.'],
   ['invasao', 'Invasão', null, 'Até 2 segundos. Sem arquivo, o jogo toca um som simples.'], ['passou', 'Passou o rival', null, 'Até 2 segundos. Sem arquivo, o jogo toca um som simples.'],
   ['contagem', 'Contagem da invasão', null, 'Menos de meio segundo. Sem arquivo, o jogo toca um som simples.'], ['vitoria', 'Venceu a invasão', null, 'Até 3 segundos. Sem arquivo, o jogo toca um som simples.'],
@@ -102,7 +103,7 @@ const plainSlots = (config: Pick<GameConfig, 'characters' | 'tracks' | 'gliders'
     hint: 'Folha de 1200 × 750 px, 6 colunas por 3 linhas: corrida, pulo e queda. Cada quadro tem 200 × 250 px, com os pés a 4 px da borda de baixo, virado para a direita.' })),
   ...config.characters.map(({ key, name }): Slot => ({
     key: `moves/${key}`, group: 'Movimentos extras', label: name, kind: 'image', defaultUrl: WITH_MOVES.includes(key) ? `${BASE}/moves/${key}.webp` : null,
-    hint: 'Opcional. Folha de 1200 × 1250 px, 6 colunas por 5 linhas de 200 × 250 px: parado, pulo duplo, comemoração, turbo e dano. Sem ela, o jogo usa a corrida e o pulo.' })),
+    hint: 'Opcional. Folha de 1200 × 1500 px, 6 colunas por 6 linhas de 200 × 250 px: parado, pulo duplo, comemoração, turbo, dano e deslize. A de 1200 × 1250 px, sem o deslize, também serve. Sem ela, o jogo usa a corrida, o pulo e a queda.' })),
   ...config.tracks.map(({ key, name }): Slot => ({ key: `music/${key}`, group: 'Músicas', label: name, kind: 'audio', defaultUrl: null, hint: 'M4A, MP3 ou OGG de 1 a 3 minutos, que recomece sem emenda. Até 10 MB.' })),
   ...ELEMENTAL_KEYS.map((key): Slot => ({
     key: `elementals/${key}`, group: 'Elementais', label: elementalName(config, key), kind: 'image', defaultUrl: `${BASE}/elementals/${key}.webp`,

@@ -6,7 +6,7 @@
  * Só usa soma, subtração, multiplicação, divisão e raiz: são as contas que dão o mesmo resultado em qualquer navegador. Nada de seno, potência,
  * relógio ou Math.random aqui.
  */
-export const ENGINE_REVISION = 5;
+export const ENGINE_REVISION = 6;
 export const TICKS_PER_SECOND = 60;
 /** Uma partida acaba aqui, mesmo sem erro: 30 minutos. */
 export const MAX_TICKS = 30 * 60 * TICKS_PER_SECOND;
@@ -24,7 +24,7 @@ export interface GameRules {
   startSpeed: number; maxSpeed: number;
   /** Tempo aproximado até a velocidade máxima. */
   secondsToMax: number;
-  /** Altura do primeiro pulo, em pixels. O personagem tem 88. */
+  /** Altura do primeiro pulo, em pixels. */
   jumpHeight: number;
   /** Tamanho dos buracos, em % do original. Nunca passam do que um pulo simples alcança. */
   gapSize: number;
@@ -86,6 +86,20 @@ export interface GameRules {
   arenaSpeed?: number;
   /** Quantas corridas de treino completam a lista de rivais. Só a API usa. */
   trainingRivals?: number;
+  // Chegaram na revisão 6.
+  /** Tamanho dos obstáculos, em % do original. Um nunca fica maior do que um pulo simples passa. */
+  hazardSize?: number;
+  /** Espaço livre embaixo do que fica no alto, em pixels: em pé, passa-se por baixo sem encostar. */
+  airHeight?: number;
+  /** Quantos segundos dura o deslize. Zero tira o botão e as barras da pista. */
+  dashSeconds?: number;
+  /** Quanto ele acelera, em %, e quantos segundos até poder deslizar de novo. */
+  dashPower?: number;
+  dashWait?: number;
+  /** Quanto as barras, que pedem o deslize, aparecem, em % do original. */
+  barRate?: number;
+  /** Segundos do voo no card, entre completar a palavra e cair em outra corrida. */
+  rideSeconds?: number;
 }
 
 /** Um trecho gravado da corrida de outra pessoa: a pista dela e por onde ela passou, a cada `GHOST_STEP` instantes, em pares de x e y. `isDead` diz que ela caiu no fim dele. */
@@ -115,8 +129,8 @@ export interface Platform {
   /** Instantes desde que alguém pisou, numa `crumble`. */
   age: number; fall: number;
 }
-/** `air` fica no alto, e quem pula bate; `drone` sobe e desce; `roller` vem rolando ao encontro de quem corre. */
-export type HazardKind = 'low' | 'tall' | 'air' | 'drone' | 'roller';
+/** `air` fica no alto, e quem pula bate; `drone` sobe e desce; `roller` vem rolando ao encontro de quem corre; `bar` fica na altura do peito, e pede o deslize ou o pulo duplo. */
+export type HazardKind = 'low' | 'tall' | 'air' | 'drone' | 'roller' | 'bar';
 export interface Hazard { x: number; y: number; width: number; height: number; kind: HazardKind; biome: number; isGone: boolean; homeX: number; homeY: number; phase: number; /** A menor folga com que a pessoa passou por ele, no ar. */ gap?: number }
 export interface Coin { x: number; y: number; isGone: boolean }
 /** Qual letra ela é depende de quantas a pessoa já tem: ver `letter`. */
@@ -130,7 +144,7 @@ export interface Gear { x: number; y: number; kind: 0 | 1; isGone: boolean }
 /** O portal que abre uma fase. */
 export interface Gate { x: number; y: number; stage: number; isGone: boolean }
 /** O que aconteceu neste instante, para o site tocar sons e efeitos. */
-export type GameEvent = { type: 'jump' | 'doubleJump' | 'land' | 'coin' | 'burn' | 'hurt' | 'rescue' | 'dead' | 'spring' | 'boost' | 'crumble' | 'word' | 'landing' | 'invasion' | 'go' | 'overtake' | 'victory' | 'escape' | 'fast' | 'slow'; x: number; y: number }
+export type GameEvent = { type: 'jump' | 'doubleJump' | 'land' | 'coin' | 'burn' | 'hurt' | 'rescue' | 'dead' | 'spring' | 'boost' | 'crumble' | 'word' | 'landing' | 'invasion' | 'go' | 'overtake' | 'victory' | 'escape' | 'fast' | 'slow' | 'dash'; x: number; y: number }
   | { type: 'elemental' | 'prize'; x: number; y: number; kind: number } | { type: 'stage'; x: number; y: number; stage: number }
   | { type: 'entry'; x: number; y: number; points: number; metres: number } | { type: 'count'; x: number; y: number; left: number }
   | { type: 'letter'; x: number; y: number; letter: number } | { type: 'close'; x: number; y: number; points: number } | { type: 'combo'; x: number; y: number; level: number };
@@ -141,7 +155,8 @@ export interface RunResult { ticks: number; score: number; metres: number; coins
 /** O que aconteceu com um rival. */
 export const INVADED = { met: 1, passed: 2, won: 4 } as const;
 
-export const PLAYER = { width: 40, height: 88 };
+/** O corpo que bate nas coisas, em pé e deslizando. O desenho é um pouco maior. `reach` é a altura do meio, de onde se alcança o que há para pegar. */
+export const PLAYER = { width: 40, height: 130, low: 70, reach: 44 };
 /** Altura do chão da fenda, que segura quem cairia. */
 export const BRIDGE_Y = 560;
 const DEATH_Y = 700;
@@ -163,7 +178,15 @@ const BOOST_TICKS = 50;
 const BOOST_SPEED = 0.45;
 const CRUMBLE_TICKS = 16;
 const MOVE = { height: 40, period: 900 };
-const DRONE = { height: 130, period: 900 };
+/** Quanto o `drone` sobe além do `airHeight`: quem passa embaixo dele no alto tem folga. */
+const DRONE = { extra: 30, period: 1300 };
+/** Os tamanhos originais, largura e altura. */
+const SIZES: Record<HazardKind, readonly [number, number]> = { low: [54, 38], tall: [42, 66], air: [50, 46], drone: [50, 40], roller: [50, 50], bar: [64, 54] };
+/** Espaço embaixo de uma barra: só quem desliza cabe. */
+export const BAR_Y = 92;
+const BAR_HEIGHT = 70;
+/** Instantes de folga para pular um obstáculo com um pulo simples. */
+const JUMP_SLACK = 8;
 const ROLL = { from: 900, speed: 0.35 };
 /** Em qual fase a pista já está no máximo da dificuldade, com 100%. */
 const HARDEST_STAGE = 9;
@@ -181,8 +204,8 @@ const SAFE_TICKS = 100;
 export const COMBO_STEP = 10;
 /** Folga, em pixels, que ainda é raspar. */
 const CLOSE_GAP = 26;
-/** A subida no card até o clarão que troca de pista. A corrida espera: nada é percorrido nem coletado. */
-export const RISE_TICKS = 96;
+/** O voo no card. Segurar sobe e soltar desce, dentro de `range` para cada lado. A corrida espera: nada é percorrido nem coletado, e o caminho não muda nada. */
+export const RIDE = { range: 150, force: 0.4, speed: 7, /** Instantes até o card obedecer: primeiro ele sai do chão. */ lead: 30 };
 /** Quem volta para a mesma pista não cai no primeiro buraco. */
 const LANDING_TICKS = 150;
 /**
@@ -216,7 +239,7 @@ function sway(value: number): number {
 export const SECTIONS = [
   { name: 'plain', from: 0, weight: 3, home: -1 }, { name: 'stairs', from: 0, weight: 2, home: FOREST }, { name: 'routes', from: 0, weight: 2, home: FOREST }, { name: 'spring', from: 0, weight: 2, home: FOREST },
   { name: 'stones', from: 1, weight: 2, home: VOID }, { name: 'rollers', from: 2, weight: 1.5, home: DESERT }, { name: 'crumble', from: 2, weight: 1.5, home: DESERT }, { name: 'boostway', from: 1, weight: 1.2, home: TECH },
-  { name: 'movers', from: 3, weight: 1.5, home: ICE }, { name: 'gauntlet', from: 3, weight: 1.5, home: ICE }, { name: 'mines', from: 4, weight: 1.5, home: VOID }, { name: 'drones', from: 5, weight: 1.5, home: TECH },
+  { name: 'movers', from: 3, weight: 1.5, home: ICE }, { name: 'gauntlet', from: 3, weight: 1.5, home: ICE }, { name: 'mines', from: 4, weight: 1.5, home: VOID }, { name: 'bars', from: 1, weight: 1.6, home: TECH }, { name: 'drones', from: 5, weight: 1.5, home: TECH },
 ] as const;
 export type SectionName = (typeof SECTIONS)[number]['name'];
 
@@ -258,6 +281,11 @@ export class GameRun {
   /** A subida no card e o encontro com o rival: fora de `null`, a corrida espera. `phaseTick` conta os instantes dela. */
   phase: 'rise' | 'arena' | null = null;
   phaseTick = 0;
+  /** Quanto quem voa está acima ou abaixo do caminho do card. */
+  ride = { y: 0, vy: 0 };
+  /** Instantes que restam do deslize, e até poder deslizar de novo. */
+  dash = 0;
+  dashWait = 0;
   /** O item de velocidade em uso e quanto falta para acabar. */
   gear = { kind: 0 as Gear['kind'], ticks: 0 };
   chase: Chase | null = null;
@@ -286,6 +314,9 @@ export class GameRun {
   private readonly count: number;
   private readonly slow: number;
   private readonly farthest: number;
+  /** Quanto cada tipo de obstáculo cresce. */
+  private readonly sizes: Record<HazardKind, number>;
+  private readonly airY: number;
   private nextGear: number;
   private gearCount = 0;
   private nextLetter: number;
@@ -331,6 +362,8 @@ export class GameRun {
     this.top = Math.max(rules.startSpeed, rules.maxSpeed) / TICKS_PER_SECOND;
     this.rampLength = Math.max(1, (rules.startSpeed + Math.max(rules.startSpeed, rules.maxSpeed)) / 2 * rules.secondsToMax);
     this.jumpSpeed = Math.sqrt(2 * GRAVITY * rules.jumpHeight);
+    this.airY = Math.max(PLAYER.height + 5, rules.airHeight ?? 175);
+    this.sizes = { low: this.fit('low'), tall: this.fit('tall'), air: this.wanted, drone: this.fit('drone'), roller: this.fit('roller'), bar: Math.min(1.6, this.wanted) };
     this.nextElemental = FIRST_PLATFORM * 0.75;
     this.nextLetter = rules.letterEvery ? FIRST_PLATFORM * 0.75 : Infinity;
     this.nextGear = rules.gearEvery ? FIRST_PLATFORM * 1.5 : Infinity;
@@ -380,6 +413,24 @@ export class GameRun {
 
   toggle(): void { if (this.isHolding) this.release(); else this.press(); }
 
+  /** O deslize: abaixa e dá um impulso. No ar, também segura a queda por um instante. */
+  slide(): boolean {
+    if (this.isDead || this.phase || this.dash > 0 || this.dashWait > 0 || !this.rules.dashSeconds) return false;
+    this.dash = Math.max(1, Math.round(this.rules.dashSeconds * TICKS_PER_SECOND));
+    this.dashWait = this.dash + Math.round((this.rules.dashWait ?? 0) * TICKS_PER_SECOND);
+    if (this.vy > 0) this.vy = 0;
+    this.events.push({ type: 'dash', x: this.x, y: this.y });
+    return true;
+  }
+  /** A altura do corpo agora. */
+  get bodyHeight(): number { return this.dash > 0 ? PLAYER.low : PLAYER.height; }
+  /** Ele só levanta depois que a barra passou. */
+  private slip(): void {
+    if (this.dashWait > 0) this.dashWait -= 1;
+    if (!this.dash) return;
+    if (this.dash > 1 || !this.hazards.some(({ x, y, width, kind, isGone }) => kind === 'bar' && !isGone && x < this.x + PLAYER.width && x + width > this.x - PLAYER.width && y < this.y && y > this.y - PLAYER.height)) this.dash -= 1;
+  }
+
   private jump(): boolean {
     if (this.isDead) return true;
     const boost = this.power[SETA] ? 1.18 : 1;
@@ -397,6 +448,7 @@ export class GameRun {
       this.events.push({ type: 'doubleJump', x: this.x, y: this.y });
     }
     this.isGrounded = false;
+    this.dash = 0;
     this.canCut = true;
     this.buffered = 0;
     return true;
@@ -414,7 +466,8 @@ export class GameRun {
     this.tick += 1;
     if (this.phase) { this.travel(); return; }
     const gear = this.gear.ticks > 0 ? (this.gear.kind ? -1 : 1) * (this.rules.gearPower ?? 0) / 100 : 0;
-    const speed = this.speedAt(this.x) * (1 + BOOST_SPEED * Math.min(1, this.boost / 15)) * (1 + gear) * (this.warm > 0 ? this.warmth(ARENA.ramp - this.warm) : 1);
+    const speed = this.speedAt(this.x) * (1 + BOOST_SPEED * Math.min(1, this.boost / 15)) * (1 + gear) * (this.dash > 0 ? 1 + (this.rules.dashPower ?? 0) / 100 : 1) * (this.warm > 0 ? this.warmth(ARENA.ramp - this.warm) : 1);
+    this.slip();
     if (this.boost > 0) this.boost -= 1;
     if (this.gear.ticks > 0) this.gear.ticks -= 1;
     if (this.warm > 0) this.warm -= 1;
@@ -479,6 +532,8 @@ export class GameRun {
     this.closeStretch();
     this.phase = 'rise';
     this.phaseTick = 0;
+    this.ride = { y: 0, vy: 0 };
+    this.dash = 0;
     this.chase = null;
     this.isGrounded = false;
     this.floor = null;
@@ -492,7 +547,13 @@ export class GameRun {
   /** Um instante da subida ou do encontro: sem controle, sem metros, sem coleta e com os poderes parados. */
   private travel(): void {
     this.phaseTick += 1;
-    if (this.phase === 'rise') { if (this.phaseTick >= RISE_TICKS) this.arrive(); return; }
+    if (this.phase === 'rise') {
+      const vy = Math.max(-RIDE.speed, Math.min(RIDE.speed, this.ride.vy + (this.phaseTick <= RIDE.lead ? 0 : this.isHolding ? -RIDE.force : RIDE.force)));
+      const y = Math.max(-RIDE.range, Math.min(RIDE.range, this.ride.y + vy));
+      this.ride = { y, vy: y === this.ride.y + vy ? vy : 0 };
+      if (this.phaseTick >= this.rideTicks) this.arrive();
+      return;
+    }
     const chase = this.chase!;
     const from = this.x;
     this.haunt(chase);
@@ -549,6 +610,8 @@ export class GameRun {
 
   /** O número da contagem do encontro, ou zero. */
   get countLeft(): number { return this.phase === 'arena' && this.phaseTick >= ARENA_LAND ? Math.ceil((this.arenaTicks - this.phaseTick) / this.count) : 0; }
+  /** Quanto dura o voo. */
+  get rideTicks(): number { return Math.max(30, Math.round((this.rules.rideSeconds ?? 4) * TICKS_PER_SECOND)); }
   /** Quando a corrida é liberada. */
   private get arenaTicks(): number { return ARENA_LAND + 3 * this.count; }
   /** Quanto da velocidade já voltou, `tick` instantes depois do "já". */
@@ -674,7 +737,7 @@ export class GameRun {
       }
     }
     for (const item of this.hazards) {
-      if (item.kind === 'drone') item.y = item.homeY - DRONE.height * (sway((this.x - item.homeX) / DRONE.period + item.phase) + 1) / 2;
+      if (item.kind === 'drone') item.y = item.homeY - (this.airY + DRONE.extra) * (sway((this.x - item.homeX) / DRONE.period + item.phase) + 1) / 2;
       else if (item.kind === 'roller') item.x = item.homeX - ROLL.speed * Math.max(0, this.x - item.homeX + ROLL.from);
     }
   }
@@ -768,7 +831,7 @@ export class GameRun {
   }
 
   private touch(): void {
-    const [left, right, top] = [this.x - PLAYER.width / 2, this.x + PLAYER.width / 2, this.y - PLAYER.height];
+    const [left, right, top] = [this.x - PLAYER.width / 2, this.x + PLAYER.width / 2, this.y - this.bodyHeight];
     const isProtected = this.safe > 0 || this.power[PIMENTAO] > 0 || this.power[ROCHA] > 0;
     for (const hazard of this.hazards) {
       if (!hazard.isGone && !isProtected) this.brush(hazard, left, right, top);
@@ -788,7 +851,7 @@ export class GameRun {
         return;
       }
     }
-    const centre = this.y - PLAYER.height / 2;
+    const centre = this.y - PLAYER.reach;
     const reach = this.power[GALAXIA] || this.power[ROCHA] ? MAGNET : 0;
     for (const coin of this.coins) {
       if (coin.isGone || !this.isNear(coin.x, coin.y, centre, reach || 40, reach || 60)) continue;
@@ -963,7 +1026,8 @@ export class GameRun {
     const biome = stage % BIOMES;
     const weights = SECTIONS.map(({ name, from, weight, home }) => {
       if (name === this.lastSection || (stage < from && home !== biome)) return 0;
-      return weight * (home === biome ? 3 : 1) * (name === 'plain' ? 1.2 - hard * 0.8 : 1);
+      const rate = name !== 'bars' ? 1 : this.rules.dashSeconds ? (this.rules.barRate ?? 0) / 100 : 0;
+      return rate * weight * (home === biome ? 3 : 1) * (name === 'plain' ? 1.2 - hard * 0.8 : 1);
     });
     let total = 0;
     for (const weight of weights) total += weight;
@@ -1107,6 +1171,17 @@ export class GameRun {
     this.treasures(this.hop(this.level, 40, 0.42), false);
   }
 
+  /** Barras na altura do peito: desliza-se por baixo, ou passa-se por cima com o pulo duplo. */
+  private bars(hard: number): void {
+    const wait = Math.round(((this.rules.dashSeconds ?? 0) + (this.rules.dashWait ?? 0)) * TICKS_PER_SECOND);
+    const step = Math.max(this.airTime(this.edge) * 1.7, wait) + 34 - 10 * hard;
+    const count = 2 + Math.floor(hard * 1.5 + this.random());
+    const platform = this.hop(this.near(this.level, 70), 60 + step * count, this.gapPart(hard));
+    const speed = this.speedAt(platform.x);
+    for (let index = 0; index < count; index += 1) if (this.isDanger(2.4)) this.danger(platform.x + speed * (50 + step * index), platform, 'bar');
+    this.treasures(platform);
+  }
+
   /** O perigo está no alto: o certo é não pular. */
   private mines(hard: number): void {
     const step = this.airTime(this.edge) + 22;
@@ -1142,15 +1217,34 @@ export class GameRun {
 
   // Peças ------------------------------------------------------------------------------------------------------
 
+  private get wanted(): number { return Math.max(0.5, (this.rules.hazardSize ?? 100) / 100); }
+  /** O tamanho pedido no painel, ou o maior que um pulo simples ainda passa com folga na velocidade do começo. */
+  private fit(kind: HazardKind): number {
+    const [width, height] = SIZES[kind];
+    const isLow = (scale: number) => {
+      const left = this.rules.jumpHeight - height * scale;
+      return left > 0 && 2 * Math.sqrt(2 * left / GRAVITY) * this.start * 0.95 >= width * scale + PLAYER.width + JUMP_SLACK * this.start;
+    };
+    let scale = this.wanted;
+    while (scale > 1 && !isLow(scale)) scale -= 0.05;
+    return scale;
+  }
+
   private isCoinTime(): boolean { return this.random() * 100 < this.rules.coinRate; }
   /** `times` é o quanto o trecho é mais perigoso do que a chance do painel. */
   private isDanger(times: number): boolean { return this.random() * 100 < this.rules.hazardRate * times; }
 
+  /** Largura, altura e distância do chão de um obstáculo, com o que o painel escolheu. */
+  boxOf(kind: HazardKind): { width: number; height: number; up: number } {
+    const [width, height] = SIZES[kind].map((value) => Math.round(value * this.sizes[kind]));
+    return { width, height: kind === 'bar' ? Math.min(BAR_HEIGHT, height) : height, up: kind === 'air' ? this.airY : kind === 'bar' ? BAR_Y : 0 };
+  }
+
   private danger(centre: number, { y, biome }: Platform, kind: HazardKind, phase = 0): void {
-    const size = { low: [54, 38], tall: [42, 66], air: [50, 46], drone: [50, 40], roller: [50, 50] }[kind];
-    const [x, base] = [centre - size[0] / 2, kind === 'air' ? y - 122 : y];
+    const { width, height, up } = this.boxOf(kind);
+    const [x, base] = [centre - width / 2, y - up];
     // No ponto do encontro o vaivém está embaixo, com fase 0, ou no alto, com 0,5.
-    this.hazards.push({ x, y: base, width: size[0], height: size[1], kind, biome, isGone: false, homeX: x, homeY: base, phase });
+    this.hazards.push({ x, y: base, width, height, kind, biome, isGone: false, homeX: x, homeY: base, phase });
   }
 
   private obstacles(platform: Platform, hard: number, slack = 20 - 6 * hard, times = 1 + 0.6 * hard): void {
@@ -1265,6 +1359,11 @@ export class GameRun {
   }
 }
 
+/** Um toque gravado: aperta, solta, aperta... ou um deslize. */
+export function apply(run: GameRun, input: number): void { if (input < 0) run.slide(); else run.toggle(); }
+/** O instante de um toque. O deslize do instante `t` é gravado como `-t - 1`. */
+export const tickOf = (input: number): number => (input < 0 ? -input - 1 : input);
+
 /**
  * Refaz uma partida. `inputs` são os instantes em que o toque mudou: aperta, solta, aperta... O toque do instante 10 vale antes do décimo
  * primeiro passo. Para no fim da partida ou em `ticks`, o que vier antes.
@@ -1274,7 +1373,7 @@ export function simulate(rules: GameRules, seed: number, inputs: readonly number
   const end = Math.min(ticks, MAX_TICKS);
   let next = 0;
   while (run.tick < end && !run.isDead) {
-    while (next < inputs.length && inputs[next] <= run.tick) { run.toggle(); next += 1; }
+    while (next < inputs.length && tickOf(inputs[next]) <= run.tick) { apply(run, inputs[next]); next += 1; }
     run.step();
     run.events.length = 0;
     each?.(run);

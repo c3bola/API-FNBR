@@ -28,9 +28,19 @@ O motor conta a fase pela distância, e o portal entra no trecho seguinte, em m�
 
 O placar tem três partes, e a API as guarda em `tb_game_run`: distância (metros e portais), coleta (`haul`) e estilo (`style`). Quem coleta em seguida sobe a sequência até `comboMax`, que multiplica só a coleta; sem pegar nada por `comboSeconds`, ela cai um nível. Pular um obstáculo por pouco vale `closeCall`. O ranking é um só, pelo placar, e mostra metros, moedas, elementais e palavras de cada corrida. Placares de antes desta regra continuam valendo.
 
+## Deslize e obstáculos
+
+O deslize (`slide()` do motor) baixa o corpo por `dashSeconds`, acelera `dashPower` por cento e espera `dashWait` até o próximo. Embaixo de uma barra ele dura até ela passar, no ar segura a queda, e o pulo o interrompe. As barras (`bar`, trecho `bars`) aparecem a partir da segunda fase, na proporção de `barRate`, e também se passam por cima, com o pulo duplo. Com `dashSeconds` em zero, o botão e as barras somem.
+
+Ele viaja na mesma lista dos toques: um pulo é o instante `t`, e um deslize no instante `t` é `-t - 1`. Leia o instante sempre com `tickOf`.
+
+O corpo que bate nas coisas tem 130 px, e o desenho, perto de 163. `hazardSize` aumenta o desenho e a área que machuca juntos, até o maior tamanho que um pulo simples ainda passa (`fit`). `airHeight` é o espaço livre embaixo do que fica no alto.
+
 ## A palavra FORTCARDS
 
 As letras entram na ordem, uma a cada `letterEvery` metros (zero desliga). A que passou volta mais à frente. Elas não usam o sorteio da pista: ficam fora do caminho dos perigos e longe das bordas. A cada palavra a distância cresce `letterGrowth` por cento, até a quarta (18, 27, 40 e 60 metros). Completar vale `wordBonus`, sem multiplicar, e leva a uma invasão. Sem rival, a pessoa volta para a própria pista.
+
+Entre a palavra e a chegada há um voo na diagonal, de `rideSeconds`: segurar sobe, soltar desce (`ride` no motor). Os aros do caminho são só desenho, e nada do voo vale placar. É o tempo que uma busca de partidas ao vivo teria.
 
 ## Invasão
 
@@ -69,6 +79,9 @@ Na primeira versão o voo e os multiplicadores davam placar demais. `npm run db:
 - O fundo é desenhado nas medidas da vista parada (`atRest` em `view.ts`): afastar a vista com a velocidade não o empurra. Isso fazia os cenários correrem para a frente e voltarem perto do portal, onde a velocidade muda.
 - O portal corta também a plataforma: um lado em cada cenário.
 - `cache.ts` guarda céus e brilhos prontos. As camadas do fundo são decodificadas e reduzidas ao tamanho da tela em `layers.worker.ts`, fora do caminho do jogo, e as do próximo cenário ficam prontas antes de ele aparecer.
+- O jogo só abre com os botões, as molduras e o fundo do primeiro cenário prontos, com uma barra de carregamento. As imagens dos menus ficam guardadas: antes eram baixadas de novo a cada volta da corrida, e a tela da derrota aparecia sem elas.
+- `effects.motion` (0 a 200%) controla o vaivém das camadas, o fundo que acompanha os pulos e a câmera que se afasta. “Menos movimento”, no menu e na pausa, zera tudo isso naquele aparelho.
+- O personagem tem um tamanho só em todos os movimentos: a folha de extras usa a mesma escala da folha normal.
 - `Pace` baixa a definição num aparelho que não acompanha.
 
 ## Prêmios na pista
@@ -98,7 +111,7 @@ Os tipos `game_*` contam corridas aprovadas de 100 metros ou mais, direto das pa
 ## Do começo ao fim de uma partida
 
 1. `POST /elementario/me/games/{code}/runs` cria a partida e devolve a semente e as regras. A semente define a pista inteira.
-2. O site joga com o motor (`engine.ts`, 60 instantes por segundo) e anota os instantes em que o toque mudou: aperta, solta, aperta.
+2. O site joga com o motor (`engine.ts`, 60 instantes por segundo) e anota os instantes em que o toque mudou: aperta, solta, aperta. O deslize entra na mesma lista, como número negativo.
 3. A cada 10 segundos, `POST /elementario/me/game-runs/{runId}/checkpoints` envia os toques novos. A API guarda a hora em que chegaram.
 4. No fim, `POST /elementario/me/game-runs/{runId}/finish` envia a lista inteira. A API refaz a partida, compara e decide. Repetir o envio devolve o mesmo resultado, sem pagar de novo.
 

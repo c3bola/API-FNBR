@@ -1,0 +1,60 @@
+{
+  "date": "2026-12-31",
+  "title": "Corrida Infinita: deslize, obstáculos maiores e menos movimento",
+  "summary": "O jogo ganhou o deslize, com botão próprio, e o voo passou a ser dirigido pela pessoa. Os obstáculos cresceram e podem ser ajustados, o fundo se mexe bem menos, e os menus se adaptam a qualquer tela.",
+  "version": "1.96.0",
+  "news": [
+    {
+      "title": "Deslize",
+      "now": "Um segundo movimento, com botão na tela ou a seta para baixo. O corpo abaixa, ganha um impulso e passa por baixo das barras novas, que aparecem a partir da segunda fase. No ar, segura a queda.",
+      "link": {
+        "label": "Abrir Corrida e fases",
+        "route": "/jogos/infinito/corrida"
+      }
+    }
+  ],
+  "rules": [
+    {
+      "title": "Voo no card",
+      "before": "Ao completar FORTCARDS, o personagem subia sozinho na vertical por um instante.",
+      "now": "Voa na diagonal por 4 segundos: segurar sobe e soltar desce, com aros no caminho para brincar. Continua sem dar pontos.",
+      "link": {
+        "label": "Abrir Corrida e fases",
+        "route": "/jogos/infinito/corrida"
+      }
+    },
+    {
+      "title": "Obstáculos maiores",
+      "before": "Ficaram pequenos perto do personagem.",
+      "now": "Estão até 50% maiores, no desenho e no que machuca. Cada um para no tamanho que um pulo simples ainda passa.",
+      "link": {
+        "label": "Abrir Corrida e fases",
+        "route": "/jogos/infinito/corrida"
+      }
+    },
+    {
+      "title": "Rivais das invasões",
+      "before": "As gravações eram da pista antiga.",
+      "now": "A pista mudou, então as gravações recomeçam. Até haver corridas novas de pessoas, os rivais são as de treino.",
+      "link": {
+        "label": "Abrir Corrida e fases",
+        "route": "/jogos/infinito/corrida"
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "title": "Cabeça atravessando o que vem de cima",
+      "before": "Quem corria no chão passava com a cabeça por dentro do obstáculo.",
+      "now": "O que fica no alto aparece acima da cabeça, e o corpo inteiro conta nas batidas.",
+      "link": {
+        "label": "Abrir Corrida e fases",
+        "route": "/jogos/infinito/corrida"
+      }
+    }
+  ],
+  "todo": [
+    "Testar antes de reabrir: o jogo continua fechado. Jogue algumas corridas e veja se o tamanho dos obstáculos, a quantidade de barras e a espera do deslize agradam.",
+    "Enviar a arte do deslize: a folha de movimentos extras ganhou a linha 6, com 1200 × 1500 px. Enquanto ela não chega, o jogo usa um quadro da queda."
+  ]
+}

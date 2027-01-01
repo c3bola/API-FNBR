@@ -17,7 +17,7 @@ const LOOK = 130;
 /** Quantas tentativas cada decisão pode gastar. */
 const BUDGET = 2500;
 
-type Option = 'none' | 'press' | 'hold' | 'release';
+type Option = 'none' | 'press' | 'hold' | 'release' | 'slide';
 type Inside = { floor: unknown; jumps: number; fill: () => void };
 const inside = (run: GameRun) => run as unknown as Inside;
 
@@ -32,18 +32,24 @@ function copy(run: GameRun): GameRun {
 }
 const advance = (run: GameRun, ticks: number) => { for (let index = 0; index < ticks && !run.isDead; index += 1) { run.step(); run.events.length = 0; } };
 
+/** Só no chão e com uma barra à frente: fora disso, deslizar não resolve nada, e cada opção a mais custa. */
+const canSlide = (run: GameRun) => run.isGrounded && !run.dash && !run.dashWait && run.hazards.some(({ kind, x }) => kind === 'bar' && x > run.x && x < run.x + 260);
+
 /** Uma sequência de toques que chegue viva a `depth` instantes, ou nulo. */
 function plan(run: GameRun, depth: number, isHeld: boolean, budget: { left: number }): Option[] | null {
   if (run.isDead || budget.left <= 0) return null;
   if (depth <= 0) return [];
   budget.left -= 1;
   const options: Option[] = isHeld ? ['hold', 'release'] : run.isGrounded || inside(run).jumps < 2 ? ['none', 'press'] : ['none'];
+  // Assim que a barra chega perto, e não no último instante: quem olha vê o corpo já embaixo dela.
+  if (canSlide(run)) options.unshift('slide');
   for (const option of options) {
     const next = copy(run);
     if (option === 'press') next.press();
     else if (option === 'release') next.release();
+    else if (option === 'slide') next.slide();
     advance(next, STEP);
-    const rest = plan(next, depth - STEP, option === 'press' || option === 'hold', budget);
+    const rest = plan(next, depth - STEP, option === 'press' || option === 'hold' || (option === 'slide' && isHeld), budget);
     if (rest) return [option, ...rest];
   }
   return null;
@@ -60,7 +66,7 @@ export async function train(rules: GameRules, seed: number, metres: number): Pro
   while (!run.isDead && run.metres < metres) {
     if (steps.length < LOOK / STEP - 6) steps = plan(run, LOOK, isHeld, { left: BUDGET }) ?? steps;
     const option = steps.shift() ?? 'none';
-    if (option === 'press') { run.press(); isHeld = true; } else if (option === 'release') { run.release(); isHeld = false; }
+    if (option === 'press') { run.press(); isHeld = true; } else if (option === 'release') { run.release(); isHeld = false; } else if (option === 'slide') run.slide();
     keep(STEP);
     await new Promise((resolve) => setImmediate(resolve));
   }

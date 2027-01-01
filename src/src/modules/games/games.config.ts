@@ -27,7 +27,7 @@ export type GameGlider = Unlockable;
 /** Um prêmio na pista. `chance` em % por fase, com no máximo um de cada por corrida e `perDay` por dia. O card é sempre um só. */
 export interface GamePrize { key: PrizeKey; isEnabled: boolean; chance: number; amount: number; perDay: number }
 /** O que o jogo mostra a mais. Os números são % do original. */
-export interface GameEffects { particles: number; shake: number; flash: number; bursts: boolean; trails: boolean; speedLines: boolean; confetti: boolean; vibration: boolean; /** O personagem chega de paraquedas na contagem do começo. */ parachute: boolean }
+export interface GameEffects { particles: number; shake: number; flash: number; bursts: boolean; trails: boolean; speedLines: boolean; confetti: boolean; motion: number; vibration: boolean; /** O personagem chega de paraquedas na contagem do começo. */ parachute: boolean }
 /** Como a imagem de uma vaga é desenhada: um quadro é uma imagem fixa, e mais de um, uma tira animada. `size` em % do tamanho original. */
 export interface GameSprite { frames: number; fps: number; size: number }
 export const FIXED: GameSprite = { frames: 1, fps: 10, size: 100 };
@@ -86,6 +86,7 @@ export const DEFAULT_CONFIG: GameConfig = {
     comboMax: 4, comboSeconds: 5, closeCall: 10, multiplierMax: 6, letterEvery: 18, letterPoints: 20, letterGrowth: 50, wordBonus: 300,
     rivalSeconds: 30, trainingRivals: 5, overtakeBonus: 50, invasionBonus: 250, entryReach: 500, entryRate: 30, entryMax: 150, entryTotal: 300, countSeconds: 0.75, arenaSpeed: 35,
     gearEvery: 70, gearPower: 15, gearSeconds: 3,
+    hazardSize: 150, airHeight: 175, dashSeconds: 0.6, dashPower: 25, dashWait: 0.8, barRate: 100, rideSeconds: 4,
     elementals: [
       elemental('seta', 'Setinha', 40, 20, 8), elemental('galaxia', 'Galáxia', 26, 40, 9), elemental('pimentao', 'Pimentão', 16, 70, 7),
       elemental('doutor', 'Doutor', 10, 120, 0), elemental('banana', 'Embananado', 6, 200, 12), elemental('rocha', 'Rocha do Vazio', 2, 400, 9),
@@ -108,7 +109,7 @@ export const DEFAULT_CONFIG: GameConfig = {
     isEnabled: true,
     items: [{ key: 'coupon', isEnabled: true, chance: 10, amount: 1, perDay: 1 }, { key: 'star', isEnabled: true, chance: 4, amount: 1, perDay: 1 }, { key: 'card', isEnabled: true, chance: 2, amount: 1, perDay: 1 }],
   },
-  effects: { particles: 100, shake: 100, flash: 100, bursts: true, trails: true, speedLines: true, confetti: true, vibration: true, parachute: true },
+  effects: { particles: 100, shake: 100, flash: 100, bursts: true, trails: true, speedLines: true, confetti: true, vibration: true, parachute: true, motion: 100 },
   supporters: { inFooter: true, hasScreen: true, footerMode: 'rotate', rotateMinutes: 1, fixedCodeId: 0, items: [] },
   assets: {},
   sprites: {},

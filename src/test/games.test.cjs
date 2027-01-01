@@ -5,7 +5,7 @@ const { test } = require('node:test');
 
 process.env.JWT_SECRET ??= 'games-test';
 process.env.FNBR_API_TOKEN ??= 'games-test';
-const { ARENA, GameRun, ghostOf, INVADED, PIECE_WIDTH, RISE_TICKS, SECTIONS, simulate } = require('../dist/modules/games/engine.js');
+const { ARENA, GameRun, ghostOf, INVADED, PIECE_WIDTH, SECTIONS, simulate, tickOf } = require('../dist/modules/games/engine.js');
 const { configProblem, DEFAULT_CONFIG, engineRules, normalizeConfig, openItems } = require('../dist/modules/games/games.config.js');
 const { assetProblem, assetUrls, sceneProblem, siteLayers, siteSprites, slotsOf } = require('../dist/modules/games/games.assets.js');
 const { CHECKPOINT_TICKS, review } = require('../dist/modules/games/games.review.js');
@@ -26,7 +26,7 @@ const honest = playAs(rules, 12345, 2, 60 * 60 * 3);
 function sent({ inputs, result }, { clock = result.ticks / 60 + 1, stopped = 0, seed = 12345, ...changes } = {}, reviewAbove = 0) {
   const checkpoints = [];
   for (let tick = CHECKPOINT_TICKS; tick < result.ticks; tick += CHECKPOINT_TICKS) {
-    checkpoints.push({ tick, count: inputs.filter((item) => item < tick).length, at: at(Math.min(clock, tick / 60 * ((clock - stopped) / (result.ticks / 60)) + 0.2 + (tick > result.ticks / 2 ? stopped : 0))).toISOString() });
+    checkpoints.push({ tick, count: inputs.filter((item) => tickOf(item) < tick).length, at: at(Math.min(clock, tick / 60 * ((clock - stopped) / (result.ticks / 60)) + 0.2 + (tick > result.ticks / 2 ? stopped : 0))).toISOString() });
   }
   const evidence = { rules, seed, startedAt: start, checkpoints, received: inputs.slice(0, checkpoints.at(-1)?.count ?? 0), ...changes.evidence };
   const run = { ticks: result.ticks, score: result.score, inputs, pausedMs: 0, pauses: 0, ...changes.run };
@@ -311,9 +311,56 @@ test('without a rival the word gives a fixed score and the climb gives nothing',
   assert.deepEqual([run.words, run.letterCount, run.phase], [1, 9, 'rise']);
   const { score, metres } = run.result();
   assert.ok(score - before.score <= rules.wordBonus + 9 * rules.letterPoints * rules.multiplierMax + 5, `${score - before.score}`);
-  for (let tick = 0; tick < RISE_TICKS; tick += 1) { run.press(); run.step(); assert.equal(run.isDead, false); }
+  const last = run.rideTicks;
+  for (let tick = 0; tick < last; tick += 1) { run.press(); run.step(); assert.equal(run.isDead, false); }
   assert.deepEqual([run.phase, run.result().score, run.result().metres], [null, score, metres]);
   assert.equal(run.result().distance + run.result().haul + run.result().style, run.result().score);
+});
+
+test('the card goes up and down with the touch, inside its limits, and the way does not matter', () => {
+  const fly = (touch) => { const run = new GameRun(rules, 77); spell(run); run.step(); const seen = []; while (run.phase === 'rise') { touch(run); run.step(); seen.push(run.ride.y); } return { run, seen }; };
+  const [up, down] = [fly((run) => { if (run.phaseTick === 1) run.press(); }), fly(() => {})];
+  assert.ok(Math.min(...up.seen) <= -150 && Math.max(...down.seen) >= 150);
+  assert.ok([...up.seen, ...down.seen].every((y) => Math.abs(y) <= 150));
+  assert.deepEqual(up.run.result(), down.run.result());
+  assert.equal(new GameRun({ ...rules, rideSeconds: 2 }, 1).rideTicks, 120);
+});
+
+test('the slide passes under a bar, waits before the next one, and is part of the replay', () => {
+  const under = (slides, extra = {}) => {
+    const run = new GameRun({ ...rules, ...extra }, 9);
+    run.hazards = [];
+    run.danger(run.x + 120, run.platforms[0], 'bar');
+    const from = run.x;
+    while (!run.isDead && run.x < from + 400) { if (slides && run.x > from + 30 && run.dashWait === 0 && run.x < from + 120) run.slide(); run.step(); }
+    return run;
+  };
+  assert.equal(under(false).cause, 'hazard');
+  assert.equal(under(true).isDead, false);
+  // Curto demais para a barra: ele continua abaixado até ela passar.
+  assert.equal(under(true, { dashSeconds: 0.2 }).isDead, false);
+  assert.equal(new GameRun({ ...rules, dashSeconds: 0 }, 9).slide(), false);
+  const run = new GameRun(rules, 9);
+  assert.deepEqual([run.slide(), run.slide()], [true, false]);
+  // Pular levanta quem desliza.
+  run.press();
+  assert.equal(run.bodyHeight, 130);
+  const inputs = [10, 14, -21, 60, 64];
+  const replayed = simulate(rules, 9, inputs, 100);
+  const played = new GameRun(rules, 9);
+  while (played.tick < 100 && !played.isDead) { const at = played.tick; if (at === 10 || at === 60) played.press(); if (at === 14 || at === 64) played.release(); if (at === 20) played.slide(); played.step(); }
+  assert.deepEqual(replayed.result(), played.result());
+  assert.ok(played.x > simulate(rules, 9, inputs.filter((item) => item >= 0), 100).x);
+  // Sem o deslize não há barras na pista; com ele, há.
+  const bars = (extra) => { const track = new GameRun({ ...rules, stageMetres: 60, hazardRate: 100, ...extra }, 5); while (track.edge < 90_000) track.section(); return track.hazards.filter(({ kind }) => kind === 'bar').length; };
+  assert.deepEqual([bars({ dashSeconds: 0 }), bars({ barRate: 0 }), bars({}) > 0], [0, 0, true]);
+});
+
+test('the obstacles grow up to what a jump passes, and nobody standing touches what is high', () => {
+  const box = (kind, extra) => new GameRun({ ...rules, ...extra }, 1).boxOf(kind);
+  assert.ok(box('low', { hazardSize: 150 }).height > box('low', { hazardSize: 100 }).height);
+  for (const jumpHeight of [110, 150, 220]) assert.ok(box('tall', { hazardSize: 250, jumpHeight }).height < jumpHeight);
+  assert.deepEqual([box('air', { airHeight: 200 }).up, box('air', { airHeight: 50 }).up > 130], [200, true]);
 });
 
 test('the multiplier has a ceiling, whatever the sequence', () => {

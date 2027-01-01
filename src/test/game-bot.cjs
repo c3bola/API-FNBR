@@ -18,6 +18,8 @@ function copy(run) {
 
 const advance = (run, ticks) => { for (let index = 0; index < ticks && !run.isDead; index += 1) { run.step(); run.events.length = 0; } };
 
+const canSlide = (run) => run.slide && run.isGrounded && !run.dash && !run.dashWait && run.hazards.some(({ kind, x }) => kind === 'bar' && x > run.x && x < run.x + 260);
+
 /** Procura uma sequência de toques que chegue viva a `LOOK` instantes. Devolve o primeiro passo dela, ou nulo. */
 function plan(run, depth, isHeld, budget) {
   if (run.isDead || budget.left <= 0) return null;
@@ -26,12 +28,15 @@ function plan(run, depth, isHeld, budget) {
   const canPress = !isHeld && (run.isGrounded || run.jumps < 2);
   // No chão e sem perigo, seguir é o normal; no ar, segurar vem antes de soltar.
   const options = isHeld ? ['hold', 'release'] : canPress && run.isGrounded ? ['none', 'press'] : canPress ? ['none', 'press'] : ['none'];
+  // Assim que a barra chega perto, e não no último instante: quem olha vê o corpo já embaixo dela.
+  if (canSlide(run)) options.unshift('slide');
   for (const option of options) {
     const next = copy(run);
     if (option === 'press') next.press();
     else if (option === 'release') next.release();
+    else if (option === 'slide') next.slide();
     advance(next, STEP);
-    const rest = plan(next, depth - STEP, option === 'press' || option === 'hold', budget);
+    const rest = plan(next, depth - STEP, option === 'press' || option === 'hold' || (option === 'slide' && isHeld), budget);
     if (rest) return [option, ...rest];
   }
   return null;
@@ -79,6 +84,8 @@ function play(run, ticks, person = null) {
       if (rest) { inputs.push(run.tick); run.press(); isHeld = true; steps = rest; flights += 1; next(); advance(run, 1); continue; }
     }
     const option = steps[0] ?? 'none';
+    // O deslize do instante t é gravado como -t - 1.
+    if (option === 'slide') { inputs.push(-run.tick - 1); run.slide(); }
     if (option === 'press') { inputs.push(run.tick); run.press(); isHeld = true; next(); } else if (option === 'release') { inputs.push(run.tick); run.release(); isHeld = false; }
     // Um instante por vez enquanto o perigo está perto, para pular na distância escolhida; o plano anda de `STEP` em `STEP`.
     if (person && option === 'none' && run.isGrounded && ahead(run) - STEP < aim && ahead(run) > aim) { advance(run, 1); steps = plan(run, LOOK, isHeld, { left: 6000 }) ?? steps; continue; }
