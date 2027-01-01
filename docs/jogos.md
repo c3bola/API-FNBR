@@ -12,9 +12,15 @@ O primeiro jogo é a **Corrida Infinita** (`infinito`). O lugar principal é o T
 
 O toque em Jogar passa por `POST /bot-games/launch`, que guarda a conversa (`tb_game_launch`) e devolve o endereço da página `/telegram/jogo/{code}#acesso=<token>`. O token vale 12 horas e só abre as rotas `/elementario/me/games` e `/elementario/me/game-runs`.
 
-O ranking de cada grupo sai das partidas abertas naquela conversa, reconhecida pelo `chat_instance` do Telegram. `GET /elementario/me/games/{code}/chat-ranking` devolve os 20 primeiros e quem está em volta da pessoa, da semana ou de sempre (`period`). O placar que aparece ao entrar é o da conversa. O ranking global, que junta todo mundo, é o mesmo do site. Partida aprovada vai para o placar do Telegram (`games.telegram.ts`), em segundo plano, com até 8 tentativas. Recusada depois pela equipe, o placar volta ao melhor que restou. 
+O ranking de cada grupo sai das partidas abertas naquela conversa, reconhecida pelo `chat_instance` do Telegram. `GET /elementario/me/games/{code}/chat-ranking` devolve os 20 primeiros e quem está em volta da pessoa, da semana ou de sempre (`period`). O placar que aparece ao entrar é o da conversa. Partida aprovada vai para o placar do Telegram (`games.telegram.ts`), em segundo plano, com até 8 tentativas. Recusada depois pela equipe, o placar volta ao melhor que restou. 
 
-A equipe vê e zera o placar de cada grupo em `/jogos/<código>/placares` do painel (`games.groups.ts`). O placar atual de uma conversa é só um período, guardado em `tb_game_chat_reset.counted` por jogo, bot e conversa: valem as partidas que terminaram dentro dele (`countedNow` e `afterReset` em `games.store.ts`), e nenhuma é copiada nem apagada. O Telegram recebe zero de quem estava no placar e, dali em diante, todo envio daquela conversa vai com `force`, porque o novo recorde pode ser menor que o antigo. Conversas privadas não aparecem na página.
+A equipe vê e zera o placar de cada grupo em `/jogos/<código>/placares` do painel (`games.groups.ts`). O placar atual de uma conversa é só um período, guardado em `tb_game_chat_reset.counted` por jogo, bot e conversa: valem as partidas que terminaram dentro dele (`countedNow` e `afterReset` em `games.store.ts`), e nenhuma é copiada nem apagada. O Telegram recebe zero de quem estava no placar e, dali em diante, todo envio daquela conversa vai com `force`, porque o novo recorde pode ser menor que o antigo. Conversas privadas não aparecem na página. Ao zerar, as partidas saem também de “Todos os grupos” e do recorde da pessoa; prêmios, compras, missões, o total que libera personagens e os pontos da loja ficam.
+
+**O site é um placar como os outros**, com bot e conversa `site` (`SITE` em `games.store.ts`): histórico, restauração e reinício automático valem para ele. `GET .../ranking?place=site` só conta partidas do site, e `place=telegram` junta todos os grupos.
+
+**Aparelho.** Cada partida guarda `device` (`mobile`, `desktop` ou nulo nas antigas) e `is_ranked` (migração `078`). O site diz o aparelho ao começar e ao terminar, e um teclado ou mouse usado na corrida vira `desktop`; a API confere com o `User-Agent` (`games.device.ts`). Dá para forjar: serve para separar os rankings, e não como prova. Com `config.ranking.groupDevice` em `mobile`, o padrão, uma partida do Telegram no computador vale pontos, missões e recorde, mas não entra no ranking do grupo nem no Telegram. `is_ranked` é decidido no fim da partida: mudar a escolha não refaz as antigas.
+
+**Nova temporada** (`games.seasons.ts`, `tb_game_season`) fecha de uma vez todos os placares, também os de conversas privadas, e, se a equipe pedir, zera os pontos não gastos, guardados em `tb_game_season_points`. Quem está devendo continua devendo. Dá para desfazer por 30 dias.
 
 Ao zerar, o período fechado vira uma linha de `tb_game_chat_season`, que fica 30 dias no histórico (`GROUP_HISTORY_DAYS`). Restaurar junta esse período ao atual: contam as partidas dos dois, e cada pessoa fica com a melhor. O Telegram só recebe os placares restaurados na hora se a equipe pedir, porque ele pode avisar na conversa o de cada pessoa.
 
@@ -33,6 +39,8 @@ O motor conta a fase pela distância, e o portal entra no trecho seguinte, em m�
 ## Placar e ranking
 
 O placar tem três partes, e a API as guarda em `tb_game_run`: distância (metros e portais), coleta (`haul`) e estilo (`style`). Quem coleta em seguida sobe a sequência até `comboMax`, que multiplica só a coleta; sem pegar nada por `comboSeconds`, ela cai um nível. Pular um obstáculo por pouco vale `closeCall`. O ranking é um só, pelo placar, e mostra metros, moedas, elementais e palavras de cada corrida. Placares de antes desta regra continuam valendo.
+
+**Central de pontos** (`/jogos/<código>/pontos` do painel): reúne tudo o que dá placar, os multiplicadores e a conversão em pontos da loja. `POST /games/{code}/score-trial` (`games.score-trial.ts`) refaz as últimas 150 partidas aprovadas com os valores da tela, sem gravar nada. Uma regra nova de placar entra em `SCORE_SOURCES` ou `SCORE_LIMITS` do painel. O padrão é moeda 1, metro 0,5, elemental e letra 2 e teto de 2×: um placar alto quase sempre vem dos multiplicadores.
 
 ## Deslize e obstáculos
 

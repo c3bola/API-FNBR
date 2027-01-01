@@ -525,3 +525,11 @@ test('the corrected engine of revision 4 only changes the score', () => {
   assert.deepEqual(old.simulate({ ...rules, flightSeconds: 7, invasionSeconds: 12 }, 9, [], result.ticks).result(), result);
   assert.ok(result.score > 0);
 });
+
+test('o aparelho vem da página e do navegador, e um computador não passa por celular', () => {
+  const { deviceOf } = require('../dist/modules/games/games.device.js');
+  const [windows, android, ipad] = ['Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Mozilla/5.0 (Linux; Android 15; Pixel) Mobile', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'];
+  assert.deepEqual([deviceOf('mobile', windows), deviceOf('mobile', android), deviceOf('mobile', ipad), deviceOf('desktop', android)], ['desktop', 'mobile', 'mobile', 'desktop']);
+  // Uma página de antes não manda nada: vale o navegador, e o que não dá para saber fica sem aparelho.
+  assert.deepEqual([deviceOf(undefined, windows), deviceOf(undefined, android), deviceOf(undefined, ''), deviceOf(undefined)], ['desktop', 'mobile', null, null]);
+});

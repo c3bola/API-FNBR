@@ -24,6 +24,14 @@ export const LAYOUT_SLOTS: LayoutSlot[] = [
   size('Placar e avisos', 'race-notice', 'Avisos no meio da tela', 'Elemental, fase, prêmio e recorde.', [50, 160]),
   size('Placar e avisos', 'race-count', 'Contagem 3, 2, 1', '', [40, 160]),
   size('Placar e avisos', 'race-icons', 'Botões do alto', 'Pausa, som, ajustes e tela cheia.', [70, 170]),
+  size('Tela da derrota', 'end-title', 'Faixa do título', 'Fim da corrida, ou novo recorde.', [50, 170]),
+  size('Tela da derrota', 'end-score', 'Placar da corrida', '', [50, 180]),
+  size('Tela da derrota', 'end-facts', 'Metros, moedas e elementais', 'A linha embaixo do placar.', [70, 180]),
+  size('Tela da derrota', 'end-sum', 'De onde veio o placar', 'Distância, coleta e estilo.', [60, 170]),
+  size('Tela da derrota', 'end-badges', 'Prêmios, missões e feitos', '', [60, 170]),
+  size('Tela da derrota', 'end-gain', 'Pontos ganhos', '', [60, 180]),
+  size('Tela da derrota', 'end-actions', 'Botões', 'Jogar de novo, ver o ranking e compartilhar.', [60, 160]),
+  number('Tela da derrota', 'end-gap', 'Espaço entre as partes', 'px', 10, [0, 40]),
   size('Botões de pular e deslizar', 'pad-size', 'Tamanho', 'É o ponto de partida: cada pessoa ainda muda o tamanho, a transparência e o lugar em Ajustes, no jogo.', [60, 200]),
   number('Botões de pular e deslizar', 'pad-opacity', 'Visibilidade', '%', 100, [20, 100], 'Quanto menor, mais transparente.'),
   number('Botões de pular e deslizar', 'pad-side', 'Distância da lateral', 'px', 18, [0, 140]),
@@ -43,6 +51,13 @@ export const LAYOUT_SLOTS: LayoutSlot[] = [
   size('Peças da pista', 'draw-decor', 'Enfeites do chão', 'Árvores, pedras e o que mais fica sobre as ilhas.'),
   size('Peças da pista', 'draw-parachute', 'Paraquedas', ''),
   size('Peças da pista', 'draw-card', 'Card do voo', DRAWING),
+  size('Subida do segredo', 'climb-view', 'Distância da câmera', 'Maior, mostra mais altura e deixa tudo menor.', [70, 160]),
+  number('Subida do segredo', 'climb-feetTall', 'Altura do personagem, com o celular em pé', '%', 68, [45, 88], 'Medida a partir do alto: quanto maior, mais embaixo.'),
+  number('Subida do segredo', 'climb-feetWide', 'Altura do personagem, na tela deitada', '%', 74, [45, 90]),
+  size('Subida do segredo', 'climb-player', 'Personagem da pessoa', DRAWING),
+  size('Subida do segredo', 'climb-owner', 'Personagem do segredo', DRAWING, [50, 220]),
+  size('Subida do segredo', 'climb-thrown', 'O que ele joga', DRAWING, [60, 160]),
+  size('Subida do segredo', 'climb-marks', 'Números da altura', 'As marcas a cada 10 metros.', [50, 180]),
 ];
 const BY_KEY = new Map(LAYOUT_SLOTS.map((slot) => [slot.key, slot]));
 

@@ -4,22 +4,22 @@ import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { GroupFrequency, GroupSchedule, lastResetOf, nextResetOf, NO_SCHEDULE, scheduleProblem } from './games.group-schedule';
 import { RUN, RUN_FROM } from './games.panel';
-import { countedNow, findGame, GROUP_HISTORY_DAYS, isVisible, THIS_WEEK } from './games.store';
+import { BOARD_BOT, BOARD_CHAT, countedNow, findGame, GROUP_HISTORY_DAYS, isVisible, SITE, THIS_WEEK } from './games.store';
 import { publishScores } from './games.telegram';
 
-/** Um bot numa conversa: cada bot tem o seu placar no mesmo grupo, como no Telegram. */
-interface Place { code: string; botId: string; chatInstance: string }
+/** Um bot numa conversa: cada bot tem o seu placar no mesmo grupo, como no Telegram. O site é mais um, com `site` nas duas chaves. */
+export interface Place { code: string; botId: string; chatInstance: string }
 interface ScheduleRow { ownFrequency: GroupFrequency | null; ownHour: number | null; ownDay: number | null; frequency: GroupFrequency | null; hour: number | null; day: number | null }
 
 const TOP = 100;
-const SCORED = `r.status = 'approved' AND r.score > 0`;
+const SCORED = `r.status = 'approved' AND r.score > 0 AND r.is_ranked`;
 const ACTIVE = `JOIN iam.vw_user_profile p ON p.id_user = r.fk_id_user AND p.status = 'active'`;
 /** As partidas da conversa de `place`, que tem as três colunas da chave. */
-const runsOf = (place: string) => `gamification.tb_game_run r JOIN gamification.tb_game_launch l ON l.id_launch = r.fk_launch AND r.fk_game = ${place}.fk_game AND l.fk_id_bot = ${place}.fk_id_bot AND l.chat_instance = ${place}.chat_instance`;
+const runsOf = (place: string) => `gamification.tb_game_run r LEFT JOIN gamification.tb_game_launch l ON l.id_launch = r.fk_launch ${ACTIVE} AND r.fk_game = ${place}.fk_game AND ${BOARD_BOT('l')} = ${place}.fk_id_bot AND ${BOARD_CHAT('l')} = ${place}.chat_instance`;
 const samePlace = (one: string, other: string) => `${one}.fk_game = ${other}.fk_game AND ${one}.fk_id_bot = ${other}.fk_id_bot AND ${one}.chat_instance = ${other}.chat_instance`;
 /** Os números de um placar: só as partidas de `place` que terminaram dentro de `counted`. */
 const statsOf = (place: string, counted: string) => `CROSS JOIN LATERAL (SELECT COUNT(DISTINCT r.fk_id_user)::int AS players, COUNT(*)::int AS runs, MAX(r.score) AS best, MAX(r.finished_at) AS last
-    FROM ${runsOf(place)} ${ACTIVE} WHERE ${SCORED} AND r.finished_at <@ ${counted}) stats`;
+    FROM ${runsOf(place)} WHERE ${SCORED} AND r.finished_at <@ ${counted}) stats`;
 /** A escolha do grupo (`o`) e o padrão do jogo (`d`). */
 const SCHEDULES = `LEFT JOIN gamification.tb_game_chat_schedule o ON ${samePlace('o', 'c')}
   LEFT JOIN gamification.tb_game_chat_schedule d ON d.fk_game = c.fk_game AND d.fk_id_bot IS NULL`;
@@ -27,22 +27,23 @@ const SCHEDULE_FIELDS = `o.frequency AS "ownFrequency", o.hour AS "ownHour", o.d
 const KEPT = `s.ended_at > NOW() - INTERVAL '${GROUP_HISTORY_DAYS} days'`;
 
 const GROUPS = `WITH chats AS (
-    SELECT DISTINCT ON (fk_id_bot, chat_instance) fk_game, fk_id_bot, chat_instance, chat_id FROM gamification.tb_game_launch
+    (SELECT DISTINCT ON (fk_id_bot, chat_instance) fk_game, fk_id_bot, chat_instance, chat_id FROM gamification.tb_game_launch
     WHERE fk_game = $1 AND chat_id < 0 AND ($2::text IS NULL OR (fk_id_bot = $2 AND chat_instance = $3)) ORDER BY fk_id_bot, chat_instance, created_at DESC)
-  SELECT c.fk_id_bot AS "botId", b.name AS "botName", c.chat_instance AS "chatInstance", c.chat_id::text AS "chatId", place.name, stats.players, stats.runs, stats.best AS "bestScore", stats.last AS "lastRunAt",
+    UNION ALL SELECT $1::varchar, '${SITE}', '${SITE}', NULL WHERE $2::text IS NULL OR ($2 = '${SITE}' AND $3 = '${SITE}'))
+  SELECT CASE WHEN b.id_bot IS NULL THEN 'site' ELSE 'group' END AS kind, c.fk_id_bot AS "botId", COALESCE(b.name, 'Site') AS "botName", c.chat_instance AS "chatInstance", c.chat_id::text AS "chatId", CASE WHEN b.id_bot IS NULL THEN 'Elementário' ELSE place.name END AS name, stats.players, stats.runs, stats.best AS "bestScore", stats.last AS "lastRunAt",
          z.reset_at AS "resetAt", a.name AS "resetBy", COALESCE(z.is_automatic, FALSE) AS "isAutomaticReset", z.restored_at AS "restoredAt", ${SCHEDULE_FIELDS},
          (SELECT COUNT(*)::int FROM gamification.tb_game_chat_season s WHERE ${samePlace('s', 'c')} AND ${KEPT}) AS "historyCount"
-  FROM chats c JOIN bot_engine.tb_bot b ON b.id_bot = c.fk_id_bot
+  FROM chats c LEFT JOIN bot_engine.tb_bot b ON b.id_bot = c.fk_id_bot
   LEFT JOIN community.tb_comunidade place ON place.platform = 'telegram' AND place.platform_id = c.chat_id::text
   LEFT JOIN gamification.tb_game_chat_reset z ON ${samePlace('z', 'c')}
   LEFT JOIN iam.vw_user_profile a ON a.id_user = z.fk_id_author
   ${SCHEDULES} ${statsOf('c', countedNow('z'))}
-  ORDER BY stats.last DESC NULLS LAST, place.name, c.chat_id`;
+  ORDER BY b.id_bot IS NOT NULL, stats.last DESC NULLS LAST, place.name, c.chat_id`;
 
 const SEASONS = `SELECT s.id_season AS id, LOWER(s.counted) AS "startedAt", s.ended_at AS "endedAt", s.ended_at + INTERVAL '${GROUP_HISTORY_DAYS} days' AS "expiresAt", s.is_automatic AS "isAutomatic", a.name AS author,
          stats.players, stats.runs, stats.best AS "bestScore", leader.name AS leader
   FROM gamification.tb_game_chat_season s LEFT JOIN iam.vw_user_profile a ON a.id_user = s.fk_id_author ${statsOf('s', 's.counted')}
-  LEFT JOIN LATERAL (SELECT p.name FROM ${runsOf('s')} ${ACTIVE} LEFT JOIN gamification.tb_elemental_user_config c ON c.fk_id_user = r.fk_id_user
+  LEFT JOIN LATERAL (SELECT p.name FROM ${runsOf('s')} LEFT JOIN gamification.tb_elemental_user_config c ON c.fk_id_user = r.fk_id_user
     WHERE ${SCORED} AND r.finished_at <@ s.counted AND ${isVisible('r.fk_id_user')} ORDER BY r.score DESC, r.finished_at LIMIT 1) leader ON TRUE
   WHERE s.fk_game = $1 AND s.fk_id_bot = $2 AND s.chat_instance = $3 AND ($4::uuid IS NULL OR s.id_season = $4) AND ${KEPT} ORDER BY s.ended_at DESC`;
 
@@ -61,18 +62,18 @@ const lock = (client: PoolClient, place: Place) => client.query('SELECT pg_advis
  * Fecha o placar atual em `at`, ou agora, e o guarda no histórico. Um placar vazio não é guardado. Sem autor, foi o reinício automático.
  * Devolve falso se o placar já tinha sido zerado depois de `at`.
  */
-async function closeBoard(client: PoolClient, place: Place, at: Date | null, authorId: string | null): Promise<boolean> {
+export async function closeBoard(client: PoolClient, place: Place, at: Date | null, authorId: string | null, seasonId: string | null = null): Promise<boolean> {
   await lock(client, place);
   const values = keyOf(place);
   const now = (await client.query<{ at: string; counted: string; isLate: boolean }>(
     `SELECT m.at::text AS at, (${countedNow('z')} * TSTZMULTIRANGE(TSTZRANGE(NULL, m.at, '(]')))::text AS counted, COALESCE(z.reset_at >= m.at, FALSE) AS "isLate"
      FROM (SELECT COALESCE($4::timestamptz, CLOCK_TIMESTAMP()) AS at) m LEFT JOIN gamification.tb_game_chat_reset z ON z.fk_game = $1 AND z.fk_id_bot = $2 AND z.chat_instance = $3`, [...values, at])).rows[0];
   if (now.isLate) return false;
-  const inSeason = `FROM gamification.tb_game_run r JOIN gamification.tb_game_launch l ON l.id_launch = r.fk_launch WHERE r.fk_game = $1::varchar AND l.fk_id_bot = $2::varchar AND l.chat_instance = $3::varchar`;
+  const inSeason = `FROM gamification.tb_game_run r LEFT JOIN gamification.tb_game_launch l ON l.id_launch = r.fk_launch WHERE r.fk_game = $1::varchar AND ${BOARD_BOT('l')} = $2::varchar AND ${BOARD_CHAT('l')} = $3::varchar`;
   // Uma partida em análise pode ser aprovada depois, e é neste placar que ela entra.
   await client.query(
-    `INSERT INTO gamification.tb_game_chat_season (fk_game, fk_id_bot, chat_instance, counted, ended_at, fk_id_author, is_automatic) SELECT $1::varchar, $2::varchar, $3::varchar, $4::tstzmultirange, $5::timestamptz, $6::uuid, $6::uuid IS NULL
-     WHERE EXISTS (SELECT 1 ${inSeason} AND r.status IN ('approved', 'review') AND r.score > 0 AND r.finished_at <@ $4::tstzmultirange)`, [...values, now.counted, now.at, authorId]);
+    `INSERT INTO gamification.tb_game_chat_season (fk_game, fk_id_bot, chat_instance, counted, ended_at, fk_id_author, is_automatic, fk_id_season) SELECT $1::varchar, $2::varchar, $3::varchar, $4::tstzmultirange, $5::timestamptz, $6::uuid, $6::uuid IS NULL, $7::uuid
+     WHERE EXISTS (SELECT 1 ${inSeason} AND r.status IN ('approved', 'review') AND r.score > 0 AND r.is_ranked AND r.finished_at <@ $4::tstzmultirange)`, [...values, now.counted, now.at, authorId, seasonId]);
   await client.query(
     `INSERT INTO gamification.tb_game_chat_reset (fk_game, fk_id_bot, chat_instance, fk_id_author, reset_at, counted, is_automatic) VALUES ($1, $2, $3, $4::uuid, $5::timestamptz, TSTZMULTIRANGE(TSTZRANGE($5::timestamptz, NULL, '()')), $4::uuid IS NULL)
      ON CONFLICT (fk_game, fk_id_bot, chat_instance) DO UPDATE SET fk_id_author = EXCLUDED.fk_id_author, reset_at = EXCLUDED.reset_at, counted = EXCLUDED.counted, is_automatic = EXCLUDED.is_automatic, restored_at = NULL`, [...values, authorId, now.at]);
@@ -84,9 +85,23 @@ async function closeBoard(client: PoolClient, place: Place, at: Date | null, aut
        UNION (SELECT DISTINCT ON (fk_id_user) id_run FROM here WHERE score_sent_at IS NOT NULL ORDER BY fk_id_user, finished_at DESC))`, [...values, now.counted]);
   return true;
 }
-const publish = () => void publishScores().catch((error) => console.warn('[Jogos] Placar do grupo ainda não enviado:', error instanceof Error ? error.message : error));
+/** As partidas do placar guardado voltam a contar. Falso quando ele não está mais no histórico. */
+export async function reopenBoard(client: PoolClient, place: Place, id: string, updatesTelegram: boolean): Promise<boolean> {
+  await lock(client, place);
+  const season = (await client.query<{ counted: string }>(
+    `DELETE FROM gamification.tb_game_chat_season s WHERE s.fk_game = $1 AND s.fk_id_bot = $2 AND s.chat_instance = $3 AND s.id_season = $4 AND ${KEPT} RETURNING s.counted::text AS counted`, [...keyOf(place), id])).rows[0];
+  if (!season) return false;
+  await client.query(
+    `UPDATE gamification.tb_game_chat_reset z SET counted = ${countedNow('z')} + $4::tstzmultirange, restored_at = NOW() WHERE z.fk_game = $1 AND z.fk_id_bot = $2 AND z.chat_instance = $3`, [...keyOf(place), season.counted]);
+  if (updatesTelegram) await client.query(
+    `UPDATE gamification.tb_game_run SET score_next_at = NOW(), score_attempts = 0 WHERE id_run IN (
+       SELECT DISTINCT ON (r.fk_id_user) r.id_run FROM gamification.tb_game_run r JOIN gamification.tb_game_launch l ON l.id_launch = r.fk_launch
+       WHERE r.fk_game = $1 AND l.fk_id_bot = $2 AND l.chat_instance = $3 AND ${SCORED} AND r.finished_at <@ $4::tstzmultirange ORDER BY r.fk_id_user, r.finished_at DESC)`, [...keyOf(place), season.counted]);
+  return true;
+}
+export const publishBoards = () => void publishScores().catch((error) => console.warn('[Jogos] Placar do grupo ainda não enviado:', error instanceof Error ? error.message : error));
 
-/** O placar de cada grupo do Telegram, para a equipe ver, assistir, zerar e restaurar. Conversas privadas não aparecem aqui. */
+/** O placar de cada grupo do Telegram e o do site, para a equipe ver, assistir, zerar e restaurar. Conversas privadas não aparecem aqui. */
 class GamesGroups {
   async list(code: string) {
     await findGame(code);
@@ -102,9 +117,9 @@ class GamesGroups {
   /** A melhor partida de cada pessoa. Quem escolheu não aparecer vem sem posição: o grupo não a vê, mas a equipe precisa saber. */
   private async entries(place: Place, counted: string, values: unknown[]) {
     const { rows } = await pool.query(
-      `WITH best AS (SELECT DISTINCT ON (r.fk_id_user) r.id_run, r.fk_id_user, r.score, r.finished_at FROM gamification.tb_game_run r JOIN gamification.tb_game_launch l ON l.id_launch = r.fk_launch ${ACTIVE}
-         LEFT JOIN gamification.tb_game_chat_reset z ON ${samePlace('z', 'l')}
-         WHERE r.fk_game = $1 AND l.fk_id_bot = $2 AND l.chat_instance = $3 AND ${SCORED} AND ${counted} ORDER BY r.fk_id_user, r.score DESC, r.finished_at),
+      `WITH best AS (SELECT DISTINCT ON (r.fk_id_user) r.id_run, r.fk_id_user, r.score, r.finished_at FROM gamification.tb_game_run r LEFT JOIN gamification.tb_game_launch l ON l.id_launch = r.fk_launch ${ACTIVE}
+         LEFT JOIN gamification.tb_game_chat_reset z ON z.fk_game = $1 AND z.fk_id_bot = $2 AND z.chat_instance = $3
+         WHERE r.fk_game = $1 AND ${BOARD_BOT('l')} = $2 AND ${BOARD_CHAT('l')} = $3 AND ${SCORED} AND ${counted} ORDER BY r.fk_id_user, r.score DESC, r.finished_at),
        shown AS (SELECT best.*, ${isVisible('best.fk_id_user')} AS is_shown FROM best LEFT JOIN gamification.tb_elemental_user_config c ON c.fk_id_user = best.fk_id_user),
        placed AS (SELECT id_run, CASE WHEN is_shown THEN (ROW_NUMBER() OVER (PARTITION BY is_shown ORDER BY score DESC, finished_at))::int END AS position FROM shown)
        SELECT placed.position, ${RUN} ${RUN_FROM} JOIN placed ON placed.id_run = r.id_run ORDER BY r.score DESC, r.finished_at LIMIT ${TOP}`, [...keyOf(place), ...values]);
@@ -116,11 +131,11 @@ class GamesGroups {
     return { group, entries: await this.entries(place, `r.finished_at <@ ${countedNow('z')} AND ($4 = 'all' OR r.${THIS_WEEK})`, [period]) };
   }
 
-  /** O placar recomeça do zero, aqui e no Telegram. Partidas, pontos, prêmios e o ranking de todos continuam como estão. */
+  /** O placar recomeça do zero, aqui e no Telegram: as partidas saem também do ranking de todos os grupos e do recorde de cada pessoa. O que foi ganho fica. */
   async reset(place: Place, authorId: string) {
     await this.find(place);
     await transaction((client) => closeBoard(client, place, null, authorId));
-    publish();
+    publishBoards();
     return this.find(place);
   }
 
@@ -142,19 +157,8 @@ class GamesGroups {
    * O Telegram pode avisar na conversa cada placar que sobe: sem `updatesTelegram`, o de cada pessoa só muda lá quando ela jogar de novo.
    */
   async restore(place: Place, id: string, updatesTelegram: boolean) {
-    await transaction(async (client) => {
-      await lock(client, place);
-      const season = (await client.query<{ counted: string }>(
-        `DELETE FROM gamification.tb_game_chat_season s WHERE s.fk_game = $1 AND s.fk_id_bot = $2 AND s.chat_instance = $3 AND s.id_season = $4 AND ${KEPT} RETURNING s.counted::text AS counted`, [...keyOf(place), id])).rows[0];
-      if (!season) throw new HttpError(404, GONE);
-      await client.query(
-        `UPDATE gamification.tb_game_chat_reset z SET counted = ${countedNow('z')} + $4::tstzmultirange, restored_at = NOW() WHERE z.fk_game = $1 AND z.fk_id_bot = $2 AND z.chat_instance = $3`, [...keyOf(place), season.counted]);
-      if (updatesTelegram) await client.query(
-        `UPDATE gamification.tb_game_run SET score_next_at = NOW(), score_attempts = 0 WHERE id_run IN (
-           SELECT DISTINCT ON (r.fk_id_user) r.id_run FROM gamification.tb_game_run r JOIN gamification.tb_game_launch l ON l.id_launch = r.fk_launch
-           WHERE r.fk_game = $1 AND l.fk_id_bot = $2 AND l.chat_instance = $3 AND ${SCORED} AND r.finished_at <@ $4::tstzmultirange ORDER BY r.fk_id_user, r.finished_at DESC)`, [...keyOf(place), season.counted]);
-    });
-    if (updatesTelegram) publish();
+    if (!(await transaction((client) => reopenBoard(client, place, id, updatesTelegram)))) throw new HttpError(404, GONE);
+    if (updatesTelegram) publishBoards();
     return this.find(place);
   }
 
@@ -203,7 +207,8 @@ export async function resetDueGroups(now = new Date()): Promise<number> {
   const due = schedules.map(({ key, ...schedule }) => `${key}|${lastResetOf(schedule, now)?.getTime()}`).join('\n');
   if (due === settled) return 0;
   const { rows } = await pool.query<ScheduleRow & Place & { chosenAt: Date; resetAt: Date | null; openedAt: Date }>(
-    `WITH c AS (SELECT fk_game, fk_id_bot, chat_instance, MIN(created_at) AS opened_at FROM gamification.tb_game_launch WHERE chat_id < 0 GROUP BY 1, 2, 3)
+    `WITH c AS (SELECT fk_game, fk_id_bot, chat_instance, MIN(created_at) AS opened_at FROM gamification.tb_game_launch WHERE chat_id < 0 GROUP BY 1, 2, 3
+       UNION ALL SELECT fk_game, '${SITE}', '${SITE}', MIN(started_at) FROM gamification.tb_game_run WHERE fk_launch IS NULL GROUP BY 1)
      SELECT c.fk_game AS code, c.fk_id_bot AS "botId", c.chat_instance AS "chatInstance", c.opened_at AS "openedAt", z.reset_at AS "resetAt", ${SCHEDULE_FIELDS},
             CASE WHEN o.frequency IS NOT NULL THEN o.updated_at ELSE GREATEST(o.updated_at, d.updated_at) END AS "chosenAt"
      FROM c LEFT JOIN gamification.tb_game_chat_reset z ON ${samePlace('z', 'c')} ${SCHEDULES} WHERE COALESCE(o.frequency, d.frequency, 'none') <> 'none'`);

@@ -7,6 +7,7 @@ const http = require('node:http');
 const jwt = require('jsonwebtoken');
 const { after, before, test } = require('node:test');
 const { playAs, robot, seek } = require('./games-player.cjs');
+const { ENGINE_REVISION } = require('../dist/modules/games/engine.js');
 
 const enabled = Boolean(process.env.CORE_TEST_DATABASE) && process.env.CORE_TEST_DATABASE === process.env.DB_NAME
   && ['127.0.0.1', 'localhost'].includes(process.env.DB_HOST);
@@ -37,7 +38,7 @@ const bot = (user, extra) => ({ botId: 'fortme', correlationId: crypto.randomUUI
 
 /** Joga e envia como o site. `clock` adianta o começo da partida, para o teste não esperar. */
 async function race(person, { error = 2, maxTicks = 60 * 90, isRobot, isSeeker, clock, changes = {}, checkpoints = true } = {}) {
-  const run = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, person.token);
+  const run = await call(201, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION }, person.token);
   const { inputs, result } = isSeeker ? seek(run.rules, run.seed, 5000) : isRobot ? robot(run.rules, run.seed, maxTicks, run.rivals) : playAs(run.rules, run.seed, error, maxTicks, run.rivals);
   await pool.query(`UPDATE gamification.tb_game_run SET started_at = NOW() - $2 * INTERVAL '1 second' WHERE id_run = $1`, [run.id, clock ?? result.ticks / 60 + 2]);
   let from = 0;
@@ -83,11 +84,11 @@ test('the game is born closed: only the team plays, and everybody can see it', o
   assert.deepEqual([visitor.isOpen, visitor.elementals.length, visitor.characters.length, 'reviewAbove' in visitor.rewards], [false, 6, 7, false]);
   assert.deepEqual((await call(200, 'GET', '/elementario/games', undefined, null)).map(({ code }) => code), ['infinito']);
   await call(404, 'GET', '/elementario/games/outro', undefined, null);
-  await call(401, 'POST', `${GAME}/runs`, { engineRevision: 8 }, null);
+  await call(401, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION }, null);
   const ana = await newPerson('Ana');
   assert.equal((await mine(ana)).canPlay, false);
-  await call(409, 'POST', `${GAME}/runs`, { engineRevision: 8 }, ana.token);
-  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 });
+  await call(409, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION }, ana.token);
+  await call(201, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION });
   await call(403, 'GET', '/games', undefined, ana.token);
   await save();
   await call(409, 'POST', `${GAME}/runs`, { engineRevision: 999 }, ana.token);
@@ -171,7 +172,7 @@ test('a robot waits for the team, and a blocked person does not play', options, 
   assert.ok((await mine(edu)).pendingPoints >= 0);
   assert.deepEqual(await call(200, 'PATCH', `/game-players/${edu.userId}`, { isBlocked: true }), { userId: edu.userId, isBlocked: true, isReduced: false });
   assert.equal((await mine(edu)).canPlay, false);
-  await call(409, 'POST', `${GAME}/runs`, { engineRevision: 8 }, edu.token);
+  await call(409, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION }, edu.token);
   await call(409, 'POST', `${GAME}/purchases`, { coin: 'vbuck' }, edu.token);
   // O registro da auditoria é gravado depois da resposta.
   const isAudited = async () => (await pool.query(`SELECT 1 FROM audit.tb_event WHERE area = 'games'`)).rowCount > 0;
@@ -258,7 +259,7 @@ test('whoever is in the easy mode races on another track, and by default only fo
 
 test('checkpoints survive repeated answers, and nobody touches the run of another person', options, async () => {
   const [fabi, gui] = [await newPerson('Fabi'), await newPerson('Gui')];
-  const { id } = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, fabi.token);
+  const { id } = await call(201, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION }, fabi.token);
   const path = `/elementario/me/game-runs/${id}`;
   await call(204, 'POST', `${path}/checkpoints`, { from: 0, tick: 600, inputs: [10, 20] }, fabi.token);
   await call(204, 'POST', `${path}/checkpoints`, { from: 0, tick: 1200, inputs: [10, 20, 700, 710] }, fabi.token);
@@ -271,7 +272,7 @@ test('checkpoints survive repeated answers, and nobody touches the run of anothe
   await pool.query('UPDATE gamification.tb_game_run SET engine_revision = 1 WHERE id_run = $1', [id]);
   await call(409, 'POST', `${path}/finish`, { ticks: 1, score: 0, inputs: [], pausedMs: 0, pauses: 0 }, fabi.token);
   // Uma partida nova encerra a que estava aberta.
-  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, fabi.token);
+  await call(201, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION }, fabi.token);
   await call(409, 'POST', `${path}/finish`, { ticks: 1, score: 0, inputs: [], pausedMs: 0, pauses: 0 }, fabi.token);
 });
 
@@ -349,23 +350,23 @@ test('the game message opens the game, and each group has its own ranking', opti
   const [kim, leo] = [await newPerson('Kim'), await newPerson('Leo')];
   const [north, south] = [groupOf(), groupOf()];
   const [kimNorth, leoNorth, kimSouth] = [await open(kim, north), await open(leo, north), await open(kim, south)];
-  assert.deepEqual(await chatRanking(kimNorth), { kind: 'group', period: 'all', isHidden: false, entries: [] });
+  assert.deepEqual(await chatRanking(kimNorth), { kind: 'group', period: 'all', isHidden: false, isPhoneOnly: true, entries: [] });
   const before = scores.length;
   const [one, two] = [await race(kimNorth), await race(leoNorth)];
   const { entries } = await chatRanking(kimNorth);
   const order = [[kim, one], [leo, two]].sort((a, b) => b[1].result.score - a[1].result.score);
   assert.deepEqual(entries.map(({ position, score, isMe }) => [position, score, isMe]), order.map(([person, { result }], index) => [index + 1, result.score, person === kim]));
   assert.deepEqual((await chatRanking(kimSouth)).entries, [], 'o placar de um grupo não aparece no outro');
-  // O recorde mostrado também é o de cada conversa, e no site, o de todas.
-  assert.deepEqual([(await mine(kimNorth)).best, (await mine(kimSouth)).best, (await mine(kim)).best], [one.result.score, 0, one.result.score]);
+  // O recorde mostrado também é o de cada conversa, e no site, o de lá.
+  assert.deepEqual([(await mine(kimNorth)).best, (await mine(kimSouth)).best, (await mine(kim)).best], [one.result.score, 0, 0]);
   // Cada conversa tem o da semana e o de sempre.
   await pool.query(`UPDATE gamification.tb_game_run SET finished_at = NOW() - INTERVAL '20 days' WHERE id_run = $1`, [one.id]);
   const inWeek = await call(200, 'GET', `${GAME}/chat-ranking?period=week`, undefined, kimNorth.token);
   assert.deepEqual([inWeek.period, inWeek.entries.map(({ isMe }) => isMe), (await chatRanking(kimNorth)).entries.length], ['week', [false], 2]);
   await pool.query('UPDATE gamification.tb_game_run SET finished_at = NOW() WHERE id_run = $1', [one.id]);
-  // No site, a mesma pessoa vê o da semana.
+  // No site só contam as partidas do site, e ela só jogou no Telegram.
   const site = await chatRanking(kim);
-  assert.deepEqual([site.kind, site.entries.some(({ isMe }) => isMe)], ['site', true]);
+  assert.deepEqual([site.kind, site.entries.some(({ isMe }) => isMe)], ['site', false]);
 
   await until(() => scores.length === before + 2, 'os placares não chegaram ao gateway');
   const sent = scores.slice(before).find(({ userId }) => userId === kim.telegramUserId);
@@ -448,7 +449,7 @@ test('the score of the group follows the team, the retries and the choice of the
   assert.equal((await race(hidden)).outcome.status, 'approved');
   await publishScores();
   assert.equal(scores.length, before);
-  assert.deepEqual(await chatRanking(hidden), { kind: 'group', period: 'all', isHidden: true, entries: [] });
+  assert.deepEqual(await chatRanking(hidden), { kind: 'group', period: 'all', isHidden: true, isPhoneOnly: true, entries: [] });
 
   // Quem quer aparecer só no jogo escolhe ali mesmo, e o melhor placar vai ao grupo na hora.
   const best = (await mine(hidden)).best;
@@ -458,7 +459,7 @@ test('the score of the group follows the team, the retries and the choice of the
   assert.deepEqual([scores.at(-1).score, scores.at(-1).force], [best, false]);
   assert.equal((await call(200, 'GET', '/elementario/me', undefined, omar.token)).rankingEnabled, false);
   await until(async () => (await pool.query('SELECT 1 FROM gamification.tb_game_run WHERE fk_id_user = $1 AND score_sent_at IS NOT NULL', [hidden.userId])).rowCount === 1, 'envio não concluído');
-  assert.deepEqual(await call(200, 'PUT', `${GAME}/visibility`, { isVisible: false }, hidden.token), { kind: 'group', period: 'all', isHidden: true, entries: [] });
+  assert.deepEqual(await call(200, 'PUT', `${GAME}/visibility`, { isVisible: false }, hidden.token), { kind: 'group', period: 'all', isHidden: true, isPhoneOnly: true, entries: [] });
   await until(() => scores.length === before + 2, 'o placar não saiu do grupo');
   assert.deepEqual([scores.at(-1).score, scores.at(-1).force], [0, true]);
   await call(400, 'PUT', `${GAME}/visibility`, {}, hidden.token);
@@ -498,8 +499,8 @@ test('the team sees the ranking of each group, watches its runs and starts it ag
   await settled([one.id, two.id]);
   assert.deepEqual(scores.slice(before).map(({ score, force, chatId }) => [score, force, chatId]), [[0, true, north.chatId], [0, true, north.chatId]]);
   assert.deepEqual([(await chatRanking(piaNorth)).entries, (await mine(piaNorth)).best, (await call(200, 'GET', url(north))).entries], [[], 0, []]);
-  // Só este grupo: o outro, o recorde de todos e os pontos ficam.
-  assert.deepEqual([(await chatRanking(piaSouth)).entries.length, (await mine(pia)).best, (await mine(pia)).points], [1, Math.max(one.result.score, other.result.score), points]);
+  // Só este grupo: o outro e os pontos ficam. O recorde do site é só do que foi jogado lá.
+  assert.deepEqual([(await chatRanking(piaSouth)).entries.length, (await mine(piaSouth)).best, (await mine(pia)).best, (await mine(pia)).points], [1, other.result.score, 0, points]);
   assert.equal((await call(200, 'GET', `/game-runs?${filter}`)).total, 2, 'as partidas continuam no painel');
 
   // A próxima corrida já vale, mesmo menor do que a antiga.
@@ -689,7 +690,7 @@ test('the secret is hidden until found, comes with an approved run and leaves wi
   // Desligado, a subida some para quem ainda não achou, e o personagem continua de quem já tem.
   await setSecret({ isEnabled: false });
   assert.equal((await site()).characters.some(({ key }) => key === 'embananado-sol'), false);
-  assert.equal((await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, nina.token)).rules.climbGates, 0);
+  assert.equal((await call(201, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION }, nina.token)).rules.climbGates, 0);
   assert.equal((await mine(nina)).characters.includes('embananado-sol'), true);
   await setSecret({ isEnabled: true });
   const wrong = structuredClone(await call(200, 'GET', '/games/infinito'));
@@ -703,7 +704,7 @@ test('what the person used stays with them after leaving the game', options, asy
   const gil = await newPerson('Gil');
   const setItem = (key, changes) => save(({ config }) => Object.assign(config.characters.find((item) => item.key === key), changes));
   await setItem('abraco', { isEnabled: true, unlock: 'free' });
-  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8, character: 'abraco' }, gil.token);
+  await call(201, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION, character: 'abraco' }, gil.token);
   await setItem('abraco', { isEnabled: false });
   const { characters, kept } = await mine(gil);
   assert.deepEqual([characters.includes('abraco'), kept.characters.map(({ key }) => key)], [true, ['abraco']]);
@@ -711,7 +712,7 @@ test('what the person used stays with them after leaving the game', options, asy
   assert.deepEqual([stranger.characters.includes('abraco'), stranger.kept.characters], [false, []]);
   // Um bloqueado não entra pela porta da corrida.
   await setItem('embananado', { unlock: 'price', amount: 900 });
-  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8, character: 'embananado' }, gil.token);
+  await call(201, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION, character: 'embananado' }, gil.token);
   assert.equal((await mine(gil)).characters.includes('embananado'), false);
   await setItem('abraco', { isEnabled: true });
   await setItem('embananado', { unlock: 'free' });
@@ -739,10 +740,10 @@ test('whoever completes the word falls on the run of another person, who is told
   await rules({ letterEvery: 6 });
   // As de treino cobrem a falta de pessoas, dizem que são treino e não se repetem.
   assert.deepEqual([await trainRivals([450, 700]), await trainRivals([450, 700])], [2, 0]);
-  const { rivals } = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, nina.token);
+  const { rivals } = await call(201, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION }, nina.token);
   assert.deepEqual(rivals.map(({ name, isTraining, isDead }) => [name, isTraining, isDead]), [['Treino', true, true], ['Treino', true, true]]);
   await rules({ trainingRivals: 0 });
-  assert.deepEqual((await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, nina.token)).rivals, []);
+  assert.deepEqual((await call(201, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION }, nina.token)).rivals, []);
   // Sem letras, Leo corre longe na própria pista e vira rival.
   await rules({ letterEvery: 0 });
   const ghosts = async () => (await pool.query('SELECT COUNT(*)::int AS total FROM gamification.tb_game_ghost WHERE NOT is_training')).rows[0].total;
@@ -761,7 +762,7 @@ test('whoever completes the word falls on the run of another person, who is told
   assert.equal(replay.rivals.length, 1);
   // Quem não aparece nos rankings também não aparece para ser invadido.
   await call(200, 'PUT', `${GAME}/visibility`, { isVisible: false }, leo.token);
-  assert.deepEqual((await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, nina.token)).rivals.filter(({ name }) => name === 'Leo'), []);
+  assert.deepEqual((await call(201, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION }, nina.token)).rivals.filter(({ name }) => name === 'Leo'), []);
   await rules({ letterEvery, trainingRivals, entryReach: 500 });
 });
 
@@ -771,7 +772,7 @@ test('the scores of revision 4 are corrected once, and only by the script', opti
   const run = (...args) => execFileSync(process.execPath, ['database/fix-game-scores.cjs', ...args], { encoding: 'utf8', env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
   const clean = () => { for (const name of require('node:fs').readdirSync('.')) if (name.startsWith(`placares-${process.env.DB_NAME}-`)) require('node:fs').unlinkSync(name); };
   const ivo = await newPerson('Ivo');
-  const { id } = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, ivo.token);
+  const { id } = await call(201, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION }, ivo.token);
   const { rules, seed } = (await pool.query('SELECT k.rules, r.seed::float8 AS seed FROM gamification.tb_game_run r JOIN gamification.tb_game_rules k ON k.hash = r.fk_rules WHERE id_run = $1', [id])).rows[0];
   const right = old.simulate(rules, seed, [], 100).result();
   await pool.query(`UPDATE gamification.tb_game_run SET engine_revision = 4, status = 'approved', inputs = '{}', ticks = 100, rivals = '{}', score = 9000, haul = 8000, points = 150, metres = $2, finished_at = NOW() WHERE id_run = $1`, [id, right.metres]);
@@ -797,7 +798,7 @@ test('the scores of revision 4 are corrected once, and only by the script', opti
 
 /** Uma corrida que já acabou, sem jogar. */
 async function finished(person, { status = 'approved', metres = 900, score = 1500, stage = 4, captured = [3, 1, 0, 0, 0, 1] } = {}) {
-  const run = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, person.token);
+  const run = await call(201, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION }, person.token);
   await pool.query(`UPDATE gamification.tb_game_run SET status = $2, metres = $3, score = $4, stage = $5, captured = $6, coins = 40, points = 10, ticks = 600, claimed_score = $4, finished_at = NOW() - INTERVAL '2 minutes' WHERE id_run = $1`, [run.id, status, metres, score, stage, captured]);
   return run.id;
 }
@@ -810,11 +811,11 @@ test('prizes found in the race go to FortCards once, and leave when the team ref
   await save(({ config }) => { config.prizes = { isEnabled: true, items: [{ key: 'coupon', isEnabled: true, chance: 100, amount: 2, perDay: 1 }, { key: 'star', isEnabled: true, chance: 100, amount: 1, perDay: 3 }, { key: 'card', isEnabled: true, chance: 100, amount: 1, perDay: 1 }] }; });
   const { config } = await findGame('infinito');
   const rosa = await newPerson('Rosa');
-  assert.deepEqual((await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, rosa.token)).rules.prizes, [100, 100, 100]);
+  assert.deepEqual((await call(201, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION }, rosa.token)).rules.prizes, [100, 100, 100]);
   const run = await finished(rosa);
   await transaction((client) => keepPrizes(client, run, rosa.userId, [1, 1, 1], config));
   assert.deepEqual(await prizesLeft(rosa.userId, config), ['star']);
-  assert.deepEqual((await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, rosa.token)).rules.prizes, [0, 100, 0]);
+  assert.deepEqual((await call(201, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION }, rosa.token)).rules.prizes, [0, 100, 0]);
   await payPending();
   const once = await wallet(rosa);
   const { prizes } = await payRun(run);
@@ -892,8 +893,8 @@ test('a game out of the site is only played in Telegram', options, async () => {
   await save((input) => { input.isOnSite = false; });
   assert.deepEqual(await call(200, 'GET', '/elementario/games', undefined, null), []);
   const vera = await newPerson('Vera');
-  await call(409, 'POST', `${GAME}/runs`, { engineRevision: 8 }, vera.token);
-  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, (await open(vera, groupOf())).token);
+  await call(409, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION }, vera.token);
+  await call(201, 'POST', `${GAME}/runs`, { engineRevision: ENGINE_REVISION }, (await open(vera, groupOf())).token);
   await save((input) => { input.isOnSite = true; });
   assert.equal((await call(200, 'GET', '/elementario/games', undefined, null)).length, 1);
 });
@@ -953,4 +954,91 @@ test('parachutes are opened like the songs, and go along when two accounts are j
   assert.deepEqual((await mine(leo)).gliders, ['guarda-chuva']);
   await call(400, 'PUT', '/games/infinito', { ...(({ title, description, config }) => ({ title, description, config: { ...config, scenes: { gelo: [layer, layer] } } }))(await call(200, 'GET', '/games/infinito')), imageUrl: null, isEnabled: true });
   await save(({ config }) => { config.gliders = []; config.scenes = {}; config.sprites = {}; config.assets = {}; });
+});
+
+const PHONE = 'Mozilla/5.0 (Linux; Android 14) Mobile';
+const PC = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
+/** Uma corrida aprovada, com o aparelho dito pelo navegador no começo e no fim. */
+async function raceOn(person, agent, { start, finish } = {}) {
+  const response = await fetch(`${base}${GAME}/runs`, { method: 'POST', headers: { authorization: `Bearer ${person.token}`, 'content-type': 'application/json', 'user-agent': agent }, body: JSON.stringify({ engineRevision: ENGINE_REVISION, ...(start ? { device: start } : {}) }) });
+  assert.equal(response.status, 201);
+  const run = await response.json();
+  const { inputs, result } = playAs(run.rules, run.seed, 2, 60 * 9, run.rivals);
+  await pool.query(`UPDATE gamification.tb_game_run SET started_at = NOW() - $2 * INTERVAL '1 second' WHERE id_run = $1`, [run.id, result.ticks / 60 + 2]);
+  const outcome = await call(200, 'POST', `/elementario/me/game-runs/${run.id}/finish`, { ticks: result.ticks, score: result.score, inputs, pausedMs: 0, pauses: 0, ...(finish ? { device: finish } : {}) }, person.token);
+  assert.equal(outcome.status, 'approved');
+  return { id: run.id, outcome, ...(await pool.query('SELECT device, is_ranked FROM gamification.tb_game_run WHERE id_run = $1', [run.id])).rows[0] };
+}
+
+test('a run on a computer stays out of the ranking of a group, and the site has its own', options, async () => {
+  await useTelegram();
+  const place = groupOf();
+  const [phone, computer, keyboard, visitor] = [await open(await newPerson('Fone'), place), await open(await newPerson('Mesa'), place), await open(await newPerson('Teclado'), place), await newPerson('Visita')];
+  scores.length = 0;
+  const first = await raceOn(phone, PHONE, { start: 'mobile', finish: 'mobile' });
+  const second = await raceOn(computer, PC, { start: 'mobile', finish: 'mobile' });
+  const third = await raceOn(keyboard, PHONE, { start: 'mobile', finish: 'desktop' });
+  const fourth = await raceOn(visitor, PC);
+  assert.deepEqual([first, second, third, fourth].map(({ device, is_ranked, outcome }) => [device, is_ranked, outcome.isRanked]), [['mobile', true, true], ['desktop', false, false], ['desktop', false, false], ['desktop', true, true]]);
+  assert.ok(second.outcome.points > 0, 'continua valendo pontos');
+  const ranking = await chatRanking(computer);
+  assert.deepEqual([ranking.isPhoneOnly, ranking.entries.map(({ name, device }) => [name, device])], [true, [['Fone', 'mobile']]]);
+  await until(() => scores.length);
+  assert.deepEqual([...new Set(scores.map(({ userId }) => userId))], [phone.telegramUserId]);
+
+  const names = async (query) => (await call(200, 'GET', `/elementario/games/infinito/ranking?period=all&${query}`, undefined, null)).map(({ name }) => name);
+  const [site, telegram] = [await names('place=site'), await names('place=telegram')];
+  assert.ok(site.includes('Visita') && !site.includes('Fone'));
+  assert.ok(telegram.includes('Fone') && !telegram.includes('Visita') && !telegram.includes('Mesa'));
+  const onComputer = await call(200, 'GET', `/game-runs?game=infinito&device=desktop&search=Teclado`);
+  assert.deepEqual(onComputer.items.map(({ device, isRanked, origin }) => [device, isRanked, origin]), [['desktop', false, 'telegram']]);
+  const board = (await call(200, 'GET', '/games/infinito/groups'))[0];
+  assert.deepEqual([board.kind, board.botId, board.chatInstance, board.chatId], ['site', 'site', 'site', null]);
+  assert.ok((await call(200, 'GET', '/game-runs?botId=site&chatInstance=site&search=Visita')).items.some(({ origin }) => origin === 'site'));
+
+  await save((input) => { input.config.ranking.groupDevice = 'all'; });
+  assert.equal((await raceOn(computer, PC)).is_ranked, true);
+  assert.equal((await chatRanking(computer)).isPhoneOnly, false);
+  await save((input) => { input.config.ranking.groupDevice = 'mobile'; });
+});
+
+test('resetting the site and a new season clear every ranking and record, and can be undone', options, async () => {
+  const place = groupOf();
+  const [talker, visitor] = [await open(await newPerson('Conversa'), place), await newPerson('Temporada')];
+  const [there, here] = [await raceOn(talker, PHONE), await raceOn(visitor, PHONE)];
+  const names = async (where) => (await call(200, 'GET', `/elementario/games/infinito/ranking?period=all&place=${where}`, undefined, null)).map(({ name }) => name);
+  const reset = await call(200, 'POST', '/games/infinito/groups/site/site/reset');
+  assert.deepEqual([reset.kind, reset.runs, (await mine(visitor)).best, await names('site')], ['site', 0, 0, []]);
+  assert.ok((await names('telegram')).includes('Conversa'), 'os grupos não mudam');
+  const [closed] = await call(200, 'GET', '/games/infinito/groups/site/site/history');
+  await call(200, 'POST', `/games/infinito/groups/site/site/history/${closed.id}/restore`, { updatesTelegram: false });
+  assert.equal((await mine(visitor)).best, here.outcome.score);
+
+  const before = [(await mine(talker)).points, (await mine(visitor)).points];
+  assert.ok(before.every((points) => points > 0));
+  const season = await call(201, 'POST', '/games/infinito/seasons', { clearsPoints: true });
+  assert.ok(season.boards >= 2 && season.people >= 2 && season.points >= before[0] + before[1]);
+  for (const person of [talker, visitor]) { const now = await mine(person); assert.deepEqual([now.points, now.best, now.earnedPoints > 0], [0, 0, true]); }
+  assert.deepEqual([await names('site'), await names('telegram')], [[], []]);
+  await until(() => scores.some(({ userId, score, force }) => userId === talker.telegramUserId && score === 0 && force));
+
+  const undone = await call(200, 'POST', `/games/infinito/seasons/${season.id}/restore`);
+  assert.notEqual(undone.restoredAt, null);
+  await call(409, 'POST', `/games/infinito/seasons/${season.id}/restore`);
+  assert.deepEqual([(await mine(talker)).points, (await mine(visitor)).points], before);
+  assert.deepEqual([(await mine(talker)).best, (await mine(visitor)).best], [there.outcome.score, here.outcome.score]);
+  const kept = await call(201, 'POST', '/games/infinito/seasons', { clearsPoints: false });
+  assert.deepEqual([kept.people, (await mine(talker)).points], [0, before[0]]);
+  assert.equal((await call(200, 'GET', '/games/infinito/seasons'))[0].id, kept.id);
+});
+
+test('the team sees what other values would give to the last runs, without changing them', options, async () => {
+  const { config: { rules, rewards } } = await call(200, 'GET', '/games/infinito');
+  const same = await call(200, 'POST', '/games/infinito/score-trial', { rules, rewards });
+  assert.ok(same.runs > 0);
+  const double = await call(200, 'POST', '/games/infinito/score-trial', { rules: { ...rules, pointsPerMetre: rules.pointsPerMetre * 2, startSpeed: 700, maxSpeed: 1000 }, rewards });
+  assert.equal(double.runs, same.runs);
+  assert.ok(double.after.top > same.after.top && double.before.top === same.before.top);
+  assert.equal(double.parts.distance + double.parts.haul + double.parts.style, 100);
+  assert.deepEqual(double.examples.map(({ metres }) => metres > 0), double.examples.map(() => true));
 });

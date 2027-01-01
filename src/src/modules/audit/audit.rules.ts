@@ -22,11 +22,14 @@ const BOT = (param = 'botId') => row('bot_engine.tb_bot', 'id_bot', 't.name', pa
 const FORTCARDS = BOT('=fortcards');
 /** O placar de um jogo num grupo do Telegram. */
 const GAME_GROUP: AuditTarget = {
-  sql: `SELECT COALESCE((SELECT g.name FROM community.tb_comunidade g WHERE g.platform = 'telegram' AND g.platform_id = l.chat_id::text), 'Grupo ' || l.chat_id) AS name,
+  sql: `SELECT CASE WHEN l.chat_id IS NULL THEN 'Site' ELSE COALESCE((SELECT g.name FROM community.tb_comunidade g WHERE g.platform = 'telegram' AND g.platform_id = l.chat_id::text), 'Grupo ' || l.chat_id) END AS name,
           jsonb_build_object('reset_at', z.reset_at, 'restored_at', z.restored_at, 'reset_frequency', COALESCE(s.frequency, 'default'), 'reset_hour', s.hour, 'reset_day', s.day) AS state
-    FROM gamification.tb_game_launch l LEFT JOIN gamification.tb_game_chat_reset z ON z.fk_game = l.fk_game AND z.fk_id_bot = l.fk_id_bot AND z.chat_instance = l.chat_instance
+    FROM (SELECT fk_game, fk_id_bot, chat_instance, chat_id, created_at FROM gamification.tb_game_launch WHERE chat_id < 0 UNION ALL SELECT code, 'site', 'site', NULL, NOW() FROM gamification.tb_game) l LEFT JOIN gamification.tb_game_chat_reset z ON z.fk_game = l.fk_game AND z.fk_id_bot = l.fk_id_bot AND z.chat_instance = l.chat_instance
     LEFT JOIN gamification.tb_game_chat_schedule s ON s.fk_game = l.fk_game AND s.fk_id_bot = l.fk_id_bot AND s.chat_instance = l.chat_instance
-    WHERE l.fk_game = $1 AND l.fk_id_bot = $2 AND l.chat_instance = $3 AND l.chat_id < 0 ORDER BY l.created_at DESC LIMIT 1`, params: ['code', 'botId', 'chatInstance'] };
+    WHERE l.fk_game = $1 AND l.fk_id_bot = $2 AND l.chat_instance = $3 ORDER BY l.created_at DESC LIMIT 1`, params: ['code', 'botId', 'chatInstance'] };
+const GAME_SEASON: AuditTarget = {
+  sql: `SELECT g.title AS name, jsonb_build_object('season_at', s.created_at, 'season_restored_at', s.restored_at, 'season_points', (SELECT SUM(p.points) FROM gamification.tb_game_season_points p WHERE p.fk_id_season = s.id_season)) AS state
+    FROM gamification.tb_game g LEFT JOIN gamification.tb_game_season s ON s.fk_game = g.code WHERE g.code = $1 ORDER BY s.created_at DESC NULLS LAST LIMIT 1`, params: ['code'] };
 const STORE = BOT('?botId');
 const GROUP = row('community.tb_comunidade', 'id_comunidade', 't.name', 'groupId');
 const COMMAND = row('bot_engine.tb_command', 'id_command', `t.command_trigger || ' (' || (SELECT m.fk_id_bot FROM bot_engine.tb_module m WHERE m.id_module = t.fk_id_module) || ')'`, 'commandId');
@@ -158,6 +161,8 @@ const PANEL: AuditRule[] = [
     ['PUT', '/games/:code/group-schedule', 'Mudou o reinício automático dos placares dos grupos', {
       sql: `SELECT g.title AS name, jsonb_build_object('reset_frequency', COALESCE(s.frequency, 'none'), 'reset_hour', s.hour, 'reset_day', s.day) AS state
         FROM gamification.tb_game g LEFT JOIN gamification.tb_game_chat_schedule s ON s.fk_game = g.code AND s.fk_id_bot IS NULL WHERE g.code = $1`, params: ['code'] }],
+    ['POST', '/games/:code/seasons', 'Começou uma nova temporada de um jogo', GAME_SEASON],
+    ['POST', '/games/:code/seasons/:seasonId/restore', 'Desfez a nova temporada de um jogo', GAME_SEASON],
     ['POST', '/games/:code/easy-players', 'Pôs pessoas no modo fácil de um jogo', row('gamification.tb_game', 'code', 't.title', 'code')],
     ['DELETE', '/games/:code/easy-players/:userId', 'Tirou alguém do modo fácil de um jogo', {
       sql: `SELECT p.name, jsonb_build_object('easy', TRUE) AS state FROM gamification.tb_game_easy_player t JOIN iam.vw_user_profile p ON p.id_user = t.fk_id_user WHERE t.fk_game = $1 AND t.fk_id_user::text = $2`, params: ['code', 'userId'] }],
@@ -237,7 +242,7 @@ const BOTS: AuditRule[] = [
 
 /** Escritas do painel que não mudam nada para ninguém: prévias, testes, envio de arquivo e conferências. */
 export const NOT_AUDITED = [
-  'POST /fortcards/issues/scan', 'POST /giveaways/chances/preview',
+  'POST /fortcards/issues/scan', 'POST /games/:code/score-trial', 'POST /giveaways/chances/preview',
   'POST /bots/:botId/groups/reconcile', 'POST /bots/:botId/events/test', 'POST /commands/:commandId/preview', 'POST /awards/cards/cosmetic', 'POST /render-templates/:templateId/preview',
   'POST /render-assets', 'POST /render-assets/from-cosmetic', 'POST /render-assets/from-knowledge', 'POST /fortcards/story-pages/:pageId/preview', 'POST /fortcards/story-audio', 'POST /game-audio',
 ];

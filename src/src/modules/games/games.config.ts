@@ -59,6 +59,8 @@ export const EASY_KEYS = ['startSpeed', 'maxSpeed', 'secondsToMax', 'speedGrowth
 export type EasyRules = Required<Pick<GameRules, (typeof EASY_KEYS)[number]>>;
 /** O modo de quem a equipe escolheu (`games.easy.ts`). Desligado, `hasRewards` tira pontos, prêmios, missões e o segredo, e `inRanking` deixa as corridas fora dos rankings e do Telegram. */
 export interface GameEasy { hasRewards: boolean; inRanking: boolean; rules: EasyRules }
+/** Quem entra no placar dos grupos do Telegram: no computador, a tela maior e o teclado dão vantagem. O site tem um placar só dele, com todos. */
+export interface GameRanking { groupDevice: 'mobile' | 'all' }
 /** `amount` moedas do FortCards por `price` pontos, até `perDay` vezes por dia. */
 export interface GameShopItem { coin: Coin; isEnabled: boolean; amount: number; price: number; perDay: number }
 export interface GameOffset { x: number; y: number }
@@ -69,6 +71,7 @@ export interface GameConfig {
   characters: GameCharacter[];
   rewards: GameRewards;
   easy: GameEasy;
+  ranking: GameRanking;
   tracks: GameTrack[];
   gliders: GameGlider[];
   prizes: { isEnabled: boolean; items: GamePrize[] };
@@ -96,27 +99,28 @@ const character = (key: CharacterKey, name: string): GameCharacter => ({ key, na
 
 export const DEFAULT_CONFIG: GameConfig = {
   rules: {
-    startSpeed: 330, maxSpeed: 660, secondsToMax: 180, jumpHeight: 150, gapSize: 100, hazardRate: 38, coinRate: 65, coinPoints: 5, pointsPerMetre: 1, elementalEvery: 7,
-    stageMetres: 200, difficulty: 100, speedGrowth: 3, stageBonus: 50,
-    comboMax: 4, comboSeconds: 5, closeCall: 10, multiplierMax: 6, letterEvery: 18, letterPoints: 20, letterGrowth: 50, wordBonus: 300,
-    rivalSeconds: 30, trainingRivals: 5, overtakeBonus: 50, invasionBonus: 250, entryReach: 500, entryRate: 30, entryMax: 150, entryTotal: 300, countSeconds: 0.75, arenaSpeed: 35,
+    startSpeed: 330, maxSpeed: 660, secondsToMax: 180, jumpHeight: 150, gapSize: 100, hazardRate: 38, coinRate: 65, coinPoints: 1, pointsPerMetre: 0.5, elementalEvery: 7,
+    stageMetres: 200, difficulty: 100, speedGrowth: 3, stageBonus: 10,
+    comboMax: 2, comboSeconds: 5, closeCall: 2, multiplierMax: 2, letterEvery: 18, letterPoints: 2, letterGrowth: 50, wordBonus: 20,
+    rivalSeconds: 30, trainingRivals: 5, overtakeBonus: 10, invasionBonus: 25, entryReach: 500, entryRate: 10, entryMax: 20, entryTotal: 40, countSeconds: 0.75, arenaSpeed: 35,
     gearEvery: 70, gearPower: 15, gearSeconds: 3,
     hazardSize: 150, airHeight: 175, dashSeconds: 0.6, dashPower: 25, dashWait: 0.8, barRate: 100, rideSeconds: 4, playerSize: 100,
-    climbGates: 3, climbSpeed: 8, climbRush: 200, climbMeet: 100, climbThrow: 110, climbLeave: 180, climbMetres: 200, climbEvery: 1, climbFall: 7, climbSide: 7,
+    climbGates: 3, climbSpeed: 8, climbRush: 200, climbMeet: 100, climbThrow: 110, climbLeave: 180, climbMetres: 200, climbEvery: 1, climbFall: 7, climbSide: 7, burnPoints: 1,
     elementals: [
-      elemental('seta', 'Setinha', 40, 20, 8), elemental('galaxia', 'Galáxia', 26, 40, 9), elemental('pimentao', 'Pimentão', 16, 70, 7),
-      elemental('doutor', 'Doutor', 10, 120, 0), elemental('banana', 'Embananado', 6, 200, 12), elemental('rocha', 'Rocha do Vazio', 2, 400, 9),
+      elemental('seta', 'Setinha', 40, 2, 8), elemental('galaxia', 'Galáxia', 26, 2, 9), elemental('pimentao', 'Pimentão', 16, 2, 7),
+      elemental('doutor', 'Doutor', 10, 2, 0), elemental('banana', 'Embananado', 6, 2, 12), elemental('rocha', 'Rocha do Vazio', 2, 2, 9),
     ],
   },
   characters: [
     character('jonesy', 'Jonesy'), character('heroina', 'Heroína'), character('embananado', 'Embananado'), character('abraco', 'Abraço'), character('acorde', 'Acorde'), character('demi', 'Demi'),
     { ...character('embananado-sol', 'Embananado de Óculos'), unlock: 'secret', animation: 'celebrate', hint: 'Dizem que alguém mora acima da pista, e que só aparece para quem atravessa os portais com estilo.' },
   ],
-  rewards: { scorePerPoint: 50, maxPointsPerRun: 150, maxPointsPerDay: 300, reviewAbove: 12000, reducedRate: 0.1, reducedPrizes: 0.1, reducedQuests: false },
+  rewards: { scorePerPoint: 10, maxPointsPerRun: 150, maxPointsPerDay: 300, reviewAbove: 2500, reducedRate: 0.1, reducedPrizes: 0.1, reducedQuests: false },
   easy: {
     hasRewards: false, inRanking: false,
     rules: { startSpeed: 220, maxSpeed: 320, secondsToMax: 400, speedGrowth: 0, difficulty: 0, jumpHeight: 170, gapSize: 45, hazardRate: 8, hazardSize: 80, barRate: 0, coinRate: 90, elementalEvery: 5, letterEvery: 12, gearEvery: 0 },
   },
+  ranking: { groupDevice: 'mobile' },
   shop: {
     isEnabled: true,
     items: [
@@ -200,6 +204,7 @@ export function normalizeConfig(value: unknown): GameConfig {
     supporters: supporters(saved.supporters),
     rewards: over(DEFAULT_CONFIG.rewards, saved.rewards),
     easy: { ...over(DEFAULT_CONFIG.easy, { ...easy, rules: undefined }), rules: over(DEFAULT_CONFIG.easy.rules, easy.rules) },
+    ranking: { groupDevice: isObject(saved.ranking) && saved.ranking.groupDevice === 'all' ? 'all' : 'mobile' },
     shop: { isEnabled: typeof shop.isEnabled === 'boolean' ? shop.isEnabled : DEFAULT_CONFIG.shop.isEnabled, items: listed(DEFAULT_CONFIG.shop.items, shop.items, 'coin') },
     assets: Object.fromEntries(Object.entries(assets).filter(([key]) => !/^scenes\/\w+\/background$/.test(key))),
     sprites: isObject(saved.sprites) ? Object.fromEntries(Object.entries(saved.sprites).filter(([, item]) => isObject(item)).map(([key, item]) => [key, over(FIXED, item)])) : {},

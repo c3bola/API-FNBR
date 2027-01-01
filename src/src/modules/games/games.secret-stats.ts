@@ -1,5 +1,5 @@
 import { pool } from '../../infra/database/postgres.config';
-import { ENGINE_REVISION, GameRules, SECRET, simulate } from './engine';
+import { GameRules, OLDEST_REPLAY, SECRET, simulate } from './engine';
 import { secretOf } from './games.config';
 import { RUN, RUN_FROM } from './games.panel';
 import { rivalsOf } from './games.rivals';
@@ -11,7 +11,7 @@ const BATCH = 10;
 export async function measureSecrets(): Promise<number> {
   const { rows } = await pool.query<{ id: string; rules: GameRules; seed: number; inputs: number[]; ticks: number; rivals: string[] }>(
     `SELECT r.id_run AS id, k.rules, r.seed, r.inputs, r.ticks, r.rivals FROM gamification.tb_game_run r JOIN gamification.tb_game_rules k ON k.hash = r.fk_rules
-     WHERE r.secret_gates IS NULL AND r.inputs IS NOT NULL AND r.ticks IS NOT NULL AND r.engine_revision = ${ENGINE_REVISION} AND r.status IN ('approved', 'review') ORDER BY r.finished_at DESC LIMIT ${BATCH}`);
+     WHERE r.secret_gates IS NULL AND r.inputs IS NOT NULL AND r.ticks IS NOT NULL AND r.engine_revision >= ${OLDEST_REPLAY} AND r.status IN ('approved', 'review') ORDER BY r.finished_at DESC LIMIT ${BATCH}`);
   for (const { id, rules, seed, inputs, ticks, rivals } of rows) {
     const progress = trackSecret();
     simulate(rules, seed, inputs, ticks, await rivalsOf(rivals, pool), progress.each);
@@ -42,7 +42,7 @@ class GamesSecretStats {
         `WITH tries AS (${TRIES})
          SELECT COUNT(DISTINCT fk_id_user) FILTER (WHERE secret > 0)::int AS "climbed", COUNT(DISTINCT fk_id_user) FILTER (WHERE secret = ${SECRET.done})::int AS "found",
                 (SELECT COUNT(*)::int FROM gamification.tb_game_run r WHERE r.fk_game = $1 AND r.status IN ('approved', 'review') AND r.secret_gates IS NOT NULL) AS "measuredRuns",
-                (SELECT COUNT(*)::int FROM gamification.tb_game_run r WHERE r.fk_game = $1 AND r.status IN ('approved', 'review') AND r.secret_gates IS NULL AND r.inputs IS NOT NULL AND r.engine_revision = ${ENGINE_REVISION}) AS "pendingRuns"
+                (SELECT COUNT(*)::int FROM gamification.tb_game_run r WHERE r.fk_game = $1 AND r.status IN ('approved', 'review') AND r.secret_gates IS NULL AND r.inputs IS NOT NULL AND r.engine_revision >= ${OLDEST_REPLAY}) AS "pendingRuns"
          FROM tries`, [code]),
       pool.query(
         `WITH tries AS (${TRIES}), near AS (SELECT t.*, COUNT(*) OVER (PARTITION BY t.fk_id_user)::int AS attempts FROM tries t WHERE ${NEAR}),

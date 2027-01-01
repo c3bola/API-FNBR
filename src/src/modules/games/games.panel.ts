@@ -3,7 +3,7 @@ import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { personJson } from '../../shared/person';
 import { supportersService } from '../supporters/supporters.service';
-import { ENGINE_REVISION, GameRules, Rival } from './engine';
+import { GameRules, OLDEST_REPLAY, Rival } from './engine';
 import { rivalsOf } from './games.rivals';
 import { COINS } from '../fortcards/fortcards.config';
 import { assetProblem, DEFAULT_COVER, offsetProblem, sceneProblem, sizeProblem, slotsOf, TELEGRAM_COVER } from './games.assets';
@@ -13,13 +13,13 @@ import { giveSecret, takeSecret } from './games.secret';
 import { LAYOUT_SLOTS, layoutProblem } from './games.layout';
 import { changedTexts, textProblem, textSlots } from './games.texts';
 import { publishSoon } from './games.telegram';
-import { DAY, findGame, listGames, lockGamePlayer, playUrl, RunStatus } from './games.store';
+import { BOARD_BOT, BOARD_CHAT, DAY, findGame, listGames, lockGamePlayer, playUrl, RunStatus } from './games.store';
 
-export interface GameInput { title: string; description: string; imageUrl: string | null; isEnabled: boolean; isOnSite?: boolean; config: Omit<GameConfig, 'texts' | 'sprites' | 'scenes' | 'gliders' | 'easy'> & Partial<Pick<GameConfig, 'texts' | 'sprites' | 'scenes' | 'gliders' | 'easy'>>; telegram?: Record<string, string> }
+export interface GameInput { title: string; description: string; imageUrl: string | null; isEnabled: boolean; isOnSite?: boolean; config: Omit<GameConfig, 'texts' | 'sprites' | 'scenes' | 'gliders' | 'easy' | 'ranking'> & Partial<Pick<GameConfig, 'texts' | 'sprites' | 'scenes' | 'gliders' | 'easy' | 'ranking'>>; telegram?: Record<string, string> }
 
 export const RUN = `r.id_run AS id, r.fk_game AS game, r.status, r.score, r.claimed_score AS "claimedScore", r.full_score AS "fullScore", r.original_score AS "originalScore", r.reading, r.metres, r.coins, r.captured, r.ticks, COALESCE(r.stage, 0) AS stage, r.points, r.reasons, r.note, r.started_at AS "startedAt",
   r.finished_at AS "finishedAt", r.decided_at AS "decidedAt", a.name AS author, COALESCE(g.is_blocked, FALSE) AS "isBlocked", COALESCE(g.is_reduced, FALSE) AS "isReduced", r.is_easy AS "isEasy",
-  EXISTS (SELECT 1 FROM gamification.tb_game_easy_player y WHERE y.fk_game = r.fk_game AND y.fk_id_user = r.fk_id_user) AS "isEasyPlayer", ${personJson('p')} AS "user", (r.inputs IS NOT NULL AND r.engine_revision = ${ENGINE_REVISION}) AS "hasReplay",
+  EXISTS (SELECT 1 FROM gamification.tb_game_easy_player y WHERE y.fk_game = r.fk_game AND y.fk_id_user = r.fk_id_user) AS "isEasyPlayer", ${personJson('p')} AS "user", (r.inputs IS NOT NULL AND r.engine_revision >= ${OLDEST_REPLAY}) AS "hasReplay", r.device, r.is_ranked AS "isRanked",
   CASE WHEN r.fk_launch IS NULL THEN 'site' ELSE 'telegram' END AS origin, place.name AS "groupName"`;
 export const RUN_FROM = `FROM gamification.tb_game_run r JOIN iam.vw_user_profile p ON p.id_user = r.fk_id_user LEFT JOIN gamification.tb_game_player g ON g.fk_id_user = r.fk_id_user
   LEFT JOIN iam.vw_user_profile a ON a.id_user = r.fk_id_author LEFT JOIN gamification.tb_game_launch l ON l.id_launch = r.fk_launch
@@ -53,7 +53,7 @@ class GamesPanel {
   async save(code: string, { title, description, imageUrl, isEnabled, isOnSite, config: input, telegram }: GameInput) {
     // Um painel anterior não manda tudo: o que falta fica como estava.
     const { config: old } = await findGame(code);
-    const config: GameConfig = { ...input, rules: { ...old.rules, ...input.rules }, rewards: { ...old.rewards, ...input.rewards }, easy: input.easy ?? old.easy, gliders: input.gliders ?? old.gliders, sprites: input.sprites ?? old.sprites, sizes: input.sizes ?? old.sizes, layout: input.layout ?? old.layout, offsets: input.offsets ?? old.offsets, scenes: input.scenes ?? old.scenes, texts: input.texts ? changedTexts(input.texts) : old.texts };
+    const config: GameConfig = { ...input, rules: { ...old.rules, ...input.rules }, rewards: { ...old.rewards, ...input.rewards }, easy: input.easy ?? old.easy, ranking: input.ranking ?? old.ranking, gliders: input.gliders ?? old.gliders, sprites: input.sprites ?? old.sprites, sizes: input.sizes ?? old.sizes, layout: input.layout ?? old.layout, offsets: input.offsets ?? old.offsets, scenes: input.scenes ?? old.scenes, texts: input.texts ? changedTexts(input.texts) : old.texts };
     if (!title.trim()) throw new HttpError(400, 'Dê um título ao jogo.');
     if (imageUrl && !/^(\/uploads\/|https:\/\/)\S+$/.test(imageUrl)) throw new HttpError(400, 'A imagem do jogo precisa ser da biblioteca ou um endereço https.');
     const problem = configProblem(config) ?? assetProblem(config.assets, config) ?? sceneProblem(config) ?? sizeProblem(config) ?? offsetProblem(config) ?? layoutProblem(config.layout) ?? textProblem(input.texts ?? {});
@@ -83,14 +83,14 @@ class GamesPanel {
     }
   }
 
-  /** `botId` e `chatInstance` andam juntos: são o grupo. */
-  async runs({ status, search, game, origin, botId, chatInstance, sort = 'recent', page = 1, pageSize = 20 }: { status?: string; search?: string; origin?: string; game?: string; botId?: string; chatInstance?: string; sort?: string; page?: number; pageSize?: number }) {
+  /** `botId` e `chatInstance` andam juntos: são o grupo, ou o site. */
+  async runs({ status, search, game, origin, botId, chatInstance, device, sort = 'recent', page = 1, pageSize = 20 }: { status?: string; search?: string; origin?: string; device?: string; game?: string; botId?: string; chatInstance?: string; sort?: string; page?: number; pageSize?: number }) {
     if (!botId !== !chatInstance) throw new HttpError(400, 'Para ver um grupo, informe o bot e a conversa.');
     const where = `WHERE ${FINISHED} AND ($1::text IS NULL OR r.status = $1) AND ($2 = '' OR POSITION(LOWER($2) IN LOWER(p.name || ' ' || COALESCE(p.username, ''))) > 0)
-      AND ($3::text IS NULL OR r.fk_game = $3) AND ($4::text IS NULL OR (l.fk_id_bot = $4 AND l.chat_instance = $5)) AND ($6::text IS NULL OR (r.fk_launch IS NULL) = ($6 = 'site'))`;
-    const values = [status ?? null, search?.trim() ?? '', game ?? null, botId ?? null, chatInstance ?? null, origin ?? null];
+      AND ($3::text IS NULL OR r.fk_game = $3) AND ($4::text IS NULL OR (${BOARD_BOT('l')} = $4 AND ${BOARD_CHAT('l')} = $5)) AND ($6::text IS NULL OR (r.fk_launch IS NULL) = ($6 = 'site')) AND ($7::text IS NULL OR r.device = $7)`;
+    const values = [status ?? null, search?.trim() ?? '', game ?? null, botId ?? null, chatInstance ?? null, origin ?? null, device ?? null];
     const [items, total] = await Promise.all([
-      pool.query(`SELECT ${RUN} ${RUN_FROM} ${where} ORDER BY ${sort === 'score' ? 'r.score DESC, ' : ''}r.finished_at DESC, r.id_run LIMIT $7 OFFSET $8`, [...values, pageSize, (page - 1) * pageSize]),
+      pool.query(`SELECT ${RUN} ${RUN_FROM} ${where} ORDER BY ${sort === 'score' ? 'r.score DESC, ' : ''}r.finished_at DESC, r.id_run LIMIT $8 OFFSET $9`, [...values, pageSize, (page - 1) * pageSize]),
       pool.query(`SELECT COUNT(*)::int AS total ${RUN_FROM} ${where}`, values)]);
     return { items: items.rows, total: total.rows[0].total };
   }
@@ -113,7 +113,7 @@ class GamesPanel {
 
   /** Aprovar paga os pontos guardados na partida; recusar uma já aprovada os retira, mesmo que o saldo fique negativo. */
   async decide(runId: string, { action, note }: { action: 'approve' | 'reject'; note?: string | null }, authorId: string) {
-    const place = `fk_launch IS NOT NULL AND ((status = 'approved' AND score > 0) OR score_sent_at IS NOT NULL)`;
+    const place = `fk_launch IS NOT NULL AND is_ranked AND ((status = 'approved' AND score > 0) OR score_sent_at IS NOT NULL)`;
     await transaction(async (client) => {
       const run = (await client.query<{ status: RunStatus; points: number; userId: string; game: string }>('SELECT status, points, fk_id_user AS "userId", fk_game AS game FROM gamification.tb_game_run WHERE id_run = $1 FOR UPDATE', [runId])).rows[0];
       if (!run || !['approved', 'review', 'rejected'].includes(run.status)) throw new HttpError(404, 'Partida não encontrada.');

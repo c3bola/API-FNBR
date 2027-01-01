@@ -1,9 +1,10 @@
+import type { GameDevice } from './games.device';
 import { GameRules, MAX_TICKS, Rival, simulate, RunResult, tickOf, TICKS_PER_SECOND } from './engine';
 import { SecretProgress, trackSecret } from './games.secret-progress';
 
 /** O site manda os toques enquanto a pessoa joga: `count` é quantos já tinham chegado e `at`, a hora da API. */
 export interface Checkpoint { tick: number; count: number; at: string }
-export interface FinishedRun { ticks: number; score: number; inputs: number[]; pausedMs: number; pauses: number }
+export interface FinishedRun { device?: GameDevice; ticks: number; score: number; inputs: number[]; pausedMs: number; pauses: number }
 /** O que se mede dos pulos de uma partida. `leads` vem do motor: a quantos instantes do perigo foi cada pulo do chão. */
 export interface Touches { leads: number[]; inputs: number[] }
 /** Quanto os toques se repetem, em %, somando as partidas recentes da pessoa. É só um sinal para a equipe: uma pessoa varia, e um robô simples, quase nada. */

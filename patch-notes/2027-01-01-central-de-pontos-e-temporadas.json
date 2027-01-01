@@ -1,0 +1,45 @@
+{
+  "date": "2027-01-01",
+  "title": "Jogo: pontos, rankings e temporadas",
+  "summary": "Uma Central de pontos no painel, rankings separados para celular e computador e a opção de recomeçar a competição inteira.",
+  "version": "1.103.0",
+  "rules": [
+    {
+      "title": "O placar ficou bem menor",
+      "before": "Uma corrida de 755 metros chegava a quase 7 mil, porque cada elemental e cada letra valia muito e era multiplicado por até 6.",
+      "now": "Moeda 1, metro 0,5, elemental 2 e letra 2, multiplicados por no máximo 2 com a sequência. A mesma corrida fica perto de mil. São 10 de placar para cada ponto da loja, em vez de 50: a quantidade de pontos quase não muda. Já está valendo.",
+      "link": {
+        "label": "Abrir a Central de pontos",
+        "route": "/jogos/infinito/pontos"
+      }
+    },
+    {
+      "title": "Ranking dos grupos só para quem joga no celular",
+      "before": "Celular e computador disputavam o mesmo ranking, e a tela grande e o teclado são uma vantagem.",
+      "now": "Quem abre o jogo no Telegram do computador joga, ganha pontos e cumpre missões, mas não entra no ranking do grupo. Dá para voltar a aceitar os dois.",
+      "link": {
+        "label": "Escolher quem entra",
+        "route": "/jogos/infinito/telegram"
+      }
+    },
+    {
+      "title": "O site tem o ranking dele",
+      "before": "O ranking do site misturava as corridas do Telegram.",
+      "now": "No site só contam as corridas do site, como se ele fosse um grupo. Quem só jogou no Telegram ainda não aparece lá."
+    },
+    {
+      "title": "Zerar um placar zera também os recordes dele",
+      "before": "As partidas antigas continuavam no ranking de todos os grupos e no recorde de cada pessoa.",
+      "now": "Elas saem dos dois. Prêmios entregues, compras, missões, personagens e pontos da loja ficam. Dá para restaurar por 30 dias.",
+      "link": {
+        "label": "Abrir os placares",
+        "route": "/jogos/infinito/placares"
+      }
+    }
+  ],
+  "todo": [
+    "Recarreguem a página do painel que estiver aberta antes de salvar o jogo: uma página antiga gravaria os valores de antes por cima.",
+    "Os recordes antigos ficaram fora do alcance. Comecem uma nova temporada, com ou sem os pontos da loja.",
+    "O máximo de pontos por dia está em 100.000, que é o mesmo que não ter limite. Decidam um valor: sugerimos de 300 a 600."
+  ]
+}

@@ -7,7 +7,7 @@ import { GAME_SCOPE } from '../../shared/middlewares/auth.middleware';
 import { TelegramChat, TelegramProfile } from '../../shared/telegram/telegram-identity';
 import { botContextService } from '../bot-runtime/bot-context.service';
 import { payPending } from './games.prizes';
-import { afterReset, bestRuns, Game, isTeam, isVisible, lockGamePlayer, listGames, telegramPlayUrl, THIS_WEEK } from './games.store';
+import { afterReset, bestRuns, findGame, Game, isTeam, isVisible, lockGamePlayer, listGames, telegramPlayUrl, THIS_WEEK } from './games.store';
 
 /** Uma mensagem de jogo fica aberta por muito tempo; depois disto a pessoa toca em Jogar de novo. */
 const SESSION_HOURS = 12;
@@ -45,7 +45,7 @@ class GamesTelegram {
     return { url: telegramPlayUrl(game.code, token), message: null };
   }
 
-  /** Placar da conversa em que o jogo foi aberto, da semana ou de sempre: cada grupo tem o seu. No site, que não tem conversa, é o de todos na semana. */
+  /** Placar da conversa em que o jogo foi aberto, da semana ou de sempre: cada grupo tem o seu. No site, que não tem conversa, é o de quem joga lá, na semana. */
   async chatRanking(userId: string, code: string, launchId?: string, period: string = 'all') {
     const launch = launchId && (await pool.query<{ botId: string; chatInstance: string; isPrivate: boolean; isHidden: boolean }>(
       `SELECT l.fk_id_bot AS "botId", l.chat_instance AS "chatInstance", COALESCE(l.chat_id > 0, FALSE) AS "isPrivate", NOT ${isVisible('l.fk_id_user')} AS "isHidden"
@@ -53,9 +53,10 @@ class GamesTelegram {
     if (!launch) {
       const isHidden = (await pool.query<{ isHidden: boolean }>(
         `SELECT NOT ${isVisible('u.id_user')} AS "isHidden" FROM iam.tb_user u LEFT JOIN gamification.tb_elemental_user_config c ON c.fk_id_user = u.id_user WHERE u.id_user = $1`, [userId])).rows[0]?.isHidden ?? false;
-      return { kind: 'site', period: 'week', isHidden, entries: await bestRuns(code, THIS_WEEK, [], TOP, userId) };
+      return { kind: 'site', period: 'week', isHidden, isPhoneOnly: false, entries: await bestRuns(code, `fk_launch IS NULL AND ${THIS_WEEK}`, [], TOP, userId) };
     }
-    return { kind: launch.isPrivate ? 'private' : 'group', period: period === 'week' ? 'week' : 'all', isHidden: launch.isHidden, entries: await bestRuns(code, `${inChat(4)}${period === 'week' ? ` AND ${THIS_WEEK}` : ''}`, [launch.botId, launch.chatInstance], TOP, userId) };
+    const isPhoneOnly = (await findGame(code)).config.ranking.groupDevice === 'mobile';
+    return { kind: launch.isPrivate ? 'private' : 'group', period: period === 'week' ? 'week' : 'all', isHidden: launch.isHidden, isPhoneOnly, entries: await bestRuns(code, `${inChat(4)}${period === 'week' ? ` AND ${THIS_WEEK}` : ''}`, [launch.botId, launch.chatInstance], TOP, userId) };
   }
 
   /** Aparecer ou não nos rankings dos jogos. O placar de cada conversa no Telegram acompanha a escolha. */
@@ -67,7 +68,7 @@ class GamesTelegram {
       return (await client.query<{ id: string }>(
         `UPDATE gamification.tb_game_run SET score_next_at = NOW(), score_attempts = 0 WHERE id_run IN (
            SELECT DISTINCT ON (l.fk_id_bot, l.chat_instance) r.id_run FROM gamification.tb_game_run r JOIN gamification.tb_game_launch l ON l.id_launch = r.fk_launch
-           WHERE r.fk_id_user = $1 AND r.status = 'approved' AND r.score > 0 AND ($2 OR r.score_sent_at IS NOT NULL) ORDER BY l.fk_id_bot, l.chat_instance, r.score_sent_at DESC NULLS LAST, r.finished_at DESC) RETURNING id_run AS id`, [userId, isShown])).rows;
+           WHERE r.fk_id_user = $1 AND r.status = 'approved' AND r.score > 0 AND r.is_ranked AND ($2 OR r.score_sent_at IS NOT NULL) ORDER BY l.fk_id_bot, l.chat_instance, r.score_sent_at DESC NULLS LAST, r.finished_at DESC) RETURNING id_run AS id`, [userId, isShown])).rows;
     });
     runs.forEach(({ id }) => publishSoon(id));
     return this.chatRanking(userId, code, launchId);
@@ -76,11 +77,11 @@ class GamesTelegram {
   /** Para o botão da mensagem, que só conhece o número do grupo. */
   topOfChat(code: string, botId: string, chatId: number, limit: number) {
     return bestRuns(code, `fk_launch IN (SELECT id_launch FROM gamification.tb_game_launch WHERE fk_id_bot = $4
-      AND chat_instance IN (SELECT chat_instance FROM gamification.tb_game_launch WHERE fk_id_bot = $4 AND chat_id = $5)) AND ${afterReset('tb_game_run')}`, [botId, chatId], limit);
+      AND chat_instance IN (SELECT chat_instance FROM gamification.tb_game_launch WHERE fk_id_bot = $4 AND chat_id = $5))`, [botId, chatId], limit);
   }
 }
 const TOP = 20;
-const inChat = (bot: number) => `fk_launch IN (SELECT id_launch FROM gamification.tb_game_launch WHERE fk_id_bot = $${bot} AND chat_instance = $${bot + 1}) AND ${afterReset('tb_game_run')}`;
+const inChat = (bot: number) => `fk_launch IN (SELECT id_launch FROM gamification.tb_game_launch WHERE fk_id_bot = $${bot} AND chat_instance = $${bot + 1})`;
 
 export const gamesTelegram = new GamesTelegram();
 
@@ -116,7 +117,7 @@ export async function publishScores(runId?: string): Promise<number> {
     // Quem escolheu não aparecer só vai ao grupo para tirar o placar que já estava lá.
     if (item.isHidden && !item.wasSent) { await settle(false); continue; }
     const best = item.isHidden ? 0 : (await pool.query<{ score: number }>(
-      `SELECT COALESCE(MAX(score), 0)::int AS score FROM gamification.tb_game_run WHERE fk_id_user = $5 AND fk_game = $1 AND status = $2 AND ${inChat(3)}`, [item.game, 'approved', item.botId, item.chatInstance, item.userId])).rows[0].score;
+      `SELECT COALESCE(MAX(score), 0)::int AS score FROM gamification.tb_game_run WHERE fk_id_user = $5 AND fk_game = $1 AND status = $2 AND is_ranked AND ${afterReset('tb_game_run')} AND ${inChat(3)}`, [item.game, 'approved', item.botId, item.chatInstance, item.userId])).rows[0].score;
     const place = item.inlineMessageId ? { inlineMessageId: item.inlineMessageId } : { chatId: item.chatId, messageId: item.messageId };
     try {
       const { status, error } = await callGateway<ScoreAnswer>(`/internal/bots/${encodeURIComponent(item.botId)}/game-score`, { userId: item.telegramUserId, score: best, force: item.isHidden || item.isFixed || item.wasReset || item.status === 'rejected', ...place });

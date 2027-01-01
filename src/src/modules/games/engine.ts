@@ -6,7 +6,9 @@
  * Só usa soma, subtração, multiplicação, divisão e raiz: são as contas que dão o mesmo resultado em qualquer navegador. Nada de seno, potência,
  * relógio ou Math.random aqui.
  */
-export const ENGINE_REVISION = 8;
+export const ENGINE_REVISION = 9;
+/** A mais antiga cujas partidas este motor ainda refaz igual: o painel passa as gravações a partir dela. Sobe quando uma regra muda o que já foi jogado. */
+export const OLDEST_REPLAY = 8;
 /** Muda só quando a mesma semente passa a dar outra pista: é o que aposenta as gravações dos rivais. */
 export const TRACK_REVISION = 7;
 export const TICKS_PER_SECOND = 60;
@@ -121,6 +123,9 @@ export interface GameRules {
   climbFall?: number;
   /** Metros por segundo para os lados. */
   climbSide?: number;
+  // Chegou na revisão 9: antes eram sempre 25.
+  /** Placar por atravessar um obstáculo com um elemental de proteção. */
+  burnPoints?: number;
   /** Quem já tem o segredo pode subir de novo, mas não volta. Só a API diz. */
   isSecretKnown?: boolean;
 }
@@ -226,6 +231,7 @@ const COYOTE = 6;
 const BUFFER = 8;
 const MAGNET = 230;
 const MAX_SHIELDS = 2;
+/** Sem o ajuste, o que vale atravessar um obstáculo. */
 const BURN_POINTS = 25;
 /** Sem o ajuste, o teto do multiplicador. */
 const MULTIPLIER_MAX = 6;
@@ -1002,7 +1008,7 @@ export class GameRun {
       if (hazard.isGone || hazard.x >= right || hazard.x + hazard.width <= left || hazard.y - hazard.height >= this.y || hazard.y <= top) continue;
       if (this.power[PIMENTAO] || this.power[ROCHA]) {
         hazard.isGone = true;
-        this.collect(BURN_POINTS);
+        this.collect(this.rules.burnPoints ?? BURN_POINTS);
         this.events.push({ type: 'burn', x: hazard.x + hazard.width / 2, y: hazard.y });
       } else if (!isProtected && this.shields > 0) {
         this.shields -= 1;
