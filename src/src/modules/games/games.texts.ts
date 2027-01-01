@@ -44,7 +44,7 @@ export const textSlots = (): TextSlot[] => [
   slot('Menu', 'menu.howto', 'Como jogar', 'Toque para pular e, no ar, toque de novo. Deslize por baixo das barras.', 160),
   slot('Menu', 'menu.play', 'Botão de jogar', 'Jogar', 20), slot('Menu', 'menu.again', 'Botão depois da corrida', 'Jogar de novo', 24), slot('Menu', 'menu.practice', 'Botão de treino', 'Treinar', 20),
   slot('Menu', 'menu.shop', 'Botão da loja', 'Loja', 14), slot('Menu', 'menu.elementals', 'Botão dos elementais', 'Elementais', 14), slot('Menu', 'menu.ranking', 'Botão do ranking', 'Ranking', 14),
-  slot('Menu', 'menu.guide', 'Botão do guia', 'Como jogar', 14), slot('Menu', 'menu.music', 'Botão das músicas', 'Músicas', 14), slot('Menu', 'menu.gliders', 'Botão dos paraquedas', 'Paraquedas', 14),
+  slot('Menu', 'menu.guide', 'Botão do guia', 'Como jogar', 14), slot('Menu', 'menu.music', 'Botão das músicas', 'Músicas', 14), slot('Menu', 'menu.gliders', 'Botão dos paraquedas', 'Paraquedas', 14), slot('Menu', 'menu.settings', 'Tela de ajustes', 'Ajustes', 14),
   slot('Menu', 'menu.share', 'Botão de compartilhar', 'Compartilhar', 20),
   slot('Menu', 'points.one', 'Um ponto', 'ponto', 16, 'O nome dos pontos que a corrida rende, no singular.'), slot('Menu', 'points.many', 'Vários pontos', 'pontos', 16, 'O mesmo nome, no plural.'),
   slot('Corrida', 'run.record', 'Passou do próprio recorde', 'Novo recorde!'), slot('Corrida', 'run.distance', 'A cada 500 metros', '{{metros}} metros!', 40, '{{metros}} vira a distância.'),

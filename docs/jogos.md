@@ -34,7 +34,7 @@ O deslize (`slide()` do motor) baixa o corpo por `dashSeconds`, acelera `dashPow
 
 Ele viaja na mesma lista dos toques: um pulo é o instante `t`, e um deslize no instante `t` é `-t - 1`. Leia o instante sempre com `tickOf`.
 
-O corpo que bate nas coisas tem 130 px, e o desenho, perto de 163. `hazardSize` aumenta o desenho e a área que machuca juntos, até o maior tamanho que um pulo simples ainda passa (`fit`). `airHeight` é o espaço livre embaixo do que fica no alto.
+O corpo que se machuca tem 130 px, e o desenho, perto de 163. Para pegar (moedas, letras, elementais, prêmios e itens de velocidade) vale o corpo inteiro, dos pés ao alto da cabeça, mais baixo durante o deslize (`canGrab`). Antes valia o corpo que se machuca, e um item na altura da cabeça passava sem ser pego. Por isso o que pede pulo fica acima da cabeça (`over`). `playerSize` (75 a 130%) muda o desenho e os dois corpos juntos. `hazardSize` aumenta o desenho e a área que machuca juntos, até o maior tamanho que um pulo simples ainda passa (`fit`). `airHeight` é o espaço livre embaixo do que fica no alto.
 
 ## A palavra FORTCARDS
 
@@ -80,9 +80,14 @@ Na primeira versão o voo e os multiplicadores davam placar demais. `npm run db:
 - O portal corta também a plataforma: um lado em cada cenário.
 - `cache.ts` guarda céus e brilhos prontos. As camadas do fundo são decodificadas e reduzidas ao tamanho da tela em `layers.worker.ts`, fora do caminho do jogo, e as do próximo cenário ficam prontas antes de ele aparecer.
 - O jogo só abre com os botões, as molduras e o fundo do primeiro cenário prontos, com uma barra de carregamento. As imagens dos menus ficam guardadas: antes eram baixadas de novo a cada volta da corrida, e a tela da derrota aparecia sem elas.
-- `effects.motion` (0 a 200%) controla o vaivém das camadas, o fundo que acompanha os pulos e a câmera que se afasta. “Menos movimento”, no menu e na pausa, zera tudo isso naquele aparelho.
+- `effects.motion` (0 a 200%) controla o vaivém das camadas, o fundo que acompanha os pulos e a câmera que se afasta. “Menos movimento”, nos Ajustes do jogo, zera tudo isso naquele aparelho.
 - O personagem tem um tamanho só em todos os movimentos: a folha de extras usa a mesma escala da folha normal.
 - `Pace` baixa a definição num aparelho que não acompanha.
+
+## Proporções e ajustes de cada pessoa
+
+- **Proporções** (`config.layout`, página do mesmo nome no painel): tamanho e lugar do que é só desenho, como o botão Jogar, o rodapé do menu, o placar, os botões da corrida, a câmera e as peças da pista. A lista, com o padrão e os limites, está em `games.layout.ts`. Só o que difere do padrão é guardado, e o site recebe a lista completa. Um item novo entra ali e no lugar que o usa no Elementário: na interface é a variável `--l-<chave>`, e na corrida é `part()` de `view.ts`. Nada disso muda a conferência. O tamanho do personagem muda, e por isso é um número da pista (`playerSize`).
+- **Ajustes** (`prefs.ts` e `Tuning.tsx` do Elementário), no menu e na pausa: volume da música e dos efeitos, lugar, tamanho e transparência dos botões da corrida, saturação do jogo todo, do cenário e do personagem, e “Menos movimento”. Ficam só no navegador da pessoa e somam-se ao que o painel definiu. A prévia do painel não os usa.
 
 ## Prêmios na pista
 

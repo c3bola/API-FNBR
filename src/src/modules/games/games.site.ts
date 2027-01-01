@@ -7,6 +7,7 @@ import { Quest } from '../fortcards/fortcards.quests';
 import { supportersService } from '../supporters/supporters.service';
 import { credit, lockPlayer, visit } from '../fortcards/fortcards.wallet';
 import { ENGINE_REVISION, GameRules, MAX_TICKS } from './engine';
+import { layoutOf } from './games.layout';
 import { assetUrls, siteLayers, siteSprites } from './games.assets';
 import { CharacterKey, engineRules, GameConfig, GameRewards, openItems } from './games.config';
 import { keepPrizes, payRun, prizesLeft, prizesOf, PrizeShown } from './games.prizes';
@@ -61,7 +62,7 @@ class GamesSite {
     return {
       ...card(game), telegramUrl: await telegramUrl(game), version: versionOf(game), engineRevision: ENGINE_REVISION, rules: engineRules(config), elementals: config.rules.elementals.map(({ key, name }) => ({ key, name })),
       characters: forSale(config.characters).map(({ key, name, unlock, amount, animation }) => ({ key, name, unlock, amount, animation })),
-      tracks: forSale(config.tracks).map(({ key, name, unlock, amount }) => ({ key, name, unlock, amount })), gliders: forSale(config.gliders).map(({ key, name, unlock, amount }) => ({ key, name, unlock, amount })), effects: config.effects, prizes: this.prizes(config, assets), supporters: await this.supporters(config), assets, sprites: siteSprites(config), sizes: config.sizes, offsets: config.offsets, scenes: siteLayers(config), texts, rewards,
+      tracks: forSale(config.tracks).map(({ key, name, unlock, amount }) => ({ key, name, unlock, amount })), gliders: forSale(config.gliders).map(({ key, name, unlock, amount }) => ({ key, name, unlock, amount })), effects: config.effects, prizes: this.prizes(config, assets), supporters: await this.supporters(config), assets, sprites: siteSprites(config), sizes: config.sizes, layout: layoutOf(config.layout), offsets: config.offsets, scenes: siteLayers(config), texts, rewards,
       shop: {
         isEnabled: config.shop.isEnabled,
         // A imagem da moeda no FortCards vale mais que o ícone do jogo, a não ser que o painel tenha trocado o do jogo.

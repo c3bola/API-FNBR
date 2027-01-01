@@ -196,10 +196,10 @@ O jogo já desenha tudo isto sozinho: estas artes são **opcionais**, nos grupos
 
 | Arte | Medida |
 |---|---|
-| Ícones Elementais, Como jogar, Músicas, Paraquedas e Apoiar | 88 × 88 px, com o quadro do botão, como os outros |
+| Ícones Elementais, Ajustes, Como jogar, Músicas, Paraquedas e Apoiar | 88 × 88 px, com o quadro do botão, como os outros |
 | Card achado na pista | 128 × 128 px |
 | Logotipo | Cerca de 900 × 400 px |
-| Fundos do menu, da loja, dos elementais, do ranking, do guia, das músicas, dos paraquedas e dos apoiadores | 1080 × 1920 px, com o assunto no centro |
+| Fundos do menu, da loja, dos elementais, do ranking, do guia, dos ajustes, das músicas, dos paraquedas e dos apoiadores | 1080 × 1920 px, com o assunto no centro |
 
 ## Sons e músicas
 

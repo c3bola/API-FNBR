@@ -47,11 +47,11 @@ const FRAMES: [key: string, label: string, hint: string][] = [
     .map(([key, label]): [string, string, string] => [`icon-${key}`, `Ícone: ${label}`, '88 × 88 px, com o quadro do botão.']),
 ];
 /** Botões que o jogo desenha enquanto não têm arquivo. */
-const EXTRA_ICONS: [key: string, label: string][] = [['elementals', 'elementais'], ['guide', 'como jogar'], ['music', 'músicas'], ['gliders', 'paraquedas'], ['support', 'apoiar']];
+const EXTRA_ICONS: [key: string, label: string][] = [['elementals', 'elementais'], ['guide', 'como jogar'], ['music', 'músicas'], ['gliders', 'paraquedas'], ['support', 'apoiar'], ['settings', 'ajustes']];
 const SCREENS: [key: string, label: string, hint: string][] = [
   ['logo', 'Logotipo do jogo', 'Cerca de 900 × 400 px, em fundo transparente. Sem arquivo, aparece o título escrito.'], ['menu-background', 'Fundo do menu', 'Sem arquivo, aparece o cenário do jogo.'],
   ['shop-background', 'Fundo da loja', 'Sem arquivo, o jogo desenha a barraca.'], ['elementals-background', 'Fundo dos elementais', 'Sem arquivo, o jogo desenha o fundo.'], ['ranking-background', 'Fundo do ranking', 'Sem arquivo, o jogo desenha o fundo.'],
-  ['guide-background', 'Fundo do guia', 'Sem arquivo, o jogo desenha o fundo.'], ['music-background', 'Fundo das músicas', 'Sem arquivo, o jogo desenha o fundo.'], ['gliders-background', 'Fundo dos paraquedas', 'Sem arquivo, o jogo desenha o fundo.'], ['support-background', 'Fundo dos apoiadores', 'Sem arquivo, o jogo desenha o fundo.'],
+  ['guide-background', 'Fundo do guia', 'Sem arquivo, o jogo desenha o fundo.'], ['music-background', 'Fundo das músicas', 'Sem arquivo, o jogo desenha o fundo.'], ['gliders-background', 'Fundo dos paraquedas', 'Sem arquivo, o jogo desenha o fundo.'], ['support-background', 'Fundo dos apoiadores', 'Sem arquivo, o jogo desenha o fundo.'], ['settings-background', 'Fundo dos ajustes', 'Sem arquivo, o jogo desenha o fundo.'],
 ];
 const SOUNDS: [key: string, label: string, file: string | null, hint: string][] = [
   ['menu', 'Música do menu', 'menu', 'Repete enquanto o menu está aberto.'], ['corrida', 'Música da corrida', null, 'Repete durante a partida. Sem arquivo, continua a do menu.'],

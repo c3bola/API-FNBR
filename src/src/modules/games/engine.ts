@@ -6,7 +6,7 @@
  * Só usa soma, subtração, multiplicação, divisão e raiz: são as contas que dão o mesmo resultado em qualquer navegador. Nada de seno, potência,
  * relógio ou Math.random aqui.
  */
-export const ENGINE_REVISION = 6;
+export const ENGINE_REVISION = 7;
 export const TICKS_PER_SECOND = 60;
 /** Uma partida acaba aqui, mesmo sem erro: 30 minutos. */
 export const MAX_TICKS = 30 * 60 * TICKS_PER_SECOND;
@@ -100,6 +100,9 @@ export interface GameRules {
   barRate?: number;
   /** Segundos do voo no card, entre completar a palavra e cair em outra corrida. */
   rideSeconds?: number;
+  // Chegou na revisão 7.
+  /** Tamanho do personagem, em % do original: o desenho e o corpo que bate e pega as coisas. Entre 75 e 130: fora disso as barras deixam de funcionar. */
+  playerSize?: number;
 }
 
 /** Um trecho gravado da corrida de outra pessoa: a pista dela e por onde ela passou, a cada `GHOST_STEP` instantes, em pares de x e y. `isDead` diz que ela caiu no fim dele. */
@@ -155,8 +158,10 @@ export interface RunResult { ticks: number; score: number; metres: number; coins
 /** O que aconteceu com um rival. */
 export const INVADED = { met: 1, passed: 2, won: 4 } as const;
 
-/** O corpo que bate nas coisas, em pé e deslizando. O desenho é um pouco maior. `reach` é a altura do meio, de onde se alcança o que há para pegar. */
-export const PLAYER = { width: 40, height: 130, low: 70, reach: 44 };
+/** O corpo que bate nos perigos, em pé e deslizando: o desenho é um pouco maior, e raspar não machuca. Para pegar coisas vale o desenho todo, dos pés ao alto da cabeça (`head`, e `lowHead` no deslize). */
+export const PLAYER = { width: 40, height: 130, low: 70, head: 163, lowHead: 88 };
+/** Quanto cada coisa alcança além do corpo, para os lados, para cima da cabeça e para baixo dos pés. */
+const GRAB = { coin: [40, 16, 16], elemental: [48, 30, 28], prize: [46, 28, 26], gear: [46, 24, 24], letter: [50, 24, 30] } as const;
 /** Altura do chão da fenda, que segura quem cairia. */
 export const BRIDGE_Y = 560;
 const DEATH_Y = 700;
@@ -317,6 +322,7 @@ export class GameRun {
   /** Quanto cada tipo de obstáculo cresce. */
   private readonly sizes: Record<HazardKind, number>;
   private readonly airY: number;
+  private readonly body: { size: number; width: number; height: number; low: number; head: number; lowHead: number };
   private nextGear: number;
   private gearCount = 0;
   private nextLetter: number;
@@ -362,7 +368,9 @@ export class GameRun {
     this.top = Math.max(rules.startSpeed, rules.maxSpeed) / TICKS_PER_SECOND;
     this.rampLength = Math.max(1, (rules.startSpeed + Math.max(rules.startSpeed, rules.maxSpeed)) / 2 * rules.secondsToMax);
     this.jumpSpeed = Math.sqrt(2 * GRAVITY * rules.jumpHeight);
-    this.airY = Math.max(PLAYER.height + 5, rules.airHeight ?? 175);
+    const size = Math.max(75, Math.min(130, rules.playerSize ?? 100)) / 100;
+    this.body = { size, width: PLAYER.width * size, height: PLAYER.height * size, low: PLAYER.low * size, head: PLAYER.head * size, lowHead: PLAYER.lowHead * size };
+    this.airY = Math.max(this.body.height + 5, rules.airHeight ?? 175);
     this.sizes = { low: this.fit('low'), tall: this.fit('tall'), air: this.wanted, drone: this.fit('drone'), roller: this.fit('roller'), bar: Math.min(1.6, this.wanted) };
     this.nextElemental = FIRST_PLATFORM * 0.75;
     this.nextLetter = rules.letterEvery ? FIRST_PLATFORM * 0.75 : Infinity;
@@ -423,12 +431,14 @@ export class GameRun {
     return true;
   }
   /** A altura do corpo agora. */
-  get bodyHeight(): number { return this.dash > 0 ? PLAYER.low : PLAYER.height; }
+  get bodyHeight(): number { return this.dash > 0 ? this.body.low : this.body.height; }
+  /** O tamanho do personagem, em relação ao original. */
+  get bodySize(): number { return this.body.size; }
   /** Ele só levanta depois que a barra passou. */
   private slip(): void {
     if (this.dashWait > 0) this.dashWait -= 1;
     if (!this.dash) return;
-    if (this.dash > 1 || !this.hazards.some(({ x, y, width, kind, isGone }) => kind === 'bar' && !isGone && x < this.x + PLAYER.width && x + width > this.x - PLAYER.width && y < this.y && y > this.y - PLAYER.height)) this.dash -= 1;
+    if (this.dash > 1 || !this.hazards.some(({ x, y, width, kind, isGone }) => kind === 'bar' && !isGone && x < this.x + this.body.width && x + width > this.x - this.body.width && y < this.y && y > this.y - this.body.height)) this.dash -= 1;
   }
 
   private jump(): boolean {
@@ -648,8 +658,8 @@ export class GameRun {
     let at = latest;
     for (; at > 0; at -= 1) {
       const [x, y] = [path[at * 2], path[at * 2 + 1]];
-      const under = other.platforms.filter((item) => item.x < x + PLAYER.width && item.x + item.width > x - PLAYER.width);
-      if (under.length !== 1 || under[0].kind !== 'solid' || Math.abs(under[0].y - y) > 1 || under[0].x + under[0].width < x + PLAYER.width) continue;
+      const under = other.platforms.filter((item) => item.x < x + this.body.width && item.x + item.width > x - this.body.width);
+      if (under.length !== 1 || under[0].kind !== 'solid' || Math.abs(under[0].y - y) > 1 || under[0].x + under[0].width < x + this.body.width) continue;
       floor = under[0];
       break;
     }
@@ -780,7 +790,7 @@ export class GameRun {
     this.isGrounded = false;
     this.floor = null;
     if (this.vy >= 0) {
-      const reach = PLAYER.width / 2;
+      const reach = this.body.width / 2;
       let floor = this.power[ROCHA] && before <= BRIDGE_Y + 0.01 ? BRIDGE_Y : Infinity;
       let under: Platform | null = null;
       for (const item of this.platforms) {
@@ -831,7 +841,7 @@ export class GameRun {
   }
 
   private touch(): void {
-    const [left, right, top] = [this.x - PLAYER.width / 2, this.x + PLAYER.width / 2, this.y - this.bodyHeight];
+    const [left, right, top] = [this.x - this.body.width / 2, this.x + this.body.width / 2, this.y - this.bodyHeight];
     const isProtected = this.safe > 0 || this.power[PIMENTAO] > 0 || this.power[ROCHA] > 0;
     for (const hazard of this.hazards) {
       if (!hazard.isGone && !isProtected) this.brush(hazard, left, right, top);
@@ -851,34 +861,33 @@ export class GameRun {
         return;
       }
     }
-    const centre = this.y - PLAYER.reach;
-    const reach = this.power[GALAXIA] || this.power[ROCHA] ? MAGNET : 0;
+    const pull = this.power[GALAXIA] || this.power[ROCHA] ? MAGNET : 0;
     for (const coin of this.coins) {
-      if (coin.isGone || !this.isNear(coin.x, coin.y, centre, reach || 40, reach || 60)) continue;
+      if (coin.isGone || !this.canGrab(coin, GRAB.coin, pull)) continue;
       coin.isGone = true;
       this.coinCount += 1;
       this.collect(this.rules.coinPoints);
       this.events.push({ type: 'coin', x: coin.x, y: coin.y });
     }
     for (const elemental of this.elementals) {
-      if (elemental.isGone || !this.isNear(elemental.x, elemental.y, centre, 48, 72)) continue;
+      if (elemental.isGone || !this.canGrab(elemental, GRAB.elemental)) continue;
       elemental.isGone = true;
       this.capture(elemental);
     }
     for (const prize of this.prizes) {
-      if (prize.isGone || !this.isNear(prize.x, prize.y, centre, 46, 70)) continue;
+      if (prize.isGone || !this.canGrab(prize, GRAB.prize)) continue;
       prize.isGone = true;
       this.found[prize.kind] += 1;
       this.events.push({ type: 'prize', x: prize.x, y: prize.y, kind: prize.kind });
     }
     for (const gear of this.gears) {
-      if (gear.isGone || !this.isNear(gear.x, gear.y, centre, 46, 68)) continue;
+      if (gear.isGone || !this.canGrab(gear, GRAB.gear)) continue;
       gear.isGone = true;
       this.gear = { kind: gear.kind, ticks: Math.round((this.rules.gearSeconds ?? 0) * TICKS_PER_SECOND) };
       this.events.push({ type: gear.kind ? 'slow' : 'fast', x: gear.x, y: gear.y });
     }
     for (const letter of this.letters) {
-      if (letter.isGone || !this.isNear(letter.x, letter.y, centre, 50, 74)) continue;
+      if (letter.isGone || !this.canGrab(letter, GRAB.letter)) continue;
       letter.isGone = true;
       this.events.push({ type: 'letter', x: letter.x, y: letter.y, letter: this.letter });
       this.collect(this.rules.letterPoints ?? 0, 3);
@@ -906,9 +915,14 @@ export class GameRun {
     }
   }
 
-  private isNear(x: number, y: number, centre: number, width: number, height: number): boolean {
-    return x > this.x - width && x < this.x + width && y > centre - height && y < centre + height;
+  /** O corpo inteiro pega, da cabeça aos pés. `pull` é a distância de onde as moedas vêm sozinhas. */
+  private canGrab({ x, y }: { x: number; y: number }, [side, up, down]: readonly [number, number, number], pull = 0): boolean {
+    const wide = Math.max(side * this.body.size, pull);
+    const head = this.dash > 0 ? this.body.lowHead : this.body.head;
+    return x > this.x - wide && x < this.x + wide && y > this.y - head - Math.max(up, pull) && y < this.y + Math.max(down, pull);
   }
+  /** Altura, acima do chão, do que só se pega pulando: passa da cabeça, e `part` é quanto do pulo ela pede. */
+  private over(part: number): number { return this.body.head + 30 + this.rules.jumpHeight * part; }
 
   private capture({ x, y, kind }: Elemental): void {
     const rule = this.rules.elementals[kind];
@@ -1223,7 +1237,7 @@ export class GameRun {
     const [width, height] = SIZES[kind];
     const isLow = (scale: number) => {
       const left = this.rules.jumpHeight - height * scale;
-      return left > 0 && 2 * Math.sqrt(2 * left / GRAVITY) * this.start * 0.95 >= width * scale + PLAYER.width + JUMP_SLACK * this.start;
+      return left > 0 && 2 * Math.sqrt(2 * left / GRAVITY) * this.start * 0.95 >= width * scale + this.body.width + JUMP_SLACK * this.start;
     };
     let scale = this.wanted;
     while (scale > 1 && !isLow(scale)) scale -= 0.05;
@@ -1285,17 +1299,17 @@ export class GameRun {
       if (random() < 0.4) this.arc();
       else {
         const count = 4 + Math.floor(random() * 5);
-        this.line(platform, random() * Math.max(0, 1 - (120 + count * 46) / platform.width), count, random() < 0.5 ? 50 : 50 + rules.jumpHeight * 0.75);
+        this.line(platform, random() * Math.max(0, 1 - (120 + count * 46) / platform.width), count, random() < 0.5 ? 50 : this.over(0.2));
       }
     }
     // Os prêmios ficam no alto: só o pulo duplo alcança.
-    if (this.due.length && platform.width > 200) this.prizes.push({ x: platform.x + platform.width * 0.55, y: platform.y - 60 - rules.jumpHeight * 1.2, kind: this.due.shift()!, isGone: false });
+    if (this.due.length && platform.width > 200) this.prizes.push({ x: platform.x + platform.width * 0.55, y: platform.y - this.over(0.95), kind: this.due.shift()!, isGone: false });
     if (platform.x < this.nextElemental) return;
     const kind = this.pick();
     this.nextElemental = platform.x + this.speedAt(platform.x) * TICKS_PER_SECOND * rules.elementalEvery * (0.7 + 0.6 * random());
     if (kind < 0) return;
     // Os mais raros ficam mais altos: os últimos só saem com o pulo duplo.
-    this.elementals.push({ x: platform.x + platform.width * (0.25 + random() * 0.5), y: platform.y - 60 - rules.jumpHeight * (0.35 + kind * 0.2), kind, isGone: false });
+    this.elementals.push({ x: platform.x + platform.width * (0.25 + random() * 0.5), y: platform.y - (kind ? this.over(0.05 + kind * 0.13) : 60 + rules.jumpHeight * 0.35), kind, isGone: false });
   }
 
   /** As letras do trecho que acabou de ser feito: uma no caminho de quem corre, a outra ao alcance de um pulo simples. Não usa sorteio: ligar as letras não muda a pista. */
@@ -1308,7 +1322,7 @@ export class GameRun {
         if (this.elementals.some(isNear(at, 170)) || this.prizes.some(isNear(at, 170)) || this.gates.some(isNear(at, 170)) || this.gears.some(isNear(at, 140))) continue;
         // Em cima de um perigo ela só serviria a quem se machuca.
         const isHigh = this.isHigh || this.hazards.some(isNear(at, 130));
-        this.letters.push({ x: at, y: home - 60 - (isHigh ? this.rules.jumpHeight * 0.5 : 0), isGone: false });
+        this.letters.push({ x: at, y: home - (isHigh ? this.over(0.35) : 60), isGone: false });
         this.isHigh = !this.isHigh;
         this.nextLetter = at + every;
       }
@@ -1333,7 +1347,7 @@ export class GameRun {
       if (kind !== 'solid' || width < 300 || at < this.nextGear) continue;
       if (this.elementals.some(isNear(at, 170)) || this.gates.some(isNear(at, 170)) || this.hazards.some(isNear(at, 160)) || this.props.some(isNear(at, 160))) continue;
       const slows = this.gearCount % 2 === 1;
-      this.gears.push({ x: at, y: home - (slows ? 50 : 60 + this.rules.jumpHeight * 0.55), kind: slows ? 1 : 0, isGone: false });
+      this.gears.push({ x: at, y: home - (slows ? 50 : this.over(0.35)), kind: slows ? 1 : 0, isGone: false });
       this.gearCount += 1;
       this.nextGear = at + every;
     }

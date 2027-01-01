@@ -1,0 +1,39 @@
+{
+  "date": "2026-12-31",
+  "title": "Corrida Infinita: proporções no painel e ajustes de cada pessoa",
+  "summary": "A equipe ganhou uma página para mudar o tamanho e o lugar de tudo no jogo, e cada pessoa pode ajustar os botões, o som e as cores para ela. O personagem agora pega os itens com o corpo inteiro.",
+  "version": "1.97.0",
+  "news": [],
+  "rules": [
+    {
+      "title": "O que pede pulo ficou mais alto",
+      "before": "Parte dos itens que pediam pulo ficava na altura da cabeça.",
+      "now": "Com o corpo inteiro pegando, o item que acelera, os prêmios e parte das moedas, letras e elementais ficam acima da cabeça, para o pulo continuar valendo.",
+      "link": {
+        "label": "Abrir Corrida e fases",
+        "route": "/jogos/infinito/corrida"
+      }
+    },
+    {
+      "title": "Rivais das invasões",
+      "before": "As gravações eram da pista anterior.",
+      "now": "A pista mudou, então as gravações recomeçam. Até haver corridas novas de pessoas, os rivais são as de treino.",
+      "link": {
+        "label": "Abrir Corrida e fases",
+        "route": "/jogos/infinito/corrida"
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "title": "Itens que passavam pela cabeça",
+      "before": "Os itens de velocidade, tanto o que acelera quanto o que atrasa, não eram pegos quando encostavam na cabeça do personagem.",
+      "now": "Tudo o que se coleta é pego com o corpo inteiro, dos pés ao alto da cabeça. O que machuca continua igual.",
+      "link": {
+        "label": "Abrir Corrida e fases",
+        "route": "/jogos/infinito/corrida"
+      }
+    }
+  ],
+  "todo": []
+}

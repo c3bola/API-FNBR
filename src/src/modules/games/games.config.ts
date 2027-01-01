@@ -1,4 +1,5 @@
 import { ELEMENTAL_KEYS, ElementalKey, ElementalRule, GameRules, PRIZE_KEYS } from './engine';
+import { changedLayout } from './games.layout';
 import type { Coin } from '../fortcards/fortcards.config';
 
 export const CHARACTER_KEYS = ['jonesy', 'heroina', 'embananado', 'abraco', 'acorde', 'demi'] as const;
@@ -68,6 +69,8 @@ export interface GameConfig {
   sprites: Record<string, GameSprite>;
   /** Tamanho de cada imagem e volume de cada som, em % do original e só o que difere de 100, pela vaga de `assets`. */
   sizes: Record<string, number>;
+  /** Proporções do jogo, pela chave de `LAYOUT_SLOTS`. Só as que diferem do original. */
+  layout: Record<string, number>;
   /** A distância entre a animação de captura e o elemental, em % do tamanho dela e só o que não está centralizado, pela vaga de `assets`. */
   offsets: Record<string, GameOffset>;
   /** As camadas do fundo de cada cenário, da mais longe para a mais perto. Sem nenhuma, o jogo desenha o dele. */
@@ -86,7 +89,7 @@ export const DEFAULT_CONFIG: GameConfig = {
     comboMax: 4, comboSeconds: 5, closeCall: 10, multiplierMax: 6, letterEvery: 18, letterPoints: 20, letterGrowth: 50, wordBonus: 300,
     rivalSeconds: 30, trainingRivals: 5, overtakeBonus: 50, invasionBonus: 250, entryReach: 500, entryRate: 30, entryMax: 150, entryTotal: 300, countSeconds: 0.75, arenaSpeed: 35,
     gearEvery: 70, gearPower: 15, gearSeconds: 3,
-    hazardSize: 150, airHeight: 175, dashSeconds: 0.6, dashPower: 25, dashWait: 0.8, barRate: 100, rideSeconds: 4,
+    hazardSize: 150, airHeight: 175, dashSeconds: 0.6, dashPower: 25, dashWait: 0.8, barRate: 100, rideSeconds: 4, playerSize: 100,
     elementals: [
       elemental('seta', 'Setinha', 40, 20, 8), elemental('galaxia', 'Galáxia', 26, 40, 9), elemental('pimentao', 'Pimentão', 16, 70, 7),
       elemental('doutor', 'Doutor', 10, 120, 0), elemental('banana', 'Embananado', 6, 200, 12), elemental('rocha', 'Rocha do Vazio', 2, 400, 9),
@@ -114,6 +117,7 @@ export const DEFAULT_CONFIG: GameConfig = {
   assets: {},
   sprites: {},
   sizes: {},
+  layout: {},
   offsets: {},
   scenes: {},
   texts: {},
@@ -179,6 +183,7 @@ export function normalizeConfig(value: unknown): GameConfig {
     shop: { isEnabled: typeof shop.isEnabled === 'boolean' ? shop.isEnabled : DEFAULT_CONFIG.shop.isEnabled, items: listed(DEFAULT_CONFIG.shop.items, shop.items, 'coin') },
     assets: Object.fromEntries(Object.entries(assets).filter(([key]) => !/^scenes\/\w+\/background$/.test(key))),
     sprites: isObject(saved.sprites) ? Object.fromEntries(Object.entries(saved.sprites).filter(([, item]) => isObject(item)).map(([key, item]) => [key, over(FIXED, item)])) : {},
+    layout: changedLayout(saved.layout),
     sizes: isObject(saved.sizes) ? Object.fromEntries(Object.entries(saved.sizes).filter((entry): entry is [string, number] => Number.isFinite(entry[1]) && entry[1] !== 100)) : {},
     offsets: isObject(saved.offsets) ? Object.fromEntries(Object.entries(saved.offsets).filter(([, item]) => isObject(item)).map(([key, item]) => [key, over(CENTRED, item)] as const).filter(([, { x, y }]) => x || y)) : {},
     scenes: scenes(saved.scenes, assets),

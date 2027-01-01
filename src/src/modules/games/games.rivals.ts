@@ -16,8 +16,8 @@ export const LONGEST = 60 * 60;
 export interface SiteRival extends Rival { id: string; name: string; avatarUrl: string | null; character: string | null; isTraining: boolean }
 
 /** O que faz duas corridas terem a mesma pista para a mesma semente. O que só muda pontos e tempos fica de fora. */
-export function trackOf({ startSpeed, maxSpeed, secondsToMax, jumpHeight, gapSize, hazardRate, coinRate, elementalEvery, stageMetres, difficulty, speedGrowth, elementals, gearEvery, gearPower, gearSeconds, hazardSize, airHeight, dashSeconds, dashPower, dashWait, barRate }: GameRules): string {
-  const shape = [ENGINE_REVISION, startSpeed, maxSpeed, secondsToMax, jumpHeight, gapSize, hazardRate, coinRate, elementalEvery, stageMetres, difficulty, speedGrowth, elementals.map(({ key, weight }) => [key, weight]), gearEvery, gearPower, gearSeconds, hazardSize, airHeight, dashSeconds, dashPower, dashWait, barRate];
+export function trackOf({ startSpeed, maxSpeed, secondsToMax, jumpHeight, gapSize, hazardRate, coinRate, elementalEvery, stageMetres, difficulty, speedGrowth, elementals, gearEvery, gearPower, gearSeconds, hazardSize, airHeight, dashSeconds, dashPower, dashWait, barRate, playerSize }: GameRules): string {
+  const shape = [ENGINE_REVISION, startSpeed, maxSpeed, secondsToMax, jumpHeight, gapSize, hazardRate, coinRate, elementalEvery, stageMetres, difficulty, speedGrowth, elementals.map(({ key, weight }) => [key, weight]), gearEvery, gearPower, gearSeconds, hazardSize, airHeight, dashSeconds, dashPower, dashWait, barRate, playerSize];
   return createHash('sha256').update(JSON.stringify(shape)).digest('hex');
 }
 

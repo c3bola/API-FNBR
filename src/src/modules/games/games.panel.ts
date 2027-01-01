@@ -9,6 +9,7 @@ import { COINS } from '../fortcards/fortcards.config';
 import { assetProblem, DEFAULT_COVER, offsetProblem, sceneProblem, sizeProblem, slotsOf, TELEGRAM_COVER } from './games.assets';
 import { configProblem, DEFAULT_CONFIG, GameConfig } from './games.config';
 import { payAndNotify, takeBack } from './games.prizes';
+import { LAYOUT_SLOTS, layoutProblem } from './games.layout';
 import { changedTexts, textProblem, textSlots } from './games.texts';
 import { publishSoon } from './games.telegram';
 import { DAY, findGame, listGames, lockGamePlayer, playUrl, RunStatus } from './games.store';
@@ -37,7 +38,7 @@ class GamesPanel {
        FROM (SELECT *, ${DAY('finished_at')} = ${DAY('NOW()')} AS today FROM gamification.tb_game_run WHERE fk_game = $1 AND status IN ('approved', 'review', 'rejected')) r`, [code])]);
     const { telegram, updatedAt: _updatedAt, ...shown } = game;
     const { texts: _none, ...defaults } = DEFAULT_CONFIG;
-    return { ...shown, playUrl: playUrl(code), telegramCoverUrl: TELEGRAM_COVER, bots: bots.map((bot) => ({ ...bot, shortName: telegram[bot.id] ?? null })), defaults: { ...defaults, imageUrl: DEFAULT_COVER }, slots: slotsOf(game.config), textSlots: textSlots(),
+    return { ...shown, playUrl: playUrl(code), telegramCoverUrl: TELEGRAM_COVER, bots: bots.map((bot) => ({ ...bot, shortName: telegram[bot.id] ?? null })), defaults: { ...defaults, imageUrl: DEFAULT_COVER }, slots: slotsOf(game.config), textSlots: textSlots(), layoutSlots: LAYOUT_SLOTS,
       coinNames: { coupon: COINS.coupon.plural, star: COINS.star.plural, vbuck: COINS.vbuck.plural }, supporterCodes: codes.map(({ id, code: name, ownerName }) => ({ id, code: name, ownerName })), stats: stats.rows[0] };
   }
 
@@ -50,10 +51,10 @@ class GamesPanel {
   async save(code: string, { title, description, imageUrl, isEnabled, isOnSite, config: input, telegram }: GameInput) {
     // Um painel anterior não manda tudo: o que falta fica como estava.
     const { config: old } = await findGame(code);
-    const config: GameConfig = { ...input, rules: { ...old.rules, ...input.rules }, gliders: input.gliders ?? old.gliders, sprites: input.sprites ?? old.sprites, sizes: input.sizes ?? old.sizes, offsets: input.offsets ?? old.offsets, scenes: input.scenes ?? old.scenes, texts: input.texts ? changedTexts(input.texts) : old.texts };
+    const config: GameConfig = { ...input, rules: { ...old.rules, ...input.rules }, gliders: input.gliders ?? old.gliders, sprites: input.sprites ?? old.sprites, sizes: input.sizes ?? old.sizes, layout: input.layout ?? old.layout, offsets: input.offsets ?? old.offsets, scenes: input.scenes ?? old.scenes, texts: input.texts ? changedTexts(input.texts) : old.texts };
     if (!title.trim()) throw new HttpError(400, 'Dê um título ao jogo.');
     if (imageUrl && !/^(\/uploads\/|https:\/\/)\S+$/.test(imageUrl)) throw new HttpError(400, 'A imagem do jogo precisa ser da biblioteca ou um endereço https.');
-    const problem = configProblem(config) ?? assetProblem(config.assets, config) ?? sceneProblem(config) ?? sizeProblem(config) ?? offsetProblem(config) ?? textProblem(input.texts ?? {});
+    const problem = configProblem(config) ?? assetProblem(config.assets, config) ?? sceneProblem(config) ?? sizeProblem(config) ?? offsetProblem(config) ?? layoutProblem(config.layout) ?? textProblem(input.texts ?? {});
     if (problem) throw new HttpError(400, problem);
     if (telegram) await this.checkNames(code, telegram);
     const saved = await pool.query(

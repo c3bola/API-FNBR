@@ -292,11 +292,60 @@ test('letters stay out of holes and dangers, do not change the track, and get fu
   assert.deepEqual([on.platforms, on.hazards, on.coins, on.elementals], [off.platforms, off.hazards, off.coins, off.elementals]);
   assert.equal(off.letters.length, 0);
   assert.ok(on.letters.length > 25);
-  for (const { x, y } of on.letters) assert.ok(on.platforms.some((item) => x > item.x && x < item.x + item.width && y < item.home && item.home - y < 200));
+  for (const { x, y } of on.letters) assert.ok(on.platforms.some((item) => x > item.x && x < item.x + item.width && y < item.home && item.home - y < rules.jumpHeight + 163 + 24));
   const lettersWith = (words) => { const run = new GameRun(rules, 77); run.words = words; while (run.edge < 60_000) run.section(); return run.letters.length; };
   const amounts = [0, 1, 2, 3].map(lettersWith);
   assert.ok(amounts.every((amount, index) => !index || amount < amounts[index - 1]), amounts.join());
   assert.equal(lettersWith(9), amounts[3], 'depois da quarta palavra, a distância não cresce mais');
+});
+
+/** Uma coisa só, parada à frente de quem corre em pé, a esta altura do chão. */
+const meets = (own, list, up, item = {}, slide = false) => {
+  const run = new GameRun({ ...rules, hazardRate: 0, ...own }, 5);
+  for (const name of ['coins', 'letters', 'elementals', 'prizes', 'gears', 'hazards', 'props']) run[name] = [];
+  const thing = { x: run.x + 60, y: run.y - up, isGone: false, ...item };
+  run[list] = [thing];
+  for (let tick = 0; tick < 24; tick += 1) { if (slide && tick === 1) run.slide(); run.step(); run[list] = [thing]; }
+  return thing.isGone;
+};
+
+test('the whole drawn body catches things, from the feet to the top of the head, and the slide lowers it', () => {
+  for (const [list, item] of [['coins'], ['letters'], ['elementals', { kind: 0 }], ['prizes', { kind: 0 }], ['gears', { kind: 0 }], ['gears', { kind: 1 }]]) {
+    for (const up of [0, 50, 100, 130, 160]) assert.ok(meets({}, list, up, item), `${list} a ${up}`);
+    assert.equal(meets({}, list, 210, item), false, `${list} acima da cabeça`);
+    assert.equal(meets({}, list, 160, item, true), false, `${list} com a pessoa deslizando`);
+  }
+});
+
+test('the size of the character changes what it reaches, and stays where the bars still work', () => {
+  assert.equal(meets({ playerSize: 130 }, 'gears', 210, { kind: 0 }), true);
+  assert.equal(meets({ playerSize: 75 }, 'gears', 160, { kind: 0 }), false);
+  const body = (playerSize) => new GameRun({ ...rules, playerSize }, 5).bodySize;
+  assert.deepEqual([body(undefined), body(10), body(900)], [1, 0.75, 1.3]);
+  const bar = new GameRun(rules, 5).boxOf('bar');
+  for (const size of [0.75, 1.3]) assert.ok(130 * size > bar.up && 70 * size < bar.up, 'em pé bate na barra, e deslizando passa');
+});
+
+test('what asks for a jump stays above the head', () => {
+  for (const playerSize of [75, 100, 130]) {
+    const run = new GameRun({ ...rules, playerSize, gearEvery: 30 }, 77);
+    while (run.edge < 60_000) run.section();
+    const fast = run.gears.filter(({ kind }) => !kind);
+    assert.ok(fast.length > 5);
+    for (const { x, y } of fast) { const under = run.platforms.find((item) => x > item.x && x < item.x + item.width); const up = under.home - y; assert.ok(up > 163 * playerSize / 100 + 24 && up < 163 * playerSize / 100 + 24 + rules.jumpHeight, `${playerSize}: ${up}`); }
+  }
+});
+
+test('the proportions keep only what differs, inside the limits, and the site receives all of them', () => {
+  const { LAYOUT_SLOTS, layoutOf, layoutProblem } = require('../dist/modules/games/games.layout.js');
+  assert.deepEqual(normalizeConfig({ layout: { 'foot-bottom': 12, 'menu-play': 100, 'pad-size': 9000, antiga: 5 } }).layout, { 'foot-bottom': 12 });
+  assert.deepEqual([layoutProblem({ 'foot-bottom': 12 }), DEFAULT_CONFIG.layout], [null, {}]);
+  assert.match(layoutProblem({ 'menu-play': 900 }), /Botão de jogar/);
+  assert.match(layoutProblem({ nada: 1 }), /não existe/);
+  const all = layoutOf({ 'foot-bottom': 12 });
+  assert.deepEqual([all['foot-bottom'], all['menu-play'], Object.keys(all).length], [12, 100, LAYOUT_SLOTS.length]);
+  assert.equal(new Set(LAYOUT_SLOTS.map(({ key }) => key)).size, LAYOUT_SLOTS.length);
+  for (const { key, default: usual, min, max } of LAYOUT_SLOTS) assert.ok(/^[a-z]+-[A-Za-z]+$/.test(key) && usual >= min && usual <= max, key);
 });
 
 /** Põe a palavra inteira na frente de quem corre. */
