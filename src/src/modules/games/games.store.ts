@@ -75,11 +75,14 @@ export async function bestRuns(code: string, where: string, values: unknown[], l
   return me ? rows : rows.map(({ isMe: _isMe, ...row }) => row);
 }
 
+/** A partida terminou depois de a equipe zerar o placar da conversa em que foi aberta, ou ele nunca foi zerado. */
+export const afterReset = (run: string) => `NOT EXISTS (SELECT 1 FROM gamification.tb_game_launch zl JOIN gamification.tb_game_chat_reset z ON z.fk_game = zl.fk_game AND z.fk_id_bot = zl.fk_id_bot AND z.chat_instance = zl.chat_instance
+  WHERE zl.id_launch = ${run}.fk_launch AND ${run}.finished_at <= z.reset_at)`;
 /** Todas as partidas da mesma conversa da abertura `$n`: o mesmo bot e a mesma `chat_instance`. */
 export const inSameChat = (column: string, launch: string) => `COALESCE(${column} IN (SELECT o.id_launch FROM gamification.tb_game_launch o JOIN gamification.tb_game_launch l ON l.fk_id_bot = o.fk_id_bot AND l.chat_instance = o.chat_instance WHERE l.id_launch = ${launch}), FALSE)`;
 const sameChat = (launch: string) => inSameChat('fk_launch', launch);
 export async function bestInChat(userId: string, code: string, launchId: string): Promise<number> {
-  return (await pool.query(`SELECT COALESCE(MAX(score), 0)::int AS best FROM gamification.tb_game_run WHERE fk_id_user = $1 AND fk_game = $2 AND status = 'approved' AND ${sameChat('$3')}`, [userId, code, launchId])).rows[0].best;
+  return (await pool.query(`SELECT COALESCE(MAX(score), 0)::int AS best FROM gamification.tb_game_run WHERE fk_id_user = $1 AND fk_game = $2 AND status = 'approved' AND ${sameChat('$3')} AND ${afterReset('tb_game_run')}`, [userId, code, launchId])).rows[0].best;
 }
 
 /** Guarda as regras uma vez só e devolve a chave delas. */

@@ -3,6 +3,7 @@ import { route } from '../../shared/http';
 import { currentUserId } from '../../shared/middlewares/admin.middleware';
 import { audioUpload } from '../../shared/middlewares/image-upload.middleware';
 import { storeAudio } from '../fortcards/fortcards.story';
+import { gamesGroups as groups } from './games.groups';
 import { gamesPanel as panel } from './games.panel';
 import { gamesSite as site } from './games.site';
 import { gamesTelegram as telegram } from './games.telegram';
@@ -12,15 +13,20 @@ const text = (request: Request, name: string) => request.query[name] as string |
 /** Só existe em quem abriu o jogo pelo Telegram. */
 const launchOf = (request: Request): string | undefined => Reflect.get(request, 'user')?.launch;
 
+const placeOf = ({ params }: Request<{ code: string; botId: string; chatInstance: string }>) => ({ code: params.code, botId: params.botId, chatInstance: params.chatInstance });
+
 export const gamesRoutes = Router();
 // Painel
 gamesRoutes.get('/games', route(() => panel.list()));
 gamesRoutes.get('/games/:code', route((request) => panel.get(request.params.code)));
 gamesRoutes.put('/games/:code', route((request) => panel.save(request.params.code, request.body)));
 gamesRoutes.post('/games/:code/release', route((request) => panel.release(request.params.code)));
+gamesRoutes.get('/games/:code/groups', route((request) => groups.list(request.params.code)));
+gamesRoutes.get('/games/:code/groups/:botId/:chatInstance', route((request) => groups.ranking(placeOf(request as never), text(request, 'period'))));
+gamesRoutes.post('/games/:code/groups/:botId/:chatInstance/reset', route((request) => groups.reset(placeOf(request as never), currentUserId(request))));
 gamesRoutes.post('/game-audio', audioUpload, route((request) => storeAudio(request.file!.buffer), 201));
 gamesRoutes.get('/game-runs', route((request) => panel.runs({
-  status: text(request, 'status'), search: text(request, 'search'), page: Number(request.query.page ?? 1), pageSize: Number(request.query.pageSize ?? 20) })));
+  status: text(request, 'status'), search: text(request, 'search'), game: text(request, 'game'), botId: text(request, 'botId'), chatInstance: text(request, 'chatInstance'), sort: text(request, 'sort'), page: Number(request.query.page ?? 1), pageSize: Number(request.query.pageSize ?? 20) })));
 gamesRoutes.get('/game-runs/:runId/replay', route((request) => panel.replay(request.params.runId)));
 gamesRoutes.post('/game-runs/:runId/decision', route((request) => panel.decide(request.params.runId, request.body, currentUserId(request))));
 gamesRoutes.patch('/game-players/:userId', route((request) => panel.setBlocked(request.params.userId, request.body.isBlocked)));

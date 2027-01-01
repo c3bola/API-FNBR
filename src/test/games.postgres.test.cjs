@@ -387,6 +387,52 @@ test('the score of the group follows the team, the retries and the choice of the
   await call(400, 'PUT', `${GAME}/visibility`, {}, hidden.token);
 });
 
+test('the team sees the ranking of each group, watches its runs and starts it again', options, async () => {
+  const { publishScores } = require('../dist/modules/games/games.telegram.js');
+  const settled = (ids) => until(async () => (await pool.query('SELECT 1 FROM gamification.tb_game_run WHERE id_run = ANY($1) AND score_next_at IS NOT NULL', [ids])).rowCount === 0, 'envio não concluído');
+  const [north, south] = [groupOf(), groupOf()];
+  const [pia, quim] = [await newPerson('Pia'), await newPerson('Quim')];
+  const [piaNorth, quimNorth, piaSouth] = [await open(pia, north), await open(quim, north), await open(pia, south)];
+  const [one, two, other] = [await race(piaNorth), await race(quimNorth), await race(piaSouth)];
+  await settled([one.id, two.id, other.id]);
+  const url = ({ chatInstance }) => `/games/infinito/groups/fortme/${encodeURIComponent(chatInstance)}`;
+  const groups = await call(200, 'GET', '/games/infinito/groups');
+  const listed = groups.find(({ chatInstance }) => chatInstance === north.chatInstance);
+  assert.deepEqual([listed.players, listed.runs, listed.bestScore, listed.chatId, listed.resetAt], [2, 2, Math.max(one.result.score, two.result.score), String(north.chatId), null]);
+
+  // Quem escolheu não aparecer vem marcado, sem ocupar uma posição.
+  await call(200, 'PUT', `${GAME}/visibility`, { isVisible: false }, quimNorth.token);
+  const { entries } = await call(200, 'GET', `${url(north)}?period=week`);
+  assert.deepEqual(entries.map(({ position, run }) => [position, run.user.id]).sort(), [[1, pia.userId], [null, quim.userId]].sort());
+  assert.equal(entries.every(({ run }) => run.hasReplay), true);
+  assert.equal((await call(200, 'GET', `/game-runs/${one.id}/replay`)).ticks, one.result.ticks);
+  await call(200, 'PUT', `${GAME}/visibility`, { isVisible: true }, quimNorth.token);
+  await settled([one.id, two.id]);
+  const filter = `botId=fortme&chatInstance=${encodeURIComponent(north.chatInstance)}`;
+  const runs = await call(200, 'GET', `/game-runs?game=infinito&sort=score&${filter}`);
+  assert.deepEqual(runs.items.map(({ score }) => score), [one.result.score, two.result.score].sort((a, b) => b - a));
+  await call(400, 'GET', '/game-runs?botId=fortme');
+
+  const points = (await mine(pia)).points;
+  const before = scores.length;
+  const reset = await call(200, 'POST', `${url(north)}/reset`);
+  assert.deepEqual([reset.players, reset.runs, reset.bestScore, reset.resetAt !== null], [0, 0, null, true]);
+  await until(() => scores.length >= before + 2, 'o Telegram não foi zerado');
+  await settled([one.id, two.id]);
+  assert.deepEqual(scores.slice(before).map(({ score, force, chatId }) => [score, force, chatId]), [[0, true, north.chatId], [0, true, north.chatId]]);
+  assert.deepEqual([(await chatRanking(piaNorth)).entries, (await mine(piaNorth)).best, (await call(200, 'GET', url(north))).entries], [[], 0, []]);
+  // Só este grupo: o outro, o recorde de todos e os pontos ficam.
+  assert.deepEqual([(await chatRanking(piaSouth)).entries.length, (await mine(pia)).best, (await mine(pia)).points], [1, Math.max(one.result.score, other.result.score), points]);
+  assert.equal((await call(200, 'GET', `/game-runs?${filter}`)).total, 2, 'as partidas continuam no painel');
+
+  // A próxima corrida já vale, mesmo menor do que a antiga.
+  const again = await race(piaNorth);
+  await settled([again.id]);
+  await publishScores();
+  assert.deepEqual([scores.at(-1).score, scores.at(-1).force, (await chatRanking(piaNorth)).entries.map(({ score }) => score)], [again.result.score, true, [again.result.score]]);
+  await call(404, 'POST', '/games/infinito/groups/fortme/nada/reset');
+});
+
 test('the team writes the texts of the game', options, async () => {
   const site = () => call(200, 'GET', '/elementario/games/infinito', undefined, null);
   assert.equal((await site()).texts['rarity.rocha'], 'Lendário');

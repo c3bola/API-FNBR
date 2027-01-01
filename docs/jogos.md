@@ -14,6 +14,8 @@ O toque em Jogar passa por `POST /bot-games/launch`, que guarda a conversa (`tb_
 
 O ranking de cada grupo sai das partidas abertas naquela conversa, reconhecida pelo `chat_instance` do Telegram. `GET /elementario/me/games/{code}/chat-ranking` devolve os 20 primeiros e quem está em volta da pessoa, da semana ou de sempre (`period`). O placar que aparece ao entrar é o da conversa. O ranking global, que junta todo mundo, é o mesmo do site. Partida aprovada vai para o placar do Telegram (`games.telegram.ts`), em segundo plano, com até 8 tentativas. Recusada depois pela equipe, o placar volta ao melhor que restou. 
 
+A equipe vê e zera o placar de cada grupo em `/jogos/<código>/placares` do painel (`games.groups.ts`). Zerar só guarda a hora em `tb_game_chat_reset`, por jogo, bot e conversa: valem as partidas que terminaram depois (`afterReset` em `games.store.ts`), e nada é apagado. O Telegram recebe zero de quem estava no placar e, dali em diante, todo envio daquela conversa vai com `force`, porque o novo recorde pode ser menor que o antigo. Conversas privadas não aparecem na página.
+
 Quem saiu dos rankings do Elementário joga, mas não aparece no grupo, a não ser que escolha aparecer nos jogos: a escolha feita no jogo (`show_in_ranking`, `PUT /elementario/me/games/{code}/visibility`) vale mais que a do Elementário, e só para os jogos. Ao aparecer, o melhor placar de cada conversa vai para o Telegram; ao sair, o placar é zerado lá.
 
 A mensagem “Fulano marcou X” é do próprio Telegram, quando a pessoa passa do recorde dela naquela conversa. O bot não manda outra.

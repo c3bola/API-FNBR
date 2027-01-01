@@ -3,7 +3,7 @@ import { transaction } from '../../infra/database/transaction';
 import { HttpError } from '../../shared/http';
 import { personJson } from '../../shared/person';
 import { supportersService } from '../supporters/supporters.service';
-import { GameRules, Rival } from './engine';
+import { ENGINE_REVISION, GameRules, Rival } from './engine';
 import { rivalsOf } from './games.rivals';
 import { COINS } from '../fortcards/fortcards.config';
 import { assetProblem, DEFAULT_COVER, offsetProblem, sceneProblem, sizeProblem, slotsOf, TELEGRAM_COVER } from './games.assets';
@@ -17,10 +17,10 @@ import { DAY, findGame, listGames, lockGamePlayer, playUrl, RunStatus } from './
 
 export interface GameInput { title: string; description: string; imageUrl: string | null; isEnabled: boolean; isOnSite?: boolean; config: Omit<GameConfig, 'texts' | 'sprites' | 'scenes' | 'gliders'> & Partial<Pick<GameConfig, 'texts' | 'sprites' | 'scenes' | 'gliders'>>; telegram?: Record<string, string> }
 
-const RUN = `r.id_run AS id, r.fk_game AS game, r.status, r.score, r.claimed_score AS "claimedScore", r.metres, r.coins, r.captured, r.ticks, COALESCE(r.stage, 0) AS stage, r.points, r.reasons, r.note, r.started_at AS "startedAt",
-  r.finished_at AS "finishedAt", r.decided_at AS "decidedAt", a.name AS author, COALESCE(g.is_blocked, FALSE) AS "isBlocked", ${personJson('p')} AS "user", r.inputs IS NOT NULL AS "hasReplay",
+export const RUN = `r.id_run AS id, r.fk_game AS game, r.status, r.score, r.claimed_score AS "claimedScore", r.metres, r.coins, r.captured, r.ticks, COALESCE(r.stage, 0) AS stage, r.points, r.reasons, r.note, r.started_at AS "startedAt",
+  r.finished_at AS "finishedAt", r.decided_at AS "decidedAt", a.name AS author, COALESCE(g.is_blocked, FALSE) AS "isBlocked", ${personJson('p')} AS "user", (r.inputs IS NOT NULL AND r.engine_revision = ${ENGINE_REVISION}) AS "hasReplay",
   CASE WHEN r.fk_launch IS NULL THEN 'site' ELSE 'telegram' END AS origin, place.name AS "groupName"`;
-const FROM = `FROM gamification.tb_game_run r JOIN iam.vw_user_profile p ON p.id_user = r.fk_id_user LEFT JOIN gamification.tb_game_player g ON g.fk_id_user = r.fk_id_user
+export const RUN_FROM = `FROM gamification.tb_game_run r JOIN iam.vw_user_profile p ON p.id_user = r.fk_id_user LEFT JOIN gamification.tb_game_player g ON g.fk_id_user = r.fk_id_user
   LEFT JOIN iam.vw_user_profile a ON a.id_user = r.fk_id_author LEFT JOIN gamification.tb_game_launch l ON l.id_launch = r.fk_launch
   LEFT JOIN community.tb_comunidade place ON place.platform = 'telegram' AND place.platform_id = l.chat_id::text`;
 const FINISHED = `r.status IN ('approved', 'review', 'rejected')`;
@@ -82,17 +82,20 @@ class GamesPanel {
     }
   }
 
-  async runs({ status, search, page = 1, pageSize = 20 }: { status?: string; search?: string; page?: number; pageSize?: number }) {
-    const where = `WHERE ${FINISHED} AND ($1::text IS NULL OR r.status = $1) AND ($2 = '' OR POSITION(LOWER($2) IN LOWER(p.name || ' ' || COALESCE(p.username, ''))) > 0)`;
-    const values = [status ?? null, search?.trim() ?? ''];
+  /** `botId` e `chatInstance` andam juntos: são o grupo. */
+  async runs({ status, search, game, botId, chatInstance, sort = 'recent', page = 1, pageSize = 20 }: { status?: string; search?: string; game?: string; botId?: string; chatInstance?: string; sort?: string; page?: number; pageSize?: number }) {
+    if (!botId !== !chatInstance) throw new HttpError(400, 'Para ver um grupo, informe o bot e a conversa.');
+    const where = `WHERE ${FINISHED} AND ($1::text IS NULL OR r.status = $1) AND ($2 = '' OR POSITION(LOWER($2) IN LOWER(p.name || ' ' || COALESCE(p.username, ''))) > 0)
+      AND ($3::text IS NULL OR r.fk_game = $3) AND ($4::text IS NULL OR (l.fk_id_bot = $4 AND l.chat_instance = $5))`;
+    const values = [status ?? null, search?.trim() ?? '', game ?? null, botId ?? null, chatInstance ?? null];
     const [items, total] = await Promise.all([
-      pool.query(`SELECT ${RUN} ${FROM} ${where} ORDER BY r.finished_at DESC, r.id_run LIMIT $3 OFFSET $4`, [...values, pageSize, (page - 1) * pageSize]),
-      pool.query(`SELECT COUNT(*)::int AS total ${FROM} ${where}`, values)]);
+      pool.query(`SELECT ${RUN} ${RUN_FROM} ${where} ORDER BY ${sort === 'score' ? 'r.score DESC, ' : ''}r.finished_at DESC, r.id_run LIMIT $6 OFFSET $7`, [...values, pageSize, (page - 1) * pageSize]),
+      pool.query(`SELECT COUNT(*)::int AS total ${RUN_FROM} ${where}`, values)]);
     return { items: items.rows, total: total.rows[0].total };
   }
 
   private async run(runId: string) {
-    const run = (await pool.query(`SELECT ${RUN} ${FROM} WHERE r.id_run = $1 AND ${FINISHED}`, [runId])).rows[0];
+    const run = (await pool.query(`SELECT ${RUN} ${RUN_FROM} WHERE r.id_run = $1 AND ${FINISHED}`, [runId])).rows[0];
     if (!run) throw new HttpError(404, 'Partida não encontrada.');
     return run;
   }

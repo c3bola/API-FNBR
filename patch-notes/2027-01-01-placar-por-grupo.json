@@ -1,0 +1,20 @@
+{
+  "date": "2027-01-01",
+  "title": "Corrida Infinita: placar por grupo e replays no painel",
+  "summary": "O painel mostra o placar de cada grupo do Telegram, deixa assistir às partidas e zerar o placar de um grupo só.",
+  "version": "1.99.0",
+  "rules": [
+    {
+      "title": "O placar de um grupo pode recomeçar",
+      "before": "O placar de um grupo guardava o melhor de cada pessoa para sempre.",
+      "now": "Depois de zerado, só contam as partidas que terminarem dali em diante, no jogo, na mensagem do bot e no placar do Telegram. Nenhuma partida, ponto ou prêmio é apagado, e o ranking de todos e os outros grupos não mudam.",
+      "link": {
+        "label": "Abrir o Placar por grupo",
+        "route": "/jogos/infinito/placares"
+      }
+    }
+  ],
+  "todo": [
+    "Zere primeiro um grupo pequeno e confira o placar na mensagem do jogo. O Telegram é atualizado pessoa por pessoa: em um grupo com muitos jogadores leva alguns minutos."
+  ]
+}
