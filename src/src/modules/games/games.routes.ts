@@ -6,6 +6,7 @@ import { storeAudio } from '../fortcards/fortcards.story';
 import { gamesEasy as easy } from './games.easy';
 import { gamesGroups as groups } from './games.groups';
 import { gamesPanel as panel } from './games.panel';
+import { gamesSecretStats as secretStats } from './games.secret-stats';
 import { gamesSite as site } from './games.site';
 import { gamesTelegram as telegram } from './games.telegram';
 
@@ -25,6 +26,14 @@ gamesRoutes.post('/games/:code/release', route((request) => panel.release(reques
 gamesRoutes.get('/games/:code/groups', route((request) => groups.list(request.params.code)));
 gamesRoutes.get('/games/:code/groups/:botId/:chatInstance', route((request) => groups.ranking(placeOf(request as never), text(request, 'period'))));
 gamesRoutes.post('/games/:code/groups/:botId/:chatInstance/reset', route((request) => groups.reset(placeOf(request as never), currentUserId(request))));
+gamesRoutes.put('/games/:code/groups/:botId/:chatInstance/schedule', route((request) => groups.saveSchedule(placeOf(request as never), request.body)));
+gamesRoutes.delete('/games/:code/groups/:botId/:chatInstance/schedule', route((request) => groups.saveSchedule(placeOf(request as never), null)));
+gamesRoutes.get('/games/:code/groups/:botId/:chatInstance/history', route((request) => groups.history(placeOf(request as never))));
+gamesRoutes.get('/games/:code/groups/:botId/:chatInstance/history/:seasonId', route((request) => groups.season(placeOf(request as never), request.params.seasonId)));
+gamesRoutes.post('/games/:code/groups/:botId/:chatInstance/history/:seasonId/restore', route((request) => groups.restore(placeOf(request as never), request.params.seasonId, request.body.updatesTelegram)));
+gamesRoutes.get('/games/:code/group-schedule', route((request) => groups.defaultSchedule(request.params.code)));
+gamesRoutes.put('/games/:code/group-schedule', route((request) => groups.saveDefaultSchedule(request.params.code, request.body)));
+gamesRoutes.get('/games/:code/secret', route((request) => secretStats.get(request.params.code, text(request, 'view'), Number(request.query.page ?? 1), Number(request.query.pageSize ?? 20))));
 gamesRoutes.get('/games/:code/easy-players', route((request) => easy.list(request.params.code)));
 gamesRoutes.post('/games/:code/easy-players', route((request) => easy.add(request.params.code, request.body.people, currentUserId(request))));
 gamesRoutes.delete('/games/:code/easy-players/:userId', route((request) => easy.remove(request.params.code, request.params.userId)));

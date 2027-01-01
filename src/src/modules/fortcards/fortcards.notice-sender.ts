@@ -4,6 +4,7 @@ import { html } from '../fortme/fortme.session';
 import { inClub } from '../vips/club-rights.service';
 import { Coin, coinName, COINS } from './fortcards.config';
 import { BotDelivery, BY_BOT, messagePlayer, NOTICE_PLAYERS, notify, noticeUrl, PlayerMessage } from './fortcards.notices';
+import { rewardText } from './fortcards.quest-rewards';
 import { LIVE_QUEST } from './fortcards.quests';
 import { STORY_READY } from './fortcards.site-story';
 import { rememberTradeArt, tradeNotice } from './fortcards.trade-notice';
@@ -18,16 +19,16 @@ const QUEST_WAIT = `INTERVAL '5 minutes'`;
 /** Avisa das missões e dos álbuns que entraram no ar. Com o aviso desligado eles também são marcados, para não saírem todos quando alguém ligar. */
 export async function announceNews(): Promise<void> {
   await transaction(async (client) => {
-    const quests = (await client.query<{ id: string; title: string; coin: Coin; amount: number; position: number }>(
+    const quests = (await client.query<{ id: string; title: string; position: number } & Parameters<typeof rewardText>[0]>(
       `UPDATE gamification.tb_fortcards_quest q SET announced_at = NOW()
        WHERE ${LIVE_QUEST} AND q.announced_at IS NULL AND NOT EXISTS (
          SELECT 1 FROM gamification.tb_fortcards_quest q WHERE ${LIVE_QUEST} AND q.announced_at IS NULL AND q.created_at > NOW() - ${QUEST_WAIT})
-       RETURNING id_quest::text AS id, title, reward_coin AS coin, reward_amount AS amount, display_order AS position`)).rows
+       RETURNING id_quest::text AS id, title, display_order AS position, reward_coin AS "rewardCoin", reward_amount AS "rewardAmount", first_count AS "firstCount", GREATEST(first_count - first_given, 0) AS "firstLeft", first_coin AS "firstCoin", first_amount AS "firstAmount"`)).rows
       .sort((a, b) => a.position - b.position || Number(a.id) - Number(b.id));
     if (quests.length) {
       await notify(client, 'quest', {
         title: quests.length === 1 ? 'Nova missão disponível' : `${quests.length} novas missões disponíveis`, link: '/conta/missoes',
-        body: quests.map(({ title, coin, amount }) => `${COINS[coin].icon} ${title}: +${amount.toLocaleString('pt-BR')} ${coinName(coin, amount)}`).join('\n'),
+        body: quests.map((quest) => quest.firstLeft ? `${quest.title}: ${rewardText(quest)}` : `${COINS[quest.rewardCoin].icon} ${quest.title}: +${quest.rewardAmount.toLocaleString('pt-BR')} ${coinName(quest.rewardCoin, quest.rewardAmount)}`).join('\n'),
       });
     }
     const stories = (await client.query<{ code: string; title: string; description: string }>(

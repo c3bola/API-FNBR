@@ -144,7 +144,7 @@ export async function reviewQuests(botId: string, telegramUserId: number | null,
   const windows = await questWindows();
   // Uma missão desativada continua na lista de quem saiu, para a pessoa saber como liberar o que perdeu.
   const { rows } = await pool.query<QuestStatus>(
-    `SELECT ${questColumns(`COALESCE(d.chat, q.chat)`)}, ${QUEST_DONE} AND d.left_at IS NULL AS "isDone", d.left_at IS NOT NULL AS "hasLeft", COALESCE(d.owed, 0) AS owed,
+    `SELECT ${questColumns(`COALESCE(d.chat, q.chat)`)}, ${QUEST_DONE} AND d.left_at IS NULL AS "isDone", d.left_at IS NOT NULL AS "hasLeft", COALESCE(d.owed, 0) AS owed, d.first_at IS NOT NULL AS "isFirst",
             LEAST(${PROGRESS}, q.target)::int AS progress
      FROM gamification.tb_fortcards_quest q JOIN gamification.tb_fortcards_player p ON p.fk_id_user = $1 ${windowJoin('$3', '$4')}
      LEFT JOIN gamification.tb_fortcards_quest_done d ON d.fk_id_quest = q.id_quest AND d.fk_id_user = $1
@@ -154,7 +154,7 @@ export async function reviewQuests(botId: string, telegramUserId: number | null,
   const channels = rows.some(isOpen) ? await followableChannels(userId) : [];
   /** As dos jogos levam ao jogo, no mesmo lugar do endereço do canal. */
   const game = rows.some(({ kind }) => kind.startsWith('game_')) ? await whereToPlay() : null;
-  return { completed, quests: rows.map((quest) => ({ ...quest, ...(isOpen(quest) ? { channels } : {}), ...(game && quest.kind.startsWith('game_') ? { chatName: game.name, chatUrl: game.url } : {}), progress: quest.isDone ? quest.target : quest.progress, renewsAt: windows.get(quest.id)?.renewsAt ?? null })) };
+  return { completed, quests: rows.map((quest) => ({ ...quest, ...(quest.isFirst && !quest.repeatUnit ? { rewardCoin: quest.firstCoin, rewardAmount: quest.firstAmount } : {}), ...(isOpen(quest) ? { channels } : {}), ...(game && quest.kind.startsWith('game_') ? { chatName: game.name, chatUrl: game.url } : {}), progress: quest.isDone ? quest.target : quest.progress, renewsAt: windows.get(quest.id)?.renewsAt ?? null })) };
 }
 
 /** As que já têm data para começar. O endereço do canal só aparece quando a missão começa. */

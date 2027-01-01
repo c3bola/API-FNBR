@@ -21,6 +21,8 @@ export type RepeatUnit = 'hour' | 'day' | 'week' | 'month';
 export interface QuestSchedule { repeatUnit: RepeatUnit | null; repeatEvery: number; startsAt: Date | null; endsAt: Date | null }
 export interface Quest extends QuestSchedule {
   id: number; kind: QuestKind; title: string; description: string; target: number; chat: string | null; chatName: string | null; chatUrl: string | null; rewardCoin: Coin; rewardAmount: number;
+  /** O prêmio que só as primeiras pessoas levam, no lugar da recompensa comum. `firstLeft` diz quantos ainda não saíram. */
+  firstCount: number; firstLeft: number; firstCoin: Coin; firstAmount: number; /** Esta pessoa levou o prêmio dos primeiros. */ isFirst?: boolean;
 }
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -69,8 +71,8 @@ export const windowValues = (windows: Map<number, QuestWindow>): [number[], (str
 export const windowJoin = (ids: string, since: string) =>
   `JOIN (SELECT id, COALESCE(since, '-infinity') AS since FROM UNNEST(${ids}::int[], ${since}::timestamptz[]) w(id, since)) win ON win.id = q.id_quest`;
 
-/** Está no ar: ligada, já começou e ainda não acabou. */
-export const LIVE_QUEST = '(q.is_active AND (q.starts_at IS NULL OR q.starts_at <= NOW()) AND (q.ends_at IS NULL OR q.ends_at > NOW()))';
+/** Está no ar: ligada, já começou e ainda não acabou. A que só premia os primeiros acaba com os prêmios. */
+export const LIVE_QUEST = '(q.is_active AND (q.starts_at IS NULL OR q.starts_at <= NOW()) AND (q.ends_at IS NULL OR q.ends_at > NOW()) AND (q.reward_amount > 0 OR q.first_given < q.first_count))';
 /** A pessoa já cumpriu: uma vez, ou neste período quando a missão se repete. `d` é a linha de `tb_fortcards_quest_done`. */
 export const QUEST_DONE = '(d.fk_id_user IS NOT NULL AND (q.repeat_unit IS NULL OR COALESCE(d.period_at, d.created_at) >= win.since))';
 

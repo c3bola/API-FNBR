@@ -17,6 +17,7 @@ import { brasiliaDay, coinName, COINS, readSettings, TRADE_CHANNEL } from './for
 import { evolutionOf, evolutions, evolve } from './fortcards.evolution';
 import { gameValues } from './fortcards.guide';
 import { LockedCard, lockedCards, QuestStatus, reviewQuests } from './fortcards.membership';
+import { firstText, rewardText } from './fortcards.quest-rewards';
 import { repeatText } from './fortcards.quests';
 import { quotaText, tradeQuota } from './fortcards.quota';
 import { fortcardsShop } from './fortcards.shop';
@@ -43,7 +44,6 @@ const SILENT: Reply = { status: 'ok', response: { type: 'none' } };
 const isPrivate = (session: Session) => session.context.chatType === 'private';
 const owner = (session: Session) => session.context.telegramUserId;
 const person = (trader: Trader) => mention(trader.telegramId, trader.name);
-const reward = (quest: Quest) => `${COINS[quest.rewardCoin].icon} ${quest.rewardAmount.toLocaleString('pt-BR')} ${coinName(quest.rewardCoin, quest.rewardAmount)}`;
 
 class FortcardsBot {
   private readonly images = new ElementalImages(new FortmeJobs());
@@ -341,7 +341,7 @@ class FortcardsBot {
     /** `2/5 · todo dia · até 31/12, 21:00` */
     const extra = (quest: QuestStatus) => [
       !quest.isDone && !quest.hasLeft && quest.target > 1 ? `${quest.progress}/${quest.target}` : '', repeatText(quest), !quest.isDone && quest.endsAt ? `até ${moment(quest.endsAt)}` : ''].filter(Boolean).join(' · ');
-    const lines = quests.map((quest) => `${quest.isDone ? '✅' : quest.hasLeft ? '🔒' : '🔄'} <b>${html(quest.title)}</b> · ${reward(quest)}${extra(quest) && ` · ${extra(quest)}`}${detail(quest) && `\n<i>${html(detail(quest))}</i>`}${
+    const lines = quests.map((quest) => `${quest.isDone ? '✅' : quest.hasLeft ? '🔒' : '🔄'} <b>${html(quest.title)}</b> · ${rewardText(quest)}${extra(quest) && ` · ${extra(quest)}`}${detail(quest) && `\n<i>${html(detail(quest))}</i>`}${
       quest.isDone || !quest.chatUrl ? '' : `\n👉 <a href="${html(quest.chatUrl)}">${html(quest.chatName!)}</a>`}${
       quest.channels?.length ? `\n👉 ${quest.channels.slice(0, 5).map(({ name, url }) => `<a href="${html(url)}">${html(name)}</a>`).join(' · ')}` : ''}`);
     const done = quests.filter((quest) => quest.isDone).length;
@@ -504,7 +504,7 @@ class FortcardsBot {
   }
 
   private announce(session: Session, quests: Quest[]): FortmeDirectMessage[] {
-    return quests.map((quest) => this.message(session, 'tarefas', note(session, 'tarefas/done', { quest: html(quest.title), reward: reward(quest) })));
+    return quests.map((quest) => this.message(session, 'tarefas', note(session, 'tarefas/done', { quest: html(quest.title), reward: `${COINS[quest.rewardCoin].icon} ${quest.rewardAmount.toLocaleString('pt-BR')} ${coinName(quest.rewardCoin, quest.rewardAmount)}${quest.isFirst ? `. ${firstText(quest)}` : ''}` })));
   }
 
   private withMessages(reply: Reply, directMessages: FortmeDirectMessage[]): Reply {

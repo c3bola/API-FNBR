@@ -1701,6 +1701,36 @@ test('a quest that repeats is paid once in each period, and shows how much is mi
   assert.equal(kept.repeatUnit, 'day');
 });
 
+test('the first people to finish a quest get another reward, each one only once', options, async () => {
+  await call(400, 'POST', '/fortcards/quests', { kind: 'pack', title: 'x', rewardCoin: 'vbuck', rewardAmount: 0 });
+  await call(400, 'POST', '/fortcards/quests', { kind: 'pack', title: 'x', rewardCoin: 'vbuck', rewardAmount: 0, firstCount: 1, firstCoin: 'star', firstAmount: 5, repeatUnit: 'day' });
+  const quest = await newQuest({ kind: 'pack', title: 'Chegar antes', firstCount: 1, firstCoin: 'star', firstAmount: 5 });
+  const only = await newQuest({ kind: 'pack', title: 'Só o primeiro', rewardAmount: 0, firstCount: 1, firstCoin: 'coupon', firstAmount: 9 });
+  const people = [];
+  for (const name of ['Ivo', 'Jade', 'Kika']) people.push(await collector(name));
+  const open = await statusOf(people[2], quest);
+  assert.deepEqual([open.firstReward, open.isFirst, open.rewardAmount], [{ coin: 'star', amount: 5, total: 1, left: 1 }, false, 100]);
+  assert.match((await send('tarefas', people[2])).text, /Chegar antes.*🏆 .*5 .* para a primeira pessoa, e .*100 .* para as demais/);
+  // Ao mesmo tempo: só uma leva.
+  await Promise.all(people.slice(0, 2).map((person) => send('card', person)));
+  const got = async (person, item) => (await player(person)).statement.filter((entry) => entry.origin === 'quest' && entry.note === item.title).map(({ coin, amount }) => [coin, amount]);
+  const both = await Promise.all(people.slice(0, 2).map((person) => got(person, quest)));
+  assert.deepEqual(both.flat().sort(), [['star', 5], ['vbuck', 100]]);
+  assert.deepEqual((await Promise.all(people.slice(0, 2).map((person) => got(person, only)))).flat(), [['coupon', 9]]);
+  const winner = people[both.findIndex(([entry]) => entry[0] === 'star')];
+  const done = await statusOf(winner, quest);
+  assert.deepEqual([done.isDone, done.isFirst, done.rewardCoin, done.rewardAmount, done.firstReward.left], [true, true, 'star', 5, 0]);
+  // Os que vêm depois ficam com a comum, e a que só tinha o prêmio sai do ar.
+  await send('card', people[2]);
+  assert.deepEqual([await got(people[2], quest), await got(people[2], only), await statusOf(people[2], only)], [[['vbuck', 100]], [], undefined]);
+  const saved = (await call(200, 'GET', '/fortcards/quests')).find(({ id }) => id === quest.id);
+  assert.deepEqual([saved.firstGiven, saved.firstPeople.map(({ id }) => id), saved.completedBy], [1, [await idOf(winner)], 3]);
+  // Um painel anterior não conhece o prêmio e não o apaga.
+  const kept = await call(200, 'PUT', `/fortcards/quests/${quest.id}`, { kind: 'pack', title: quest.title, rewardCoin: 'vbuck', rewardAmount: 100, isActive: false });
+  assert.deepEqual([kept.firstCount, kept.firstCoin, kept.firstAmount], [1, 'star', 5]);
+  await pool.query('UPDATE gamification.tb_fortcards_quest SET is_active = FALSE WHERE id_quest = ANY($1)', [[quest.id, only.id]]);
+});
+
 test('a scheduled quest starts and ends on its own, and what was done before does not count', options, async () => {
   const beto = await collector('Beto');
   const inHours = (hours) => new Date(Date.now() + hours * 3600_000).toISOString();

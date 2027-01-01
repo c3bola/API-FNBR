@@ -77,9 +77,13 @@ export async function bestRuns(code: string, where: string, values: unknown[], l
 
 /** O placar que a pessoa fez, e que ela vê nas próprias partidas. `score` é o que conta, e só é menor para quem está com pontos reduzidos. */
 export const ownScore = (run: string) => `COALESCE(${run}.full_score, ${run}.score)`;
-/** A partida terminou depois de a equipe zerar o placar da conversa em que foi aberta, ou ele nunca foi zerado. */
+/** Por quantos dias o placar zerado de um grupo fica guardado. */
+export const GROUP_HISTORY_DAYS = 30;
+/** O período em que as partidas contam no placar atual da conversa: tudo, para a que nunca foi zerada. `reset` pode ser um LEFT JOIN. */
+export const countedNow = (reset: string) => `COALESCE(${reset}.counted, TSTZMULTIRANGE(TSTZRANGE(${reset}.reset_at, NULL, '()')))`;
+/** A partida conta no placar atual da conversa em que foi aberta: terminou depois de ele ser zerado, ou é de um placar restaurado. */
 export const afterReset = (run: string) => `NOT EXISTS (SELECT 1 FROM gamification.tb_game_launch zl JOIN gamification.tb_game_chat_reset z ON z.fk_game = zl.fk_game AND z.fk_id_bot = zl.fk_id_bot AND z.chat_instance = zl.chat_instance
-  WHERE zl.id_launch = ${run}.fk_launch AND ${run}.finished_at <= z.reset_at)`;
+  WHERE zl.id_launch = ${run}.fk_launch AND NOT ${run}.finished_at <@ ${countedNow('z')})`;
 /** Todas as partidas da mesma conversa da abertura `$n`: o mesmo bot e a mesma `chat_instance`. */
 export const inSameChat = (column: string, launch: string) => `COALESCE(${column} IN (SELECT o.id_launch FROM gamification.tb_game_launch o JOIN gamification.tb_game_launch l ON l.fk_id_bot = o.fk_id_bot AND l.chat_instance = o.chat_instance WHERE l.id_launch = ${launch}), FALSE)`;
 const sameChat = (launch: string) => inSameChat('fk_launch', launch);
@@ -152,7 +156,7 @@ export async function eraseGames(client: PoolClient, userId: string): Promise<vo
   await client.query(`DELETE FROM gamification.tb_game_run WHERE fk_id_user = $1 AND (finished_at IS NULL OR finished_at < NOW() - INTERVAL '1 day')`, [userId]);
   await client.query(
     `UPDATE gamification.tb_game_run SET points = CASE WHEN status = 'rejected' THEN 0 ELSE points END, status = 'erased', inputs = NULL, checkpoints = '[]', reasons = '[]', note = NULL,
-       score_next_at = NULL, score = NULL, full_score = NULL, leads = NULL, reading = NULL, claimed_score = NULL, metres = NULL, coins = NULL, captured = NULL, haul = 0, style = 0, combo = 1, letters = 0, words = 0, secret = 0, character_key = NULL WHERE fk_id_user = $1`, [userId]);
+       score_next_at = NULL, score = NULL, full_score = NULL, leads = NULL, reading = NULL, claimed_score = NULL, metres = NULL, coins = NULL, captured = NULL, haul = 0, style = 0, combo = 1, letters = 0, words = 0, secret = 0, secret_gates = NULL, secret_height = NULL, character_key = NULL WHERE fk_id_user = $1`, [userId]);
   await client.query('DELETE FROM gamification.tb_game_invasion i USING gamification.tb_game_run r WHERE r.id_run = i.fk_id_run AND (i.fk_id_rival = $1 OR r.fk_id_user = $1)', [userId]);
   // O que já foi entregue é do FortCards e fica; o que ainda esperava some com a partida.
   await client.query('UPDATE gamification.tb_game_prize SET taken_at = NOW() WHERE fk_id_user = $1 AND paid_at IS NULL AND taken_at IS NULL', [userId]);
@@ -172,6 +176,8 @@ export async function cleanGames(): Promise<void> {
   await pool.query(`UPDATE gamification.tb_game_run SET inputs = NULL, leads = NULL WHERE inputs IS NOT NULL AND status IN ('approved', 'rejected') AND finished_at < NOW() - INTERVAL '30 days'`);
   // Um trecho sai quando nenhuma corrida que o recebeu precisa mais ser refeita.
   await pool.query(`DELETE FROM gamification.tb_game_ghost g WHERE created_at < NOW() - INTERVAL '15 days' AND NOT EXISTS (SELECT 1 FROM gamification.tb_game_run r WHERE r.inputs IS NOT NULL AND g.id_run = ANY(r.rivals))`);
+  // As partidas do placar guardado continuam; só não dá mais para restaurá-lo.
+  await pool.query(`DELETE FROM gamification.tb_game_chat_season WHERE ended_at < NOW() - INTERVAL '${GROUP_HISTORY_DAYS} days'`);
   // Quem abriu e não terminou nenhuma partida. As outras aberturas dizem de qual conversa é cada placar.
   await pool.query(`DELETE FROM gamification.tb_game_launch l WHERE created_at < NOW() - INTERVAL '2 days' AND NOT EXISTS (SELECT 1 FROM gamification.tb_game_run r WHERE r.fk_launch = l.id_launch)`);
 }

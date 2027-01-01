@@ -1,0 +1,17 @@
+{
+  "date": "2027-01-01",
+  "title": "Corrida Infinita: quem chegou perto do segredo",
+  "summary": "A equipe vê quantas pessoas chegaram a cada etapa do segredo e o histórico de quem quase achou.",
+  "version": "1.102.0",
+  "rules": [
+    {
+      "title": "Cada corrida guarda até onde chegou no segredo",
+      "before": "Só ficava registrado quem começava a subir ou achava o personagem.",
+      "now": "Ficam guardados também os portais seguidos e a altura da subida. As corridas antigas que ainda têm replay são medidas aos poucos.",
+      "link": {
+        "label": "Abrir o Segredo",
+        "route": "/jogos/infinito/segredo"
+      }
+    }
+  ]
+}

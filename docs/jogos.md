@@ -14,7 +14,11 @@ O toque em Jogar passa por `POST /bot-games/launch`, que guarda a conversa (`tb_
 
 O ranking de cada grupo sai das partidas abertas naquela conversa, reconhecida pelo `chat_instance` do Telegram. `GET /elementario/me/games/{code}/chat-ranking` devolve os 20 primeiros e quem está em volta da pessoa, da semana ou de sempre (`period`). O placar que aparece ao entrar é o da conversa. O ranking global, que junta todo mundo, é o mesmo do site. Partida aprovada vai para o placar do Telegram (`games.telegram.ts`), em segundo plano, com até 8 tentativas. Recusada depois pela equipe, o placar volta ao melhor que restou. 
 
-A equipe vê e zera o placar de cada grupo em `/jogos/<código>/placares` do painel (`games.groups.ts`). Zerar só guarda a hora em `tb_game_chat_reset`, por jogo, bot e conversa: valem as partidas que terminaram depois (`afterReset` em `games.store.ts`), e nada é apagado. O Telegram recebe zero de quem estava no placar e, dali em diante, todo envio daquela conversa vai com `force`, porque o novo recorde pode ser menor que o antigo. Conversas privadas não aparecem na página.
+A equipe vê e zera o placar de cada grupo em `/jogos/<código>/placares` do painel (`games.groups.ts`). O placar atual de uma conversa é só um período, guardado em `tb_game_chat_reset.counted` por jogo, bot e conversa: valem as partidas que terminaram dentro dele (`countedNow` e `afterReset` em `games.store.ts`), e nenhuma é copiada nem apagada. O Telegram recebe zero de quem estava no placar e, dali em diante, todo envio daquela conversa vai com `force`, porque o novo recorde pode ser menor que o antigo. Conversas privadas não aparecem na página.
+
+Ao zerar, o período fechado vira uma linha de `tb_game_chat_season`, que fica 30 dias no histórico (`GROUP_HISTORY_DAYS`). Restaurar junta esse período ao atual: contam as partidas dos dois, e cada pessoa fica com a melhor. O Telegram só recebe os placares restaurados na hora se a equipe pedir, porque ele pode avisar na conversa o de cada pessoa.
+
+O reinício automático (`tb_game_chat_schedule`, regras em `games.group-schedule.ts`) é diário, semanal, quinzenal ou mensal, no horário de Brasília. Há um padrão por jogo e uma escolha por grupo, que vale mais; nenhum vem ligado. A API confere a cada 30 segundos e fecha o placar na hora marcada, e não na hora em que conferiu: uma API parada à meia-noite não muda de que placar é cada partida. Uma escolha nova só vale do próximo horário em diante.
 
 Quem saiu dos rankings do Elementário joga, mas não aparece no grupo, a não ser que escolha aparecer nos jogos: a escolha feita no jogo (`show_in_ranking`, `PUT /elementario/me/games/{code}/visibility`) vale mais que a do Elementário, e só para os jogos. Ao aparecer, o melhor placar de cada conversa vai para o Telegram; ao sair, o placar é zerado lá.
 
@@ -90,6 +94,8 @@ A subida que dá o personagem secreto (`phase: 'climb'` no motor). Quem atravess
 
 O desenho está em `climb.ts` e em `ascent` de `view.ts`. O clarão cresce e some devagar, e com “Menos movimento” a tela escurece em vez de clarear.
 
+A página Segredo do painel (`games.secret-stats.ts`) mostra quantas pessoas chegaram a cada etapa e as tentativas de quem chegou perto: começou a subir ou parou a um portal. Cada partida conferida guarda os portais seguidos e a altura (`secret_gates` e `secret_height`, medidos por `games.secret-progress.ts`). As antigas são medidas aos poucos, pelos toques, enquanto eles existirem. Quem já tinha o personagem não conta.
+
 ## Correção dos placares da revisão 4
 
 Na primeira versão o voo e os multiplicadores davam placar demais. `npm run db:fix-game-scores` refaz essas corridas com os mesmos toques e o motor da época, só com a conta corrigida (`database/game-scores-r4/engine.cjs`), e mostra o antes e o depois. Com `-- --confirm=<banco>` grava, numa transação: placar, pontos, saldo e placar do Telegram. O valor antigo fica em `original_score` e `original_points`, e repetir não corrige de novo. Se alguém já tiver gastado pontos que sairiam, nada é gravado e o nome aparece. As que esperam a equipe continuam esperando. Precisa da migração `070`.
@@ -104,6 +110,7 @@ Na primeira versão o voo e os multiplicadores davam placar demais. `npm run db:
 - O portal corta também a plataforma: um lado em cada cenário.
 - `cache.ts` guarda céus e brilhos prontos. As camadas do fundo são decodificadas e reduzidas ao tamanho da tela em `layers.worker.ts`, fora do caminho do jogo, e as do próximo cenário ficam prontas antes de ele aparecer.
 - O jogo só abre com os botões, as molduras e o fundo do primeiro cenário prontos, com uma barra de carregamento. As imagens dos menus ficam guardadas: antes eram baixadas de novo a cada volta da corrida, e a tela da derrota aparecia sem elas.
+- A vista da corrida (`camera.ts`) acompanha o piso, e não cada pulo. Num pulo muito alto ela se afasta até caberem a pessoa e o piso, e na queda vai para o piso em que a pessoa vai cair (`floorUnder`). Se não couberem os dois, o piso vem antes da cabeça. Isso vale também com “Menos movimento”, porque sem o piso não dá para jogar; o fundo não se mexe junto.
 - `effects.motion` (0 a 200%) controla o vaivém das camadas, o fundo que acompanha os pulos e a câmera que se afasta. “Menos movimento”, nos Ajustes do jogo, zera tudo isso naquele aparelho.
 - O personagem tem um tamanho só em todos os movimentos: a folha de extras usa a mesma escala da folha normal.
 - `Pace` baixa a definição num aparelho que não acompanha.

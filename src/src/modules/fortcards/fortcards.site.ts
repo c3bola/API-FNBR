@@ -22,6 +22,7 @@ import { Filter, Page } from './fortcards.filter';
 import { LOCKED_COPIES } from './fortcards.ledger';
 import { likesOf, likeState, setLike } from './fortcards.likes';
 import { cardGuide } from './fortcards.site-guide';
+import { firstReward } from './fortcards.quest-rewards';
 import { lockedCards, reviewQuests, upcomingQuests } from './fortcards.membership';
 import { fortcardsShop } from './fortcards.shop';
 import { acceptTrade, cancelTrade, openTrade, publishOffer } from './fortcards.trades';
@@ -491,7 +492,9 @@ class FortcardsSite {
   }
 }
 
-const questView = ({ id, kind, title, description, target, chat, chatName, chatUrl, rewardCoin, rewardAmount, repeatUnit, repeatEvery, endsAt }: Quest) => (
-  { id, kind, title, description, target, chat, chatName, chatUrl, rewardCoin, rewardAmount, repeatUnit, repeatEvery, endsAt });
+const questView = (quest: Quest) => {
+  const { id, kind, title, description, target, chat, chatName, chatUrl, rewardCoin, rewardAmount, repeatUnit, repeatEvery, endsAt, isFirst } = quest;
+  return { id, kind, title, description, target, chat, chatName, chatUrl, rewardCoin, rewardAmount, firstReward: firstReward(quest), isFirst: Boolean(isFirst), repeatUnit, repeatEvery, endsAt };
+};
 
 export const fortcardsSite = new FortcardsSite();

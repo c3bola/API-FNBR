@@ -10,6 +10,7 @@ import { brasiliaDay, brasiliaMonth, Coin, coinName, COINS, FortcardsSettings, f
 import { drawCard } from './fortcards.draw';
 import { PackRange, packSize } from './fortcards.pack-cards';
 import { notify } from './fortcards.notices';
+import { firstText } from './fortcards.quest-rewards';
 import { LIVE_QUEST, PROGRESS, Quest, QUEST_DONE, QuestWindow, questWindows, windowJoin, windowValues } from './fortcards.quests';
 
 export interface Player { userId: string; coverId: number | null; coupons: number; stars: number; vbucks: number; hasAlbum: boolean; freeUntil: Date }
@@ -27,6 +28,7 @@ export const chatName = (chat: string) => `CASE WHEN ${isTwitchChat(chat)} THEN 
 export const chatUrl = (chat: string) => `CASE WHEN ${isTwitchChat(chat)} THEN ${twitchChatUrl(chat)} ELSE COALESCE((SELECT COALESCE('https://t.me/' || c.username, CASE WHEN NOT c.is_vip THEN c.invite_link END) ${chatFrom(chat)}),
            CASE WHEN ${chat} LIKE '@%' THEN 'https://t.me/' || SUBSTRING(${chat} FROM 2) END) END`;
 export const questColumns = (chat = 'q.chat') => `q.id_quest AS id, q.kind, q.title, q.description, q.target, ${chat} AS chat, q.reward_coin AS "rewardCoin", q.reward_amount AS "rewardAmount",
+  q.first_count AS "firstCount", GREATEST(q.first_count - q.first_given, 0) AS "firstLeft", q.first_coin AS "firstCoin", q.first_amount AS "firstAmount",
   q.repeat_unit AS "repeatUnit", q.repeat_every AS "repeatEvery", q.starts_at AS "startsAt", q.ends_at AS "endsAt",
   ${chatName(chat)} AS "chatName", ${chatUrl(chat)} AS "chatUrl"`;
 const NO_ALBUM = '📔 Você ainda não tem um álbum. Envie /capa no privado para escolher a capa e criar o seu!';
@@ -109,17 +111,27 @@ const questReference = (quest: Quest, windows: Map<number, QuestWindow>) => ques
 export async function completeQuests(client: PoolClient, userId: string, joinedChats: string[] = []): Promise<Quest[]> {
   const windows = await questWindows(client);
   const ready = await client.query<Quest>(
-    `SELECT ${questColumns()} FROM gamification.tb_fortcards_quest q JOIN gamification.tb_fortcards_player p ON p.fk_id_user = $1 ${windowJoin('$3', '$4')}
+    `SELECT ${questColumns()}, d.first_at IS NOT NULL AS "isFirst" FROM gamification.tb_fortcards_quest q JOIN gamification.tb_fortcards_player p ON p.fk_id_user = $1 ${windowJoin('$3', '$4')}
      LEFT JOIN gamification.tb_fortcards_quest_done d ON d.fk_id_quest = q.id_quest AND d.fk_id_user = $1
      WHERE ${LIVE_QUEST} AND NOT ${QUEST_DONE} AND ${PROGRESS} >= q.target ORDER BY q.display_order, q.id_quest`, [userId, joinedChats, ...windowValues(windows)]);
   const done: Quest[] = [];
   for (const quest of ready.rows) {
     const since = quest.repeatUnit ? windows.get(quest.id)!.since : null;
+    // Duas pessoas podem concluir juntas: a segunda espera aqui e vê quantos prêmios sobraram.
+    const isFirst = !quest.isFirst && quest.firstLeft > 0
+      && (await client.query<{ left: number }>('SELECT first_count - first_given AS left FROM gamification.tb_fortcards_quest WHERE id_quest = $1 FOR NO KEY UPDATE', [quest.id])).rows[0]?.left > 0;
+    const [coin, amount] = isFirst ? [quest.firstCoin, quest.firstAmount] : [quest.rewardCoin, quest.rewardAmount];
+    if (!amount) continue;
     const inserted = await client.query(
       `INSERT INTO gamification.tb_fortcards_quest_done AS d (fk_id_user, fk_id_quest, chat, period_at) VALUES ($1, $2, $3, $4)
        ON CONFLICT (fk_id_user, fk_id_quest) DO UPDATE SET period_at = EXCLUDED.period_at, times = d.times + 1 WHERE COALESCE(d.period_at, d.created_at) < EXCLUDED.period_at`,
       [userId, quest.id, quest.kind === 'join' || quest.kind === 'follow' ? quest.chat : null, since]);
-    if (inserted.rowCount && await credit(client, userId, quest.rewardCoin, quest.rewardAmount, 'quest', { reference: questReference(quest, windows), note: quest.title })) done.push(quest);
+    if (!inserted.rowCount || !await credit(client, userId, coin, amount, 'quest', { reference: questReference(quest, windows), note: quest.title })) continue;
+    if (isFirst) {
+      await client.query('UPDATE gamification.tb_fortcards_quest SET first_given = first_given + 1 WHERE id_quest = $1', [quest.id]);
+      await client.query('UPDATE gamification.tb_fortcards_quest_done SET first_at = NOW() WHERE fk_id_user = $1 AND fk_id_quest = $2', [userId, quest.id]);
+    }
+    done.push({ ...quest, rewardCoin: coin, rewardAmount: amount, isFirst });
   }
   return done;
 }
@@ -133,7 +145,7 @@ export async function notifyQuests(client: PoolClient, userId: string, quests: Q
   if (!quests.length) return;
   await notify(client, 'quest', {
     title: quests.length === 1 ? 'Missão concluída!' : `${quests.length} missões concluídas!`, link: '/conta/missoes',
-    body: quests.map(({ title, rewardCoin, rewardAmount }) => `${COINS[rewardCoin].icon} ${title}: +${rewardAmount.toLocaleString('pt-BR')} ${coinName(rewardCoin, rewardAmount)}`).join('\n'),
+    body: quests.map((quest) => `${COINS[quest.rewardCoin].icon} ${quest.title}: +${quest.rewardAmount.toLocaleString('pt-BR')} ${coinName(quest.rewardCoin, quest.rewardAmount)}${quest.isFirst ? `. ${firstText(quest)}` : ''}`).join('\n'),
   }, { userId });
 }
 

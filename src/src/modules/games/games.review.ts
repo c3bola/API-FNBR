@@ -1,4 +1,5 @@
 import { GameRules, MAX_TICKS, Rival, simulate, RunResult, tickOf, TICKS_PER_SECOND } from './engine';
+import { SecretProgress, trackSecret } from './games.secret-progress';
 
 /** O site manda os toques enquanto a pessoa joga: `count` é quantos já tinham chegado e `at`, a hora da API. */
 export interface Checkpoint { tick: number; count: number; at: string }
@@ -24,7 +25,7 @@ export const PROOFS = ['score', 'desync', 'speed', 'history'] as const;
 export const SUSPICIONS = ['robotic', 'slow', 'pauses', 'gaps', 'high'] as const;
 export type ReviewReason = (typeof PROOFS)[number] | (typeof SUSPICIONS)[number];
 export interface ReviewItem { reason: ReviewReason; detail: string }
-export interface Review { status: 'approved' | 'review' | 'rejected'; result: RunResult; reasons: ReviewItem[]; leads: number[]; reading: Reading }
+export interface Review { status: 'approved' | 'review' | 'rejected'; result: RunResult; reasons: ReviewItem[]; leads: number[]; reading: Reading; /** Até onde a corrida chegou no caminho do segredo. */ near: SecretProgress }
 
 export const CHECKPOINT_TICKS = 10 * TICKS_PER_SECOND;
 /** Folga do relógio: a rede atrasa a resposta que começa a partida. */
@@ -64,7 +65,8 @@ export function review({ rules, seed, startedAt, checkpoints, received, rivals =
   const add = (reason: ReviewReason, detail: string) => reasons.push({ reason, detail });
   const seconds = (value: number) => `${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s`;
   const isPossible = run.ticks <= MAX_TICKS && isOrdered(run.inputs, run.ticks);
-  const game = simulate(rules, seed, isPossible ? run.inputs : [], isPossible ? run.ticks : 0, rivals);
+  const progress = trackSecret();
+  const game = simulate(rules, seed, isPossible ? run.inputs : [], isPossible ? run.ticks : 0, rivals, progress.each);
   const result = game.result();
   if (!isPossible) add('desync', 'A lista de toques está fora de ordem ou passa do fim da partida.');
   else if (result.ticks < run.ticks) add('desync', `Refeita, a partida acaba em ${seconds(result.ticks / TICKS_PER_SECOND)}, e o navegador disse ${seconds(run.ticks / TICKS_PER_SECOND)}.`);
@@ -99,5 +101,5 @@ export function review({ rules, seed, startedAt, checkpoints, received, rivals =
     if (reviewAbove && result.score > reviewAbove) add('high', `Placar acima de ${reviewAbove.toLocaleString('pt-BR')}.`);
   }
   const isProven = reasons.some(({ reason }) => (PROOFS as readonly string[]).includes(reason));
-  return { status: isProven ? 'rejected' : reasons.length ? 'review' : 'approved', result, reasons, leads: own.leads, reading };
+  return { status: isProven ? 'rejected' : reasons.length ? 'review' : 'approved', result, reasons, leads: own.leads, reading, near: progress.read() };
 }

@@ -20,6 +20,13 @@ const row = (table: string, key: string, name: string, param: string): AuditTarg
 
 const BOT = (param = 'botId') => row('bot_engine.tb_bot', 'id_bot', 't.name', param);
 const FORTCARDS = BOT('=fortcards');
+/** O placar de um jogo num grupo do Telegram. */
+const GAME_GROUP: AuditTarget = {
+  sql: `SELECT COALESCE((SELECT g.name FROM community.tb_comunidade g WHERE g.platform = 'telegram' AND g.platform_id = l.chat_id::text), 'Grupo ' || l.chat_id) AS name,
+          jsonb_build_object('reset_at', z.reset_at, 'restored_at', z.restored_at, 'reset_frequency', COALESCE(s.frequency, 'default'), 'reset_hour', s.hour, 'reset_day', s.day) AS state
+    FROM gamification.tb_game_launch l LEFT JOIN gamification.tb_game_chat_reset z ON z.fk_game = l.fk_game AND z.fk_id_bot = l.fk_id_bot AND z.chat_instance = l.chat_instance
+    LEFT JOIN gamification.tb_game_chat_schedule s ON s.fk_game = l.fk_game AND s.fk_id_bot = l.fk_id_bot AND s.chat_instance = l.chat_instance
+    WHERE l.fk_game = $1 AND l.fk_id_bot = $2 AND l.chat_instance = $3 AND l.chat_id < 0 ORDER BY l.created_at DESC LIMIT 1`, params: ['code', 'botId', 'chatInstance'] };
 const STORE = BOT('?botId');
 const GROUP = row('community.tb_comunidade', 'id_comunidade', 't.name', 'groupId');
 const COMMAND = row('bot_engine.tb_command', 'id_command', `t.command_trigger || ' (' || (SELECT m.fk_id_bot FROM bot_engine.tb_module m WHERE m.id_module = t.fk_id_module) || ')'`, 'commandId');
@@ -144,10 +151,13 @@ const PANEL: AuditRule[] = [
   ...area('games', [
     ['PUT', '/games/:code', 'Alterou um jogo', row('gamification.tb_game', 'code', 't.title', 'code')],
     ['POST', '/games/:code/release', 'Mandou atualizar um jogo aberto', row('gamification.tb_game', 'code', 't.title', 'code')],
-    ['POST', '/games/:code/groups/:botId/:chatInstance/reset', 'Zerou o placar de um grupo', {
-      sql: `SELECT COALESCE((SELECT g.name FROM community.tb_comunidade g WHERE g.platform = 'telegram' AND g.platform_id = l.chat_id::text), 'Grupo ' || l.chat_id) AS name, jsonb_build_object('reset_at', z.reset_at) AS state
-        FROM gamification.tb_game_launch l LEFT JOIN gamification.tb_game_chat_reset z ON z.fk_game = l.fk_game AND z.fk_id_bot = l.fk_id_bot AND z.chat_instance = l.chat_instance
-        WHERE l.fk_game = $1 AND l.fk_id_bot = $2 AND l.chat_instance = $3 AND l.chat_id < 0 ORDER BY l.created_at DESC LIMIT 1`, params: ['code', 'botId', 'chatInstance'] }],
+    ['POST', '/games/:code/groups/:botId/:chatInstance/reset', 'Zerou o placar de um grupo', GAME_GROUP],
+    ['POST', '/games/:code/groups/:botId/:chatInstance/history/:seasonId/restore', 'Restaurou o placar de um grupo', GAME_GROUP],
+    ['PUT', '/games/:code/groups/:botId/:chatInstance/schedule', 'Mudou o reinício automático do placar de um grupo', GAME_GROUP],
+    ['DELETE', '/games/:code/groups/:botId/:chatInstance/schedule', 'Voltou o reinício do placar de um grupo ao padrão', GAME_GROUP],
+    ['PUT', '/games/:code/group-schedule', 'Mudou o reinício automático dos placares dos grupos', {
+      sql: `SELECT g.title AS name, jsonb_build_object('reset_frequency', COALESCE(s.frequency, 'none'), 'reset_hour', s.hour, 'reset_day', s.day) AS state
+        FROM gamification.tb_game g LEFT JOIN gamification.tb_game_chat_schedule s ON s.fk_game = g.code AND s.fk_id_bot IS NULL WHERE g.code = $1`, params: ['code'] }],
     ['POST', '/games/:code/easy-players', 'Pôs pessoas no modo fácil de um jogo', row('gamification.tb_game', 'code', 't.title', 'code')],
     ['DELETE', '/games/:code/easy-players/:userId', 'Tirou alguém do modo fácil de um jogo', {
       sql: `SELECT p.name, jsonb_build_object('easy', TRUE) AS state FROM gamification.tb_game_easy_player t JOIN iam.vw_user_profile p ON p.id_user = t.fk_id_user WHERE t.fk_game = $1 AND t.fk_id_user::text = $2`, params: ['code', 'userId'] }],

@@ -510,6 +510,77 @@ test('the team sees the ranking of each group, watches its runs and starts it ag
   await call(404, 'POST', '/games/infinito/groups/fortme/nada/reset');
 });
 
+test('a ranking that was reset stays in the history, comes back and starts again by itself', options, async () => {
+  const { resetDueGroups } = require('../dist/modules/games/games.groups.js');
+  const { cleanGames } = require('../dist/modules/games/games.store.js');
+  const settled = (ids) => until(async () => (await pool.query('SELECT 1 FROM gamification.tb_game_run WHERE id_run = ANY($1) AND score_next_at IS NOT NULL', [ids])).rowCount === 0, 'envio não concluído');
+  const place = groupOf();
+  const [rui, sol] = [await newPerson('Rui'), await newPerson('Sol')];
+  const [ruiHere, solHere] = [await open(rui, place), await open(sol, place)];
+  const url = `/games/infinito/groups/fortme/${encodeURIComponent(place.chatInstance)}`;
+  const totals = async () => { const { entries } = await call(200, 'GET', url); return entries.map(({ run }) => [run.user.id, run.score]); };
+  const [one, two] = [await race(ruiHere), await race(solHere)];
+  await settled([one.id, two.id]);
+  const first = await totals();
+  const done = await call(200, 'POST', `${url}/reset`);
+  assert.deepEqual([done.historyCount, done.isAutomaticReset, done.nextResetAt, done.hasOwnSchedule], [1, false, null, false]);
+  await settled([one.id, two.id]);
+  // Zerar um placar vazio não enche o histórico.
+  assert.equal((await call(200, 'POST', `${url}/reset`)).historyCount, 1);
+  const [season] = await call(200, 'GET', `${url}/history`);
+  assert.deepEqual([season.players, season.runs, season.bestScore, season.startedAt, season.isAutomatic, first[0][0] === (season.leader === 'Rui' ? rui : sol).userId], [2, 2, first[0][1], null, false, true]);
+  assert.deepEqual((await call(200, 'GET', `${url}/history/${season.id}`)).entries.map(({ run }) => [run.user.id, run.score]), first);
+
+  // Restaurado sem mexer no Telegram: conta junto com o de agora e sai do histórico.
+  const three = await race(ruiHere);
+  await settled([three.id]);
+  let before = scores.length;
+  const back = await call(200, 'POST', `${url}/history/${season.id}/restore`, { updatesTelegram: false });
+  assert.deepEqual([back.historyCount, back.runs, back.restoredAt !== null], [0, 3, true]);
+  const ruiBest = Math.max(one.result.score, three.result.score);
+  assert.deepEqual(new Map(await totals()), new Map([[rui.userId, ruiBest], [sol.userId, two.result.score]]));
+  assert.equal((await mine(ruiHere)).best, ruiBest);
+  assert.equal(scores.length, before, 'o grupo não recebe avisos');
+  await call(404, 'POST', `${url}/history/${season.id}/restore`, { updatesTelegram: false });
+
+  // Com o Telegram, cada pessoa volta com o melhor dela.
+  const again = await call(200, 'POST', `${url}/reset`);
+  await settled([one.id, two.id, three.id]);
+  before = scores.length;
+  const [whole] = await call(200, 'GET', `${url}/history`);
+  assert.deepEqual([whole.runs, again.restoredAt], [3, null]);
+  await call(200, 'POST', `${url}/history/${whole.id}/restore`, { updatesTelegram: true });
+  await until(() => scores.length >= before + 2, 'o Telegram não recebeu o placar de volta');
+  await settled([one.id, two.id, three.id]);
+  assert.deepEqual(scores.slice(before).map(({ score }) => score).sort((a, b) => a - b), [ruiBest, two.result.score].sort((a, b) => a - b));
+
+  // O padrão vale para quem não escolheu; a escolha do grupo vem antes.
+  const standard = '/games/infinito/group-schedule';
+  assert.equal((await call(200, 'GET', standard)).frequency, 'none');
+  await call(400, 'PUT', standard, { frequency: 'weekly', hour: 0, day: 8 });
+  await call(200, 'PUT', standard, { frequency: 'monthly', hour: 3, day: 5 });
+  const follows = (await call(200, 'GET', url)).group;
+  assert.deepEqual([follows.schedule.frequency, follows.hasOwnSchedule, follows.nextResetAt !== null], ['monthly', false, true]);
+  const own = await call(200, 'PUT', `${url}/schedule`, { frequency: 'daily', hour: 0, day: 1 });
+  assert.deepEqual([own.schedule.frequency, own.hasOwnSchedule], ['daily', true]);
+  await call(200, 'PUT', standard, { frequency: 'none', hour: 0, day: 1 });
+  // O horário que já passou hoje não zera nada.
+  await resetDueGroups();
+  assert.equal((await call(200, 'GET', url)).group.runs, 3);
+  const next = new Date(own.nextResetAt);
+  assert.equal(await resetDueGroups(new Date(next.getTime() + 60_000)), 1);
+  assert.equal(await resetDueGroups(new Date(next.getTime() + 90_000)), 0, 'uma vez só');
+  const after = (await call(200, 'GET', url)).group;
+  assert.deepEqual([after.resetAt, after.isAutomaticReset, after.resetBy, after.runs, after.historyCount], [own.nextResetAt, true, null, 0, 1]);
+  const follow = await call(200, 'DELETE', `${url}/schedule`);
+  assert.deepEqual([follow.hasOwnSchedule, follow.schedule.frequency], [false, 'none']);
+
+  await pool.query(`UPDATE gamification.tb_game_chat_season SET ended_at = NOW() - INTERVAL '31 days' WHERE chat_instance = $1`, [place.chatInstance]);
+  assert.deepEqual(await call(200, 'GET', `${url}/history`), []);
+  await cleanGames();
+  assert.equal((await pool.query('SELECT 1 FROM gamification.tb_game_chat_season WHERE chat_instance = $1', [place.chatInstance])).rowCount, 0);
+});
+
 test('the team writes the texts of the game', options, async () => {
   const site = () => call(200, 'GET', '/elementario/games/infinito', undefined, null);
   assert.equal((await site()).texts['rarity.rocha'], 'Lendário');
@@ -591,6 +662,18 @@ test('the secret is hidden until found, comes with an approved run and leaves wi
   assert.deepEqual([owned.characters.includes('embananado-sol'), owned.kept.characters.map((item) => [item.key, item.name])], [true, [['embananado-sol', 'Embananado de Óculos']]]);
   const quests = async () => (await pool.query(`SELECT COUNT(*)::int AS total FROM gamification.tb_fortcards_quest_done d JOIN gamification.tb_fortcards_quest q ON q.id_quest = d.fk_id_quest WHERE d.fk_id_user = $1 AND q.title = 'Teste game segredo'`, [nina.userId])).rows[0].total;
   assert.equal(await quests(), 1);
+
+  // A equipe vê quem chegou, e as corridas de antes são medidas pelos toques guardados.
+  const { measureSecrets } = require('../dist/modules/games/games.secret-stats.js');
+  const near = async (view = 'people') => call(200, 'GET', `/games/infinito/secret?view=${view}&pageSize=100`);
+  const shownNear = (stats) => { const { gates, neededGates, height, neededHeight, outcome } = stats.items.find(({ run }) => run.id === found.id); return { gates, neededGates, height, neededHeight, outcome }; };
+  const first = await near();
+  assert.deepEqual(shownNear(first), { gates: 3, neededGates: 3, height: 200, neededHeight: 200, outcome: 'found' });
+  assert.deepEqual([first.isOn, first.gates, first.steps.map(({ gates }) => gates), first.found >= 1, first.steps[2].people <= first.steps[0].people], [true, 3, [1, 2, 3], true, true]);
+  await pool.query('UPDATE gamification.tb_game_run SET secret_gates = NULL, secret_height = NULL WHERE id_run = $1', [found.id]);
+  for (let index = 0; index < 40 && await measureSecrets(); index += 1);
+  const measured = await near('runs');
+  assert.deepEqual([shownNear(measured), measured.pendingRuns], [shownNear(first), 0]);
 
   // Recusada, o personagem sai; aprovada de novo, volta.
   await call(200, 'POST', `/game-runs/${found.id}/decision`, { action: 'reject' });

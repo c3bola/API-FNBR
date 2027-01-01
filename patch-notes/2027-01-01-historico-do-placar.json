@@ -1,0 +1,21 @@
+{
+  "date": "2027-01-01",
+  "title": "Corrida Infinita: histórico e reinício automático do placar",
+  "summary": "O placar zerado de um grupo fica guardado por 30 dias, pode voltar, e recomeça sozinho todo dia, semana, quinzena ou mês.",
+  "version": "1.102.0",
+  "rules": [
+    {
+      "title": "Zerar um placar tem volta",
+      "before": "Zerar o placar de um grupo não podia ser desfeito.",
+      "now": "O placar zerado fica 30 dias no histórico. Restaurado, as partidas dele contam junto com as do atual, e cada pessoa fica com a melhor.",
+      "link": {
+        "label": "Abrir o Placar por grupo",
+        "route": "/jogos/infinito/placares"
+      }
+    }
+  ],
+  "todo": [
+    "Placares zerados nos últimos 30 dias, antes desta atualização, também entram no histórico.",
+    "Nenhum reinício automático vem ligado: escolham a frequência e o horário."
+  ]
+}

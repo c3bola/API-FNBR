@@ -45,7 +45,7 @@ const card = ({ code, title, description, imageUrl, isEnabled, isOnSite }: Game)
 const versionOf = ({ release, updatedAt }: Game) => ({ release, settings: String(new Date(updatedAt).getTime()), engineRevision: ENGINE_REVISION });
 const forSale = <T extends { key: string; name: string; isEnabled: boolean; unlock: string; amount: number }>(items: T[]) => items.filter(({ isEnabled }) => isEnabled);
 /** Só o que esteve no ar conta como corrida que vale: o jogo mostra a missão paga junto com o resultado. */
-const questShown = ({ title, rewardCoin, rewardAmount }: Quest) => ({ title, reward: `+${rewardAmount.toLocaleString('pt-BR')} ${coinName(rewardCoin, rewardAmount)}`, icon: COINS[rewardCoin].icon });
+const questShown = ({ title, rewardCoin, rewardAmount, isFirst }: Quest) => ({ title: isFirst ? `🏆 ${title}` : title, reward: `+${rewardAmount.toLocaleString('pt-BR')} ${coinName(rewardCoin, rewardAmount)}`, icon: COINS[rewardCoin].icon });
 /** Os tipos de coisa que os pontos abrem no jogo: a lista dos ajustes, a tabela das compras e como o jogo fala delas. */
 const GOODS = {
   characters: { table: 'gamification.tb_game_character', column: 'character_key', gone: 'Este personagem não está à venda agora.', owned: 'Você já tem este personagem.', one: 'este personagem' },
@@ -235,7 +235,7 @@ class GamesSite {
         `SELECT leads, inputs FROM gamification.tb_game_run WHERE fk_id_user = $1 AND fk_game = $2 AND engine_revision = $3 AND status IN ('approved', 'review', 'rejected') AND leads IS NOT NULL AND inputs IS NOT NULL
          AND finished_at > NOW() - INTERVAL '14 days' ORDER BY finished_at DESC LIMIT ${HISTORY - 1}`, [userId, run.game, ENGINE_REVISION])).rows;
       const checked = review({ history, rules: run.rules, seed: run.seed, startedAt: run.startedAt, checkpoints: run.checkpoints, received: run.inputs ?? [], rivals: await rivalsOf(run.rivals, client) }, input, hasRewards || inRanking ? rewards.reviewAbove : 0, now);
-      const { result, reasons, leads, reading } = checked;
+      const { result, reasons, leads, reading, near } = checked;
       // Uma corrida que não vale nada não ocupa a equipe nem faz a pessoa esperar.
       const status = checked.status === 'review' && !hasRewards && !inRanking ? 'approved' : checked.status;
       const { isReduced } = await lockGamePlayer(client, userId);
@@ -244,8 +244,8 @@ class GamesSite {
       const counted = inRanking ? part(result.score, rate) : 0;
       const countsQuests = hasRewards && (!isReduced || rewards.reducedQuests);
       await client.query(
-        `UPDATE gamification.tb_game_run SET status = $2, inputs = $3, ticks = $4, claimed_score = $5, score = $6, metres = $7, coins = $8, captured = $9, points = $10, reasons = $11, finished_at = $12, score_next_at = $13, stage = $14, haul = $15, style = $16, combo = $17, letters = $18, words = $19, invaded = $20, secret = $21, full_score = $22, leads = $23, reading = $24, counts_quests = $25 WHERE id_run = $1`,
-        [runId, status, input.inputs, result.ticks, input.score, counted, result.metres, result.coins, result.captured, points, JSON.stringify(reasons), now, run.launch && status === 'approved' && counted > 0 ? now : null, result.stage, result.haul, result.style, result.combo, result.letters, result.words, result.invaded, result.secret, isReduced || !inRanking ? result.score : null, leads, JSON.stringify(reading), countsQuests]);
+        `UPDATE gamification.tb_game_run SET status = $2, inputs = $3, ticks = $4, claimed_score = $5, score = $6, metres = $7, coins = $8, captured = $9, points = $10, reasons = $11, finished_at = $12, score_next_at = $13, stage = $14, haul = $15, style = $16, combo = $17, letters = $18, words = $19, invaded = $20, secret = $21, full_score = $22, leads = $23, reading = $24, counts_quests = $25, secret_gates = $26, secret_height = $27 WHERE id_run = $1`,
+        [runId, status, input.inputs, result.ticks, input.score, counted, result.metres, result.coins, result.captured, points, JSON.stringify(reasons), now, run.launch && status === 'approved' && counted > 0 ? now : null, result.stage, result.haul, result.style, result.combo, result.letters, result.words, result.invaded, result.secret, isReduced || !inRanking ? result.score : null, leads, JSON.stringify(reading), countsQuests, near.gates, near.height]);
       if (status !== 'rejected') await keepInvasions(client, runId, userId, run.rivals, result.invaded);
       if (status !== 'rejected' && hasRewards) await keepPrizes(client, runId, userId, result.prizes, config);
       if (status === 'approved' && points) await client.query('UPDATE gamification.tb_game_player SET points = points + $2 WHERE fk_id_user = $1', [userId, points]);

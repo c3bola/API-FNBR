@@ -23,6 +23,7 @@ interface CoverInput { name: string; imageUrl: string; isActive?: boolean; displ
 interface QuestInput {
   kind: QuestKind; title: string; description?: string; target?: number; chat?: string | null; rewardCoin: Coin; rewardAmount: number; isActive?: boolean; displayOrder?: number;
   repeatUnit?: RepeatUnit | null; repeatEvery?: number; startsAt?: string | null; endsAt?: string | null; isRetroactive?: boolean;
+  firstCount?: number; firstCoin?: Coin; firstAmount?: number;
 }
 
 const PANEL_CARD = `${CARD_COLUMNS}, c.id_cosmetic AS "cosmeticId", c.game_id AS "gameId", k.image_url AS "customImageUrl",
@@ -38,7 +39,9 @@ const COVER = `id_cover AS id, name, image_url AS "imageUrl", is_active AS "isAc
   (SELECT COUNT(*)::int FROM gamification.tb_fortcards_player p WHERE p.fk_id_cover = id_cover) AS "usedBy"`;
 const QUEST = `id_quest AS id, kind, title, description, target, chat, reward_coin AS "rewardCoin", reward_amount AS "rewardAmount", is_active AS "isActive",
   display_order AS "displayOrder", repeat_unit AS "repeatUnit", repeat_every AS "repeatEvery", starts_at AS "startsAt", ends_at AS "endsAt",
-  activated_at AS "activatedAt", is_retroactive AS "isRetroactive",
+  activated_at AS "activatedAt", is_retroactive AS "isRetroactive", first_count AS "firstCount", first_coin AS "firstCoin", first_amount AS "firstAmount", first_given AS "firstGiven",
+  COALESCE((SELECT JSONB_AGG(JSONB_BUILD_OBJECT('id', w.fk_id_user, 'name', w.name, 'at', w.first_at) ORDER BY w.first_at)
+    FROM (SELECT d.fk_id_user, u.name, d.first_at FROM gamification.tb_fortcards_quest_done d JOIN iam.vw_user_profile u ON u.id_user = d.fk_id_user WHERE d.fk_id_quest = id_quest AND d.first_at IS NOT NULL ORDER BY d.first_at LIMIT 20) w), '[]') AS "firstPeople",
   (SELECT COUNT(*)::int FROM gamification.tb_fortcards_quest_done d WHERE d.fk_id_quest = id_quest) AS "completedBy",
   (SELECT COALESCE(SUM(d.times), 0)::int FROM gamification.tb_fortcards_quest_done d WHERE d.fk_id_quest = id_quest) AS "completions"`;
 const PLAYER = `${personJson('u')} AS "user", p.coupons, p.stars, p.vbucks, p.album_at AS "albumAt", p.created_at AS "createdAt",
@@ -226,19 +229,24 @@ class FortcardsPanel {
     if (input.kind === 'accounts' && (input.target ?? 1) > MAX_ACCOUNTS) throw new HttpError(400, `Só há ${MAX_ACCOUNTS} contas para conectar: Telegram, Google e Twitch.`);
     const [startsAt, endsAt] = [input.startsAt, input.endsAt].map((date) => date ? new Date(date) : null);
     if (endsAt && endsAt <= (startsAt ?? new Date(0))) throw new HttpError(400, 'O fim da missão precisa ser depois do início.');
+    // Um painel anterior não envia o prêmio dos primeiros: ele fica como estava.
+    const old = questId !== null && input.firstCount === undefined ? (await pool.query<{ count: number }>('SELECT first_count AS count FROM gamification.tb_fortcards_quest WHERE id_quest = $1', [questId])).rows[0]?.count : 0;
+    const firstCount = input.firstCount ?? old ?? 0;
+    if (!input.rewardAmount && !firstCount) throw new HttpError(400, 'Diga quanto a pessoa ganha.');
+    if (!input.rewardAmount && input.repeatUnit) throw new HttpError(400, 'Uma missão que só premia os primeiros vale uma vez só: escolha uma recompensa para as demais pessoas ou tire a repetição.');
     // Um painel anterior não envia a repetição nem as datas: o que estava salvo continua.
     const values = [input.kind, title, input.description?.trim() ?? '', SINGLE_KINDS.includes(input.kind) || (isFollow && chat) ? 1 : input.target ?? 1, chat, input.rewardCoin, input.rewardAmount,
       input.isActive ?? true, input.displayOrder ?? 0, input.repeatUnit ?? null, input.repeatUnit ? input.repeatEvery ?? 1 : 1, startsAt, endsAt];
     const result = questId === null
       ? await pool.query(
-        `INSERT INTO gamification.tb_fortcards_quest (kind, title, description, target, chat, reward_coin, reward_amount, is_active, display_order, repeat_unit, repeat_every, starts_at, ends_at, is_retroactive, activated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, CASE WHEN $8 THEN NOW() END) RETURNING ${QUEST}`, [...values, input.isRetroactive ?? false])
+        `INSERT INTO gamification.tb_fortcards_quest (kind, title, description, target, chat, reward_coin, reward_amount, is_active, display_order, repeat_unit, repeat_every, starts_at, ends_at, is_retroactive, first_count, first_coin, first_amount, activated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, CASE WHEN $8 THEN NOW() END) RETURNING ${QUEST}`, [...values, input.isRetroactive ?? false, firstCount, input.firstCoin ?? 'star', input.firstAmount ?? 1])
       : await pool.query(
         `UPDATE gamification.tb_fortcards_quest SET kind = $1, title = $2, description = $3, target = $4, chat = $5, reward_coin = $6, reward_amount = $7, is_active = $8,
            display_order = $9, repeat_unit = CASE WHEN $15 THEN $10 ELSE repeat_unit END, repeat_every = CASE WHEN $15 THEN $11 ELSE repeat_every END,
            starts_at = CASE WHEN $15 THEN $12::timestamptz ELSE starts_at END, ends_at = CASE WHEN $15 THEN $13::timestamptz ELSE ends_at END,
-           is_retroactive = COALESCE($16, is_retroactive), activated_at = COALESCE(activated_at, CASE WHEN $8 THEN NOW() END)
-         WHERE id_quest = $14 RETURNING ${QUEST}`, [...values, questId, input.repeatUnit !== undefined, input.isRetroactive ?? null]);
+           is_retroactive = COALESCE($16, is_retroactive), first_count = $17, first_coin = COALESCE($18, first_coin), first_amount = COALESCE($19, first_amount), activated_at = COALESCE(activated_at, CASE WHEN $8 THEN NOW() END)
+         WHERE id_quest = $14 RETURNING ${QUEST}`, [...values, questId, input.repeatUnit !== undefined, input.isRetroactive ?? null, firstCount, input.firstCoin ?? null, input.firstAmount ?? null]);
     if (!result.rows[0]) throw new HttpError(404, 'Missão não encontrada.');
     return result.rows[0];
   }

@@ -1,0 +1,12 @@
+{
+  "date": "2027-01-01",
+  "title": "Missões: prêmio para os primeiros",
+  "summary": "Uma missão pode dar um prêmio especial, entregue uma única vez, para quem a concluir primeiro.",
+  "version": "1.102.0",
+  "news": [
+    {
+      "title": "Prêmio dos primeiros no bot e nos avisos",
+      "now": "A lista de missões e os avisos do bot mostram o prêmio enquanto ele não sai, e quem leva é avisado de que foi a primeira pessoa."
+    }
+  ]
+}

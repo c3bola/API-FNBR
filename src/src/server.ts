@@ -18,6 +18,8 @@ import { startFortcardsQualify, stopFortcardsQualify } from './modules/fortcards
 import { startFortcardsSchedules, stopFortcardsSchedules } from './modules/fortcards/fortcards.schedules';
 import { startFortcardsShop, stopFortcardsShop } from './modules/fortcards/fortcards.shop';
 import { startLojafortnite, stopLojafortnite } from './modules/lojafortnite/lojafortnite.scheduler';
+import { startGroupResets, stopGroupResets } from './modules/games/games.groups';
+import { startSecretStats, stopSecretStats } from './modules/games/games.secret-stats';
 import { startGameScores, stopGameScores } from './modules/games/games.telegram';
 import { startGameTraining, stopGameTraining } from './modules/games/games.training';
 import { renderService } from './modules/render/render.service';
@@ -50,6 +52,8 @@ async function bootstrap() {
   startTwitch();
   startLojafortnite();
   startGameScores();
+  startGroupResets();
+  startSecretStats();
   startGameTraining();
   startMercadoPagoRetries();
   startComboImages();
@@ -82,6 +86,8 @@ async function bootstrap() {
         stopTwitch();
         stopLojafortnite();
         stopGameScores();
+        stopGroupResets();
+        stopSecretStats();
         stopGameTraining();
         stopFortcardsStories();
         stopFortcardsSiteImages();
