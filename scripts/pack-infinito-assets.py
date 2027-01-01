@@ -132,6 +132,12 @@ def moves():
 ELEMENTALS = ['seta', 'galaxia', 'pimentao', 'doutor', 'banana', 'rocha']
 
 
+def ready():
+    """Folhas que já vieram na medida, com o fundo transparente: só mudam de formato."""
+    for source, name in (('Embananado-Sol-V6', 'players/embananado-sol'), ('Embananado-Sol-V6-Extras', 'moves/embananado-sol')):
+        Image.open(SOURCE / f'{source}.png').convert('RGBA').save(OUT / f'{name}.webp', 'WEBP', quality=88, method=6)
+
+
 def elementals():
     # O fogo do pimentao so foi desenhado em tres dos seis quadros: os outros fariam a chama piscar.
     whole = sheet(load('elementais/elementais.png'), 6, 6, ELEMENTAL_CELL, 2000, picks={2: [0, 0, 2, 2, 5, 5]})
@@ -292,6 +298,7 @@ def sounds():
 OUT.mkdir(parents=True, exist_ok=True)
 players()
 moves()
+ready()
 elementals()
 scenery()
 strip('cenario/jump_pad.png', 6, 'pieces/spring')

@@ -8,7 +8,7 @@ const { play } = require('../src/test/game-bot.cjs');
 
 const base = engineRules(DEFAULT_CONFIG);
 /** Sem elementais nem prêmios: a demonstração mostra um assunto por vez. */
-const common = { ...base, letterEvery: 0, gearEvery: 0, barRate: 0, prizes: [0, 0, 0], hazardRate: 45, coinRate: 80, elementals: base.elementals.map((item) => ({ ...item, weight: 0 })) };
+const common = { ...base, climbGates: 0, letterEvery: 0, gearEvery: 0, barRate: 0, prizes: [0, 0, 0], hazardRate: 45, coinRate: 80, elementals: base.elementals.map((item) => ({ ...item, weight: 0 })) };
 const WINDOW = 340;
 const biome = (wanted, only, ticks, value, rules = {}) => ({ only, ticks, rules: { stageMetres: 60, ...rules }, value: (seen) => (seen.biome[wanted] > WINDOW * 0.75 ? value(seen) : 0) });
 /** `value` diz o quanto um trecho serve, com o que aconteceu nele. Um assunto pode ter mais de uma, que se revezam. */

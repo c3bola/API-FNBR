@@ -6,7 +6,9 @@
  * Só usa soma, subtração, multiplicação, divisão e raiz: são as contas que dão o mesmo resultado em qualquer navegador. Nada de seno, potência,
  * relógio ou Math.random aqui.
  */
-export const ENGINE_REVISION = 7;
+export const ENGINE_REVISION = 8;
+/** Muda só quando a mesma semente passa a dar outra pista: é o que aposenta as gravações dos rivais. */
+export const TRACK_REVISION = 7;
 export const TICKS_PER_SECOND = 60;
 /** Uma partida acaba aqui, mesmo sem erro: 30 minutos. */
 export const MAX_TICKS = 30 * 60 * TICKS_PER_SECOND;
@@ -103,6 +105,24 @@ export interface GameRules {
   // Chegou na revisão 7.
   /** Tamanho do personagem, em % do original: o desenho e o corpo que bate e pega as coisas. Entre 75 e 130: fora disso as barras deixam de funcionar. */
   playerSize?: number;
+  // Chegaram na revisão 8: a subida do segredo.
+  /** Quantos portais seguidos, no ar e deslizando, abrem a subida. Zero a desliga. */
+  climbGates?: number;
+  /** Metros por segundo para cima, e quanto isso aumenta, em %, até o dono do segredo aparecer. */
+  climbSpeed?: number;
+  climbRush?: number;
+  /** Em que altura, em metros, ele aparece, começa a jogar coisas e foge, e onde a subida acaba. */
+  climbMeet?: number;
+  climbThrow?: number;
+  climbLeave?: number;
+  climbMetres?: number;
+  /** Segundos entre uma coisa e outra, e os metros por segundo com que caem na tela. */
+  climbEvery?: number;
+  climbFall?: number;
+  /** Metros por segundo para os lados. */
+  climbSide?: number;
+  /** Quem já tem o segredo pode subir de novo, mas não volta. Só a API diz. */
+  isSecretKnown?: boolean;
 }
 
 /** Um trecho gravado da corrida de outra pessoa: a pista dela e por onde ela passou, a cada `GHOST_STEP` instantes, em pares de x e y. `isDead` diz que ela caiu no fim dele. */
@@ -113,6 +133,9 @@ export interface Stretch { seed: number; from: number; to: number; /** Só vale 
 /** O rival da invasão de agora. `index` é o lugar dele na lista da partida. */
 export interface Chase { index: number; x: number; y: number; vy: number; tick: number; /** A chegada até o ponto em que a gravação continua: onde ele está em cada instante. */ lead: number[]; at: number;
   /** A gravação acabou: `won` quando ele caiu ali. */ isOver: boolean; isPassed: boolean; isWon: boolean }
+
+/** A subida do segredo. `x` é a distância do meio, e o `y` de tudo é medido dos pés de quem sobe: negativo fica acima. O `homeY` do que cai é onde estava no instante anterior. */
+export interface Climb { height: number; x: number; vx: number; host: { x: number; y: number; /** Já está no alto, comemorando. */ isHome: boolean }; drops: Hazard[]; /** Instantes desde a chegada ao alto. */ top: number; wait: number; to: number; draws: number; /** Um instante antes, para o desenho não tremer. */ past: { height: number; x: number; hostX: number; hostY: number } }
 
 /** As letras aparecem uma de cada vez, na ordem. A que passou volta mais à frente: ninguém perde a palavra por um pulo. */
 export const WORD = 'FORTCARDS';
@@ -147,13 +170,15 @@ export interface Gear { x: number; y: number; kind: 0 | 1; isGone: boolean }
 /** O portal que abre uma fase. */
 export interface Gate { x: number; y: number; stage: number; isGone: boolean }
 /** O que aconteceu neste instante, para o site tocar sons e efeitos. */
-export type GameEvent = { type: 'jump' | 'doubleJump' | 'land' | 'coin' | 'burn' | 'hurt' | 'rescue' | 'dead' | 'spring' | 'boost' | 'crumble' | 'word' | 'landing' | 'invasion' | 'go' | 'overtake' | 'victory' | 'escape' | 'fast' | 'slow' | 'dash'; x: number; y: number }
+export type GameEvent = { type: 'jump' | 'doubleJump' | 'land' | 'coin' | 'burn' | 'hurt' | 'rescue' | 'dead' | 'spring' | 'boost' | 'crumble' | 'word' | 'landing' | 'invasion' | 'go' | 'overtake' | 'victory' | 'escape' | 'fast' | 'slow' | 'dash' | 'climb' | 'meet' | 'throw' | 'secret' | 'trap'; x: number; y: number }
   | { type: 'elemental' | 'prize'; x: number; y: number; kind: number } | { type: 'stage'; x: number; y: number; stage: number }
   | { type: 'entry'; x: number; y: number; points: number; metres: number } | { type: 'count'; x: number; y: number; left: number }
   | { type: 'letter'; x: number; y: number; letter: number } | { type: 'close'; x: number; y: number; points: number } | { type: 'combo'; x: number; y: number; level: number };
 export interface RunResult { ticks: number; score: number; metres: number; coins: number; captured: number[]; stage: number; prizes: number[]; isDead: boolean; cause: 'fall' | 'hazard' | null;
   /** Do que o placar é feito: o caminho e os portais, o que foi coletado e os perigos passados raspando. Somam o placar. */
-  distance: number; haul: number; style: number; /** O maior nível da sequência. */ combo: number; /** Letras pegas e palavras completas. */ letters: number; words: number; /** De cada rival, a soma de `INVADED`: zero não foi invadido. */ invaded: number[] }
+  distance: number; haul: number; style: number; /** O maior nível da sequência. */ combo: number; /** Letras pegas e palavras completas. */ letters: number; words: number; /** De cada rival, a soma de `INVADED`: zero não foi invadido. */ invaded: number[]; /** A subida do segredo: um dos valores de `SECRET`. */ secret: number }
+/** Não entrou, entrou ou chegou ao alto. */
+export const SECRET = { none: 0, found: 1, done: 2 } as const;
 
 /** O que aconteceu com um rival. */
 export const INVADED = { met: 1, passed: 2, won: 4 } as const;
@@ -220,6 +245,10 @@ const LANDING_TICKS = 150;
 export const ARENA = { open: 40, drop: 420, ramp: 30, flat: 40, beside: 80 };
 /** Quando os pés tocam o chão. */
 export const ARENA_LAND = ARENA.open + 33;
+/** A subida: até onde se vai para os lados, a força, os instantes do clarão, de onde o dono do segredo vem e onde fica, e em quanto espaço a subida freia. */
+export const CLIMB = { range: 170, force: 0.5, lead: 40, below: 420, up: 430, ease: 600, /** Onde cada um fica no alto. */ stand: -70, home: 85, /** Instantes no alto: até a armadilha, e até voltar para a pista. */ trap: 70, cheer: 220, out: 26 };
+/** O que cai: tudo o que elimina na pista, menos as barras. */
+const DROPS: readonly HazardKind[] = ['low', 'tall', 'air', 'drone', 'roller'];
 /** Quantas palavras ainda afastam as letras. */
 const GROWING_WORDS = 3;
 
@@ -284,7 +313,7 @@ export class GameRun {
   letterCount = 0;
   words = 0;
   /** A subida no card e o encontro com o rival: fora de `null`, a corrida espera. `phaseTick` conta os instantes dela. */
-  phase: 'rise' | 'arena' | null = null;
+  phase: 'rise' | 'arena' | 'climb' | null = null;
   phaseTick = 0;
   /** Quanto quem voa está acima ou abaixo do caminho do card. */
   ride = { y: 0, vy: 0 };
@@ -304,6 +333,11 @@ export class GameRun {
   events: GameEvent[] = [];
   /** Em quantos instantes a pessoa chegaria ao próximo perigo quando pulou do chão. Quem joga varia; um robô, quase nada. */
   readonly leads: number[] = [];
+
+  climb: Climb | null = null;
+  secret: number = SECRET.none;
+  /** Portais seguidos atravessados no ar e deslizando. */
+  private streak = 0;
 
   private points = 0;
   private haul = 0;
@@ -498,6 +532,7 @@ export class GameRun {
     if (this.y > DEATH_Y) this.fall();
     if (this.isDead) return;
     this.pass();
+    if (this.phase) return;
     this.touch();
     if (this.isDead || this.phase) return;
     this.expire();
@@ -539,10 +574,15 @@ export class GameRun {
     this.words += 1;
     this.haul += this.rules.wordBonus ?? 0;
     this.events.push({ type: 'word', x: this.x, y: this.y });
-    this.closeStretch();
-    this.phase = 'rise';
-    this.phaseTick = 0;
     this.ride = { y: 0, vy: 0 };
+    this.suspend('rise');
+  }
+
+  /** A corrida espera: o que estava em andamento na pista acaba aqui. */
+  private suspend(phase: 'rise' | 'climb'): void {
+    this.closeStretch();
+    this.phase = phase;
+    this.phaseTick = 0;
     this.dash = 0;
     this.chase = null;
     this.isGrounded = false;
@@ -557,6 +597,7 @@ export class GameRun {
   /** Um instante da subida ou do encontro: sem controle, sem metros, sem coleta e com os poderes parados. */
   private travel(): void {
     this.phaseTick += 1;
+    if (this.phase === 'climb') { this.ascend(); return; }
     if (this.phase === 'rise') {
       const vy = Math.max(-RIDE.speed, Math.min(RIDE.speed, this.ride.vy + (this.phaseTick <= RIDE.lead ? 0 : this.isHolding ? -RIDE.force : RIDE.force)));
       const y = Math.max(-RIDE.range, Math.min(RIDE.range, this.ride.y + vy));
@@ -600,12 +641,123 @@ export class GameRun {
       if (points) this.events.push({ type: 'entry', x: this.x, y: this.y, points, metres: ahead });
       return;
     }
+    this.back();
+    this.respell(this.x + 400);
+  }
+
+  /** De volta à mesma pista, no ponto em que ela parou. */
+  private back(): void {
     this.phase = null;
     this.launch(110);
     this.landing = LANDING_TICKS;
     this.stretch = { seed: this.seed, from: -1, to: 0, join: this.x + 60 * this.speedAt(this.x) };
-    this.respell(this.x + 400);
     this.events.push({ type: 'landing', x: this.x, y: this.y });
+  }
+
+  // Segredo ----------------------------------------------------------------------------------------------------
+
+  /** A tela clareia e quem corre passa a subir. Uma vez por corrida. Nada daqui vale placar nem metros. */
+  startClimb(): void {
+    this.secret = SECRET.found;
+    this.suspend('climb');
+    this.climb = { height: 0, x: 0, vx: 0, host: { x: 0, y: CLIMB.below, isHome: false }, drops: [], top: 0, wait: 0, to: 0, draws: 0, past: { height: 0, x: 0, hostX: 0, hostY: CLIMB.below } };
+    this.events.push({ type: 'climb', x: this.x, y: this.y });
+  }
+
+  /** Um sorteio à parte, sem estado fora da subida: ela não muda a pista que vem depois. */
+  private draw(climb: Climb): number { climb.draws += 1; return randomizer((this.seed ^ 0x2545f491) + climb.draws * 7919)(); }
+
+  private ascend(): void {
+    const climb = this.climb!;
+    const { climbSpeed = 8, climbRush = 200, climbMeet = 100, climbThrow = 110, climbLeave = 180, climbMetres = 200, climbSide = 7 } = this.rules;
+    climb.past = { height: climb.height, x: climb.x, hostX: climb.host.x, hostY: climb.host.y };
+    if (climb.top) { this.summit(climb); return; }
+    const [meet, start, leave, total] = [climbMeet * METRE, climbThrow * METRE, climbLeave * METRE, climbMetres * METRE];
+    const before = climb.height;
+    const rush = 1 + (climbRush / 100 - 1) * Math.min(1, Math.max(0, (meet - before) / CLIMB.ease));
+    climb.height = Math.min(total, before + climbSpeed * METRE / TICKS_PER_SECOND * rush * Math.min(1, this.phaseTick / CLIMB.lead) * Math.max(0.12, Math.min(1, (total - before) / CLIMB.ease)));
+    const left = total - climb.height;
+    if (before < meet && climb.height >= meet) this.events.push({ type: 'meet', x: this.x + climb.x, y: this.y });
+
+    // Perto do alto, e sem mais nada caindo, a pessoa vai sozinha para o lugar dela.
+    if (climb.height > leave && !climb.drops.length && left < CLIMB.ease) { climb.x += (CLIMB.stand - climb.x) * 0.06; climb.vx = 0; }
+    else if (this.phaseTick > CLIMB.lead) {
+      const fastest = climbSide * METRE / TICKS_PER_SECOND;
+      const vx = Math.max(-fastest, Math.min(fastest, climb.vx + (this.isHolding ? CLIMB.force : -CLIMB.force)));
+      const x = Math.max(-CLIMB.range, Math.min(CLIMB.range, climb.x + vx));
+      climb.vx = x === climb.x + vx ? vx : 0;
+      climb.x = x;
+    }
+
+    const { host } = climb;
+    if (climb.height < start) {
+      const part = Math.max(0, climb.height - meet) / Math.max(1, start - meet);
+      host.y = CLIMB.below - part * part * (3 - 2 * part) * (CLIMB.below + CLIMB.up);
+      climb.wait = this.throwTicks;
+    } else if (climb.height < leave) { host.y = -CLIMB.up; this.hurl(climb); } else {
+      const gone = (climb.height - leave) * (climb.height - leave) / 250;
+      host.y = -CLIMB.up - gone;
+      if (gone > 600) host.isHome = true;
+    }
+    this.drop(climb, 1);
+    if (this.isDead || left > 0) {
+      if (host.isHome) { host.x = CLIMB.home; host.y = -left; }
+      return;
+    }
+    climb.top = 1;
+    climb.drops = [];
+    climb.x = CLIMB.stand;
+    climb.vx = 0;
+    climb.host = { x: CLIMB.home, y: 0, isHome: true };
+    this.secret = SECRET.done;
+    this.events.push({ type: 'secret', x: this.x + climb.x, y: this.y });
+  }
+
+  /** Entre uma coisa e outra, sempre dá tempo de a primeira passar inteira e de sair do caminho da segunda: nenhum ajuste deixa a subida impossível. */
+  private get throwTicks(): number {
+    const sizes = DROPS.map((kind) => this.boxOf(kind));
+    const [wide, tall] = [Math.max(...sizes.map(({ width }) => width)), Math.max(...sizes.map(({ height }) => height))];
+    const least = ((this.body.height + tall) / (this.rules.climbFall ?? 7) + (this.body.width + wide) / (this.rules.climbSide ?? 7)) * TICKS_PER_SECOND / METRE + 10;
+    return Math.ceil(Math.max(least, (this.rules.climbEvery ?? 1) * TICKS_PER_SECOND));
+  }
+
+  /** Anda até o ponto sorteado e solta. Metade das vezes o ponto é onde a pessoa está: ficar parado não serve. */
+  private hurl(climb: Climb): void {
+    const { host } = climb;
+    host.x += (climb.to - host.x) / Math.max(1, climb.wait);
+    climb.wait -= 1;
+    if (climb.wait > 0) return;
+    climb.drops.push(this.dropAt(climb, DROPS[Math.floor(this.draw(climb) * DROPS.length)], host.x, host.y));
+    this.events.push({ type: 'throw', x: this.x + host.x, y: this.y + host.y });
+    climb.wait = this.throwTicks;
+    climb.to = this.draw(climb) < 0.5 ? climb.x : (this.draw(climb) * 2 - 1) * CLIMB.range;
+  }
+  private dropAt(climb: Climb, kind: HazardKind, centre: number, y: number): Hazard {
+    const { width, height } = this.boxOf(kind);
+    return { x: centre - width / 2, y, width, height, kind, biome: Math.floor(this.draw(climb) * BIOMES), isGone: false, homeX: centre - width / 2, homeY: y, phase: 0 };
+  }
+  /** Tudo cai um instante. Aqui nenhum poder nem escudo protege. */
+  private drop(climb: Climb, times: number): void {
+    const fall = (this.rules.climbFall ?? 7) * METRE / TICKS_PER_SECOND * times;
+    for (const item of climb.drops) { item.homeY = item.y; item.y += fall; }
+    climb.drops = climb.drops.filter(({ y, height }) => y - height < CLIMB.below);
+    const reach = this.body.width / 2;
+    if (climb.drops.some(({ x, y, width, height }) => x < climb.x + reach && x + width > climb.x - reach && y - height < 0 && y > -this.body.height)) this.die('hazard');
+  }
+
+  /** No alto. Quem descobre agora volta para a pista; quem já sabia é eliminado por uma chuva que cobre a largura toda. */
+  private summit(climb: Climb): void {
+    climb.top += 1;
+    if (!this.rules.isSecretKnown) {
+      if (climb.top >= CLIMB.cheer) { this.climb = null; this.back(); }
+      return;
+    }
+    if (climb.top === CLIMB.trap) {
+      const { width } = this.boxOf('roller');
+      for (let row = 0; row < 3; row += 1) for (let x = -CLIMB.range - 2 * width; x <= CLIMB.range + 2 * width; x += width) climb.drops.push(this.dropAt(climb, 'roller', x, -760 - row * 170 - this.draw(climb) * 130));
+      this.events.push({ type: 'trap', x: this.x + climb.x, y: this.y });
+    }
+    this.drop(climb, 2);
   }
 
   /** Já! Os dois aceleram juntos. */
@@ -780,6 +932,8 @@ export class GameRun {
     this.portals += 1;
     this.points += this.rules.stageBonus * this.multiplier;
     this.events.push({ type: 'stage', x: gate.x, y: gate.y, stage: gate.stage });
+    this.streak = !this.isGrounded && this.dash > 0 ? this.streak + 1 : 0;
+    if (this.rules.climbGates && this.streak >= this.rules.climbGates && this.secret === SECRET.none) this.startClimb();
   }
 
   /** Quanto o trampolim sobe. No Vazio o mesmo impulso já levaria longe demais. */
@@ -837,7 +991,7 @@ export class GameRun {
     this.closeStretch();
     this.isDead = true;
     this.cause = cause;
-    this.events.push({ type: 'dead', x: this.x, y: this.y });
+    this.events.push({ type: 'dead', x: this.x + (this.climb?.x ?? 0), y: this.y });
   }
 
   private touch(): void {
@@ -1369,7 +1523,7 @@ export class GameRun {
   result(): RunResult {
     const { score } = this;
     const [haul, style] = [Math.floor(this.haul), Math.floor(this.style)];
-    return { distance: score - haul - style, haul, style, combo: this.bestCombo, letters: this.letterCount, words: this.words, invaded: [...this.invaded], ticks: this.tick, score, metres: this.metres, coins: this.coinCount, captured: [...this.captured], stage: this.portals, prizes: [...this.found], isDead: this.isDead, cause: this.cause };
+    return { distance: score - haul - style, haul, style, combo: this.bestCombo, letters: this.letterCount, words: this.words, invaded: [...this.invaded], secret: this.secret, ticks: this.tick, score, metres: this.metres, coins: this.coinCount, captured: [...this.captured], stage: this.portals, prizes: [...this.found], isDead: this.isDead, cause: this.cause };
   }
 }
 

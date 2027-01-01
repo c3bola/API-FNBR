@@ -14,6 +14,49 @@ module.exports.playAs = function playAs(rules, seed, error, maxTicks, rivals = [
   return { inputs, result: run.result(), run };
 };
 
+/** Atravessa os portais no ar e deslizando, como pede o segredo, até `gates` deles. `skip` passa por um deles correndo. Dentro da subida, desvia do que já está caindo. */
+module.exports.seek = function seek(rules, seed, maxTicks, { skip = -1, isLost = false } = {}) {
+  const run = new GameRun(rules, seed);
+  const inputs = [];
+  let isHeld = false;
+  const set = (hold) => { if (hold !== isHeld) { inputs.push(run.tick); if (hold) run.press(); else run.release(); isHeld = hold; } };
+  let [passed, steps] = [0, []];
+  while (!run.isDead && run.tick < maxTicks) {
+    if (run.climb) { if (!isLost && !run.climb.top && run.tick % 6 === 0) set(dodge(run)); } else {
+      const gate = run.gates.find(({ isGone }) => !isGone);
+      const left = gate ? (gate.x - run.x) / run.speedAt(run.x) : Infinity;
+      const isWanted = run.secret === 0 && passed !== skip;
+      if (isWanted && run.isGrounded && left < 22 && left > 14) { set(false); set(true); } else if (isWanted && !run.isGrounded && left < 12 && left > 0) { const { tick } = run; if (run.slide()) inputs.push(-tick - 1); } else if (isHeld && run.airTicks > 12) set(false);
+      else if (run.isGrounded && !isHeld) {
+        const edge = Math.min(...run.platforms.filter(({ x, width }) => x <= run.x && x + width > run.x).map(({ x, width }) => x + width));
+        if ((edge - run.x) / run.speedAt(run.x) <= 6) set(true);
+      } else if (!isHeld && run.vy > 4 && !landsWell(run)) set(true);
+    }
+    run.step();
+    passed += run.events.filter(({ type }) => type === 'stage').length;
+    steps.push(...run.events.map(({ type }) => type));
+    run.events.length = 0;
+  }
+  return { inputs, result: run.result(), run, events: steps };
+};
+
+/** Direita ou não: a primeira escolha que chega viva ao fim da busca, sem contar com o que ainda não foi jogado. */
+function dodge(run) {
+  const copy = (from) => Object.assign(Object.create(Object.getPrototypeOf(from)), from, { events: [], hurl() {}, climb: { ...from.climb, host: { ...from.climb.host }, drops: from.climb.drops.map((item) => ({ ...item })) } });
+  const budget = { left: 900 };
+  const lives = (from, hold, depth) => {
+    if (budget.left-- <= 0) return false;
+    const next = copy(from);
+    next.isHolding = hold;
+    for (let index = 0; index < 10 && !next.isDead && !next.climb.top; index += 1) { next.phaseTick += 1; next.ascend(); }
+    return !next.isDead && (depth <= 10 || next.climb.top > 0 || lives(next, hold, depth - 10) || lives(next, !hold, depth - 10));
+  };
+  const usual = Math.abs(run.climb.x) > 120 ? run.climb.x < 0 : run.isHolding;
+  return lives(run, usual, 110) ? usual : lives(run, !usual, 110) ? !usual : usual;
+}
+
+module.exports.seek.dodge = dodge;
+
 /** Um robô simples: pula sempre à mesma distância do perigo e usa o segundo pulo quando vai cair no vazio. */
 module.exports.robot = function robot(rules, seed, maxTicks, rivals = []) {
   const run = new GameRun(rules, seed, undefined, rivals);

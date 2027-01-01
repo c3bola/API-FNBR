@@ -66,6 +66,28 @@ O rival não está jogando naquele instante: é o último minuto de uma corrida 
 - `invaded` guarda, de cada rival, a soma de encontrou (1), passou (2) e venceu (4).
 - Quem foi invadido vê no menu quem passou por ele (`tb_game_invasion`), e não perde nada.
 
+## Segredo
+
+A subida que dá o personagem secreto (`phase: 'climb'` no motor). Quem atravessa `climbGates` portais seguidos no ar e deslizando sai da pista, uma vez por corrida. A tela clareia e a pessoa sobe: segurar leva para a direita, e soltar, para a esquerda.
+
+| Altura | O que acontece |
+|---|---|
+| Até `climbMeet` (100 m) | Só sobe, a `climbRush` por cento da velocidade |
+| `climbMeet` | O dono do segredo aparece subindo |
+| De `climbThrow` (110 m) a `climbLeave` (180 m) | Ele joga os perigos da pista. Encostar elimina, e escudo e poderes não protegem |
+| `climbMetres` (200 m) | A subida para, e ele está lá comemorando |
+
+- Nada da subida vale placar, metros ou letras. Quem é eliminado fica com o placar que já tinha, e quem chega ao alto volta ao mesmo ponto da pista.
+- O sorteio do que cai é à parte, pela mesma semente: a pista seguinte não muda. Entre uma coisa e outra há sempre tempo de desviar, mesmo com `climbEvery` menor (`throwTicks`).
+- `result().secret` e `tb_game_run.secret` (migração `071`): 0 não entrou, 1 entrou, 2 chegou ao alto.
+- A entrega está em `games.secret.ts`. O personagem com `unlock: 'secret'` (um só, e nunca música nem paraquedas) vai para `tb_game_character` quando a corrida é aprovada, sai se ela for recusada e volta se for aprovada de novo. Pontos não o abrem.
+- Quem já tem leva `isSecretKnown` nas regras da partida: sobe de novo, não ganha nada, e no alto uma chuva que cobre a largura toda elimina.
+- Até descobrir, `SiteGame` manda o nome `secret.name` (“???”), a dica (`hint`, escrita em Personagens) e `climbGates` em zero: no treino não há subida. Depois, o nome vem em `kept` da conta. Com o personagem desligado, ninguém sobe.
+- Os números estão em Corrida e fases, grupo Segredo, onde a prévia pode começar direto na subida (`view: 'climb'`). As frases estão em Textos e guia, grupo Segredo.
+- A missão `game_secret` conta as corridas aprovadas com `secret = 2`, também as de quem já tinha o personagem.
+
+O desenho está em `climb.ts` e em `ascent` de `view.ts`. O clarão cresce e some devagar, e com “Menos movimento” a tela escurece em vez de clarear.
+
 ## Correção dos placares da revisão 4
 
 Na primeira versão o voo e os multiplicadores davam placar demais. `npm run db:fix-game-scores` refaz essas corridas com os mesmos toques e o motor da época, só com a conta corrigida (`database/game-scores-r4/engine.cjs`), e mostra o antes e o depois. Com `-- --confirm=<banco>` grava, numa transação: placar, pontos, saldo e placar do Telegram. O valor antigo fica em `original_score` e `original_points`, e repetir não corrige de novo. Se alguém já tiver gastado pontos que sairiam, nada é gravado e o nome aparece. As que esperam a equipe continuam esperando. Precisa da migração `070`.
@@ -95,7 +117,7 @@ Um cupom, uma estrela ou um card podem aparecer no alto, a partir da segunda fas
 
 ## Personagens, músicas e apoiadores
 
-Cada um é grátis, liberado pelo total de pontos já ganhos (`total`, mesmo que gastos) ou comprado uma vez (`price`, guardado em `tb_game_character`). É só aparência. Pelo menos um ligado precisa ser grátis. A equipe pode criar outros no painel: a chave nasce do nome, começa com `x-` e não muda. Os seis originais podem ser desligados, não excluídos. A ordem da lista é a do jogo, e `animation` é o movimento nos menus.
+Cada um é grátis, liberado pelo total de pontos já ganhos (`total`, mesmo que gastos) ou comprado uma vez (`price`, guardado em `tb_game_character`). É só aparência. Pelo menos um ligado precisa ser grátis. A equipe pode criar outros no painel: a chave nasce do nome, começa com `x-` e não muda. O secreto está em [Segredo](#segredo). Os sete originais podem ser desligados, não excluídos. A ordem da lista é a do jogo, e `animation` é o movimento nos menus.
 
 As músicas seguem as mesmas regras (`tb_game_track`); a original do jogo é sempre grátis.
 
@@ -111,7 +133,7 @@ Uma folha de personagem fora da medida é remontada no navegador ao ser enviada 
 
 ## Missões do FortCards
 
-Os tipos `game_*` contam corridas aprovadas de 100 metros ou mais, direto das partidas guardadas. `game_prize` conta os prêmios entregues, e `game_skin`, os personagens comprados. `game_word` conta palavras, e `game_invade`, `game_overtake` e `game_win`, rivais encontrados, ultrapassados e vencidos: a mesma pessoa conta uma vez por dia, e cada corrida de treino também. A migração `064` traz cinco exemplos desligados, e a `070`, três de invasão.
+Os tipos `game_*` contam corridas aprovadas de 100 metros ou mais, direto das partidas guardadas. `game_prize` conta os prêmios entregues, e `game_skin`, os personagens comprados. `game_word` conta palavras, e `game_invade`, `game_overtake` e `game_win`, rivais encontrados, ultrapassados e vencidos: a mesma pessoa conta uma vez por dia, e cada corrida de treino também. A migração `064` traz cinco exemplos desligados, a `070`, três de invasão, e a `071`, a do segredo.
 
 ## Do começo ao fim de uma partida
 
@@ -142,7 +164,7 @@ Aprovar paga os pontos guardados na partida. Recusar uma aprovada os retira, mes
 
 ## Mudar o motor
 
-O mesmo arquivo existe na API e no Elementário. Copie a mudança para os dois e aumente `ENGINE_REVISION`: quem está com o site antigo aberto recebe o pedido para recarregar, e partidas de outra versão deixam de poder ser vistas no painel. Publique a API antes do site.
+O mesmo arquivo existe na API e no Elementário. Copie a mudança para os dois e aumente `ENGINE_REVISION`: quem está com o site antigo aberto recebe o pedido para recarregar, e partidas de outra versão deixam de poder ser vistas no painel. Publique a API antes do site. `TRACK_REVISION` só muda quando a mesma semente passa a dar outra pista: ela aposenta as gravações dos rivais.
 
 Depois de mudar o motor, grave de novo as demonstrações do guia: em `API-FNBR/src`, `npx tsc && node ../scripts/record-game-demos.cjs`.
 

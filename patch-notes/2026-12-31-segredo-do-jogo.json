@@ -1,0 +1,49 @@
+{
+  "date": "2026-12-31",
+  "title": "Corrida Infinita: um segredo para descobrir",
+  "summary": "O jogo ganhou um personagem secreto, o Embananado de Óculos, e um caminho escondido até ele. Quem chega ao fim fica com o personagem.",
+  "version": "1.98.0",
+  "news": [
+    {
+      "title": "Personagem secreto",
+      "now": "Quem pula e desliza no ar ao atravessar três portais seguidos sai da pista e sobe até o Embananado de Óculos. Aos 110 metros de altura ele começa a jogar os perigos da pista; aos 200, comemora, e o personagem é da pessoa. Nada da subida vale placar, e a corrida continua de onde parou.",
+      "link": {
+        "label": "Abrir os Personagens",
+        "route": "/jogos/infinito/personagens"
+      }
+    },
+    {
+      "title": "Quem já tem pode voltar",
+      "now": "A pessoa sobe de novo, uma vez por corrida, mas no alto uma chuva de bolas elimina. Ela fica com o placar que já tinha.",
+      "link": {
+        "label": "Abrir a Corrida",
+        "route": "/jogos/infinito/corrida"
+      }
+    },
+    {
+      "title": "Missão “Descobrir o segredo do jogo”",
+      "now": "Um tipo novo de missão do FortCards, que vale uma vez. Já há um exemplo pronto, desligado, que paga 1 estrela.",
+      "link": {
+        "label": "Abrir as missões",
+        "route": "/bots/fortcards/colecao/quests"
+      }
+    }
+  ],
+  "rules": [
+    {
+      "title": "Recusar a corrida que deu o personagem",
+      "before": "Recusar uma corrida tirava os pontos e os prêmios achados na pista.",
+      "now": "Tira também o personagem secreto, se foi essa corrida que o deu. Aprovada de novo, ele volta.",
+      "link": {
+        "label": "Abrir Partidas suspeitas",
+        "route": "/jogos/infinito/partidas"
+      }
+    }
+  ],
+  "todo": [
+    "O segredo já entra ligado. Para guardar para depois, desligue o Embananado de Óculos em Personagens: assim ninguém sobe.",
+    "Leia a dica que vem pronta e troque se quiser. Ela não conta o caminho: “Dizem que alguém mora acima da pista, e que só aparece para quem atravessa os portais com estilo.”",
+    "Escolha a recompensa da missão do segredo e ligue. O texto dela também não deve contar o caminho.",
+    "Jogue a subida em Corrida e fases e diga se está difícil demais. A velocidade, o tempo entre as coisas que caem e as alturas foram escolhidos por nós."
+  ]
+}

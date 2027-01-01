@@ -195,9 +195,9 @@ test('settings saved before a new option keep working, and wrong ones are refuse
   assert.equal(configProblem(DEFAULT_CONFIG), null);
   assert.ok(configProblem({ ...DEFAULT_CONFIG, rules: { ...DEFAULT_CONFIG.rules, startSpeed: 700, maxSpeed: 300 } }));
   // Uma lista aumentada e reordenada no painel fica como está; o que veio com o jogo não some.
-  const own = { key: 'gato', name: 'Gato', isEnabled: true, unlock: 'price', amount: 90, animation: 'spin' };
+  const own = { key: 'gato', name: 'Gato', isEnabled: true, unlock: 'price', amount: 90, animation: 'spin', hint: '' };
   const people = normalizeConfig({ characters: [own, { key: 'demi', name: 'Demi 2' }] });
-  assert.deepEqual(people.characters.map(({ key }) => key), ['gato', 'demi', 'jonesy', 'heroina', 'embananado', 'abraco', 'acorde']);
+  assert.deepEqual(people.characters.map(({ key }) => key), ['gato', 'demi', 'jonesy', 'heroina', 'embananado', 'abraco', 'acorde', 'embananado-sol']);
   assert.deepEqual([people.characters[0], people.characters[1].name, people.characters[1].animation], [own, 'Demi 2', 'run']);
   assert.match(configProblem(people), /Gato/);
   assert.equal(configProblem({ ...people, assets: { 'players/gato': '/uploads/images/a.webp' } }), null);

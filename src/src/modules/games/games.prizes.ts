@@ -10,6 +10,7 @@ import { addCard, completeQuests, credit, ensureAlbum, findPlayer, lockPlayer, n
 import { Notice } from '../fortme/fortme.session';
 import { PRIZE_KEYS } from './engine';
 import type { GameConfig, PrizeKey } from './games.config';
+import { secretFrom } from './games.secret';
 import { DAY } from './games.store';
 
 /** Um prêmio como o jogo mostra: o que veio e quanto. */
@@ -97,10 +98,12 @@ export async function takeBack(client: PoolClient, runId: string): Promise<void>
 /** Depois da decisão da equipe a pessoa não está olhando: o que ela ganhou chega como notificação. */
 export async function payAndNotify(runId: string): Promise<void> {
   const { prizes, quests } = await payRun(runId);
-  if (!prizes.length && !quests.length) return;
+  const secret = await secretFrom(runId);
+  if (!prizes.length && !quests.length && !secret) return;
   const { userId, title } = (await pool.query('SELECT r.fk_id_user AS "userId", g.title FROM gamification.tb_game_run r JOIN gamification.tb_game g ON g.code = r.fk_game WHERE r.id_run = $1', [runId])).rows[0];
   await transaction(async (client) => {
     if (prizes.length) await notify(client, 'bonus', { title: `Prêmio de ${title}`, body: `A sua corrida foi conferida: ${prizes.map(({ name, amount }) => amount > 1 ? `${amount} ${name}` : name).join(', ')}.`, link: '/conta/album' }, { userId });
+    if (secret) await notify(client, 'bonus', { title: `Segredo de ${title}`, body: `A sua corrida foi conferida: ${secret} agora é seu. Escolha em Personagens, no jogo.`, link: null }, { userId });
     await notifyQuests(client, userId, quests);
   });
 }

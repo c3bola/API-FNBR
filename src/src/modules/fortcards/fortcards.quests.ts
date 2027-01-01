@@ -7,12 +7,12 @@ export const QUEST_KINDS = [
   'start', 'album', 'cards', 'star', 'join', 'pack', 'receive', 'crew', 'shop', 'evolve', 'trade', 'offer', 'wanted', 'mark', 'favorite', 'like', 'liked',
   'accounts', 'twitch', 'live_coupon', 'live_star', 'follow',
   'game_run', 'game_day', 'game_score', 'game_distance', 'game_metres', 'game_stage', 'game_coin', 'game_elemental', 'game_legend', 'game_prize', 'game_skin',
-  'game_word', 'game_invade', 'game_overtake', 'game_win'] as const;
+  'game_word', 'game_invade', 'game_overtake', 'game_win', 'game_secret'] as const;
 export type QuestKind = (typeof QUEST_KINDS)[number];
 /** Olham como a pessoa está agora, e não o que ela fez: repetidas, pagariam de novo sem ninguém fazer nada. */
-export const ONCE_KINDS: readonly QuestKind[] = ['start', 'album', 'cards', 'join', 'mark', 'favorite', 'accounts', 'twitch', 'follow'];
+export const ONCE_KINDS: readonly QuestKind[] = ['start', 'album', 'cards', 'join', 'mark', 'favorite', 'accounts', 'twitch', 'follow', 'game_secret'];
 /** Não têm quantidade: ou a pessoa fez, ou não. */
-export const SINGLE_KINDS: readonly QuestKind[] = ['start', 'album', 'join', 'twitch'];
+export const SINGLE_KINDS: readonly QuestKind[] = ['start', 'album', 'join', 'twitch', 'game_secret'];
 
 /** Telegram, Google e Twitch. */
 export const MAX_ACCOUNTS = 3;
@@ -128,6 +128,7 @@ export const PROGRESS = `(CASE q.kind
   WHEN 'game_invade' THEN ${invasions('met.how > 0')}
   WHEN 'game_overtake' THEN ${invasions('met.how & 2 > 0')}
   WHEN 'game_win' THEN ${invasions('met.how & 4 > 0')}
+  WHEN 'game_secret' THEN ${races('(COUNT(*) FILTER (WHERE g.secret = 2) > 0)::int')}
   WHEN 'follow' THEN CASE WHEN q.chat IS NULL THEN (SELECT COUNT(*) FROM ${S}_stream_follow f WHERE f.fk_id_user = $1) ELSE COALESCE(q.chat = ANY($2::text[]), FALSE)::int END
   WHEN 'receive' THEN
     (SELECT COALESCE(SUM(1 + CARDINALITY(s.extra_cards)), 0) FROM ${S}_statement s WHERE s.fk_id_user = $1 AND s.origin IN ('card', 'shop') AND s.created_at >= win.since)

@@ -6,7 +6,7 @@ const { once } = require('node:events');
 const http = require('node:http');
 const jwt = require('jsonwebtoken');
 const { after, before, test } = require('node:test');
-const { playAs, robot } = require('./games-player.cjs');
+const { playAs, robot, seek } = require('./games-player.cjs');
 
 const enabled = Boolean(process.env.CORE_TEST_DATABASE) && process.env.CORE_TEST_DATABASE === process.env.DB_NAME
   && ['127.0.0.1', 'localhost'].includes(process.env.DB_HOST);
@@ -36,9 +36,9 @@ const bot = (user, extra) => ({ botId: 'fortme', correlationId: crypto.randomUUI
   telegramUserId: user.telegramUserId, displayName: user.displayName, username: user.username, ...extra });
 
 /** Joga e envia como o site. `clock` adianta o começo da partida, para o teste não esperar. */
-async function race(person, { error = 2, maxTicks = 60 * 90, isRobot, clock, changes = {}, checkpoints = true } = {}) {
-  const run = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 7 }, person.token);
-  const { inputs, result } = isRobot ? robot(run.rules, run.seed, maxTicks, run.rivals) : playAs(run.rules, run.seed, error, maxTicks, run.rivals);
+async function race(person, { error = 2, maxTicks = 60 * 90, isRobot, isSeeker, clock, changes = {}, checkpoints = true } = {}) {
+  const run = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, person.token);
+  const { inputs, result } = isSeeker ? seek(run.rules, run.seed, 5000) : isRobot ? robot(run.rules, run.seed, maxTicks, run.rivals) : playAs(run.rules, run.seed, error, maxTicks, run.rivals);
   await pool.query(`UPDATE gamification.tb_game_run SET started_at = NOW() - $2 * INTERVAL '1 second' WHERE id_run = $1`, [run.id, clock ?? result.ticks / 60 + 2]);
   let from = 0;
   for (let tick = 600; checkpoints && tick < result.ticks; tick += 600) {
@@ -47,7 +47,7 @@ async function race(person, { error = 2, maxTicks = 60 * 90, isRobot, clock, cha
     from = count;
   }
   const body = { ticks: result.ticks, score: result.score, inputs, pausedMs: 0, pauses: 0, ...changes };
-  return { id: run.id, result, body, outcome: await call(200, 'POST', `/elementario/me/game-runs/${run.id}/finish`, body, person.token) };
+  return { id: run.id, rules: run.rules, result, body, outcome: await call(200, 'POST', `/elementario/me/game-runs/${run.id}/finish`, body, person.token) };
 }
 const save = async (change) => { const game = await call(200, 'GET', '/games/infinito'); const { title, description, config } = structuredClone(game); const input = { title, description, imageUrl: null, isEnabled: true, config }; change?.(input); return call(200, 'PUT', '/games/infinito', input); };
 const mine = (person) => call(200, 'GET', GAME, undefined, person.token);
@@ -80,14 +80,14 @@ after(async () => { if (!enabled) return; await new Promise((resolve) => server.
 
 test('the game is born closed: only the team plays, and everybody can see it', options, async () => {
   const visitor = await call(200, 'GET', '/elementario/games/infinito', undefined, null);
-  assert.deepEqual([visitor.isOpen, visitor.elementals.length, visitor.characters.length, 'reviewAbove' in visitor.rewards], [false, 6, 6, false]);
+  assert.deepEqual([visitor.isOpen, visitor.elementals.length, visitor.characters.length, 'reviewAbove' in visitor.rewards], [false, 6, 7, false]);
   assert.deepEqual((await call(200, 'GET', '/elementario/games', undefined, null)).map(({ code }) => code), ['infinito']);
   await call(404, 'GET', '/elementario/games/outro', undefined, null);
-  await call(401, 'POST', `${GAME}/runs`, { engineRevision: 7 }, null);
+  await call(401, 'POST', `${GAME}/runs`, { engineRevision: 8 }, null);
   const ana = await newPerson('Ana');
   assert.equal((await mine(ana)).canPlay, false);
-  await call(409, 'POST', `${GAME}/runs`, { engineRevision: 7 }, ana.token);
-  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 7 });
+  await call(409, 'POST', `${GAME}/runs`, { engineRevision: 8 }, ana.token);
+  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 });
   await call(403, 'GET', '/games', undefined, ana.token);
   await save();
   await call(409, 'POST', `${GAME}/runs`, { engineRevision: 999 }, ana.token);
@@ -171,7 +171,7 @@ test('a robot waits for the team, and a blocked person does not play', options, 
   assert.ok((await mine(edu)).pendingPoints >= 0);
   assert.deepEqual(await call(200, 'PATCH', `/game-players/${edu.userId}`, { isBlocked: true }), { userId: edu.userId, isBlocked: true });
   assert.equal((await mine(edu)).canPlay, false);
-  await call(409, 'POST', `${GAME}/runs`, { engineRevision: 7 }, edu.token);
+  await call(409, 'POST', `${GAME}/runs`, { engineRevision: 8 }, edu.token);
   await call(409, 'POST', `${GAME}/purchases`, { coin: 'vbuck' }, edu.token);
   // O registro da auditoria é gravado depois da resposta.
   const isAudited = async () => (await pool.query(`SELECT 1 FROM audit.tb_event WHERE area = 'games'`)).rowCount > 0;
@@ -181,7 +181,7 @@ test('a robot waits for the team, and a blocked person does not play', options, 
 
 test('checkpoints survive repeated answers, and nobody touches the run of another person', options, async () => {
   const [fabi, gui] = [await newPerson('Fabi'), await newPerson('Gui')];
-  const { id } = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 7 }, fabi.token);
+  const { id } = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, fabi.token);
   const path = `/elementario/me/game-runs/${id}`;
   await call(204, 'POST', `${path}/checkpoints`, { from: 0, tick: 600, inputs: [10, 20] }, fabi.token);
   await call(204, 'POST', `${path}/checkpoints`, { from: 0, tick: 1200, inputs: [10, 20, 700, 710] }, fabi.token);
@@ -194,7 +194,7 @@ test('checkpoints survive repeated answers, and nobody touches the run of anothe
   await pool.query('UPDATE gamification.tb_game_run SET engine_revision = 1 WHERE id_run = $1', [id]);
   await call(409, 'POST', `${path}/finish`, { ticks: 1, score: 0, inputs: [], pausedMs: 0, pauses: 0 }, fabi.token);
   // Uma partida nova encerra a que estava aberta.
-  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 7 }, fabi.token);
+  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, fabi.token);
   await call(409, 'POST', `${path}/finish`, { ticks: 1, score: 0, inputs: [], pausedMs: 0, pauses: 0 }, fabi.token);
 });
 
@@ -202,7 +202,7 @@ test('the panel changes rules, files and shop, and refuses what would break the 
   const saved = await save((input) => { input.title = 'Corrida dos elementais'; input.config.rules.startSpeed = 400; input.config.shop.items[0].price = 77; input.config.assets['elementals/seta'] = '/uploads/images/nova.webp'; input.config.characters[0].isEnabled = false; });
   assert.deepEqual([saved.title, saved.config.rules.startSpeed, saved.defaults.rules.startSpeed], ['Corrida dos elementais', 400, 330]);
   const site = await call(200, 'GET', '/elementario/games/infinito', undefined, null);
-  assert.deepEqual([site.rules.startSpeed, site.shop.items[0].price, site.assets['elementals/seta'], site.characters.length], [400, 77, '/uploads/images/nova.webp', 5]);
+  assert.deepEqual([site.rules.startSpeed, site.shop.items[0].price, site.assets['elementals/seta'], site.characters.length], [400, 77, '/uploads/images/nova.webp', 6]);
   const put = (status, change) => { const { title, description, config } = structuredClone(saved); const input = { title, description, imageUrl: null, isEnabled: true, config }; change(input); return call(status, 'PUT', '/games/infinito', input); };
   await put(400, ({ config }) => { config.rules.startSpeed = 5000; });
   await put(400, ({ config }) => { config.assets.qualquer = '/uploads/x.png'; });
@@ -412,7 +412,7 @@ test('characters open with the total of points or are bought once', options, asy
   await setUnlock('demi', 'price', 100);
   await setUnlock('acorde', 'total', 150);
   const site = await call(200, 'GET', '/elementario/games/infinito', undefined, null);
-  assert.deepEqual(site.characters.filter(({ unlock }) => unlock !== 'free').map(({ key, unlock, amount }) => [key, unlock, amount]), [['acorde', 'total', 150], ['demi', 'price', 100]]);
+  assert.deepEqual(site.characters.filter(({ unlock }) => unlock !== 'free').map(({ key, unlock, amount }) => [key, unlock, amount]), [['acorde', 'total', 150], ['demi', 'price', 100], ['embananado-sol', 'secret', 300]]);
   const pia = await newPerson('Pia');
   assert.deepEqual((await mine(pia)).characters.sort(), ['abraco', 'embananado', 'heroina', 'jonesy']);
   await call(409, 'POST', `${GAME}/characters`, { character: 'demi' }, pia.token);
@@ -441,11 +441,63 @@ test('characters open with the total of points or are bought once', options, asy
   await call(400, 'PUT', '/games/infinito', { title, description, imageUrl: null, isEnabled: true, config: (await call(200, 'GET', '/games/infinito')).config, telegram: { guardaoi: 'x_y' } });
 });
 
+test('the secret is hidden until found, comes with an approved run and leaves with it', options, async () => {
+  const before = (await call(200, 'GET', '/games/infinito')).config.rules;
+  const setSecret = (changes) => save(({ config }) => Object.assign(config.characters.find(({ key }) => key === 'embananado-sol'), changes));
+  await save(({ config }) => Object.assign(config.rules, { stageMetres: 60, hazardRate: 0, barRate: 0, gapSize: 40, letterEvery: 0, gearEvery: 0, difficulty: 0 }));
+  await setSecret({ hint: 'Procure no alto.' });
+  await pool.query(`INSERT INTO gamification.tb_fortcards_quest (kind, title, description, target, reward_coin, reward_amount, is_active, is_retroactive) VALUES ('game_secret', 'Teste game segredo', '', 1, 'coupon', 1, TRUE, TRUE)`);
+  const site = () => call(200, 'GET', '/elementario/games/infinito', undefined, null);
+  const shown = await site();
+  const { name, hint, unlock } = shown.characters.find(({ key }) => key === 'embananado-sol');
+  // Quem olha de fora vê a dica, e não o nome nem que há uma subida.
+  assert.deepEqual([name, hint, unlock, shown.rules.climbGates], ['???', 'Procure no alto.', 'secret', 0]);
+
+  const nina = await newPerson('Nina');
+  await call(409, 'POST', `${GAME}/characters`, { character: 'embananado-sol' }, nina.token);
+  let found;
+  for (let index = 0; index < 8 && found?.result.secret !== 2; index += 1) found = await race(nina, { isSeeker: true });
+  assert.equal(found.result.secret, 2);
+  assert.deepEqual([found.rules.climbGates, found.rules.isSecretKnown], [3, false]);
+  assert.deepEqual(found.outcome.secret, { key: 'embananado-sol', name: 'Embananado de Óculos' });
+  // O fim enviado de novo responde igual.
+  const again = await call(200, 'POST', `/elementario/me/game-runs/${found.id}/finish`, found.body, nina.token);
+  assert.deepEqual(again.secret, found.outcome.secret);
+  if (found.outcome.status === 'review') await call(200, 'POST', `/game-runs/${found.id}/decision`, { action: 'approve' });
+  const owned = await mine(nina);
+  assert.deepEqual([owned.characters.includes('embananado-sol'), owned.kept.characters.map((item) => [item.key, item.name])], [true, [['embananado-sol', 'Embananado de Óculos']]]);
+  const quests = async () => (await pool.query(`SELECT COUNT(*)::int AS total FROM gamification.tb_fortcards_quest_done d JOIN gamification.tb_fortcards_quest q ON q.id_quest = d.fk_id_quest WHERE d.fk_id_user = $1 AND q.title = 'Teste game segredo'`, [nina.userId])).rows[0].total;
+  assert.equal(await quests(), 1);
+
+  // Recusada, o personagem sai; aprovada de novo, volta.
+  await call(200, 'POST', `/game-runs/${found.id}/decision`, { action: 'reject' });
+  assert.equal((await mine(nina)).characters.includes('embananado-sol'), false);
+  await call(200, 'POST', `/game-runs/${found.id}/decision`, { action: 'approve' });
+  assert.equal((await mine(nina)).characters.includes('embananado-sol'), true);
+
+  // Quem já tem sobe de novo, sem ganhar nada, e não volta para a pista.
+  let second;
+  for (let index = 0; index < 8 && second?.result.secret !== 2; index += 1) second = await race(nina, { isSeeker: true });
+  assert.deepEqual([second.rules.isSecretKnown, second.result.cause ?? 'hazard', second.outcome.secret], [true, 'hazard', null]);
+
+  // Desligado, a subida some para quem ainda não achou, e o personagem continua de quem já tem.
+  await setSecret({ isEnabled: false });
+  assert.equal((await site()).characters.some(({ key }) => key === 'embananado-sol'), false);
+  assert.equal((await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, nina.token)).rules.climbGates, 0);
+  assert.equal((await mine(nina)).characters.includes('embananado-sol'), true);
+  await setSecret({ isEnabled: true });
+  const wrong = structuredClone(await call(200, 'GET', '/games/infinito'));
+  wrong.config.rules.climbLeave = 195;
+  await call(400, 'PUT', '/games/infinito', { title: wrong.title, description: wrong.description, imageUrl: null, isEnabled: true, config: wrong.config });
+  await pool.query(`UPDATE gamification.tb_fortcards_quest SET is_active = FALSE WHERE title = 'Teste game segredo'`);
+  await save(({ config }) => { config.rules = before; });
+});
+
 test('what the person used stays with them after leaving the game', options, async () => {
   const gil = await newPerson('Gil');
   const setItem = (key, changes) => save(({ config }) => Object.assign(config.characters.find((item) => item.key === key), changes));
   await setItem('abraco', { isEnabled: true, unlock: 'free' });
-  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 7, character: 'abraco' }, gil.token);
+  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8, character: 'abraco' }, gil.token);
   await setItem('abraco', { isEnabled: false });
   const { characters, kept } = await mine(gil);
   assert.deepEqual([characters.includes('abraco'), kept.characters.map(({ key }) => key)], [true, ['abraco']]);
@@ -453,7 +505,7 @@ test('what the person used stays with them after leaving the game', options, asy
   assert.deepEqual([stranger.characters.includes('abraco'), stranger.kept.characters], [false, []]);
   // Um bloqueado não entra pela porta da corrida.
   await setItem('embananado', { unlock: 'price', amount: 900 });
-  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 7, character: 'embananado' }, gil.token);
+  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8, character: 'embananado' }, gil.token);
   assert.equal((await mine(gil)).characters.includes('embananado'), false);
   await setItem('abraco', { isEnabled: true });
   await setItem('embananado', { unlock: 'free' });
@@ -481,10 +533,10 @@ test('whoever completes the word falls on the run of another person, who is told
   await rules({ letterEvery: 6 });
   // As de treino cobrem a falta de pessoas, dizem que são treino e não se repetem.
   assert.deepEqual([await trainRivals([450, 700]), await trainRivals([450, 700])], [2, 0]);
-  const { rivals } = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 7 }, nina.token);
+  const { rivals } = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, nina.token);
   assert.deepEqual(rivals.map(({ name, isTraining, isDead }) => [name, isTraining, isDead]), [['Treino', true, true], ['Treino', true, true]]);
   await rules({ trainingRivals: 0 });
-  assert.deepEqual((await call(201, 'POST', `${GAME}/runs`, { engineRevision: 7 }, nina.token)).rivals, []);
+  assert.deepEqual((await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, nina.token)).rivals, []);
   // Sem letras, Leo corre longe na própria pista e vira rival.
   await rules({ letterEvery: 0 });
   const ghosts = async () => (await pool.query('SELECT COUNT(*)::int AS total FROM gamification.tb_game_ghost WHERE NOT is_training')).rows[0].total;
@@ -503,7 +555,7 @@ test('whoever completes the word falls on the run of another person, who is told
   assert.equal(replay.rivals.length, 1);
   // Quem não aparece nos rankings também não aparece para ser invadido.
   await call(200, 'PUT', `${GAME}/visibility`, { isVisible: false }, leo.token);
-  assert.deepEqual((await call(201, 'POST', `${GAME}/runs`, { engineRevision: 7 }, nina.token)).rivals.filter(({ name }) => name === 'Leo'), []);
+  assert.deepEqual((await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, nina.token)).rivals.filter(({ name }) => name === 'Leo'), []);
   await rules({ letterEvery, trainingRivals, entryReach: 500 });
 });
 
@@ -513,7 +565,7 @@ test('the scores of revision 4 are corrected once, and only by the script', opti
   const run = (...args) => execFileSync(process.execPath, ['database/fix-game-scores.cjs', ...args], { encoding: 'utf8', env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
   const clean = () => { for (const name of require('node:fs').readdirSync('.')) if (name.startsWith(`placares-${process.env.DB_NAME}-`)) require('node:fs').unlinkSync(name); };
   const ivo = await newPerson('Ivo');
-  const { id } = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 7 }, ivo.token);
+  const { id } = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, ivo.token);
   const { rules, seed } = (await pool.query('SELECT k.rules, r.seed::float8 AS seed FROM gamification.tb_game_run r JOIN gamification.tb_game_rules k ON k.hash = r.fk_rules WHERE id_run = $1', [id])).rows[0];
   const right = old.simulate(rules, seed, [], 100).result();
   await pool.query(`UPDATE gamification.tb_game_run SET engine_revision = 4, status = 'approved', inputs = '{}', ticks = 100, rivals = '{}', score = 9000, haul = 8000, points = 150, metres = $2, finished_at = NOW() WHERE id_run = $1`, [id, right.metres]);
@@ -539,7 +591,7 @@ test('the scores of revision 4 are corrected once, and only by the script', opti
 
 /** Uma corrida que já acabou, sem jogar. */
 async function finished(person, { status = 'approved', metres = 900, score = 1500, stage = 4, captured = [3, 1, 0, 0, 0, 1] } = {}) {
-  const run = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 7 }, person.token);
+  const run = await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, person.token);
   await pool.query(`UPDATE gamification.tb_game_run SET status = $2, metres = $3, score = $4, stage = $5, captured = $6, coins = 40, points = 10, ticks = 600, claimed_score = $4, finished_at = NOW() - INTERVAL '2 minutes' WHERE id_run = $1`, [run.id, status, metres, score, stage, captured]);
   return run.id;
 }
@@ -552,11 +604,11 @@ test('prizes found in the race go to FortCards once, and leave when the team ref
   await save(({ config }) => { config.prizes = { isEnabled: true, items: [{ key: 'coupon', isEnabled: true, chance: 100, amount: 2, perDay: 1 }, { key: 'star', isEnabled: true, chance: 100, amount: 1, perDay: 3 }, { key: 'card', isEnabled: true, chance: 100, amount: 1, perDay: 1 }] }; });
   const { config } = await findGame('infinito');
   const rosa = await newPerson('Rosa');
-  assert.deepEqual((await call(201, 'POST', `${GAME}/runs`, { engineRevision: 7 }, rosa.token)).rules.prizes, [100, 100, 100]);
+  assert.deepEqual((await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, rosa.token)).rules.prizes, [100, 100, 100]);
   const run = await finished(rosa);
   await transaction((client) => keepPrizes(client, run, rosa.userId, [1, 1, 1], config));
   assert.deepEqual(await prizesLeft(rosa.userId, config), ['star']);
-  assert.deepEqual((await call(201, 'POST', `${GAME}/runs`, { engineRevision: 7 }, rosa.token)).rules.prizes, [0, 100, 0]);
+  assert.deepEqual((await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, rosa.token)).rules.prizes, [0, 100, 0]);
   await payPending();
   const once = await wallet(rosa);
   const { prizes } = await payRun(run);
@@ -610,7 +662,7 @@ test('the panel adds characters and musics, which points can buy', options, asyn
     Object.assign(config.assets, { 'players/gato': '/uploads/images/gato.webp', 'music/rock': '/uploads/audio/rock.mp3', 'music/calma': '/uploads/audio/calma.mp3' });
   });
   const site = await call(200, 'GET', '/elementario/games/infinito', undefined, null);
-  assert.deepEqual([site.characters[0], site.tracks.map(({ key }) => key), site.assets['music/rock']], [{ key: 'gato', name: 'Gato', unlock: 'free', amount: 1, animation: 'spin' }, ['rock', 'calma'], '/uploads/audio/rock.mp3']);
+  assert.deepEqual([site.characters[0], site.tracks.map(({ key }) => key), site.assets['music/rock']], [{ key: 'gato', name: 'Gato', unlock: 'free', amount: 1, animation: 'spin', hint: '' }, ['rock', 'calma'], '/uploads/audio/rock.mp3']);
   const tito = await newPerson('Tito');
   assert.deepEqual((await mine(tito)).tracks, ['calma']);
   await call(409, 'POST', `${GAME}/tracks`, { track: 'rock' }, tito.token);
@@ -634,8 +686,8 @@ test('a game out of the site is only played in Telegram', options, async () => {
   await save((input) => { input.isOnSite = false; });
   assert.deepEqual(await call(200, 'GET', '/elementario/games', undefined, null), []);
   const vera = await newPerson('Vera');
-  await call(409, 'POST', `${GAME}/runs`, { engineRevision: 7 }, vera.token);
-  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 7 }, (await open(vera, groupOf())).token);
+  await call(409, 'POST', `${GAME}/runs`, { engineRevision: 8 }, vera.token);
+  await call(201, 'POST', `${GAME}/runs`, { engineRevision: 8 }, (await open(vera, groupOf())).token);
   await save((input) => { input.isOnSite = true; });
   assert.equal((await call(200, 'GET', '/elementario/games', undefined, null)).length, 1);
 });

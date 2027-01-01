@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import { pool } from '../../infra/database/postgres.config';
 import { Queryable } from '../../infra/database/transaction';
-import { ENGINE_REVISION, GameRules, ghostOf, INVADED, METRE, Rival } from './engine';
+import { ENGINE_REVISION, GameRules, ghostOf, INVADED, METRE, Rival, TRACK_REVISION } from './engine';
 import { inSameChat, isVisible } from './games.store';
 
 /** Quantas pessoas vão com a corrida: uma por palavra completa. As corridas de treino completam a lista. */
@@ -17,7 +17,7 @@ export interface SiteRival extends Rival { id: string; name: string; avatarUrl: 
 
 /** O que faz duas corridas terem a mesma pista para a mesma semente. O que só muda pontos e tempos fica de fora. */
 export function trackOf({ startSpeed, maxSpeed, secondsToMax, jumpHeight, gapSize, hazardRate, coinRate, elementalEvery, stageMetres, difficulty, speedGrowth, elementals, gearEvery, gearPower, gearSeconds, hazardSize, airHeight, dashSeconds, dashPower, dashWait, barRate, playerSize }: GameRules): string {
-  const shape = [ENGINE_REVISION, startSpeed, maxSpeed, secondsToMax, jumpHeight, gapSize, hazardRate, coinRate, elementalEvery, stageMetres, difficulty, speedGrowth, elementals.map(({ key, weight }) => [key, weight]), gearEvery, gearPower, gearSeconds, hazardSize, airHeight, dashSeconds, dashPower, dashWait, barRate, playerSize];
+  const shape = [TRACK_REVISION, startSpeed, maxSpeed, secondsToMax, jumpHeight, gapSize, hazardRate, coinRate, elementalEvery, stageMetres, difficulty, speedGrowth, elementals.map(({ key, weight }) => [key, weight]), gearEvery, gearPower, gearSeconds, hazardSize, airHeight, dashSeconds, dashPower, dashWait, barRate, playerSize];
   return createHash('sha256').update(JSON.stringify(shape)).digest('hex');
 }
 

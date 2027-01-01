@@ -74,7 +74,7 @@ const CATALOGUE = 'https://fortnite-api.com/images/';
 /** Peças que já vêm animadas, com o mesmo desenho nos cinco cenários. */
 const ANIMATED: Record<string, { url: string; sprite: GameSprite }> = { spring: { url: `${BASE}/pieces/spring.webp`, sprite: { frames: 6, fps: 12, size: 120 } } };
 /** Personagens que já vêm com a folha de movimentos extras. */
-const WITH_MOVES = ['jonesy'];
+const WITH_MOVES = ['jonesy', 'embananado-sol'];
 const isBuiltIn = (key: string) => (CHARACTER_KEYS as readonly string[]).includes(key);
 const elementalName = ({ rules }: Pick<GameConfig, 'rules'>, key: string) => rules.elementals.find((item) => item.key === key)!.name;
 

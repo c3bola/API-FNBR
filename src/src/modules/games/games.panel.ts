@@ -9,6 +9,7 @@ import { COINS } from '../fortcards/fortcards.config';
 import { assetProblem, DEFAULT_COVER, offsetProblem, sceneProblem, sizeProblem, slotsOf, TELEGRAM_COVER } from './games.assets';
 import { configProblem, DEFAULT_CONFIG, GameConfig } from './games.config';
 import { payAndNotify, takeBack } from './games.prizes';
+import { giveSecret, takeSecret } from './games.secret';
 import { LAYOUT_SLOTS, layoutProblem } from './games.layout';
 import { changedTexts, textProblem, textSlots } from './games.texts';
 import { publishSoon } from './games.telegram';
@@ -110,7 +111,7 @@ class GamesPanel {
   async decide(runId: string, { action, note }: { action: 'approve' | 'reject'; note?: string | null }, authorId: string) {
     const place = `fk_launch IS NOT NULL AND (status = 'approved' OR score_sent_at IS NOT NULL)`;
     await transaction(async (client) => {
-      const run = (await client.query<{ status: RunStatus; points: number; userId: string }>('SELECT status, points, fk_id_user AS "userId" FROM gamification.tb_game_run WHERE id_run = $1 FOR UPDATE', [runId])).rows[0];
+      const run = (await client.query<{ status: RunStatus; points: number; userId: string; game: string }>('SELECT status, points, fk_id_user AS "userId", fk_game AS game FROM gamification.tb_game_run WHERE id_run = $1 FOR UPDATE', [runId])).rows[0];
       if (!run || !['approved', 'review', 'rejected'].includes(run.status)) throw new HttpError(404, 'Partida não encontrada.');
       const status = action === 'approve' ? 'approved' : 'rejected';
       if (run.status === status) throw new HttpError(409, 'Esta partida já está assim.');
@@ -118,7 +119,8 @@ class GamesPanel {
       await lockGamePlayer(client, run.userId);
       if (change) await client.query('UPDATE gamification.tb_game_player SET points = points + $2 WHERE fk_id_user = $1', [run.userId, change]);
       await client.query('UPDATE gamification.tb_game_run SET status = $2, note = $3, fk_id_author = $4, decided_at = NOW() WHERE id_run = $1', [runId, status, note?.trim() || null, authorId]);
-      if (run.status === 'approved') await takeBack(client, runId);
+      if (run.status === 'approved') { await takeBack(client, runId); await takeSecret(client, runId); }
+      if (status === 'approved') await giveSecret(client, runId, (await findGame(run.game, client)).config);
       // Aprovada de novo, volta a valer o que tinha sido retirado.
       if (status === 'approved') await client.query('UPDATE gamification.tb_game_prize SET taken_at = NULL, paid_at = NULL, fk_id_card = NULL WHERE fk_id_run = $1 AND taken_at IS NOT NULL', [runId]);
       // O placar do grupo acompanha a decisão: entra com a aprovação e sai com a recusa do que já tinha ido.

@@ -57,8 +57,8 @@ function plan(run: GameRun, depth: number, isHeld: boolean, budget: { left: numb
 
 /** Corre até `metres` e então para de pular. Cede a vez a cada decisão: a API continua respondendo. */
 export async function train(rules: GameRules, seed: number, metres: number): Promise<{ path: number[]; metres: number; isDead: boolean }> {
-  // Sem letras: a corrida inteira fica na própria pista.
-  const run = new GameRun({ ...rules, letterEvery: 0, prizes: rules.prizes.map(() => 0) }, seed);
+  // Sem letras nem a subida do segredo: a corrida inteira fica na própria pista.
+  const run = new GameRun({ ...rules, letterEvery: 0, climbGates: 0, prizes: rules.prizes.map(() => 0) }, seed);
   const seen: number[] = [];
   const keep = (ticks: number) => { for (let index = 0; index < ticks && !run.isDead; index += 1) { run.step(); run.events.length = 0; seen.push(Math.round(run.x), Math.round(run.y)); } };
   let isHeld = false;

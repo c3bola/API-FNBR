@@ -2,7 +2,7 @@ import { ELEMENTAL_KEYS, ElementalKey, ElementalRule, GameRules, PRIZE_KEYS } fr
 import { changedLayout } from './games.layout';
 import type { Coin } from '../fortcards/fortcards.config';
 
-export const CHARACTER_KEYS = ['jonesy', 'heroina', 'embananado', 'abraco', 'acorde', 'demi'] as const;
+export const CHARACTER_KEYS = ['jonesy', 'heroina', 'embananado', 'abraco', 'acorde', 'demi', 'embananado-sol'] as const;
 /** Um dos que vêm com o jogo ou um criado no painel. */
 export type CharacterKey = string;
 /** Cada movimento da vitrine é uma linha da folha do personagem ou da folha de movimentos extras (`moves/<chave>`). Sem esta, ele corre. */
@@ -16,11 +16,11 @@ export type PrizeKey = (typeof PRIZE_KEYS)[number];
 export const KEY = /^[a-z0-9-]{1,30}$/;
 
 export interface GameElemental extends ElementalRule { name: string }
-/** `total`: quem já ganhou `amount` pontos no jogo, mesmo que os tenha gastado. `price`: comprado por `amount` pontos. */
-export type CharacterUnlock = 'free' | 'total' | 'price';
+/** `total`: quem já ganhou `amount` pontos no jogo, mesmo que os tenha gastado. `price`: comprado por `amount` pontos. `secret`: só de um personagem, e quem chega ao alto da subida (`climb` no motor) ganha. */
+export type CharacterUnlock = 'free' | 'total' | 'price' | 'secret';
 interface Unlockable { key: string; name: string; isEnabled: boolean; unlock: CharacterUnlock; amount: number }
 /** A ordem da lista é a do jogo. */
-export interface GameCharacter extends Unlockable { animation: CharacterAnimation }
+export interface GameCharacter extends Unlockable { animation: CharacterAnimation; /** A pista que o jogo mostra enquanto ele é segredo. */ hint: string }
 /** Uma música da corrida. O arquivo fica em `assets`, na vaga `music/<chave>`. */
 export type GameTrack = Unlockable;
 /** Um paraquedas ou asa-delta da chegada. A imagem fica em `assets`, na vaga `gliders/<chave>`; o original do jogo é sempre grátis e não está na lista. */
@@ -54,7 +54,7 @@ export interface GameOffset { x: number; y: number }
 const CENTRED: GameOffset = { x: 0, y: 0 };
 
 export interface GameConfig {
-  rules: Omit<GameRules, 'elementals' | 'prizes'> & { elementals: GameElemental[] };
+  rules: Omit<GameRules, 'elementals' | 'prizes' | 'isSecretKnown'> & { elementals: GameElemental[] };
   characters: GameCharacter[];
   rewards: GameRewards;
   tracks: GameTrack[];
@@ -80,7 +80,7 @@ export interface GameConfig {
 }
 
 const elemental = (key: ElementalKey, name: string, weight: number, points: number, seconds: number): GameElemental => ({ key, name, weight, points, seconds });
-const character = (key: CharacterKey, name: string): GameCharacter => ({ key, name, isEnabled: true, unlock: 'free', amount: 300, animation: 'run' });
+const character = (key: CharacterKey, name: string): GameCharacter => ({ key, name, isEnabled: true, unlock: 'free', amount: 300, animation: 'run', hint: '' });
 
 export const DEFAULT_CONFIG: GameConfig = {
   rules: {
@@ -90,6 +90,7 @@ export const DEFAULT_CONFIG: GameConfig = {
     rivalSeconds: 30, trainingRivals: 5, overtakeBonus: 50, invasionBonus: 250, entryReach: 500, entryRate: 30, entryMax: 150, entryTotal: 300, countSeconds: 0.75, arenaSpeed: 35,
     gearEvery: 70, gearPower: 15, gearSeconds: 3,
     hazardSize: 150, airHeight: 175, dashSeconds: 0.6, dashPower: 25, dashWait: 0.8, barRate: 100, rideSeconds: 4, playerSize: 100,
+    climbGates: 3, climbSpeed: 8, climbRush: 200, climbMeet: 100, climbThrow: 110, climbLeave: 180, climbMetres: 200, climbEvery: 1, climbFall: 7, climbSide: 7,
     elementals: [
       elemental('seta', 'Setinha', 40, 20, 8), elemental('galaxia', 'Galáxia', 26, 40, 9), elemental('pimentao', 'Pimentão', 16, 70, 7),
       elemental('doutor', 'Doutor', 10, 120, 0), elemental('banana', 'Embananado', 6, 200, 12), elemental('rocha', 'Rocha do Vazio', 2, 400, 9),
@@ -97,6 +98,7 @@ export const DEFAULT_CONFIG: GameConfig = {
   },
   characters: [
     character('jonesy', 'Jonesy'), character('heroina', 'Heroína'), character('embananado', 'Embananado'), character('abraco', 'Abraço'), character('acorde', 'Acorde'), character('demi', 'Demi'),
+    { ...character('embananado-sol', 'Embananado de Óculos'), unlock: 'secret', animation: 'celebrate', hint: 'Dizem que alguém mora acima da pista, e que só aparece para quem atravessa os portais com estilo.' },
   ],
   rewards: { scorePerPoint: 50, maxPointsPerRun: 150, maxPointsPerDay: 300, reviewAbove: 12000 },
   shop: {
@@ -191,6 +193,9 @@ export function normalizeConfig(value: unknown): GameConfig {
   };
 }
 
+/** O personagem da subida, quando há um no jogo. */
+export const secretOf = ({ characters }: Pick<GameConfig, 'characters'>): GameCharacter | undefined => characters.find(({ isEnabled, unlock }) => isEnabled && unlock === 'secret');
+
 /** Os personagens, ou as músicas, que a pessoa pode usar. O que já é dela (`owned`) continua valendo depois de sair do jogo ou de mudar de preço. */
 export const openItems = (items: Unlockable[], earned: number, owned: string[]): string[] =>
   items.filter(({ key, isEnabled, unlock, amount }) => owned.includes(key) || (isEnabled && (unlock === 'free' || (unlock === 'total' && earned >= amount)))).map(({ key }) => key);
@@ -209,6 +214,10 @@ export function configProblem({ rules, characters, shop, rewards, tracks, glider
   if (!characters.some(({ isEnabled }) => isEnabled)) return 'Deixe pelo menos um personagem liberado.';
   // Sem um grátis, quem chega agora não teria com quem jogar.
   if (!characters.some(({ isEnabled, unlock }) => isEnabled && unlock === 'free')) return 'Deixe pelo menos um personagem ligado de graça.';
+  if (characters.filter(({ unlock }) => unlock === 'secret').length > 1) return 'Só um personagem pode ser o segredo.';
+  if ([...tracks, ...gliders].some(({ unlock }) => unlock === 'secret')) return 'Só um personagem pode ser o segredo, e não uma música ou um paraquedas.';
+  const { climbMeet = 100, climbThrow = 110, climbLeave = 180, climbMetres = 200 } = rules;
+  if (!(climbMeet < climbThrow && climbThrow < climbLeave && climbLeave + 10 <= climbMetres)) return 'Na subida do segredo, ele aparece, começa a jogar, foge e a subida acaba, nesta ordem, com pelo menos 10 metros entre a fuga e o fim.';
   if ([...characters, ...tracks, ...gliders, ...rules.elementals].some(({ name }) => !name.trim())) return 'Dê um nome a cada personagem, música, paraquedas e elemental.';
   if ([characters, tracks, gliders].some((list) => !list.every(({ key }) => KEY.test(key)) || new Set(list.map(({ key }) => key)).size !== list.length)) return 'Há um personagem, uma música ou um paraquedas repetido na lista.';
   if (CHARACTER_KEYS.some((key) => !characters.some((item) => item.key === key))) return 'Os personagens que vieram com o jogo não podem ser excluídos: desligue os que não quiser.';
