@@ -6,7 +6,7 @@
  * Só usa soma, subtração, multiplicação, divisão e raiz: são as contas que dão o mesmo resultado em qualquer navegador. Nada de seno, potência,
  * relógio ou Math.random aqui.
  */
-export const ENGINE_REVISION = 9;
+export const ENGINE_REVISION = 10;
 /** A mais antiga cujas partidas este motor ainda refaz igual: o painel passa as gravações a partir dela. Sobe quando uma regra muda o que já foi jogado. */
 export const OLDEST_REPLAY = 8;
 /** Muda só quando a mesma semente passa a dar outra pista: é o que aposenta as gravações dos rivais. */
@@ -126,6 +126,21 @@ export interface GameRules {
   // Chegou na revisão 9: antes eram sempre 25.
   /** Placar por atravessar um obstáculo com um elemental de proteção. */
   burnPoints?: number;
+  // Chegaram na revisão 10: antes eram fixos, e uma partida gravada sem eles continua valendo o mesmo.
+  /** Até quanto os elementais multiplicam os metros e os portais. */
+  distanceMax?: number;
+  /** Quanto o Embananado e a Rocha do Vazio multiplicam, cada um. */
+  bananaPower?: number;
+  rochaPower?: number;
+  /** Quantas coisas seguidas sobem um nível da sequência. */
+  comboStep?: number;
+  /** Por quantas coisas contam, na sequência, uma letra, um elemental e um perigo passado raspando. Uma moeda é sempre uma. */
+  chainLetter?: number;
+  chainElemental?: number;
+  chainClose?: number;
+  /** Quanto cada portal vale a mais que o anterior, e até quanto um chega a valer. */
+  stageBonusStep?: number;
+  stageBonusMax?: number;
   /** Quem já tem o segredo pode subir de novo, mas não volta. Só a API diz. */
   isSecretKnown?: boolean;
 }
@@ -236,8 +251,8 @@ const BURN_POINTS = 25;
 /** Sem o ajuste, o teto do multiplicador. */
 const MULTIPLIER_MAX = 6;
 const SAFE_TICKS = 100;
-/** Quantas coisas seguidas sobem um nível da sequência. */
-export const COMBO_STEP = 10;
+/** Sem o ajuste, quantas coisas seguidas sobem um nível da sequência. */
+const COMBO_STEP = 10;
 /** Folga, em pixels, que ainda é raspar. */
 const CLOSE_GAP = 26;
 /** O voo no card. Segurar sobe e soltar desce, dentro de `range` para cada lado. A corrida espera: nada é percorrido nem coletado, e o caminho não muda nada. */
@@ -438,9 +453,17 @@ export class GameRun {
     const breath = stage > 0 && part < 0.1 ? 1.05 - part : 0.95 + part * 0.1;
     return base * growth * breath * (stage % BIOMES === ICE ? ICE_SPEED : 1);
   }
-  get multiplier(): number { return (this.power[BANANA] ? 2 : 1) * (this.power[ROCHA] ? 3 : 1); }
+  get multiplier(): number { return (this.power[BANANA] ? this.rules.bananaPower ?? 2 : 1) * (this.power[ROCHA] ? this.rules.rochaPower ?? 3 : 1); }
+  /** O que os elementais multiplicam no caminho, com o teto dele. */
+  get distanceWorth(): number { return Math.min(this.rules.distanceMax ?? Infinity, this.multiplier); }
+  /** Quanto vale o portal de número `count` da corrida. */
+  gateBonus(count: number): number {
+    const { stageBonus, stageBonusStep = 0, stageBonusMax = Infinity } = this.rules;
+    return Math.max(stageBonus, Math.min(stageBonusMax, stageBonus + stageBonusStep * (count - 1)));
+  }
+  private get comboStep(): number { return Math.max(1, this.rules.comboStep ?? COMBO_STEP); }
   /** O nível da sequência multiplica só o que é coletado, e não o caminho. */
-  get combo(): number { return Math.min(Math.max(1, this.rules.comboMax ?? 1), 1 + Math.floor(this.chain / COMBO_STEP)); }
+  get combo(): number { return Math.min(Math.max(1, this.rules.comboMax ?? 1), 1 + Math.floor(this.chain / this.comboStep)); }
   /** Quantas letras da palavra atual a pessoa já tem. A próxima é `WORD[letter]`. */
   get letter(): number { return this.letterCount % WORD.length; }
   /** O que a sequência e os elementais multiplicam, juntos, com o teto. */
@@ -524,7 +547,7 @@ export class GameRun {
     this.x += speed;
     this.move();
     const before = this.y;
-    this.points += speed / METRE * this.rules.pointsPerMetre * this.multiplier;
+    this.points += speed / METRE * this.rules.pointsPerMetre * this.distanceWorth;
     this.vy += this.gravityAt(this.x);
     this.y += this.vy;
     this.land(before);
@@ -558,7 +581,7 @@ export class GameRun {
   private extend(steps: number): void {
     if ((this.rules.comboMax ?? 1) <= 1) return;
     const before = this.combo;
-    this.chain = Math.min(this.chain + steps, COMBO_STEP * this.rules.comboMax!);
+    this.chain = Math.min(this.chain + steps, this.comboStep * this.rules.comboMax!);
     this.chainTicks = Math.round((this.rules.comboSeconds ?? 5) * TICKS_PER_SECOND);
     if (this.combo <= before) return;
     if (this.combo > this.bestCombo) this.bestCombo = this.combo;
@@ -569,7 +592,7 @@ export class GameRun {
     if (!this.chain) return;
     this.chainTicks -= 1;
     if (this.chainTicks > 0) return;
-    this.chain = Math.max(0, (this.combo - 2) * COMBO_STEP);
+    this.chain = Math.max(0, (this.combo - 2) * this.comboStep);
     this.chainTicks = Math.round((this.rules.comboSeconds ?? 5) * TICKS_PER_SECOND);
   }
 
@@ -936,7 +959,7 @@ export class GameRun {
     gate.isGone = true;
     this.stage = gate.stage;
     this.portals += 1;
-    this.points += this.rules.stageBonus * this.multiplier;
+    this.points += this.gateBonus(this.portals) * this.distanceWorth;
     this.events.push({ type: 'stage', x: gate.x, y: gate.y, stage: gate.stage });
     this.streak = !this.isGrounded && this.dash > 0 ? this.streak + 1 : 0;
     if (this.rules.climbGates && this.streak >= this.rules.climbGates && this.secret === SECRET.none) this.startClimb();
@@ -1050,7 +1073,7 @@ export class GameRun {
       if (letter.isGone || !this.canGrab(letter, GRAB.letter)) continue;
       letter.isGone = true;
       this.events.push({ type: 'letter', x: letter.x, y: letter.y, letter: this.letter });
-      this.collect(this.rules.letterPoints ?? 0, 3);
+      this.collect(this.rules.letterPoints ?? 0, this.rules.chainLetter ?? 3);
       this.letterCount += 1;
       // A palavra seguinte espera o encontro: uma não começa em cima da outra.
       if (!this.letter) { this.takeOff(); return; }
@@ -1069,7 +1092,7 @@ export class GameRun {
       if (hazard.gap <= CLOSE_GAP) {
         this.style += points;
         this.events.push({ type: 'close', x: this.x, y: this.y, points });
-        this.extend(2);
+        this.extend(this.rules.chainClose ?? 2);
       }
       hazard.gap = undefined;
     }
@@ -1087,7 +1110,7 @@ export class GameRun {
   private capture({ x, y, kind }: Elemental): void {
     const rule = this.rules.elementals[kind];
     this.captured[kind] += 1;
-    this.collect(rule.points, 5);
+    this.collect(rule.points, this.rules.chainElemental ?? 5);
     if (kind === DOUTOR) this.shields = Math.min(MAX_SHIELDS, this.shields + 1);
     else this.power[kind] = Math.max(this.power[kind], Math.round(rule.seconds * TICKS_PER_SECOND));
     this.events.push({ type: 'elemental', x, y, kind });

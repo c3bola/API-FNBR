@@ -49,6 +49,7 @@ export const textSlots = (): TextSlot[] => [
   slot('Menu', 'points.one', 'Um ponto', 'ponto', 16, 'O nome dos pontos que a corrida rende, no singular.'), slot('Menu', 'points.many', 'Vários pontos', 'pontos', 16, 'O mesmo nome, no plural.'),
   slot('Corrida', 'run.record', 'Passou do próprio recorde', 'Novo recorde!'), slot('Corrida', 'run.distance', 'A cada 500 metros', '{{metros}} metros!', 40, '{{metros}} vira a distância.'),
   slot('Corrida', 'run.stage', 'Fase nova', 'Fase {{fase}}', 40, '{{fase}} vira o número. O nome do cenário aparece embaixo.'), slot('Corrida', 'run.prize', 'Achou um prêmio', 'Prêmio!', 40),
+  slot('Corrida', 'run.turn', 'Celular deitado', 'Vire o celular', 40, 'Aparece no lugar da corrida, com o bloqueio ligado em Telegram.'), slot('Corrida', 'run.turnHow', 'Celular deitado: explicação', 'A corrida só vale com a tela em pé, para todos verem a mesma pista.', 120),
   slot('Corrida', 'run.shield', 'O escudo foi usado', 'O escudo salvou você!'),
   slot('Corrida', 'run.word', 'Palavra completa', 'FORTCARDS!'), slot('Corrida', 'run.flight', 'Explicação da subida', 'Segure para subir e solte para descer, enquanto procuramos outra corrida.', 80), slot('Corrida', 'run.slideButton', 'Botão de deslizar', 'Deslizar', 10), slot('Corrida', 'run.jumpButton', 'Botão de pular', 'Pular', 10),
   slot('Corrida', 'run.invasion', 'Invasão', 'Invasão!'), slot('Corrida', 'run.chase', 'Explicação da invasão', 'Você caiu na corrida de {{nome}}. Passe na frente!', 80, '{{nome}} vira quem está sendo perseguido.'),

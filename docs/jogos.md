@@ -20,6 +20,8 @@ A equipe vê e zera o placar de cada grupo em `/jogos/<código>/placares` do pai
 
 **Aparelho.** Cada partida guarda `device` (`mobile`, `desktop` ou nulo nas antigas) e `is_ranked` (migração `078`). O site diz o aparelho ao começar e ao terminar, e um teclado ou mouse usado na corrida vira `desktop`; a API confere com o `User-Agent` (`games.device.ts`). Dá para forjar: serve para separar os rankings, e não como prova. Com `config.ranking.groupDevice` em `mobile`, o padrão, uma partida do Telegram no computador vale pontos, missões e recorde, mas não entra no ranking do grupo nem no Telegram. `is_ranked` é decidido no fim da partida: mudar a escolha não refaz as antigas.
 
+**Posição da tela.** Deitado, o celular mostra mais da pista. Com `config.ranking.portraitOnly` (ligado por padrão, aba Telegram do jogo) a corrida pausa num celular ou tablet deitado e só continua em pé (`mustTurn` em `Stage.tsx`); num computador nada muda. Cada partida guarda `orientation` (migração `080`): `portrait`, `landscape`, `mixed` (virou por mais de meio segundo no meio) ou nulo nas antigas. Ela vem do site, então também dá para forjar: serve para a equipe decidir ao rever, e nada é recusado sozinho.
+
 **Nova temporada** (`games.seasons.ts`, `tb_game_season`) fecha de uma vez todos os placares, também os de conversas privadas, e, se a equipe pedir, zera os pontos não gastos, guardados em `tb_game_season_points`. Quem está devendo continua devendo. Dá para desfazer por 30 dias.
 
 Ao zerar, o período fechado vira uma linha de `tb_game_chat_season`, que fica 30 dias no histórico (`GROUP_HISTORY_DAYS`). Restaurar junta esse período ao atual: contam as partidas dos dois, e cada pessoa fica com a melhor. O Telegram só recebe os placares restaurados na hora se a equipe pedir, porque ele pode avisar na conversa o de cada pessoa.
@@ -34,17 +36,23 @@ A mensagem “Fulano marcou X” é do próprio Telegram, quando a pessoa passa 
 
 A cada `stageMetres` metros um portal leva à fase seguinte, com outro cenário e o que é dele: trampolins, esteiras de turbo, ventos, ilhas que se movem ou caem e perigos próprios. `difficulty` diz quanto a pista aperta de uma para a outra, `speedGrowth` continua acelerando depois da velocidade máxima (até 35% a mais) e `stageBonus` vale no placar. Tudo sai da semente da partida: não muda a conferência.
 
+Os enfeites da pista não mudam o jogo: `freeDecor` em `view.ts` esconde o que ficaria atrás de um perigo, de um trampolim ou perto de um portal. A câmera (`camera.ts`) abre a vista para a plataforma mais baixa dos próximos metros e deixa livre a faixa dos botões.
+
 O motor conta a fase pela distância, e o portal entra no trecho seguinte, em média 26 metros depois. O desenho usa o portal como divisa (`sky` e `dressed` em `view.ts` do Elementário): o cenário novo só aparece do lado de lá dele. A velocidade e a gravidade da fase continuam mudando no metro exato.
 
 ## Placar e ranking
 
-O placar tem três partes, e a API as guarda em `tb_game_run`: distância (metros e portais), coleta (`haul`) e estilo (`style`). Quem coleta em seguida sobe a sequência até `comboMax`, que multiplica só a coleta; sem pegar nada por `comboSeconds`, ela cai um nível. Pular um obstáculo por pouco vale `closeCall`. O ranking é um só, pelo placar, e mostra metros, moedas, elementais e palavras de cada corrida. Placares de antes desta regra continuam valendo.
+O placar tem três partes, e a API as guarda em `tb_game_run`: distância (metros e portais), coleta (`haul`) e estilo (`style`). Quem coleta em seguida sobe a sequência até `comboMax`, que multiplica só a coleta; sem pegar nada por `comboSeconds`, ela cai um nível. A cada `comboStep` coisas ela sobe um nível: uma moeda conta uma, e letra, elemental e perigo passado raspando contam `chainLetter`, `chainElemental` e `chainClose`. Pular um obstáculo por pouco vale `closeCall`.
+
+Os elementais (`bananaPower`, `rochaPower`) multiplicam também os metros e os portais, até `distanceMax`. Cada portal vale `stageBonusStep` a mais que o anterior, de `stageBonus` até `stageBonusMax`. Uma partida gravada sem estas regras é refeita com os valores de antes.
+
+O ranking é um só, pelo placar, e mostra metros, moedas, elementais e palavras de cada corrida. Placares de antes desta regra continuam valendo.
 
 **Central de pontos** (`/jogos/<código>/pontos` do painel): reúne tudo o que dá placar, os multiplicadores e a conversão em pontos da loja. `POST /games/{code}/score-trial` (`games.score-trial.ts`) refaz as últimas 150 partidas aprovadas com os valores da tela, sem gravar nada. Uma regra nova de placar entra em `SCORE_SOURCES` ou `SCORE_LIMITS` do painel. O padrão é moeda 1, metro 0,5, elemental e letra 2 e teto de 2×: um placar alto quase sempre vem dos multiplicadores.
 
 ## Deslize e obstáculos
 
-O deslize (`slide()` do motor) baixa o corpo por `dashSeconds`, acelera `dashPower` por cento e espera `dashWait` até o próximo. Embaixo de uma barra ele dura até ela passar, no ar segura a queda, e o pulo o interrompe. As barras (`bar`, trecho `bars`) aparecem a partir da segunda fase, na proporção de `barRate`, e também se passam por cima, com o pulo duplo. Com `dashSeconds` em zero, o botão e as barras somem.
+O deslize (`slide()` do motor) baixa o corpo por `dashSeconds`, acelera `dashPower` por cento e espera `dashWait` até o próximo. Embaixo de uma barra ele dura até ela passar, no ar segura a queda, e o pulo o interrompe. As barras (`bar`, trecho `bars`) aparecem a partir da segunda fase, na proporção de `barRate`, e também se passam por cima, com o pulo duplo. Com `dashSeconds` em zero, o botão e as barras somem. Um deslize pedido até 12 instantes antes de poder acontecer fica guardado (`SLIDE_BUFFER` em `loop.ts`) e sai assim que der; pular ou pausar o esquece.
 
 Ele viaja na mesma lista dos toques: um pulo é o instante `t`, e um deslize no instante `t` é `-t - 1`. Leia o instante sempre com `tickOf`.
 

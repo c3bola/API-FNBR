@@ -1,0 +1,30 @@
+{
+  "date": "2027-01-02",
+  "title": "Corrida Infinita: pontos mais justos e celular em pé",
+  "summary": "Novos limites para os multiplicadores, portais que valem mais para quem vai longe, corrida só com o celular em pé e correções de câmera, cenário e botões.",
+  "version": "1.105.0",
+  "rules": [
+    {
+      "title": "Os elementais multiplicam menos o caminho",
+      "before": "Com o Embananado e a Rocha do Vazio ao mesmo tempo, cada metro e cada portal valiam 6 vezes mais, sem limite. Quem tinha essa sorte passava de quem foi mais longe.",
+      "now": "Metros e portais multiplicam no máximo por 2, como já era com as moedas.",
+      "link": {
+        "label": "Abrir a Central de pontos",
+        "route": "/jogos/infinito/pontos"
+      }
+    },
+    {
+      "title": "Portais valem mais para quem vai longe",
+      "before": "Todo portal valia 10.",
+      "now": "O primeiro vale 10, e cada um vale 2 a mais que o anterior, até 30.",
+      "link": {
+        "label": "Abrir a Central de pontos",
+        "route": "/jogos/infinito/pontos"
+      }
+    }
+  ],
+  "todo": [
+    "O placar muda a partir de agora, e os recordes antigos ficam com a conta de antes. Avaliem começar uma nova temporada.",
+    "Os números novos são uma sugestão nossa. Usem “Testar com corridas reais” na Central de pontos antes de mudar."
+  ]
+}

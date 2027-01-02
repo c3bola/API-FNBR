@@ -60,7 +60,7 @@ export type EasyRules = Required<Pick<GameRules, (typeof EASY_KEYS)[number]>>;
 /** O modo de quem a equipe escolheu (`games.easy.ts`). Desligado, `hasRewards` tira pontos, prêmios, missões e o segredo, e `inRanking` deixa as corridas fora dos rankings e do Telegram. */
 export interface GameEasy { hasRewards: boolean; inRanking: boolean; rules: EasyRules }
 /** Quem entra no placar dos grupos do Telegram: no computador, a tela maior e o teclado dão vantagem. O site tem um placar só dele, com todos. */
-export interface GameRanking { groupDevice: 'mobile' | 'all' }
+export interface GameRanking { groupDevice: 'mobile' | 'all'; /** No celular, só se corre com a tela em pé: deitada, ela mostra mais da pista. */ portraitOnly: boolean }
 /** `amount` moedas do FortCards por `price` pontos, até `perDay` vezes por dia. */
 export interface GameShopItem { coin: Coin; isEnabled: boolean; amount: number; price: number; perDay: number }
 export interface GameOffset { x: number; y: number }
@@ -106,6 +106,7 @@ export const DEFAULT_CONFIG: GameConfig = {
     gearEvery: 70, gearPower: 15, gearSeconds: 3,
     hazardSize: 150, airHeight: 175, dashSeconds: 0.6, dashPower: 25, dashWait: 0.8, barRate: 100, rideSeconds: 4, playerSize: 100,
     climbGates: 3, climbSpeed: 8, climbRush: 200, climbMeet: 100, climbThrow: 110, climbLeave: 180, climbMetres: 200, climbEvery: 1, climbFall: 7, climbSide: 7, burnPoints: 1,
+    distanceMax: 2, bananaPower: 2, rochaPower: 3, comboStep: 10, chainLetter: 3, chainElemental: 5, chainClose: 2, stageBonusStep: 2, stageBonusMax: 30,
     elementals: [
       elemental('seta', 'Setinha', 40, 2, 8), elemental('galaxia', 'Galáxia', 26, 2, 9), elemental('pimentao', 'Pimentão', 16, 2, 7),
       elemental('doutor', 'Doutor', 10, 2, 0), elemental('banana', 'Embananado', 6, 2, 12), elemental('rocha', 'Rocha do Vazio', 2, 2, 9),
@@ -120,7 +121,7 @@ export const DEFAULT_CONFIG: GameConfig = {
     hasRewards: false, inRanking: false,
     rules: { startSpeed: 220, maxSpeed: 320, secondsToMax: 400, speedGrowth: 0, difficulty: 0, jumpHeight: 170, gapSize: 45, hazardRate: 8, hazardSize: 80, barRate: 0, coinRate: 90, elementalEvery: 5, letterEvery: 12, gearEvery: 0 },
   },
-  ranking: { groupDevice: 'mobile' },
+  ranking: { groupDevice: 'mobile', portraitOnly: true },
   shop: {
     isEnabled: true,
     items: [
@@ -204,7 +205,7 @@ export function normalizeConfig(value: unknown): GameConfig {
     supporters: supporters(saved.supporters),
     rewards: over(DEFAULT_CONFIG.rewards, saved.rewards),
     easy: { ...over(DEFAULT_CONFIG.easy, { ...easy, rules: undefined }), rules: over(DEFAULT_CONFIG.easy.rules, easy.rules) },
-    ranking: { groupDevice: isObject(saved.ranking) && saved.ranking.groupDevice === 'all' ? 'all' : 'mobile' },
+    ranking: { groupDevice: isObject(saved.ranking) && saved.ranking.groupDevice === 'all' ? 'all' : 'mobile', portraitOnly: !isObject(saved.ranking) || saved.ranking.portraitOnly !== false },
     shop: { isEnabled: typeof shop.isEnabled === 'boolean' ? shop.isEnabled : DEFAULT_CONFIG.shop.isEnabled, items: listed(DEFAULT_CONFIG.shop.items, shop.items, 'coin') },
     assets: Object.fromEntries(Object.entries(assets).filter(([key]) => !/^scenes\/\w+\/background$/.test(key))),
     sprites: isObject(saved.sprites) ? Object.fromEntries(Object.entries(saved.sprites).filter(([, item]) => isObject(item)).map(([key, item]) => [key, over(FIXED, item)])) : {},

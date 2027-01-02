@@ -533,3 +533,17 @@ test('o aparelho vem da página e do navegador, e um computador não passa por c
   // Uma página de antes não manda nada: vale o navegador, e o que não dá para saber fica sem aparelho.
   assert.deepEqual([deviceOf(undefined, windows), deviceOf(undefined, android), deviceOf(undefined, ''), deviceOf(undefined)], ['desktop', 'mobile', null, null]);
 });
+
+test('o placar do caminho tem teto, o portal vale mais a cada um, e uma partida antiga vale o que valia', () => {
+  const plain = { ...engineRules(DEFAULT_CONFIG), letterEvery: 0 };
+  const { distanceMax, bananaPower, rochaPower, comboStep, chainLetter, chainElemental, chainClose, stageBonusStep, stageBonusMax, ...old } = plain;
+  const powered = (rules) => { const run = new GameRun(rules, 7); run.power[4] = run.power[5] = 600; return run; };
+  assert.deepEqual([powered(plain).distanceWorth, powered(old).distanceWorth, powered({ ...old, bananaPower: 1.5, rochaPower: 1 }).distanceWorth], [2, 6, 1.5]);
+  const gates = (rules) => [1, 2, 6, 11, 50].map((count) => new GameRun(rules, 7).gateBonus(count));
+  assert.deepEqual(gates({ ...old, stageBonus: 10, stageBonusStep: 2, stageBonusMax: 30 }), [10, 12, 20, 30, 30]);
+  assert.deepEqual(gates(old), [10, 10, 10, 10, 10]);
+  // Um máximo menor que o primeiro não diminui nada.
+  assert.deepEqual(gates({ ...old, stageBonusStep: 5, stageBonusMax: 3 }), [10, 10, 10, 10, 10]);
+  // Nenhum destes números muda a pista: a gravação dos rivais continua servindo.
+  assert.equal(trackOf(plain), trackOf({ ...plain, distanceMax: 9, comboStep: 3, stageBonusStep: 50 }));
+});

@@ -6,7 +6,8 @@ import { pointsFor } from './games.site';
 import { findGame } from './games.store';
 
 /** O que só muda quanto se ganha. Com o resto igual, a pista é a mesma, e a corrida que a pessoa fez continua valendo. */
-const SCORING = ['coinPoints', 'pointsPerMetre', 'stageBonus', 'closeCall', 'letterPoints', 'wordBonus', 'burnPoints', 'comboMax', 'comboSeconds', 'multiplierMax', 'overtakeBonus', 'invasionBonus', 'entryRate', 'entryMax', 'entryTotal'] as const;
+const SCORING = ['coinPoints', 'pointsPerMetre', 'stageBonus', 'closeCall', 'letterPoints', 'wordBonus', 'burnPoints', 'comboMax', 'comboSeconds', 'multiplierMax', 'overtakeBonus', 'invasionBonus', 'entryRate', 'entryMax', 'entryTotal',
+  'distanceMax', 'bananaPower', 'rochaPower', 'comboStep', 'chainLetter', 'chainElemental', 'chainClose', 'stageBonusStep', 'stageBonusMax'] as const;
 const RUNS = 150;
 const EXAMPLES = 5;
 /** Refazer uma corrida ocupa a API: a cada uma, os outros pedidos passam na frente. */

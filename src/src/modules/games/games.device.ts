@@ -1,4 +1,6 @@
 export type GameDevice = 'mobile' | 'desktop';
+/** Como a tela estava durante a corrida, pelo que a página diz. `mixed`: foi virada no meio. Deitada, ela mostra mais da pista. */
+export type GameOrientation = 'portrait' | 'landscape' | 'mixed';
 
 const PHONE = /Android|iPhone|iPad|iPod|Mobile/i;
 const COMPUTER = /Windows NT|CrOS|Macintosh|X11/i;

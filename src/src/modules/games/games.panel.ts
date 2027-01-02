@@ -15,11 +15,11 @@ import { changedTexts, textProblem, textSlots } from './games.texts';
 import { publishSoon } from './games.telegram';
 import { BOARD_BOT, BOARD_CHAT, DAY, findGame, listGames, lockGamePlayer, playUrl, RunStatus } from './games.store';
 
-export interface GameInput { title: string; description: string; imageUrl: string | null; isEnabled: boolean; isOnSite?: boolean; config: Omit<GameConfig, 'texts' | 'sprites' | 'scenes' | 'gliders' | 'easy' | 'ranking'> & Partial<Pick<GameConfig, 'texts' | 'sprites' | 'scenes' | 'gliders' | 'easy' | 'ranking'>>; telegram?: Record<string, string> }
+export interface GameInput { title: string; description: string; imageUrl: string | null; isEnabled: boolean; isOnSite?: boolean; config: Omit<GameConfig, 'texts' | 'sprites' | 'scenes' | 'gliders' | 'easy' | 'ranking'> & Partial<Pick<GameConfig, 'texts' | 'sprites' | 'scenes' | 'gliders' | 'easy'>> & { ranking?: Partial<GameConfig['ranking']> }; telegram?: Record<string, string> }
 
 export const RUN = `r.id_run AS id, r.fk_game AS game, r.status, r.score, r.claimed_score AS "claimedScore", r.full_score AS "fullScore", r.original_score AS "originalScore", r.reading, r.metres, r.coins, r.captured, r.ticks, COALESCE(r.stage, 0) AS stage, r.points, r.reasons, r.note, r.started_at AS "startedAt",
   r.finished_at AS "finishedAt", r.decided_at AS "decidedAt", a.name AS author, COALESCE(g.is_blocked, FALSE) AS "isBlocked", COALESCE(g.is_reduced, FALSE) AS "isReduced", r.is_easy AS "isEasy",
-  EXISTS (SELECT 1 FROM gamification.tb_game_easy_player y WHERE y.fk_game = r.fk_game AND y.fk_id_user = r.fk_id_user) AS "isEasyPlayer", ${personJson('p')} AS "user", (r.inputs IS NOT NULL AND r.engine_revision >= ${OLDEST_REPLAY}) AS "hasReplay", r.device, r.is_ranked AS "isRanked",
+  EXISTS (SELECT 1 FROM gamification.tb_game_easy_player y WHERE y.fk_game = r.fk_game AND y.fk_id_user = r.fk_id_user) AS "isEasyPlayer", ${personJson('p')} AS "user", (r.inputs IS NOT NULL AND r.engine_revision >= ${OLDEST_REPLAY}) AS "hasReplay", r.device, r.orientation, r.is_ranked AS "isRanked",
   CASE WHEN r.fk_launch IS NULL THEN 'site' ELSE 'telegram' END AS origin, place.name AS "groupName"`;
 export const RUN_FROM = `FROM gamification.tb_game_run r JOIN iam.vw_user_profile p ON p.id_user = r.fk_id_user LEFT JOIN gamification.tb_game_player g ON g.fk_id_user = r.fk_id_user
   LEFT JOIN iam.vw_user_profile a ON a.id_user = r.fk_id_author LEFT JOIN gamification.tb_game_launch l ON l.id_launch = r.fk_launch
@@ -53,7 +53,7 @@ class GamesPanel {
   async save(code: string, { title, description, imageUrl, isEnabled, isOnSite, config: input, telegram }: GameInput) {
     // Um painel anterior não manda tudo: o que falta fica como estava.
     const { config: old } = await findGame(code);
-    const config: GameConfig = { ...input, rules: { ...old.rules, ...input.rules }, rewards: { ...old.rewards, ...input.rewards }, easy: input.easy ?? old.easy, ranking: input.ranking ?? old.ranking, gliders: input.gliders ?? old.gliders, sprites: input.sprites ?? old.sprites, sizes: input.sizes ?? old.sizes, layout: input.layout ?? old.layout, offsets: input.offsets ?? old.offsets, scenes: input.scenes ?? old.scenes, texts: input.texts ? changedTexts(input.texts) : old.texts };
+    const config: GameConfig = { ...input, rules: { ...old.rules, ...input.rules }, rewards: { ...old.rewards, ...input.rewards }, easy: input.easy ?? old.easy, ranking: { ...old.ranking, ...input.ranking }, gliders: input.gliders ?? old.gliders, sprites: input.sprites ?? old.sprites, sizes: input.sizes ?? old.sizes, layout: input.layout ?? old.layout, offsets: input.offsets ?? old.offsets, scenes: input.scenes ?? old.scenes, texts: input.texts ? changedTexts(input.texts) : old.texts };
     if (!title.trim()) throw new HttpError(400, 'Dê um título ao jogo.');
     if (imageUrl && !/^(\/uploads\/|https:\/\/)\S+$/.test(imageUrl)) throw new HttpError(400, 'A imagem do jogo precisa ser da biblioteca ou um endereço https.');
     const problem = configProblem(config) ?? assetProblem(config.assets, config) ?? sceneProblem(config) ?? sizeProblem(config) ?? offsetProblem(config) ?? layoutProblem(config.layout) ?? textProblem(input.texts ?? {});

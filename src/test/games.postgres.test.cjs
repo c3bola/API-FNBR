@@ -267,6 +267,7 @@ test('checkpoints survive repeated answers, and nobody touches the run of anothe
   await call(409, 'POST', `${path}/checkpoints`, { from: 9, tick: 1800, inputs: [] }, fabi.token);
   await call(409, 'POST', `${path}/checkpoints`, { from: 4, tick: 1800, inputs: [] }, gui.token);
   await call(404, 'POST', `${path}/finish`, { ticks: 1, score: 0, inputs: [], pausedMs: 0, pauses: 0 }, gui.token);
+  await call(400, 'POST', `${path}/finish`, { ticks: 1, score: 0, inputs: [], pausedMs: 0, pauses: 0, orientation: 'deitado' }, fabi.token);
   await call(400, 'POST', `${path}/finish`, { ticks: -1, score: 0, inputs: [], pausedMs: 0, pauses: 0 }, fabi.token);
   // Uma pista publicada no meio da corrida não vira acusação de trapaça.
   await pool.query('UPDATE gamification.tb_game_run SET engine_revision = 1 WHERE id_run = $1', [id]);
@@ -1041,4 +1042,20 @@ test('the team sees what other values would give to the last runs, without chang
   assert.ok(double.after.top > same.after.top && double.before.top === same.before.top);
   assert.equal(double.parts.distance + double.parts.haul + double.parts.style, 100);
   assert.deepEqual(double.examples.map(({ metres }) => metres > 0), double.examples.map(() => true));
+});
+
+test('a partida guarda como a tela estava, e o painel liga e desliga o bloqueio do celular deitado', options, async () => {
+  const vera = await newPerson('Vera');
+  const run = await race(vera, { maxTicks: 600, changes: { orientation: 'mixed' } });
+  const old = await race(vera, { maxTicks: 600 });
+  const { items } = await call(200, 'GET', `/game-runs?search=Vera`);
+  assert.deepEqual([run, old].map(({ id }) => items.find((item) => item.id === id).orientation), ['mixed', null]);
+  assert.equal((await call(200, 'GET', '/elementario/games/infinito', undefined, null)).portraitOnly, true);
+  const { title, description, imageUrl, isEnabled, config } = await call(200, 'GET', '/games/infinito');
+  const save = (ranking) => call(200, 'PUT', '/games/infinito', { title, description, imageUrl, isEnabled, config: { ...config, ranking } });
+  assert.deepEqual((await save({ groupDevice: 'all', portraitOnly: false })).config.ranking, { groupDevice: 'all', portraitOnly: false });
+  // Um painel de antes não manda a opção: ela fica como estava.
+  assert.deepEqual((await save({ groupDevice: 'mobile' })).config.ranking, { groupDevice: 'mobile', portraitOnly: false });
+  assert.equal((await call(200, 'GET', '/elementario/games/infinito', undefined, null)).portraitOnly, false);
+  await save(config.ranking);
 });
