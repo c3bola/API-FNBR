@@ -20,6 +20,9 @@ const row = (table: string, key: string, name: string, param: string): AuditTarg
 
 const BOT = (param = 'botId') => row('bot_engine.tb_bot', 'id_bot', 't.name', param);
 const FORTCARDS = BOT('=fortcards');
+const EMOJI = row('bot_engine.tb_custom_emoji', 'id_emoji', 'COALESCE(t.title, t.emoji)', 'emojiId');
+const EMOJI_PACK: AuditTarget = {
+  sql: `SELECT MAX(set_title) AS name, jsonb_build_object('name', MAX(set_title), 'amount', COUNT(*)) AS state FROM bot_engine.tb_custom_emoji WHERE set_name = $1 GROUP BY set_name`, params: ['setName'] };
 /** O placar de um jogo num grupo do Telegram. */
 const GAME_GROUP: AuditTarget = {
   sql: `SELECT CASE WHEN l.chat_id IS NULL THEN 'Site' ELSE COALESCE((SELECT g.name FROM community.tb_comunidade g WHERE g.platform = 'telegram' AND g.platform_id = l.chat_id::text), 'Grupo ' || l.chat_id) END AS name,
@@ -208,6 +211,7 @@ const PANEL: AuditRule[] = [
     ['POST', '/render-templates', 'Criou um modelo no Fabric'], ['POST', '/render-templates/:templateId/versions', 'Salvou um modelo no Fabric', TEMPLATE], ['POST', '/render-templates/:templateId/publish', 'Publicou um modelo do Fabric', TEMPLATE],
     ['POST', '/render-templates/:templateId/reset-default', 'Voltou um modelo ao padrão', TEMPLATE], ['POST', '/render-templates/:templateId/copy', 'Copiou um modelo do Fabric', TEMPLATE], ['DELETE', '/render-templates/:templateId', 'Excluiu um modelo do Fabric', TEMPLATE],
     ['PATCH', '/render-assets/:assetId', 'Renomeou uma imagem da biblioteca', ASSET], ['PUT', '/render-assets/:assetId/file', 'Substituiu uma imagem da biblioteca', ASSET], ['DELETE', '/render-assets/:assetId', 'Excluiu uma imagem da biblioteca', ASSET],
+    ['PATCH', '/custom-emojis/:emojiId', 'Renomeou um emoji premium', EMOJI], ['DELETE', '/custom-emojis/:emojiId', 'Excluiu um emoji premium', EMOJI], ['DELETE', '/custom-emojis/packs/:setName', 'Excluiu um pacote de emojis premium', EMOJI_PACK],
     ['PUT', '/site-templates/:place', 'Mudou o modelo usado num site', row('bot_engine.tb_site_template', 'place', 't.place', 'place')], ['PUT', '/app-logos/:app', 'Mudou o logo de um site', row('community.tb_app_logo', 'app', 't.app', 'app')]]),
   ...area('system', [['POST', '/knowledge/sync', 'Sincronizou a base de conhecimento'], ['PUT', '/audit/settings', 'Mudou o que a auditoria envia ao Telegram'],
     ['PUT', '/patch-notes/:noteId', 'Corrigiu um patch note', row('audit.tb_patch_note', 'id_note', 't.title', 'noteId')]]),
@@ -230,6 +234,7 @@ const BOTS: AuditRule[] = [
   service('groups', 'DELETE', '/blacklist', 'Removeu um termo proibido pelo bot', { target: row('community.tb_blacklist_item', 'pattern', 't.pattern', '?pattern') }),
   service('support', 'PUT', '/extras/:keyword', 'Salvou uma resposta rápida pelo bot', { target: EXTRA }),
   service('support', 'DELETE', '/extras/:keyword', 'Excluiu uma resposta rápida pelo bot', { target: EXTRA }),
+  service('images', 'POST', '/custom-emojis', 'Registrou emojis premium pelo bot'),
   service('announcements', 'POST', '/broadcasts', 'Enviou um aviso pelo bot', { actor: 'requestedBy' }),
   service('giveaways', 'POST', '/giveaways', 'Criou um sorteio pelo bot', { actor: 'requestedBy' }),
   service('giveaways', 'POST', '/giveaways/import', 'Importou um sorteio pelo bot', { actor: 'requestedBy' }),

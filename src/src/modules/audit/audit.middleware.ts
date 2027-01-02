@@ -28,7 +28,7 @@ function actorOf(rule: AuditRule, request: Request, body: Json): { actorId?: str
   return Number.isSafeInteger(telegramId) && telegramId > 0 ? { actorTelegramId: telegramId } : null;
 }
 
-const NAMES = ['name', 'title', 'label', 'code', 'trigger', 'keyword', 'pattern'];
+const NAMES = ['name', 'title', 'label', 'code', 'trigger', 'keyword', 'pattern', 'setTitle'];
 /** Nome do que acabou de ser criado ou da pessoa que recebeu a ação, como veio na resposta ou no pedido. */
 function nameOf(...sources: Json[]): string | null {
   for (const source of sources) {

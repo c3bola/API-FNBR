@@ -1,0 +1,12 @@
+{
+  "date": "2027-01-01",
+  "title": "Emojis premium nos textos dos bots",
+  "summary": "O GuardaOi registra pacotes de emojis premium pelo Telegram. Os códigos ficam no painel, e o editor de mensagens insere o emoji com um clique.",
+  "version": "1.104.0",
+  "news": [
+    {
+      "title": "Emojis premium na auditoria",
+      "now": "Registrar, dar nome e excluir emojis premium aparece na auditoria, com quem fez."
+    }
+  ]
+}

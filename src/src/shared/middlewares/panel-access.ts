@@ -53,6 +53,9 @@ const RULES: [methods: string, path: RegExp, allowed: string[]][] = [
   ['*', /^\/render-assets(\/from-[a-z]+)?$/, ['@any']],
   ['*', /^\/render-assets\//, ['tools.media']],
   ['GET', /^\/cosmetics(\/|$)/, ['@any']],
+  // Escolher um emoji serve a todo editor de texto; a lista é de quem cuida dela.
+  ['GET', /^\/custom-emojis$/, ['@any']],
+  ['*', /^\/custom-emojis(\/|$)/, ['tools.emojis']],
   ['*', /^\/tickets(\/|$)/, ['support.view']],
   ['*', /^\/extras(\/|$)/, ['support.view', '@Moderação']],
   ['GET', /^\/fortcards\/stories(\/\d+)?$/, ['vip.plans', 'fortcards.album', 'fortcards.album.fabric', '@Coleção de Cards']],

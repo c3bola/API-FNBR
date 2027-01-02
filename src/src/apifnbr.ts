@@ -20,6 +20,7 @@ import { vipsRoutes } from './modules/vips/vips.routes';
 import { clubSiteRoutes } from './modules/vips/club-site.routes';
 import { mercadoPagoWebhookRoutes } from './modules/mercado-pago/mercado-pago.routes';
 import { resourcesRoutes } from './modules/resources/resources.routes';
+import { customEmojisRoutes } from './modules/resources/custom-emojis.routes';
 import { analyticsRoutes } from './modules/analytics/analytics.routes';
 import { awardsRoutes } from './modules/awards/awards.routes';
 import { lojafortniteRoutes } from './modules/lojafortnite/lojafortnite.routes';
@@ -53,7 +54,7 @@ app.set('query parser', 'extended');
 export const PANEL_PREFIXES = [
   '/dashboard', '/bots', '/modules', '/commands', '/dynamic-variables', '/groups', '/members', '/vips', '/club-plans', '/club-benefits', '/announcements', '/giveaways',
   '/contents', '/elemental-categories', '/elemental-seasons', '/elemental-variants', '/elemental-schedules', '/elemental-news', '/elemental-events', '/render-templates', '/render-assets', '/tickets', '/extras', '/cosmetics', '/awards', '/knowledge',
-  '/fortcards', '/app-logos', '/site-templates', '/lojarl', '/lojafortnite', '/audit', '/metrics', '/patch-notes', '/streamers', '/games', '/game-runs', '/game-players', '/game-audio',
+  '/fortcards', '/app-logos', '/site-templates', '/lojarl', '/lojafortnite', '/audit', '/metrics', '/patch-notes', '/streamers', '/games', '/game-runs', '/game-players', '/game-audio', '/custom-emojis',
 ];
 /** Operações do bot_gateway e do deploy (`/deploy-notes`), com o token de serviço. */
 export const SERVICE_PREFIXES = ['/deploy-notes', '/bot-runtime', '/bot-deliveries', '/fortcards-bot', '/lojarl-bot', '/lojafortnite-bot', '/bot-games'];
@@ -146,7 +147,7 @@ app.use(panelAccess(PANEL_PREFIXES));
 app.use(contractValidation([...PANEL_PREFIXES, ...SERVICE_PREFIXES, SITE_PREFIX, AWARDS_SITE_PREFIX, FORTCARDS_SITE_PREFIX, CLUB_SITE_PREFIX]));
 // Depois do acesso e do contrato: só o que foi aceito entra na auditoria.
 app.use(auditTrail);
-app.use('/api/v1', botsRoutes, resourcesRoutes, cosmeticsRoutes, groupsRoutes, membersRoutes, vipsRoutes, clubSiteRoutes, announcementsRoutes, giveawaysRoutes,
+app.use('/api/v1', botsRoutes, resourcesRoutes, customEmojisRoutes, cosmeticsRoutes, groupsRoutes, membersRoutes, vipsRoutes, clubSiteRoutes, announcementsRoutes, giveawaysRoutes,
   contentsRoutes, renderRoutes, supportRoutes, botRuntimeRoutes, elementarioRoutes, awardsRoutes, knowledgeRoutes, fortcardsRoutes, fortcardsSiteRoutes, brandRoutes, siteTemplatesRoutes, lojarlRoutes, lojafortniteRoutes, auditRoutes, metricsRoutes, patchNotesRoutes, twitchRoutes, gamesRoutes);
 
 app.use(contractErrors);
